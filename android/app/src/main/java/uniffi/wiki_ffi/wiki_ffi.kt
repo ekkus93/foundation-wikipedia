@@ -810,6 +810,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_hosted_chat(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_local_chat(
@@ -983,6 +985,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_citation(`ptr`
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_page(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`dark`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_title(`ptr`: Long,`project`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`dark`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_pack_notices(`ptr`: Long,`snapshotId`: RustBuffer.ByValue,`offset`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_hosted_chat(`ptr`: Long,`request`: RustBuffer.ByValue,`apiKey`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -1289,6 +1293,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 57589) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices() != 20833) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_hosted_chat() != 36063) {
@@ -3928,6 +3935,15 @@ public interface OfflineLibraryInterface {
     fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage?
     
     /**
+     * The licence and image credits of an installed pack, active or not,
+     * read from the pack on disk with no network (SEC-002). Credits are
+     * distinct, in a fixed order, at most [`MAX_NOTICE_PAGE`] per call
+     * starting at `offset`. The pack's files are verified first; a pack
+     * changed after install is refused.
+     */
+    fun `packNotices`(`snapshotId`: kotlin.String, `offset`: kotlin.ULong, `limit`: kotlin.UInt): PackNotices
+    
+    /**
      * Prepare (no network) a hosted question about an article of the active
      * pack. `api_key` comes from the app's secure storage and is kept only
      * in memory by the returned object.
@@ -4265,6 +4281,27 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_title(
         it,
         FfiConverterString.lower(`project`),FfiConverterString.lower(`title`),FfiConverterBoolean.lower(`dark`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The licence and image credits of an installed pack, active or not,
+     * read from the pack on disk with no network (SEC-002). Credits are
+     * distinct, in a fixed order, at most [`MAX_NOTICE_PAGE`] per call
+     * starting at `offset`. The pack's files are verified first; a pack
+     * changed after install is refused.
+     */
+    @Throws(LibraryException::class)override fun `packNotices`(`snapshotId`: kotlin.String, `offset`: kotlin.ULong, `limit`: kotlin.UInt): PackNotices {
+            return FfiConverterTypePackNotices.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_pack_notices(
+        it,
+        FfiConverterString.lower(`snapshotId`),FfiConverterULong.lower(`offset`),FfiConverterUInt.lower(`limit`),_status)
 }
     }
     )
@@ -6435,6 +6472,71 @@ public object FfiConverterTypeOnlineSearchHit: FfiConverterRustBuffer<OnlineSear
 
 
 /**
+ * One image credit of an installed pack, as plain text (SEC-002).
+ */
+data class PackCredit (
+    /**
+     * Wikimedia file name, `Map` for a drawn map, or empty.
+     */
+    var `file`: kotlin.String
+    , 
+    var `creator`: kotlin.String
+    , 
+    var `license`: kotlin.String
+    , 
+    /**
+     * The file's page, or an `https` link; empty if there is none.
+     */
+    var `sourceLink`: kotlin.String
+    , 
+    /**
+     * What the pack did to the image; empty if nothing.
+     */
+    var `note`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePackCredit: FfiConverterRustBuffer<PackCredit> {
+    override fun read(buf: ByteBuffer): PackCredit {
+        return PackCredit(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PackCredit) = (
+            FfiConverterString.allocationSize(value.`file`) +
+            FfiConverterString.allocationSize(value.`creator`) +
+            FfiConverterString.allocationSize(value.`license`) +
+            FfiConverterString.allocationSize(value.`sourceLink`) +
+            FfiConverterString.allocationSize(value.`note`)
+    )
+
+    override fun write(value: PackCredit, buf: ByteBuffer) {
+            FfiConverterString.write(value.`file`, buf)
+            FfiConverterString.write(value.`creator`, buf)
+            FfiConverterString.write(value.`license`, buf)
+            FfiConverterString.write(value.`sourceLink`, buf)
+            FfiConverterString.write(value.`note`, buf)
+    }
+}
+
+
+
+/**
  * One verified image of the active pack.
  */
 data class PackImageFile (
@@ -6473,6 +6575,92 @@ public object FfiConverterTypePackImageFile: FfiConverterRustBuffer<PackImageFil
     override fun write(value: PackImageFile, buf: ByteBuffer) {
             FfiConverterString.write(value.`mime`, buf)
             FfiConverterByteArray.write(value.`bytes`, buf)
+    }
+}
+
+
+
+/**
+ * The pack-level notices of an installed pack: its declared text licence
+ * and a page of its image credits (SEC-002). Everything is plain text from
+ * the pack on disk; show it as text, never as markup.
+ */
+data class PackNotices (
+    var `snapshotId`: kotlin.String
+    , 
+    /**
+     * e.g. `CC BY-SA 4.0`, or `a licence this pack does not state`.
+     */
+    var `licenseName`: kotlin.String
+    , 
+    /**
+     * Deed link of a known licence; empty otherwise.
+     */
+    var `licenseLink`: kotlin.String
+    , 
+    /**
+     * Distinct image credits in the pack, up to the library's limit.
+     */
+    var `totalCredits`: kotlin.ULong
+    , 
+    /**
+     * More credits exist than the library lists.
+     */
+    var `truncated`: kotlin.Boolean
+    , 
+    /**
+     * Where `credits` starts in the full list.
+     */
+    var `offset`: kotlin.ULong
+    , 
+    /**
+     * At most `limit` credits from `offset`, in a fixed order.
+     */
+    var `credits`: List<PackCredit>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePackNotices: FfiConverterRustBuffer<PackNotices> {
+    override fun read(buf: ByteBuffer): PackNotices {
+        return PackNotices(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceTypePackCredit.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PackNotices) = (
+            FfiConverterString.allocationSize(value.`snapshotId`) +
+            FfiConverterString.allocationSize(value.`licenseName`) +
+            FfiConverterString.allocationSize(value.`licenseLink`) +
+            FfiConverterULong.allocationSize(value.`totalCredits`) +
+            FfiConverterBoolean.allocationSize(value.`truncated`) +
+            FfiConverterULong.allocationSize(value.`offset`) +
+            FfiConverterSequenceTypePackCredit.allocationSize(value.`credits`)
+    )
+
+    override fun write(value: PackNotices, buf: ByteBuffer) {
+            FfiConverterString.write(value.`snapshotId`, buf)
+            FfiConverterString.write(value.`licenseName`, buf)
+            FfiConverterString.write(value.`licenseLink`, buf)
+            FfiConverterULong.write(value.`totalCredits`, buf)
+            FfiConverterBoolean.write(value.`truncated`, buf)
+            FfiConverterULong.write(value.`offset`, buf)
+            FfiConverterSequenceTypePackCredit.write(value.`credits`, buf)
     }
 }
 
@@ -8958,6 +9146,34 @@ public object FfiConverterSequenceTypeOnlineSearchHit: FfiConverterRustBuffer<Li
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeOnlineSearchHit.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePackCredit: FfiConverterRustBuffer<List<PackCredit>> {
+    override fun read(buf: ByteBuffer): List<PackCredit> {
+        val len = buf.getInt()
+        return List<PackCredit>(len) {
+            FfiConverterTypePackCredit.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PackCredit>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePackCredit.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PackCredit>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePackCredit.write(it, buf)
         }
     }
 }
