@@ -101,6 +101,99 @@ fn text_license_html(spdx: Option<&str>) -> String {
     }
 }
 
+/// The text licence of a pack as plain text for a notices screen: the
+/// display name and deed link of a known SPDX identifier, the identifier
+/// itself (control characters removed, cut at 64 characters) for another
+/// one, and a plain statement when the pack names none. Same facts as the
+/// licence sentence of [`attribution_section_for_license`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextLicenseNotice {
+    /// e.g. `CC BY-SA 4.0`, or `the licence the pack names as MIT`, or
+    /// `a licence this pack does not state`.
+    pub name: String,
+    /// The deed link of a known licence; `None` otherwise.
+    pub link: Option<String>,
+}
+
+/// See [`TextLicenseNotice`].
+pub fn text_license_notice(spdx: Option<&str>) -> TextLicenseNotice {
+    let Some(spdx) = spdx.map(str::trim).filter(|id| !id.is_empty()) else {
+        return TextLicenseNotice {
+            name: "a licence this pack does not state".to_owned(),
+            link: None,
+        };
+    };
+    match KNOWN_TEXT_LICENSES
+        .iter()
+        .find(|(id, _, _)| id.eq_ignore_ascii_case(spdx))
+    {
+        Some((_, name, url)) => TextLicenseNotice {
+            name: (*name).to_owned(),
+            link: Some((*url).to_owned()),
+        },
+        None => {
+            let shown: String = spdx
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(MAX_NOTICE_SPDX)
+                .collect();
+            TextLicenseNotice {
+                name: format!("the licence the pack names as {shown}"),
+                link: None,
+            }
+        }
+    }
+}
+
+/// One image credit as plain text, worded as in the article's media
+/// credits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaCreditNotice {
+    /// Wikimedia file name, `Map` for a drawn map, empty if unknown.
+    pub file: String,
+    /// `Creator not stated` when the pack gives none.
+    pub creator: String,
+    /// `licence not stated` when the pack gives none.
+    pub license: String,
+    /// The file's page on Commons or Wikipedia, or the stored `https`
+    /// link; `None` when there is no safe link.
+    pub source_link: Option<String>,
+    /// What the pack did to the image, if anything.
+    pub note: Option<String>,
+}
+
+/// The notice for one stored credit. Nothing is escaped: the caller shows
+/// it as text.
+pub fn media_credit_notice(
+    source_url: &str,
+    creator: &str,
+    license: &str,
+    derivation: Option<MediaDerivation>,
+) -> MediaCreditNotice {
+    let creator = creator.trim();
+    let license = license.trim();
+    let file = match crate::media_download::media_file_name(source_url) {
+        Some(name) => name,
+        None if derivation == Some(MediaDerivation::RenderedMap) => "Map".to_owned(),
+        None => String::new(),
+    };
+    MediaCreditNotice {
+        file,
+        creator: if creator.is_empty() {
+            "Creator not stated".to_owned()
+        } else {
+            creator.to_owned()
+        },
+        license: if license.is_empty() {
+            "licence not stated".to_owned()
+        } else {
+            license.to_owned()
+        },
+        source_link: source_url_link(source_url),
+        note: derivation.map(|d| derivation_note(d).to_owned()),
+    }
+}
+
 /// Shown at the end of every offline article.
 pub const NON_AFFILIATION: &str = "This app is not made by or affiliated with the Wikimedia \
 Foundation. Wikipedia is a trademark of the Wikimedia Foundation.";
@@ -158,10 +251,14 @@ fn file_page(source_url: &str) -> Option<String> {
 /// The link shown for an asset's source: its file page, or the stored
 /// URL itself when it is a plain `https` link (a drawn map's place).
 fn source_link(asset: &MediaAsset) -> Option<String> {
-    if let Some(page) = file_page(&asset.source_url) {
+    source_url_link(&asset.source_url)
+}
+
+fn source_url_link(source_url: &str) -> Option<String> {
+    if let Some(page) = file_page(source_url) {
         return Some(page);
     }
-    let url = url::Url::parse(&asset.source_url).ok()?;
+    let url = url::Url::parse(source_url).ok()?;
     (url.scheme() == "https" && url.host_str().is_some()).then(|| url.to_string())
 }
 
@@ -443,5 +540,54 @@ licence. Credits are shown at the end of every article."
             "bad language: no links"
         );
         assert_eq!(html.matches("<a ").count(), 1, "only the licence link");
+    }
+
+    #[test]
+    fn the_notices_screen_words_licences_and_credits_like_the_article() {
+        let known = text_license_notice(Some("cc-by-sa-4.0"));
+        assert_eq!(known.name, "CC BY-SA 4.0");
+        assert_eq!(
+            known.link.as_deref(),
+            Some("https://creativecommons.org/licenses/by-sa/4.0/")
+        );
+        let other = text_license_notice(Some("MIT\u{7}"));
+        assert_eq!(other.name, "the licence the pack names as MIT");
+        assert_eq!(other.link, None);
+        for none in [None, Some(""), Some("  ")] {
+            assert_eq!(
+                text_license_notice(none).name,
+                "a licence this pack does not state"
+            );
+        }
+
+        let url = "https://upload.wikimedia.org/wikipedia/commons/8/8a/Right_triangle.svg";
+        let svg = media_credit_notice(
+            url,
+            " Gustavb ",
+            "CC BY-SA 3.0",
+            Some(MediaDerivation::SanitizedSvg),
+        );
+        assert_eq!(svg.file, "Right_triangle.svg");
+        assert_eq!(svg.creator, "Gustavb");
+        assert_eq!(
+            svg.source_link.as_deref(),
+            Some("https://commons.wikimedia.org/wiki/File:Right_triangle.svg")
+        );
+        assert_eq!(
+            svg.note.as_deref(),
+            Some(derivation_note(MediaDerivation::SanitizedSvg))
+        );
+        let map = media_credit_notice(
+            "https://www.openstreetmap.org/#map=5/1/2",
+            "",
+            "",
+            Some(MediaDerivation::RenderedMap),
+        );
+        assert_eq!(map.file, "Map");
+        assert_eq!(map.creator, "Creator not stated");
+        assert_eq!(map.license, "licence not stated");
+        let unsafe_link = media_credit_notice("javascript:alert(1)", "A", "B", None);
+        assert_eq!(unsafe_link.source_link, None);
+        assert_eq!(unsafe_link.note, None);
     }
 }

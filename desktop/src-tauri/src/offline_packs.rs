@@ -263,6 +263,78 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
     .await
 }
 
+/// One image credit shown on the licence and credits screen (SEC-002).
+#[derive(Serialize)]
+pub struct PackCreditDto {
+    file: String,
+    creator: String,
+    license: String,
+    source_link: Option<String>,
+    note: Option<String>,
+}
+
+/// The licence and image credits of an installed pack (SEC-002), all plain
+/// text read from the pack on disk.
+#[derive(Serialize)]
+pub struct PackNoticesDto {
+    license_name: String,
+    license_link: Option<String>,
+    total_credits: u64,
+    truncated: bool,
+    offset: u64,
+    credits: Vec<PackCreditDto>,
+}
+
+fn non_empty(text: String) -> Option<String> {
+    (!text.is_empty()).then_some(text)
+}
+
+fn notices_dto(notices: wiki_ffi::android::PackNotices) -> PackNoticesDto {
+    PackNoticesDto {
+        license_name: notices.license_name,
+        license_link: non_empty(notices.license_link),
+        total_credits: notices.total_credits,
+        truncated: notices.truncated,
+        offset: notices.offset,
+        credits: notices
+            .credits
+            .into_iter()
+            .map(|credit| PackCreditDto {
+                file: credit.file,
+                creator: credit.creator,
+                license: credit.license,
+                source_link: non_empty(credit.source_link),
+                note: non_empty(credit.note),
+            })
+            .collect(),
+    }
+}
+
+fn notices_message(error: LibraryError) -> String {
+    match error {
+        LibraryError::NotInstalled => "This pack is not installed.".to_owned(),
+        other => message(other),
+    }
+}
+
+/// The text licence the pack declares and a page of its image credits, for
+/// any installed pack, with no network.
+#[tauri::command]
+pub async fn offline_pack_notices(
+    app: tauri::AppHandle,
+    snapshot_id: String,
+    offset: u64,
+    limit: u32,
+) -> Result<PackNoticesDto, String> {
+    blocking(move || {
+        library(&app)?
+            .pack_notices(snapshot_id, offset, limit)
+            .map(notices_dto)
+            .map_err(notices_message)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn activate_offline_pack(
     app: tauri::AppHandle,
@@ -434,6 +506,52 @@ mod tests {
         assert!(header("Content-Security-Policy").contains("sandbox"));
         assert_eq!(header("Cache-Control"), "no-store");
         assert_eq!(response.body(), &polyglot);
+    }
+
+    #[test]
+    fn pack_notices_reach_the_screen_as_plain_optional_text() {
+        let dto = notices_dto(wiki_ffi::android::PackNotices {
+            snapshot_id: "p".into(),
+            license_name: "CC BY-SA 4.0".into(),
+            license_link: String::new(),
+            total_credits: 1,
+            truncated: false,
+            offset: 0,
+            credits: vec![wiki_ffi::android::PackCredit {
+                file: "A.png".into(),
+                creator: "<b>Ann</b>".into(),
+                license: "CC0".into(),
+                source_link: String::new(),
+                note: "Converted to WebP without loss of quality.".into(),
+            }],
+        });
+        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(json["license_name"], "CC BY-SA 4.0");
+        assert!(json["license_link"].is_null());
+        assert_eq!(json["credits"][0]["creator"], "<b>Ann</b>");
+        assert!(json["credits"][0]["source_link"].is_null());
+        assert_eq!(
+            json["credits"][0]["note"],
+            "Converted to WebP without loss of quality."
+        );
+    }
+
+    #[test]
+    fn notices_of_a_missing_or_badly_named_pack_are_refused_in_plain_words() {
+        let dir = std::env::temp_dir().join(format!("pack-notices-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        let missing = library
+            .pack_notices("nothing-here".into(), 0, 10)
+            .unwrap_err();
+        assert_eq!(notices_message(missing), "This pack is not installed.");
+        let bad = library.pack_notices("../escape".into(), 0, 10).unwrap_err();
+        assert_eq!(
+            notices_message(bad),
+            "The offline pack request was not valid."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

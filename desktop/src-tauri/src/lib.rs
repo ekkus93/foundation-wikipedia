@@ -1738,6 +1738,7 @@ pub fn run() {
             offline_packs::review_offline_pack,
             offline_packs::install_offline_pack,
             offline_packs::list_offline_packs,
+            offline_packs::offline_pack_notices,
             offline_packs::activate_offline_pack,
             offline_packs::remove_offline_pack,
             offline_packs::search_offline_packs,

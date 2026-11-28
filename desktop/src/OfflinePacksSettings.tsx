@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import PackNoticesView from "./PackNoticesView";
 
 /** A verified pack awaiting the user's confirmation. */
 interface PackReview {
@@ -94,6 +95,7 @@ export default function OfflinePacksSettings() {
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [review, setReview] = useState<PackReview | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [noticesFor, setNoticesFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -145,6 +147,7 @@ export default function OfflinePacksSettings() {
 
   const remove = (id: string) => run(async () => {
     setConfirmRemove(null);
+    setNoticesFor((open) => (open === id ? null : open));
     await invoke("remove_offline_pack", { snapshotId: id });
     await refresh();
     return `Removed ${id}.`;
@@ -188,6 +191,9 @@ export default function OfflinePacksSettings() {
               <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />
               {!pack.damaged && <span>{pack.project} · {pack.articles} articles</span>}
               <div>
+                {!pack.damaged && (
+                  <button type="button" onClick={() => setNoticesFor(noticesFor === pack.snapshotId ? null : pack.snapshotId)}>Licence and credits</button>
+                )}
                 {!pack.active && !pack.damaged && (
                   <button type="button" disabled={busy} onClick={() => void activate(pack.snapshotId)}>Activate</button>
                 )}
@@ -201,6 +207,7 @@ export default function OfflinePacksSettings() {
                   <button type="button" disabled={busy} onClick={() => setConfirmRemove(pack.snapshotId)}>Remove…</button>
                 ))}
               </div>
+              {noticesFor === pack.snapshotId && <PackNoticesView snapshotId={pack.snapshotId} onClose={() => setNoticesFor(null)} />}
             </li>
           ))}
         </ul>

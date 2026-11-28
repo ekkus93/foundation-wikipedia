@@ -20,10 +20,10 @@ use wiki_pack_format::trust::TrustStatus;
 use wiki_store::activation::ActiveSnapshotStore;
 use wiki_store::offline_reader::VerifiedOfflineCatalogReader;
 use wiki_store::pack_install::{
-    install_custom_pack, install_custom_pack_stream, installed_shard_inventory,
-    installed_text_license, list_installed_snapshots, reclaim_abandoned_staging,
-    remove_installed_snapshot, repair_installed_search_index, PackInstallError, CATALOG_OBJECT,
-    SEARCH_OBJECT,
+    install_custom_pack, install_custom_pack_stream, installed_media_credits,
+    installed_shard_inventory, installed_text_license, list_installed_snapshots,
+    reclaim_abandoned_staging, remove_installed_snapshot, repair_installed_search_index,
+    PackInstallError, CATALOG_OBJECT, SEARCH_OBJECT,
 };
 
 const MAX_PACK_BYTES: u64 = 8 << 30;
@@ -190,6 +190,50 @@ pub struct PackReview {
     /// digest): an installer that reviews and installs in separate passes
     /// approves only the pack with this identity.
     pub identity_sha256: String,
+}
+
+/// One image credit of an installed pack, as plain text (SEC-002).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PackCredit {
+    /// Wikimedia file name, `Map` for a drawn map, or empty.
+    pub file: String,
+    pub creator: String,
+    pub license: String,
+    /// The file's page, or an `https` link; empty if there is none.
+    pub source_link: String,
+    /// What the pack did to the image; empty if nothing.
+    pub note: String,
+}
+
+/// The pack-level notices of an installed pack: its declared text licence
+/// and a page of its image credits (SEC-002). Everything is plain text from
+/// the pack on disk; show it as text, never as markup.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PackNotices {
+    pub snapshot_id: String,
+    /// e.g. `CC BY-SA 4.0`, or `a licence this pack does not state`.
+    pub license_name: String,
+    /// Deed link of a known licence; empty otherwise.
+    pub license_link: String,
+    /// Distinct image credits in the pack, up to the library's limit.
+    pub total_credits: u64,
+    /// More credits exist than the library lists.
+    pub truncated: bool,
+    /// Where `credits` starts in the full list.
+    pub offset: u64,
+    /// At most `limit` credits from `offset`, in a fixed order.
+    pub credits: Vec<PackCredit>,
+}
+
+/// Most credits one [`OfflineLibrary::pack_notices`] call returns.
+pub const MAX_NOTICE_PAGE: u32 = 100;
+
+fn snapshot_dir_name(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
 }
 
 /// An installed snapshot as listed for the pack manager.
@@ -465,6 +509,75 @@ impl OfflineLibrary {
                 .search_articles(&query, limit.min(MAX_RESULTS) as usize)
                 .map(|articles| articles.iter().map(SearchHit::from).collect())
                 .map_err(|_| LibraryError::VerificationFailed)
+        })
+    }
+
+    /// The licence and image credits of an installed pack, active or not,
+    /// read from the pack on disk with no network (SEC-002). Credits are
+    /// distinct, in a fixed order, at most [`MAX_NOTICE_PAGE`] per call
+    /// starting at `offset`. The pack's files are verified first; a pack
+    /// changed after install is refused.
+    pub fn pack_notices(
+        &self,
+        snapshot_id: String,
+        offset: u64,
+        limit: u32,
+    ) -> Result<PackNotices, LibraryError> {
+        if !snapshot_dir_name(&snapshot_id) || limit == 0 {
+            return Err(LibraryError::InvalidInput);
+        }
+        let snapshot = self.root.join("snapshots").join(&snapshot_id);
+        if !snapshot.is_dir() {
+            return Err(LibraryError::NotInstalled);
+        }
+        let license = wiki_source::attribution::text_license_notice(
+            installed_text_license(&snapshot).as_deref(),
+        );
+        let found = installed_media_credits(&snapshot)?;
+        let mut notices: Vec<_> = found
+            .credits
+            .iter()
+            .map(|credit| {
+                wiki_source::attribution::media_credit_notice(
+                    &credit.source_url,
+                    &credit.creator,
+                    &credit.license,
+                    credit.derivation,
+                )
+            })
+            .collect();
+        notices.sort_by_cached_key(|n| {
+            (
+                n.file.to_lowercase(),
+                n.file.clone(),
+                n.creator.clone(),
+                n.license.clone(),
+                n.source_link.clone(),
+                n.note.clone(),
+            )
+        });
+        let total_credits = notices.len() as u64;
+        let start = usize::try_from(offset).unwrap_or(usize::MAX);
+        let credits = notices
+            .into_iter()
+            .skip(start)
+            .take(limit.min(MAX_NOTICE_PAGE) as usize)
+            .map(|n| PackCredit {
+                file: n.file,
+                creator: n.creator,
+                license: n.license,
+                source_link: n.source_link.unwrap_or_default(),
+                note: n.note.unwrap_or_default(),
+            })
+            .collect();
+        Ok(PackNotices {
+            snapshot_id,
+            license_name: license.name,
+            license_link: license.link.unwrap_or_default(),
+            total_credits,
+            truncated: found.truncated,
+            offset,
+            credits,
         })
     }
 

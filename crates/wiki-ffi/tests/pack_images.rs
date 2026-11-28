@@ -399,3 +399,71 @@ fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
     library.remove_pack("second-pack".into()).unwrap();
     assert_eq!(shared_names(&root), before);
 }
+/// SEC-002: the pack's licence and image credits are listed from the
+/// installed pack, with no pack active and no network.
+#[test]
+fn an_installed_pack_lists_its_licence_and_image_credits() {
+    let dir = test_dir("pack-notices");
+    let library = library(&dir.0);
+    let pack = build_image_pack(&dir.0, "image-pack");
+    library
+        .install_pack(pack.to_string_lossy().into_owned(), true)
+        .unwrap();
+
+    let notices = library.pack_notices("image-pack".into(), 0, 50).unwrap();
+    assert_eq!(notices.license_name, "CC BY-SA 4.0");
+    assert_eq!(
+        notices.license_link,
+        "https://creativecommons.org/licenses/by-sa/4.0/"
+    );
+    assert_eq!(notices.total_credits, 2);
+    assert!(!notices.truncated);
+    let files: Vec<&str> = notices.credits.iter().map(|c| c.file.as_str()).collect();
+    assert_eq!(files, ["Blue_square.svg", "Red_square.png"]);
+    let blue = &notices.credits[0];
+    assert_eq!(blue.creator, "Synthetic test image");
+    assert_eq!(blue.license, "CC0");
+    assert_eq!(
+        blue.source_link,
+        "https://commons.wikimedia.org/wiki/File:Blue_square.svg"
+    );
+    assert!(blue.note.starts_with("Vector image with scripts"));
+    assert_eq!(notices.credits[1].note, "");
+
+    // Paging: one at a time, past the end is empty, never an error.
+    let second = library.pack_notices("image-pack".into(), 1, 1).unwrap();
+    assert_eq!(second.credits.len(), 1);
+    assert_eq!(second.credits[0].file, "Red_square.png");
+    assert_eq!(second.total_credits, 2);
+    let past = library.pack_notices("image-pack".into(), 9, 5).unwrap();
+    assert!(past.credits.is_empty());
+
+    // Bad identifiers and missing packs are refused before any work.
+    assert!(library.pack_notices("../x".into(), 0, 5).is_err());
+    assert!(library.pack_notices("image-pack".into(), 0, 0).is_err());
+    assert!(library.pack_notices("no-such-pack".into(), 0, 5).is_err());
+
+    // A pack changed on disk after install is refused, not listed.
+    let shard = dir.0.join("library/snapshots/image-pack/articles.shard");
+    assert!(shard.is_file());
+    let mut bytes = fs::read(&shard).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(&shard, bytes).unwrap();
+    assert!(library.pack_notices("image-pack".into(), 0, 5).is_err());
+}
+
+#[test]
+fn a_text_only_pack_lists_a_licence_and_no_credits() {
+    let dir = test_dir("pack-notices-text");
+    let library = library(&dir.0);
+    let pack = support::build_pack(&dir.0, "text-pack");
+    library
+        .install_pack(pack.to_string_lossy().into_owned(), true)
+        .unwrap();
+    let notices = library.pack_notices("text-pack".into(), 0, 50).unwrap();
+    assert_eq!(notices.total_credits, 0);
+    assert!(notices.credits.is_empty());
+    assert!(!notices.truncated);
+    assert!(!notices.license_name.is_empty());
+}

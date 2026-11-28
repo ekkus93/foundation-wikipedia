@@ -880,6 +880,119 @@ pub fn installed_text_license(snapshot: &Path) -> Option<String> {
     wiki_pack_format::manifest::valid_spdx(spdx).then(|| spdx.to_owned())
 }
 
+/// Most distinct image credits [`installed_media_credits`] keeps. A pack
+/// with more reports `truncated`; the limit keeps a hostile pack from
+/// growing memory without bound.
+pub const MAX_NOTICE_CREDITS: usize = 20_000;
+/// Longest creator or licence text kept per credit, in characters.
+const MAX_CREDIT_TEXT_CHARS: usize = 300;
+/// Longest source URL kept; a longer one is dropped, never cut.
+const MAX_CREDIT_URL_BYTES: usize = 2048;
+
+/// One image credit as the pack states it, with control characters removed
+/// and long text cut. Not escaped: the caller escapes for its display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledMediaCredit {
+    pub source_url: String,
+    pub creator: String,
+    pub license: String,
+    pub derivation: Option<wiki_model::MediaDerivation>,
+}
+
+/// The distinct image credits of a pack, in a fixed order.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct InstalledMediaCredits {
+    pub credits: Vec<InstalledMediaCredit>,
+    /// More distinct credits existed than the limit allowed.
+    pub truncated: bool,
+}
+
+fn clean_credit_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_CREDIT_TEXT_CHARS)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+fn derivation_rank(derivation: Option<wiki_model::MediaDerivation>) -> u8 {
+    use wiki_model::MediaDerivation as D;
+    match derivation {
+        None => 0,
+        Some(D::LosslessWebp) => 1,
+        Some(D::FirstFrameStill) => 2,
+        Some(D::SanitizedSvg) => 3,
+        Some(D::RenderedMap) => 4,
+    }
+}
+
+/// Collect the distinct credits of every article in `catalog`, decoding one
+/// record at a time. Distinct means a different source, creator, licence or
+/// derivation; the same image used in many articles is listed once. At most
+/// `max` are kept.
+pub fn collect_media_credits(
+    catalog: &SnapshotCatalog,
+    root: &Path,
+    max: usize,
+) -> Result<InstalledMediaCredits, crate::catalog::CatalogError> {
+    type Key = (String, String, String, u8);
+    let mut found: BTreeMap<Key, Option<wiki_model::MediaDerivation>> = BTreeMap::new();
+    let mut truncated = false;
+    catalog.visit_records(root, |record| {
+        if let wiki_model::PageRecord::Article(article) = record {
+            for asset in &article.media {
+                let url = asset.source_url.trim();
+                let key = (
+                    if url.len() <= MAX_CREDIT_URL_BYTES && !url.chars().any(char::is_control) {
+                        url.to_owned()
+                    } else {
+                        String::new()
+                    },
+                    clean_credit_text(&asset.creator),
+                    clean_credit_text(&asset.license),
+                    derivation_rank(asset.derivation),
+                );
+                if found.len() >= max && !found.contains_key(&key) {
+                    truncated = true;
+                } else {
+                    found.insert(key, asset.derivation);
+                }
+            }
+        }
+        Ok::<(), crate::catalog::CatalogError>(())
+    })?;
+    Ok(InstalledMediaCredits {
+        credits: found
+            .into_iter()
+            .map(
+                |((source_url, creator, license, _), derivation)| InstalledMediaCredit {
+                    source_url,
+                    creator,
+                    license,
+                    derivation,
+                },
+            )
+            .collect(),
+        truncated,
+    })
+}
+
+/// The image credits of an installed snapshot (SEC-002), read from its own
+/// articles with no network. The snapshot's shards are first checked against
+/// the installer manifest, as when the pack is activated, so a pack changed
+/// on disk after install is refused rather than listed.
+pub fn installed_media_credits(snapshot: &Path) -> Result<InstalledMediaCredits, PackInstallError> {
+    let inventory = installed_shard_inventory(snapshot)?;
+    let reader_error = |error| PackInstallError::Reader(ReaderError::Catalog(error));
+    let catalog =
+        SnapshotCatalog::open_read_only(&snapshot.join(CATALOG_OBJECT)).map_err(reader_error)?;
+    catalog
+        .verify_manifest_shard_hashes(snapshot, &inventory)
+        .map_err(reader_error)?;
+    collect_media_credits(&catalog, snapshot, MAX_NOTICE_CREDITS).map_err(reader_error)
+}
+
 /// Reopen an installed snapshot's pinned shard inventory from the
 /// installer-owned `manifest.json`, for verified opening after a restart.
 /// Index files and the attribution object are excluded exactly as at install
@@ -1042,6 +1155,16 @@ mod tests {
     }
 
     fn snapshot_tree_with_html(dir: &Path, revision_id: u64, with_index: bool, html: &str) {
+        snapshot_tree_full(dir, revision_id, with_index, html, vec![]);
+    }
+
+    fn snapshot_tree_full(
+        dir: &Path,
+        revision_id: u64,
+        with_index: bool,
+        html: &str,
+        media: Vec<wiki_model::MediaAsset>,
+    ) {
         fs::create_dir_all(dir).unwrap();
         let article = Article {
             schema_version: ARTICLE_SCHEMA_VERSION,
@@ -1064,7 +1187,7 @@ mod tests {
             sections: vec![],
             references: vec![],
             links: vec![],
-            media: vec![],
+            media,
             rendered_html: html.into(),
             is_disambiguation: false,
         };
@@ -1709,6 +1832,74 @@ mod tests {
             "attribution.json"
         );
         assert_eq!(manifest["indexes"].as_array().unwrap().len(), 2);
+    }
+
+    fn credit_asset(n: usize, creator: &str) -> wiki_model::MediaAsset {
+        wiki_model::MediaAsset {
+            source_url: format!("https://upload.wikimedia.org/wikipedia/commons/a/ab/File_{n}.png"),
+            mime_type: "image/png".into(),
+            sha256: None,
+            license: "CC BY-SA 4.0".into(),
+            creator: creator.into(),
+            attribution: "credit".into(),
+            is_av_preview: false,
+            derivation: None,
+        }
+    }
+
+    fn credit_catalog(dir: &Path, media: Vec<wiki_model::MediaAsset>) -> SnapshotCatalog {
+        snapshot_tree_full(dir, 3030, false, "<article>Mars</article>", media);
+        SnapshotCatalog::open_read_only(&dir.join(CATALOG_OBJECT)).unwrap()
+    }
+
+    #[test]
+    fn media_credits_are_distinct_clean_and_ordered() {
+        let dir = test_dir("credits");
+        let tree = dir.0.join("t");
+        let mut hostile = credit_asset(2, "Zed\u{7}<b>x</b>");
+        hostile.license = "L".repeat(5000);
+        let mut long_url = credit_asset(3, "Url");
+        long_url.source_url = format!("https://example.org/{}", "a".repeat(5000));
+        let catalog = credit_catalog(
+            &tree,
+            vec![
+                credit_asset(1, "Ann"),
+                credit_asset(1, "Ann"),
+                hostile,
+                long_url,
+            ],
+        );
+        let found = collect_media_credits(&catalog, &tree, 100).unwrap();
+        assert!(!found.truncated);
+        assert_eq!(found.credits.len(), 3, "the repeated credit is listed once");
+        assert!(found.credits.iter().any(|c| c.creator == "Zed<b>x</b>"));
+        assert!(found
+            .credits
+            .iter()
+            .all(|c| c.license.chars().count() <= 300));
+        assert!(found.credits.iter().any(|c| c.source_url.is_empty()));
+        let again = collect_media_credits(&catalog, &tree, 100).unwrap();
+        assert_eq!(found, again);
+    }
+
+    #[test]
+    fn a_pack_with_no_images_has_no_credits() {
+        let dir = test_dir("credits-none");
+        let tree = dir.0.join("t");
+        let catalog = credit_catalog(&tree, vec![]);
+        let found = collect_media_credits(&catalog, &tree, 100).unwrap();
+        assert_eq!(found, InstalledMediaCredits::default());
+    }
+
+    #[test]
+    fn an_oversized_credit_list_is_cut_at_the_limit_and_says_so() {
+        let dir = test_dir("credits-many");
+        let tree = dir.0.join("t");
+        let media: Vec<_> = (0..50).map(|n| credit_asset(n, "Someone")).collect();
+        let catalog = credit_catalog(&tree, media);
+        let found = collect_media_credits(&catalog, &tree, 10).unwrap();
+        assert_eq!(found.credits.len(), 10);
+        assert!(found.truncated);
     }
 
     #[test]
