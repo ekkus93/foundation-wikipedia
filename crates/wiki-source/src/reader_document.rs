@@ -814,7 +814,9 @@ pub fn online_reader_document(
 <p>Text from Wikipedia's article “{title}”, revision {revision}, by its contributors \
 (<a href=\"https://{language}.wikipedia.org/w/index.php?oldid={revision}&amp;action=history\">history</a>), \
 available under the Creative Commons Attribution-ShareAlike 4.0 licence. \
-Each image has its own licence, shown on its Wikimedia Commons page.</p></section></body></html>",
+Each image has its own licence, shown on its Wikimedia Commons page.</p>\
+<p class=\"foundation-attribution-note\">{non_affiliation}</p></section></body></html>",
+        non_affiliation = escape_text(crate::attribution::NON_AFFILIATION),
         class = match theme {
             ReaderTheme::Light => "",
             ReaderTheme::Dark => " class=\"dark\"",
@@ -836,6 +838,29 @@ mod tests {
     const TOKYO_MAP: &str = "<figure class=\"mw-halign-right\" typeof=\"mw:File/Frame\"><a class=\"mw-kartographer-map notheme noviewer mw-file-description mw-kartographer-container center\" style=\"min-width: 300px; min-height: 200px;\" data-mw-kartographer=\"mapframe\" data-style=\"osm-intl\" data-width=\"300\" data-height=\"200\" data-zoom=\"8\" data-lat=\"35.68\" data-lon=\"139.41\" data-overlays=\"[&quot;_a5ac78316acb3ce528070585824e3c65cae30b9f&quot;]\" href=\"/wiki/Special:Map/8/35.68/139.41/en\"><img class=\"mw-file-element\" src=\"https://maps.wikimedia.org/img/osm-intl,8,35.68,139.41,300x200.png?lang=en&amp;domain=en.wikipedia.org&amp;title=Tokyo&amp;revid=1386294178&amp;groups=_a5ac78316acb3ce528070585824e3c65cae30b9f&amp;parser=legacy\" width=\"300\" height=\"200\" decoding=\"async\"></a><figcaption>Map of Tokyo</figcaption></figure>";
     const EIFFEL_MAP: &str = "<a class=\"mw-kartographer-map notheme noviewer mw-file-description mw-kartographer-container center\" style=\"min-width: 250px; min-height: 200px;\" data-mw-kartographer=\"mapframe\" data-style=\"osm-intl\" data-width=\"250\" data-height=\"200\" data-zoom=\"16\" data-overlays=\"[&quot;_c391d58e02980fe061617195986043f32c6c3bcd&quot;]\"><img class=\"mw-file-element\" src=\"https://maps.wikimedia.org/img/osm-intl,16,a,a,250x200.png?lang=en&amp;domain=en.wikipedia.org&amp;title=Eiffel_Tower\" width=\"250\" height=\"200\"></a>";
     const MAPLINK: &str = "<p>Near <a class=\"mw-kartographer-maplink mw-kartographer-autostyled\" data-mw-kartographer=\"maplink\" data-style=\"osm-intl\" href=\"/wiki/Special:Map/13/-33.86/151.21/en\" data-zoom=\"13\" data-lat=\"-33.86\" data-lon=\"151.21\">33°52′S 151°13′E</a> and <a href=\"./Sydney\">Sydney</a>.</p>";
+
+    #[test]
+    fn a_live_page_ends_with_the_non_affiliation_line() {
+        let article = crate::online_article::OnlineRenderedRevision {
+            revision: crate::online_article::OnlineRevision {
+                key: wiki_model::ArticleKey {
+                    project: "enwiki".to_owned(),
+                    page_id: 19331,
+                },
+                title: "Moon".to_owned(),
+                namespace: 0,
+                revision_id: 7001,
+                timestamp: "2026-01-01T00:00:00Z".to_owned(),
+            },
+            html: "<p>The Moon.</p>".to_owned(),
+        };
+        for theme in [ReaderTheme::Light, ReaderTheme::Dark] {
+            let document = online_reader_document(&article, theme);
+            let footer = &document[document.find("foundation-attribution").unwrap()..];
+            assert!(footer.contains(&escape_text(crate::attribution::NON_AFFILIATION)));
+            assert!(footer.contains("Wikipedia is a trademark of the Wikimedia Foundation."));
+        }
+    }
 
     #[test]
     fn interactive_maps_become_a_labelled_note_and_nothing_is_loaded() {
