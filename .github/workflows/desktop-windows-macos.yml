@@ -1,0 +1,89 @@
+name: Desktop Windows and macOS
+# The desktop app has only been run on Linux. This builds it, runs its native
+# and frontend tests, and checks it launches on Windows (WebView2) and macOS
+# (WKWebView). It does not prove audio/video playback, which needs a person.
+# Only desktop changes trigger it, to limit the costlier runner minutes.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-windows-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Build and test frontend
+        working-directory: desktop
+        run: npm run build
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.90.0"
+      - name: Build native desktop binary
+        run: cargo +1.90.0 build --locked --manifest-path desktop/src-tauri/Cargo.toml
+      - name: Test native desktop service contracts
+        run: cargo +1.90.0 test --locked --manifest-path desktop/src-tauri/Cargo.toml --lib
+      - name: Start Vite development server
+        working-directory: desktop
+        run: |
+          npm run dev -- --host 127.0.0.1 > "$RUNNER_TEMP/foundation-vite.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:1420/ >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/foundation-vite.log"
+          exit 1
+      - name: Launch desktop app for 15 seconds
+        run: |
+          binary=desktop/src-tauri/target/debug/foundation-wikipedia-desktop
+          if [ "$RUNNER_OS" = "Windows" ]; then binary="$binary.exe"; fi
+          "$binary" > "$RUNNER_TEMP/foundation-desktop.log" 2>&1 &
+          pid=$!
+          sleep 15
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "Desktop app stayed running for the 15-second launch window."
+            kill "$pid" 2>/dev/null || true
+            if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM foundation-wikipedia-desktop.exe || true; fi
+          else
+            wait "$pid"; status=$?
+            cat "$RUNNER_TEMP/foundation-desktop.log"
+            echo "Desktop app exited before the launch window ended (status=$status)." >&2
+            exit 1
+          fi
+      - name: Preserve launch logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}-logs
+          path: |
+            ${{ runner.temp }}/foundation-vite.log
+            ${{ runner.temp }}/foundation-desktop.log
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Confirm exact head
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
