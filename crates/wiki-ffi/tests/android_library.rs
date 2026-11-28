@@ -1077,10 +1077,15 @@ mod reader_state {
     fn bookmarks_toggle_and_list_with_titles_from_the_active_pack() {
         let (_dir, library, state) = setup("bookmarks");
         assert!(!state.is_bookmarked("enwiki".into(), 2).unwrap());
-        assert!(state.toggle_bookmark("enwiki".into(), 2, 7002).unwrap());
+        assert!(state
+            .toggle_bookmark("enwiki".into(), 2, 7002, None)
+            .unwrap());
         assert!(state.is_bookmarked("enwiki".into(), 2).unwrap());
-        // A page the active pack does not have keeps no title.
-        assert!(state.toggle_bookmark("enwiki".into(), 99, 7099).unwrap());
+        // A page the active pack does not have has no pack title; one read
+        // live keeps the title it was saved with (MOB-004).
+        assert!(state
+            .toggle_bookmark("enwiki".into(), 99, 7099, Some("Live page".into()))
+            .unwrap());
         let saved = state.saved_content(Some(library.clone())).unwrap();
         let titles: Vec<_> = saved
             .bookmarks
@@ -1091,18 +1096,32 @@ mod reader_state {
             titles,
             vec![(2, 7002, Some("Tide".to_owned())), (99, 7099, None)]
         );
+        let live: Vec<_> = saved
+            .bookmarks
+            .iter()
+            .map(|page| page.live_title.clone())
+            .collect();
+        assert_eq!(live, vec![None, Some("Live page".to_owned())]);
+        assert_eq!(
+            state.toggle_bookmark("enwiki".into(), 98, 7098, Some(String::new())),
+            Err(ReaderStateError::InvalidInput)
+        );
         assert!(saved.bookmarks.iter().all(|page| page.visited_at.is_none()));
         // New bookmarks carry the time they were saved (a real, recent one).
         assert!(saved
             .bookmarks
             .iter()
             .all(|page| page.saved_at.is_some_and(|time| time > 1_700_000_000)));
-        assert!(!state.toggle_bookmark("enwiki".into(), 2, 7002).unwrap());
+        assert!(!state
+            .toggle_bookmark("enwiki".into(), 2, 7002, None)
+            .unwrap());
         assert!(state.remove_bookmark("enwiki".into(), 99).unwrap());
         assert!(!state.remove_bookmark("enwiki".into(), 99).unwrap());
         assert!(state.saved_content(None).unwrap().bookmarks.is_empty());
         // Bookmarks survive reopening the database.
-        state.toggle_bookmark("enwiki".into(), 1, 7001).unwrap();
+        state
+            .toggle_bookmark("enwiki".into(), 1, 7001, None)
+            .unwrap();
         let dir = _dir.0.join("state").to_string_lossy().into_owned();
         let reopened = ReaderState::new(dir).unwrap();
         assert!(reopened.is_bookmarked("enwiki".into(), 1).unwrap());
@@ -1112,13 +1131,23 @@ mod reader_state {
     fn visits_are_recorded_only_with_history_on_and_can_be_cleared() {
         let (_dir, library, state) = setup("history");
         assert!(!state.saved_content(None).unwrap().history_enabled);
-        assert!(!state.record_visit("enwiki".into(), 2, 7002).unwrap());
+        assert!(!state.record_visit("enwiki".into(), 2, 7002, None).unwrap());
         state.set_history_enabled(true).unwrap();
-        assert!(state.record_visit("enwiki".into(), 2, 7002).unwrap());
-        assert!(state.record_visit("enwiki".into(), 1, 7001).unwrap());
+        assert!(state.record_visit("enwiki".into(), 2, 7002, None).unwrap());
+        assert!(state.record_visit("enwiki".into(), 1, 7001, None).unwrap());
+        assert!(state
+            .record_visit(
+                "enwiki".into(),
+                19331,
+                1388389273,
+                Some("Moon (live)".into())
+            )
+            .unwrap());
         let saved = state.saved_content(Some(library)).unwrap();
         assert!(saved.history_enabled);
-        assert_eq!(saved.history.len(), 2);
+        assert_eq!(saved.history.len(), 3);
+        assert_eq!(saved.history[0].live_title.as_deref(), Some("Moon (live)"));
+        assert_eq!(saved.history[0].title, None);
         assert!(saved
             .history
             .iter()
@@ -1130,9 +1159,9 @@ mod reader_state {
             .any(|page| page.title.as_deref() == Some("Moon")));
         // Turning history off stops recording but keeps visits until cleared.
         state.set_history_enabled(false).unwrap();
-        assert!(!state.record_visit("enwiki".into(), 2, 7002).unwrap());
-        assert_eq!(state.saved_content(None).unwrap().history.len(), 2);
-        assert_eq!(state.clear_history().unwrap(), 2);
+        assert!(!state.record_visit("enwiki".into(), 2, 7002, None).unwrap());
+        assert_eq!(state.saved_content(None).unwrap().history.len(), 3);
+        assert_eq!(state.clear_history().unwrap(), 3);
         assert!(state.saved_content(None).unwrap().history.is_empty());
     }
 
@@ -1145,7 +1174,9 @@ mod reader_state {
             .unwrap());
         assert_eq!(state.position("enwiki".into(), 1, 7001).unwrap(), None);
         // A bookmarked page keeps its place, for that revision only.
-        state.toggle_bookmark("enwiki".into(), 1, 7001).unwrap();
+        state
+            .toggle_bookmark("enwiki".into(), 1, 7001, None)
+            .unwrap();
         assert!(state
             .save_position("enwiki".into(), 1, 7001, 500_000)
             .unwrap());
@@ -1155,7 +1186,9 @@ mod reader_state {
         );
         assert_eq!(state.position("enwiki".into(), 1, 7002).unwrap(), None);
         // Removing the bookmark without history forgets it.
-        state.toggle_bookmark("enwiki".into(), 1, 7001).unwrap();
+        state
+            .toggle_bookmark("enwiki".into(), 1, 7001, None)
+            .unwrap();
         assert_eq!(state.position("enwiki".into(), 1, 7001).unwrap(), None);
         // With history on, any page keeps its place until history is cleared,
         // except bookmarked pages.
@@ -1163,7 +1196,9 @@ mod reader_state {
         assert!(state
             .save_position("enwiki".into(), 2, 7002, 250_000)
             .unwrap());
-        state.toggle_bookmark("enwiki".into(), 1, 7001).unwrap();
+        state
+            .toggle_bookmark("enwiki".into(), 1, 7001, None)
+            .unwrap();
         assert!(state
             .save_position("enwiki".into(), 1, 7001, 750_000)
             .unwrap());
@@ -1182,7 +1217,9 @@ mod reader_state {
     #[test]
     fn clearing_chats_and_reading_data_also_clears_bookmarks_and_bad_input_is_refused() {
         let (dir, _library, state) = setup("cleared");
-        state.toggle_bookmark("enwiki".into(), 2, 7002).unwrap();
+        state
+            .toggle_bookmark("enwiki".into(), 2, 7002, None)
+            .unwrap();
         // Both objects share one user-state database.
         let chats = ChatHistory::new(dir.0.join("state").to_string_lossy().into_owned()).unwrap();
         chats.clear_all().unwrap();
@@ -1191,12 +1228,12 @@ mod reader_state {
             [("", 2, 7002), ("enwiki", 0, 7002), ("enwiki", 2, 0)]
         {
             assert_eq!(
-                state.toggle_bookmark(project.into(), page_id, revision_id),
+                state.toggle_bookmark(project.into(), page_id, revision_id, None),
                 Err(ReaderStateError::InvalidInput)
             );
         }
         assert_eq!(
-            state.record_visit("enwiki".into(), 2, u64::MAX),
+            state.record_visit("enwiki".into(), 2, u64::MAX, None),
             Err(ReaderStateError::InvalidInput)
         );
         assert!(ReaderState::new("relative/dir".into()).is_err());
@@ -1304,7 +1341,9 @@ fn page_bookmarks_reopen_the_newest_installed_revision_after_a_snapshot_update()
         .unwrap();
     library.activate("moon-older".into()).unwrap();
     let state = ReaderState::new(dir.0.join("state").to_string_lossy().into_owned()).unwrap();
-    assert!(state.toggle_bookmark("enwiki".into(), 1, 7001).unwrap());
+    assert!(state
+        .toggle_bookmark("enwiki".into(), 1, 7001, None)
+        .unwrap());
 
     // A newer snapshot of the same page replaces the active pack.
     let newer = build_pack_at(&dir.0, "moon-newer", 8000);

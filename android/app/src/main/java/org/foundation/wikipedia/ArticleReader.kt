@@ -173,6 +173,7 @@ fun ArticleReader(
     citation: CitationRequest? = null,
     onCitationConsumed: () -> Unit = {},
     onArticleShown: (ArticleChatTarget?) -> Unit = {},
+    onPageShown: (ShownPage?) -> Unit = {},
     openEntry: ReaderEntry? = null,
     onOpenConsumed: () -> Unit = {},
 ) {
@@ -360,6 +361,17 @@ fun ArticleReader(
     }
 
     LaunchedEffect(content) {
+        onPageShown(
+            when (val shown = content) {
+                is ReaderContent.Article -> shown.page.let {
+                    ShownPage(it.project, it.pageId.toLong(), it.revisionId.toLong(), it.title, online = false)
+                }
+                is ReaderContent.Online -> shown.page.let {
+                    ShownPage(it.project, it.pageId.toLong(), it.revisionId.toLong(), it.title, online = true)
+                }
+                ReaderContent.Welcome -> null
+            },
+        )
         onArticleShown(
             (content as? ReaderContent.Article)?.page?.let {
                 ArticleChatTarget(it.project, it.pageId.toLong(), it.revisionId.toLong(), it.title)

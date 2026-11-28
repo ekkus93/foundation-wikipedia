@@ -33,15 +33,17 @@ class RustReaderState private constructor(
         call { it.isBookmarked(project, pageId.toULong()) }
 
     /** Returns whether the page is bookmarked now. */
-    suspend fun toggleBookmark(project: String, pageId: Long, revisionId: Long): Boolean =
-        call { it.toggleBookmark(project, pageId.toULong(), revisionId.toULong()) }
+    /** [liveTitle] only for a page read live from Wikipedia (MOB-004). */
+    suspend fun toggleBookmark(project: String, pageId: Long, revisionId: Long, liveTitle: String? = null): Boolean =
+        call { it.toggleBookmark(project, pageId.toULong(), revisionId.toULong(), liveTitle) }
 
     suspend fun removeBookmark(project: String, pageId: Long): Boolean =
         call { it.removeBookmark(project, pageId.toULong()) }
 
     /** Saved only while history is on; returns whether it was saved. */
-    suspend fun recordVisit(project: String, pageId: Long, revisionId: Long): Boolean =
-        call { it.recordVisit(project, pageId.toULong(), revisionId.toULong()) }
+    /** [liveTitle] only for a page read live from Wikipedia (MOB-004). */
+    suspend fun recordVisit(project: String, pageId: Long, revisionId: Long, liveTitle: String? = null): Boolean =
+        call { it.recordVisit(project, pageId.toULong(), revisionId.toULong(), liveTitle) }
 
     suspend fun setHistoryEnabled(enabled: Boolean) = call { it.setHistoryEnabled(enabled) }
 

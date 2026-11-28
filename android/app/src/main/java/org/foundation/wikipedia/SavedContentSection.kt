@@ -63,7 +63,8 @@ fun readerStateErrorMessage(error: Throwable): String = when (error) {
 fun bookmarkSavedText(savedAtSeconds: Long?, formatDate: (Long) -> String): String? =
     savedAtSeconds?.takeIf { it > 0 }?.let { "Saved ${formatDate(it * 1000)}" }
 
-private fun SavedPage.label(): String = title ?: "Page $pageId (not in the active offline pack)"
+private fun SavedPage.label(): String =
+    title ?: liveTitle ?: "Page $pageId (not in the active offline pack)"
 
 /**
  * Settings › History & Saved Content (MOB-004): the history choice,
@@ -181,17 +182,18 @@ fun SavedContentSection(
 
 @Composable
 private fun PageRow(page: SavedPage, modifier: Modifier, onOpen: (ReaderEntry) -> Unit) {
-    val title = page.title
+    val entry = savedPageEntry(page.project, page.pageId.toLong(), page.title, page.liveTitle)
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clickable(enabled = title != null) {
-                onOpen(ReaderEntry(page.project, page.pageId.toLong(), title!!))
-            }
+            .clickable(enabled = entry != null) { entry?.let(onOpen) }
             .padding(vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(page.label())
+        if (entry?.online == true) {
+            Text("Wikipedia online", style = MaterialTheme.typography.bodySmall)
+        }
         page.visitedAt?.let {
             Text(
                 DateUtils.getRelativeTimeSpanString(it * 1000).toString(),

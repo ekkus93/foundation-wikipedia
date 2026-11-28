@@ -41,6 +41,7 @@ class SavedContentUiTest {
     private val consent get() =
         context.getSharedPreferences(ReaderOfflinePreference.FILE, Context.MODE_PRIVATE)
     private var savedConsent: String? = null
+    private var savedOffline: String? = null
 
     @Before
     fun startEmpty(): Unit = runBlocking {
@@ -58,6 +59,7 @@ class SavedContentUiTest {
         library.activate("android-sample")
         pack.delete()
         savedConsent = consent.getString(ReaderHistoryPreference.KEY, null)
+        savedOffline = consent.getString(ReaderOfflinePreference.KEY, null)
         val state = ReaderStateHolder.get(context)
         for (page in state.savedContent().bookmarks) state.removeBookmark(page.project, page.pageId.toLong())
         state.clearHistory()
@@ -68,7 +70,10 @@ class SavedContentUiTest {
 
     @After
     fun restoreConsent() {
-        consent.edit().putString(ReaderHistoryPreference.KEY, savedConsent).commit()
+        consent.edit()
+            .putString(ReaderHistoryPreference.KEY, savedConsent)
+            .putString(ReaderOfflinePreference.KEY, savedOffline)
+            .commit()
     }
 
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
@@ -143,5 +148,65 @@ class SavedContentUiTest {
         compose.onNodeWithText("Clear").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { runBlocking { state.savedContent().history.isEmpty() } }
         assertFalse(runBlocking { state.savedContent().bookmarks.isEmpty() })
+    }
+
+    /**
+     * A page bookmarked while read live keeps its title, is listed as
+     * "Wikipedia online" although the pack does not have it, and opens live;
+     * with Work offline on it says what is needed and requests nothing.
+     */
+    @Test
+    fun aLiveBookmarkIsListedWithItsTitleAndOpensOnlyOnline(): Unit = runBlocking {
+        val state = ReaderStateHolder.get(context)
+        assertTrue(state.toggleBookmark("enwiki", 19331, 1388389273, liveTitle = "Moon (saved live)"))
+        val saved = state.savedContent().bookmarks.single()
+        assertEquals("Moon (saved live)", saved.liveTitle)
+        assertEquals(null, saved.title) // the sample pack's Moon is page 1
+        consent.edit().putString(ReaderOfflinePreference.KEY, ReaderOfflinePreference.encode(true)).commit()
+        compose.activityRule.scenario.recreate()
+
+        savedContentSettings()
+        assertTrue(shown("Moon (saved live)"))
+        assertTrue(shown("Wikipedia online"))
+        compose.onNodeWithText("Moon (saved live)").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown(ONLINE_NEEDS_NETWORK) }
+        assertTrue(state.removeBookmark("enwiki", 19331))
+    }
+
+    /**
+     * Opt-in (`-e onlineLive true`): bookmarking and visiting a live page
+     * store its title, and the saved bookmark opens it live again.
+     */
+    @Test
+    fun aLivePageIsBookmarkedAndRecordedWithItsTitle(): Unit = runBlocking {
+        val live = InstrumentationRegistry.getArguments().getString("onlineLive") == "true"
+        org.junit.Assume.assumeTrue("opt-in: -e onlineLive true", live)
+        consent.edit()
+            .putString(ReaderOfflinePreference.KEY, ReaderOfflinePreference.encode(false))
+            .putString(ReaderHistoryPreference.KEY, ReaderHistoryPreference.encode(true))
+            .commit()
+        val state = ReaderStateHolder.get(context)
+        state.setHistoryEnabled(true)
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Wikipedia").performClick()
+        open("moon", "Moon")
+        // The live page has arrived once its visit is recorded, with its title.
+        compose.waitUntil(timeoutMillis = 30_000) {
+            runBlocking { state.savedContent().history.any { it.liveTitle == "Moon" } }
+        }
+        action("Bookmark")
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Bookmarked “Moon”.") }
+        val bookmark = state.savedContent().bookmarks.single()
+        assertEquals("Moon", bookmark.liveTitle)
+
+        savedContentSettings()
+        compose.onAllNodesWithText("Moon").onFirst().performClick()
+        compose.waitUntil(timeoutMillis = 30_000) { !shown("History & Saved Content") }
+        compose.openReaderActions()
+        compose.waitUntil(timeoutMillis = 30_000) { shown("Remove bookmark") }
+        compose.onNodeWithContentDescription("Close reader actions").performClick()
+        assertTrue(state.removeBookmark(bookmark.project, bookmark.pageId.toLong()))
+        state.clearHistory()
+        state.setHistoryEnabled(false)
     }
 }

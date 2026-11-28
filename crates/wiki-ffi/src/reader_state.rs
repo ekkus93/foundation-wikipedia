@@ -55,6 +55,9 @@ pub struct SavedPage {
     pub revision_id: u64,
     /// From the active pack; `None` when that pack does not have the page.
     pub title: Option<String>,
+    /// The title it had when saved while read live from Wikipedia; `None`
+    /// for pages saved from a pack (MOB-004).
+    pub live_title: Option<String>,
     /// Seconds since the Unix epoch, for history visits; `None` for bookmarks.
     pub visited_at: Option<i64>,
     /// Seconds since the Unix epoch (UTC) when a bookmark was first saved;
@@ -144,12 +147,14 @@ impl ReaderState {
     }
 
     /// Add or remove the page's bookmark (at the shown revision); returns
-    /// whether it is bookmarked now.
+    /// whether it is bookmarked now. `live_title` is given for a page read
+    /// live from Wikipedia, which no pack can name later.
     pub fn toggle_bookmark(
         &self,
         project: String,
         page_id: u64,
         revision_id: u64,
+        live_title: Option<String>,
     ) -> Result<bool, ReaderStateError> {
         let key = Self::key(project, page_id)?;
         Self::check_revision(revision_id)?;
@@ -166,10 +171,13 @@ impl ReaderState {
             false
         } else {
             // An empty anchor is a page-level bookmark.
-            if !state
-                .set_bookmark_for_generation(generation, &key, revision_id, "")
-                .map_err(store_error)?
-            {
+            let saved = match live_title.as_deref() {
+                Some(title) => {
+                    state.set_live_bookmark_for_generation(generation, &key, revision_id, title)
+                }
+                None => state.set_bookmark_for_generation(generation, &key, revision_id, ""),
+            };
+            if !saved.map_err(store_error)? {
                 return Err(ReaderStateError::Changed);
             }
             true
@@ -243,6 +251,7 @@ impl ReaderState {
         project: String,
         page_id: u64,
         revision_id: u64,
+        live_title: Option<String>,
     ) -> Result<bool, ReaderStateError> {
         let key = Self::key(project, page_id)?;
         Self::check_revision(revision_id)?;
@@ -253,9 +262,13 @@ impl ReaderState {
         let now = i64::try_from(seconds).map_err(|_| ReaderStateError::Storage)?;
         let state = self.open()?;
         let generation = state.personal_generation().map_err(store_error)?;
-        state
-            .record_visit_for_generation(generation, &key, revision_id, now)
-            .map_err(store_error)
+        match live_title.as_deref() {
+            Some(title) => {
+                state.record_live_visit_for_generation(generation, &key, revision_id, now, title)
+            }
+            None => state.record_visit_for_generation(generation, &key, revision_id, now),
+        }
+        .map_err(store_error)
     }
 
     /// Turn history recording on or off. Turning it off fences any visit
@@ -305,6 +318,7 @@ impl ReaderState {
                 .take(MAX_BOOKMARKS)
                 .map(|saved| SavedPage {
                     title: title_in(library, &saved.key),
+                    live_title: saved.live_title,
                     project: saved.key.project,
                     page_id: saved.key.page_id,
                     revision_id: saved.revision_id,
@@ -317,6 +331,7 @@ impl ReaderState {
                 .into_iter()
                 .map(|visit| SavedPage {
                     title: title_in(library, &visit.key),
+                    live_title: visit.live_title,
                     project: visit.key.project,
                     page_id: visit.key.page_id,
                     revision_id: visit.revision_id,

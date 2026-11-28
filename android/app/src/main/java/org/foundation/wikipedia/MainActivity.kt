@@ -144,7 +144,9 @@ private fun FoundationApp() {
     // MOB-004: whether the shown article is bookmarked, the last recorded
     // visit (a theme reload is not a new visit) and a saved page to open.
     var bookmarked by remember { mutableStateOf(false) }
-    var lastVisit by remember { mutableStateOf<ArticleChatTarget?>(null) }
+    var lastVisit by remember { mutableStateOf<ShownPage?>(null) }
+    // The page shown, from a pack or live, for bookmarks and history.
+    var shownPage by remember { mutableStateOf<ShownPage?>(null) }
     var openEntry by remember { mutableStateOf<ReaderEntry?>(null) }
     // MOBPACK-003: the audio or video being streamed, and the one waiting
     // for the one-time notice about contacting Wikimedia.
@@ -258,7 +260,7 @@ private fun FoundationApp() {
                                             "Chat" -> shell = shell.showChat()
                                             else -> {
                                                 shell = shell.copy(actionsOpen = false)
-                                                val article = chatTarget
+                                                val article = shownPage
                                                 scope.launch {
                                                     val note = if (article == null) {
                                                         "Open an article to bookmark it."
@@ -266,6 +268,7 @@ private fun FoundationApp() {
                                                         try {
                                                             bookmarked = ReaderStateHolder.get(context).toggleBookmark(
                                                                 article.project, article.pageId, article.revisionId,
+                                                                article.liveTitle,
                                                             )
                                                             if (bookmarked) "Bookmarked “${article.title}”."
                                                             else "Removed the bookmark for “${article.title}”."
@@ -324,15 +327,16 @@ private fun FoundationApp() {
                     hideFromAccessibility = shell.readerCovered,
                     citation = citation,
                     onCitationConsumed = { citation = null },
-                    onArticleShown = { shown ->
-                        chatTarget = shown
+                    onArticleShown = { shown -> chatTarget = shown },
+                    onPageShown = { shown ->
+                        shownPage = shown
                         scope.launch {
                             try {
                                 val state = ReaderStateHolder.get(context)
                                 bookmarked = shown != null && state.isBookmarked(shown.project, shown.pageId)
                                 if (shown != null && shown != lastVisit && historyEnabled) {
                                     lastVisit = shown
-                                    state.recordVisit(shown.project, shown.pageId, shown.revisionId)
+                                    state.recordVisit(shown.project, shown.pageId, shown.revisionId, shown.liveTitle)
                                 }
                             } catch (_: Exception) {
                                 bookmarked = false

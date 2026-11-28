@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 use wiki_model::ArticleKey;
 
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 /// Bounds on citations stored with one assistant chat message (schema v3).
 pub const MAX_CITATIONS_PER_MESSAGE: usize = 64;
 pub const MAX_CITATION_EXCERPT_BYTES: usize = 64 * 1024;
@@ -45,6 +45,9 @@ pub struct HistoryEntry {
     pub key: ArticleKey,
     pub revision_id: u64,
     pub visited_at: i64,
+    /// The title, when the page was read live from Wikipedia rather than
+    /// from a pack (schema v5); `None` for pack pages and older visits.
+    pub live_title: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -127,6 +130,18 @@ pub struct SavedBookmark {
     /// Unix seconds (UTC) when the page was first bookmarked. `None` for
     /// bookmarks saved before schema v4; a time is never invented for them.
     pub saved_at: Option<i64>,
+    /// The title, when the page was bookmarked while read live from
+    /// Wikipedia (schema v5); `None` for pack pages and older bookmarks.
+    pub live_title: Option<String>,
+}
+
+/// Longest stored title of a live page.
+pub const MAX_LIVE_TITLE_BYTES: usize = 512;
+
+fn valid_live_title(title: Option<&str>) -> bool {
+    title.is_none_or(|title| {
+        !title.is_empty() && title.len() <= MAX_LIVE_TITLE_BYTES && !title.contains('\0')
+    })
 }
 
 /// Current wall clock as Unix seconds (UTC); the default time source for
@@ -244,6 +259,10 @@ fn validate_schema_shape(conn: &Connection, version: i64) -> Result<(), UserStat
         if table == "bookmarks" && version >= 4 {
             expected.push(("saved_at", "INTEGER"));
         }
+        // Titles of pages read live were introduced by schema version 5.
+        if matches!(table, "bookmarks" | "history") && version >= 5 {
+            expected.push(("live_title", "TEXT"));
+        }
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
             params![table],
@@ -291,6 +310,7 @@ fn validate_schema_shape(conn: &Connection, version: i64) -> Result<(), UserStat
                     | ("builder_jobs", "job_id")
                     | ("chat_citations", "snapshot_id")
                     | ("bookmarks", "saved_at")
+                    | ("bookmarks" | "history", "live_title")
             ) {
                 0
             } else {
@@ -416,6 +436,19 @@ fn validate_schema_shape(conn: &Connection, version: i64) -> Result<(), UserStat
 // CHECK constraints across supported SQLite builds. Inspect the persisted
 // values explicitly before trusting a database or publishing a restored copy.
 fn validate_persisted_checks(conn: &Connection, version: i64) -> Result<(), UserStateError> {
+    if version >= 5 {
+        for table in ["bookmarks", "history"] {
+            let query = format!(
+                "SELECT 1 FROM {table} WHERE live_title IS NOT NULL AND (
+                   length(CAST(live_title AS BLOB)) NOT BETWEEN 1 AND {MAX_LIVE_TITLE_BYTES}
+                   OR instr(live_title, char(0)) > 0) LIMIT 1"
+            );
+            let invalid: Option<i64> = conn.query_row(&query, [], |row| row.get(0)).optional()?;
+            if invalid.is_some() {
+                return Err(UserStateError::InvalidValue);
+            }
+        }
+    }
     if version >= 4 {
         let invalid: Option<i64> = conn
             .query_row(
@@ -938,6 +971,16 @@ impl UserState {
             )?;
             transaction.pragma_update(None, "user_version", 4)?;
         }
+        if version < 5 {
+            // The title of a page saved or visited while read live from
+            // Wikipedia: such a page is not in any pack to name it. Pack pages
+            // and existing rows keep NULL.
+            transaction.execute_batch(
+                "ALTER TABLE bookmarks ADD COLUMN live_title TEXT;
+                 ALTER TABLE history ADD COLUMN live_title TEXT;",
+            )?;
+            transaction.pragma_update(None, "user_version", 5)?;
+        }
         // Validate even a claimed-current schema before exposing user state.
         validate_schema_shape(&transaction, SCHEMA_VERSION)?;
         validate_persisted_checks(&transaction, SCHEMA_VERSION)?;
@@ -1017,7 +1060,7 @@ impl UserState {
             return Err(UserStateError::InvalidValue);
         }
         let mut statement = self.conn.prepare(
-            "SELECT project,page_id,revision_id,anchor,saved_at FROM bookmarks
+            "SELECT project,page_id,revision_id,anchor,saved_at,live_title FROM bookmarks
              ORDER BY project,page_id LIMIT ?1",
         )?;
         let rows = statement.query_map(params![limit as i64], |row| {
@@ -1027,11 +1070,15 @@ impl UserState {
                 row.get::<_, i64>(2)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, Option<i64>>(4)?,
+                row.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut bookmarks = Vec::new();
         for row in rows {
-            let (project, page_id, revision_id, anchor, saved_at) = row?;
+            let (project, page_id, revision_id, anchor, saved_at, live_title) = row?;
+            if !valid_live_title(live_title.as_deref()) {
+                return Err(UserStateError::InvalidValue);
+            }
             let page_id = u64::try_from(page_id).map_err(|_| UserStateError::InvalidValue)?;
             let revision_id =
                 u64::try_from(revision_id).map_err(|_| UserStateError::InvalidValue)?;
@@ -1045,6 +1092,7 @@ impl UserState {
                 revision_id,
                 anchor,
                 saved_at,
+                live_title,
             });
         }
         Ok(bookmarks)
@@ -1296,29 +1344,74 @@ impl UserState {
         anchor: &str,
         saved_at: i64,
     ) -> Result<bool, UserStateError> {
+        self.set_bookmark_titled(generation, key, revision_id, anchor, saved_at, None)
+    }
+
+    /// Bookmark a page read live from Wikipedia, keeping its title (no pack
+    /// has the page to name it). Otherwise like `set_bookmark_for_generation`.
+    pub fn set_live_bookmark_for_generation(
+        &self,
+        generation: u64,
+        key: &ArticleKey,
+        revision_id: u64,
+        live_title: &str,
+    ) -> Result<bool, UserStateError> {
+        self.set_live_bookmark_for_generation_at(
+            generation,
+            key,
+            revision_id,
+            live_title,
+            now_unix_seconds(),
+        )
+    }
+
+    /// Like `set_live_bookmark_for_generation` with an explicit clock reading.
+    pub fn set_live_bookmark_for_generation_at(
+        &self,
+        generation: u64,
+        key: &ArticleKey,
+        revision_id: u64,
+        live_title: &str,
+        saved_at: i64,
+    ) -> Result<bool, UserStateError> {
+        self.set_bookmark_titled(generation, key, revision_id, "", saved_at, Some(live_title))
+    }
+
+    fn set_bookmark_titled(
+        &self,
+        generation: u64,
+        key: &ArticleKey,
+        revision_id: u64,
+        anchor: &str,
+        saved_at: i64,
+        live_title: Option<&str>,
+    ) -> Result<bool, UserStateError> {
         let (page, revision) = Self::ids(key, revision_id)?;
         if generation > i64::MAX as u64
             || anchor.len() > 4096
             || anchor.contains('\0')
             || saved_at <= 0
+            || !valid_live_title(live_title)
         {
             return Err(UserStateError::InvalidValue);
         }
         let changed = self.conn.execute(
-            "INSERT INTO bookmarks(project,page_id,revision_id,anchor,saved_at)
-             SELECT ?1,?2,?3,?4,?6
+            "INSERT INTO bookmarks(project,page_id,revision_id,anchor,saved_at,live_title)
+             SELECT ?1,?2,?3,?4,?6,?7
              WHERE COALESCE(
                  (SELECT value FROM settings WHERE key='internal.personal_generation'), '0'
              )=?5
              ON CONFLICT(project,page_id) DO UPDATE SET
-                 revision_id=excluded.revision_id,anchor=excluded.anchor",
+                 revision_id=excluded.revision_id,anchor=excluded.anchor,
+                 live_title=excluded.live_title",
             params![
                 key.project,
                 page,
                 revision,
                 anchor,
                 generation.to_string(),
-                saved_at
+                saved_at,
+                live_title
             ],
         )?;
         Ok(changed != 0)
@@ -1333,13 +1426,37 @@ impl UserState {
         revision_id: u64,
         visited_at: i64,
     ) -> Result<bool, UserStateError> {
+        self.record_visit_titled(generation, key, revision_id, visited_at, None)
+    }
+
+    /// Record a visit to a page read live from Wikipedia, keeping its title.
+    /// Otherwise like `record_visit_for_generation`.
+    pub fn record_live_visit_for_generation(
+        &self,
+        generation: u64,
+        key: &ArticleKey,
+        revision_id: u64,
+        visited_at: i64,
+        live_title: &str,
+    ) -> Result<bool, UserStateError> {
+        self.record_visit_titled(generation, key, revision_id, visited_at, Some(live_title))
+    }
+
+    fn record_visit_titled(
+        &self,
+        generation: u64,
+        key: &ArticleKey,
+        revision_id: u64,
+        visited_at: i64,
+        live_title: Option<&str>,
+    ) -> Result<bool, UserStateError> {
         let (page, revision) = Self::ids(key, revision_id)?;
-        if generation > i64::MAX as u64 || visited_at <= 0 {
+        if generation > i64::MAX as u64 || visited_at <= 0 || !valid_live_title(live_title) {
             return Err(UserStateError::InvalidValue);
         }
         let changed = self.conn.execute(
-            "INSERT INTO history(project,page_id,revision_id,visited_at)
-             SELECT ?1,?2,?3,?4
+            "INSERT INTO history(project,page_id,revision_id,visited_at,live_title)
+             SELECT ?1,?2,?3,?4,?6
              WHERE EXISTS (
                  SELECT 1 FROM settings
                  WHERE key='history.enabled' AND value='true'
@@ -1352,7 +1469,8 @@ impl UserState {
                 page,
                 revision,
                 visited_at,
-                generation.to_string()
+                generation.to_string(),
+                live_title
             ],
         )?;
         Ok(changed != 0)
@@ -1387,7 +1505,7 @@ impl UserState {
             return Err(UserStateError::InvalidValue);
         }
         let mut statement = self.conn.prepare(
-            "SELECT project,page_id,revision_id,visited_at FROM history
+            "SELECT project,page_id,revision_id,visited_at,live_title FROM history
              ORDER BY visited_at DESC, id DESC LIMIT ?1",
         )?;
         let rows = statement.query_map(params![limit as i64], |row| {
@@ -1396,11 +1514,15 @@ impl UserState {
                 row.get::<_, i64>(1)?,
                 row.get::<_, i64>(2)?,
                 row.get::<_, i64>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         })?;
         let mut entries = Vec::new();
         for row in rows {
-            let (project, page, revision, visited_at) = row?;
+            let (project, page, revision, visited_at, live_title) = row?;
+            if !valid_live_title(live_title.as_deref()) {
+                return Err(UserStateError::InvalidValue);
+            }
             let page_id = u64::try_from(page).map_err(|_| UserStateError::InvalidValue)?;
             let revision_id = u64::try_from(revision).map_err(|_| UserStateError::InvalidValue)?;
             let key = ArticleKey { project, page_id };
@@ -1412,6 +1534,7 @@ impl UserState {
                 key,
                 revision_id,
                 visited_at,
+                live_title,
             });
         }
         Ok(entries)
@@ -3596,7 +3719,7 @@ mod tests {
         state
             .conn
             .execute_batch(
-                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN saved_at;
+                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
                  DROP INDEX history_recent_idx;
                  DROP INDEX chat_threads_article_idx;
                  DROP INDEX chat_messages_thread_idx;
@@ -3781,7 +3904,7 @@ mod tests {
         // existing data, as would be found after upgrading an older install.
         old.conn
             .execute_batch(
-                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN saved_at;
+                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
                  DROP INDEX history_recent_idx;
                  DROP INDEX chat_threads_article_idx;
                  DROP INDEX chat_messages_thread_idx;
@@ -4076,7 +4199,7 @@ mod tests {
         old.add_pack_owner("physics", &"b".repeat(64)).unwrap();
         old.conn
             .execute_batch(
-                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN saved_at;
+                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
                  DROP INDEX history_recent_idx;
                  DROP INDEX chat_threads_article_idx;
                  DROP INDEX chat_messages_thread_idx;
@@ -4670,7 +4793,7 @@ mod tests {
             state.set_bookmark(&key(), 7, "kept").unwrap();
             state
                 .conn
-                .execute_batch("DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN saved_at; PRAGMA user_version=2;")
+                .execute_batch("DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at; PRAGMA user_version=2;")
                 .unwrap();
         }
         let mut state = UserState::open(&db).unwrap();
@@ -4829,7 +4952,8 @@ mod tests {
             .unwrap();
         }
         let state = UserState::open(&db).unwrap();
-        assert_eq!(user_version(&state), 4);
+        // Migrated through v4 to the current schema.
+        assert_eq!(user_version(&state), SCHEMA_VERSION);
         let listed = state.list_bookmarks(10).unwrap();
         assert_eq!(listed.len(), 2);
         assert_eq!(listed[0].key.page_id, 7);
@@ -4847,7 +4971,7 @@ mod tests {
             .unwrap();
         drop(state);
         let again = UserState::open(&db).unwrap();
-        assert_eq!(user_version(&again), 4);
+        assert_eq!(user_version(&again), SCHEMA_VERSION);
         let listed = again.list_bookmarks(10).unwrap();
         assert_eq!(listed[0].saved_at, None);
         assert_eq!(listed[0].revision_id, 71);
@@ -4878,6 +5002,101 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    /// MOB-004: schema v5 keeps the title of a page read live; v4 rows
+    /// migrate with none, and a pack save of the same page clears it.
+    #[test]
+    fn live_titles_migrate_round_trip_and_are_validated() {
+        let root = citation_root("live-title");
+        let db = root.join("user.sqlite");
+        {
+            let state = UserState::open(&db).unwrap();
+            state.set_bookmark(&key(), 7, "").unwrap();
+            state.set_history_enabled(true).unwrap();
+            state.record_visit(&key(), 7, 100).unwrap();
+            state
+                .conn
+                .execute_batch(
+                    "ALTER TABLE bookmarks DROP COLUMN live_title;
+                     ALTER TABLE history DROP COLUMN live_title;
+                     PRAGMA user_version=4;",
+                )
+                .unwrap();
+        }
+        let state = UserState::open(&db).unwrap();
+        assert_eq!(user_version(&state), SCHEMA_VERSION);
+        assert_eq!(state.list_bookmarks(10).unwrap()[0].live_title, None);
+        assert_eq!(state.recent_history(10).unwrap()[0].live_title, None);
+
+        let generation = state.personal_generation().unwrap();
+        let live = ArticleKey {
+            project: "enwiki".into(),
+            page_id: 19331,
+        };
+        assert!(state
+            .set_live_bookmark_for_generation_at(
+                generation,
+                &live,
+                1388389273,
+                "Moon",
+                1_800_000_000
+            )
+            .unwrap());
+        assert!(state
+            .record_live_visit_for_generation(generation, &live, 1388389273, 200, "Moon")
+            .unwrap());
+        let saved = state.list_bookmarks(10).unwrap();
+        let moon = saved.iter().find(|b| b.key == live).unwrap();
+        assert_eq!(moon.live_title.as_deref(), Some("Moon"));
+        assert_eq!(moon.saved_at, Some(1_800_000_000));
+        assert_eq!(
+            state.recent_history(10).unwrap()[0].live_title.as_deref(),
+            Some("Moon")
+        );
+
+        // Saved again from a pack, the page has no live title any more.
+        assert!(state
+            .set_bookmark_for_generation_at(generation, &live, 1388389273, "", 1_800_000_001)
+            .unwrap());
+        let moon = state
+            .list_bookmarks(10)
+            .unwrap()
+            .into_iter()
+            .find(|b| b.key == live)
+            .unwrap();
+        assert_eq!(moon.live_title, None);
+        assert_eq!(moon.saved_at, Some(1_800_000_000));
+
+        for bad in ["", "a\0b", &"x".repeat(MAX_LIVE_TITLE_BYTES + 1)] {
+            assert!(matches!(
+                state.set_live_bookmark_for_generation(generation, &live, 1, bad),
+                Err(UserStateError::InvalidValue)
+            ));
+            assert!(matches!(
+                state.record_live_visit_for_generation(generation, &live, 1, 300, bad),
+                Err(UserStateError::InvalidValue)
+            ));
+        }
+        drop(state);
+
+        // A forged stored title is refused when the database is opened.
+        for forged in [
+            "UPDATE bookmarks SET live_title=''",
+            "UPDATE history SET live_title=char(77,0,110)",
+        ] {
+            let copy = root.join(format!("forged-{}.sqlite", forged.len()));
+            fs::copy(&db, &copy).unwrap();
+            Connection::open(&copy)
+                .unwrap()
+                .execute_batch(forged)
+                .unwrap();
+            assert!(
+                matches!(UserState::open(&copy), Err(UserStateError::InvalidValue)),
+                "{forged}"
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn newer_schema_is_refused_not_downgraded() {
         let root = citation_root("bookmark-time-newer");
@@ -4885,17 +5104,18 @@ mod tests {
         drop(UserState::open(&db).unwrap());
         {
             let raw = Connection::open(&db).unwrap();
-            raw.execute_batch("PRAGMA user_version=5;").unwrap();
+            raw.execute_batch(&format!("PRAGMA user_version={};", SCHEMA_VERSION + 1))
+                .unwrap();
         }
         assert!(matches!(
             UserState::open(&db),
-            Err(UserStateError::UnsupportedSchema(5))
+            Err(UserStateError::UnsupportedSchema(v)) if v == SCHEMA_VERSION + 1
         ));
         let raw = Connection::open(&db).unwrap();
         let version: i64 = raw
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, SCHEMA_VERSION + 1);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -4968,7 +5188,7 @@ mod tests {
             let raw = Connection::open(&db).unwrap();
             raw.execute_batch(
                 "PRAGMA ignore_check_constraints=ON;
-                INSERT INTO bookmarks VALUES ('enwiki', 7, 70, '', -5);",
+                INSERT INTO bookmarks VALUES ('enwiki', 7, 70, '', -5, NULL);",
             )
             .unwrap();
         }

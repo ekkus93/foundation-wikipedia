@@ -181,4 +181,14 @@ class ReaderLinksTest {
             assertFalse(url, ReaderLinks.onlineImageAllowed(url, mainFrame = false))
         }
     }
+
+    @Test
+    fun aSavedPageOpensFromThePackFirstThenLiveThenNowhere() {
+        assertEquals(ReaderEntry("enwiki", 1, "Moon"), savedPageEntry("enwiki", 1, "Moon", "Moon"))
+        assertEquals(ReaderEntry("enwiki", 1, "Moon", online = true), savedPageEntry("enwiki", 1, null, "Moon"))
+        assertNull(savedPageEntry("enwiki", 1, null, null))
+        // Only a live page's title is stored with it.
+        assertEquals("Moon", ShownPage("enwiki", 1, 7, "Moon", online = true).liveTitle)
+        assertNull(ShownPage("enwiki", 1, 7, "Moon", online = false).liveTitle)
+    }
 }

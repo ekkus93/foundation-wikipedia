@@ -1028,7 +1028,7 @@ external fun uniffi_wiki_ffi_fn_method_readerstate_is_bookmarked(`ptr`: Long,`pr
 ): Byte
 external fun uniffi_wiki_ffi_fn_method_readerstate_position(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`revisionId`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_wiki_ffi_fn_method_readerstate_record_visit(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`revisionId`: Long,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_wiki_ffi_fn_method_readerstate_record_visit(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`revisionId`: Long,`liveTitle`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 external fun uniffi_wiki_ffi_fn_method_readerstate_remove_bookmark(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
@@ -1038,7 +1038,7 @@ external fun uniffi_wiki_ffi_fn_method_readerstate_saved_content(`ptr`: Long,`li
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_readerstate_set_history_enabled(`ptr`: Long,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_wiki_ffi_fn_method_readerstate_toggle_bookmark(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`revisionId`: Long,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_wiki_ffi_fn_method_readerstate_toggle_bookmark(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`revisionId`: Long,`liveTitle`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 external fun uniffi_wiki_ffi_fn_func_check_hosted_ai_connection(`provider`: RustBuffer.ByValue,`apiKey`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1330,7 +1330,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_readerstate_position() != 42016) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_readerstate_record_visit() != 23512) {
+    if (lib.uniffi_wiki_ffi_checksum_method_readerstate_record_visit() != 58956) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_readerstate_remove_bookmark() != 35309) {
@@ -1345,7 +1345,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_readerstate_set_history_enabled() != 26228) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_readerstate_toggle_bookmark() != 12605) {
+    if (lib.uniffi_wiki_ffi_checksum_method_readerstate_toggle_bookmark() != 3556) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_constructor_chathistory_new() != 51162) {
@@ -4852,7 +4852,7 @@ public interface ReaderStateInterface {
      * Record that the page was shown, only if history is on; returns
      * whether a visit was saved.
      */
-    fun `recordVisit`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong): kotlin.Boolean
+    fun `recordVisit`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong, `liveTitle`: kotlin.String?): kotlin.Boolean
     
     /**
      * Remove a bookmark; returns whether there was one.
@@ -4879,9 +4879,10 @@ public interface ReaderStateInterface {
     
     /**
      * Add or remove the page's bookmark (at the shown revision); returns
-     * whether it is bookmarked now.
+     * whether it is bookmarked now. `live_title` is given for a page read
+     * live from Wikipedia, which no pack can name later.
      */
-    fun `toggleBookmark`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong): kotlin.Boolean
+    fun `toggleBookmark`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong, `liveTitle`: kotlin.String?): kotlin.Boolean
     
     companion object
 }
@@ -5049,13 +5050,13 @@ open class ReaderState: Disposable, AutoCloseable, ReaderStateInterface
      * Record that the page was shown, only if history is on; returns
      * whether a visit was saved.
      */
-    @Throws(ReaderStateException::class)override fun `recordVisit`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong): kotlin.Boolean {
+    @Throws(ReaderStateException::class)override fun `recordVisit`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong, `liveTitle`: kotlin.String?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
     uniffiRustCallWithError(ReaderStateException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_readerstate_record_visit(
         it,
-        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),FfiConverterULong.lower(`revisionId`),_status)
+        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),FfiConverterULong.lower(`revisionId`),FfiConverterOptionalString.lower(`liveTitle`),_status)
 }
     }
     )
@@ -5135,15 +5136,16 @@ open class ReaderState: Disposable, AutoCloseable, ReaderStateInterface
     
     /**
      * Add or remove the page's bookmark (at the shown revision); returns
-     * whether it is bookmarked now.
+     * whether it is bookmarked now. `live_title` is given for a page read
+     * live from Wikipedia, which no pack can name later.
      */
-    @Throws(ReaderStateException::class)override fun `toggleBookmark`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong): kotlin.Boolean {
+    @Throws(ReaderStateException::class)override fun `toggleBookmark`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong, `liveTitle`: kotlin.String?): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
     uniffiRustCallWithError(ReaderStateException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_readerstate_toggle_bookmark(
         it,
-        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),FfiConverterULong.lower(`revisionId`),_status)
+        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),FfiConverterULong.lower(`revisionId`),FfiConverterOptionalString.lower(`liveTitle`),_status)
 }
     }
     )
@@ -6748,6 +6750,12 @@ data class SavedPage (
     var `title`: kotlin.String?
     , 
     /**
+     * The title it had when saved while read live from Wikipedia; `None`
+     * for pages saved from a pack (MOB-004).
+     */
+    var `liveTitle`: kotlin.String?
+    , 
+    /**
      * Seconds since the Unix epoch, for history visits; `None` for bookmarks.
      */
     var `visitedAt`: kotlin.Long?
@@ -6778,6 +6786,7 @@ public object FfiConverterTypeSavedPage: FfiConverterRustBuffer<SavedPage> {
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalLong.read(buf),
         )
@@ -6788,6 +6797,7 @@ public object FfiConverterTypeSavedPage: FfiConverterRustBuffer<SavedPage> {
             FfiConverterULong.allocationSize(value.`pageId`) +
             FfiConverterULong.allocationSize(value.`revisionId`) +
             FfiConverterOptionalString.allocationSize(value.`title`) +
+            FfiConverterOptionalString.allocationSize(value.`liveTitle`) +
             FfiConverterOptionalLong.allocationSize(value.`visitedAt`) +
             FfiConverterOptionalLong.allocationSize(value.`savedAt`)
     )
@@ -6797,6 +6807,7 @@ public object FfiConverterTypeSavedPage: FfiConverterRustBuffer<SavedPage> {
             FfiConverterULong.write(value.`pageId`, buf)
             FfiConverterULong.write(value.`revisionId`, buf)
             FfiConverterOptionalString.write(value.`title`, buf)
+            FfiConverterOptionalString.write(value.`liveTitle`, buf)
             FfiConverterOptionalLong.write(value.`visitedAt`, buf)
             FfiConverterOptionalLong.write(value.`savedAt`, buf)
     }

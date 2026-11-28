@@ -159,6 +159,33 @@ data class ReaderEntry(
 )
 
 /**
+ * The page the reader shows, for bookmarks and history (MOB-004): from the
+ * active pack, or [online] from live Wikipedia, whose [title] is then kept
+ * with the bookmark or visit because no pack can name it later.
+ */
+data class ShownPage(
+    val project: String,
+    val pageId: Long,
+    val revisionId: Long,
+    val title: String,
+    val online: Boolean,
+) {
+    /** The title to store, only for a live page. */
+    val liveTitle: String? get() = title.takeIf { online }
+}
+
+/**
+ * Where a saved bookmark or visit opens: from the active pack when it has the
+ * page ([packTitle]), else live from Wikipedia when it was saved while read
+ * live ([liveTitle]), else nowhere.
+ */
+fun savedPageEntry(project: String, pageId: Long, packTitle: String?, liveTitle: String?): ReaderEntry? = when {
+    packTitle != null -> ReaderEntry(project, pageId, packTitle)
+    liveTitle != null -> ReaderEntry(project, pageId, liveTitle, online = true)
+    else -> null
+}
+
+/**
  * The reader's in-app history: Back returns to the previous article. Bounded
  * so a long reading session cannot grow without limit.
  */
