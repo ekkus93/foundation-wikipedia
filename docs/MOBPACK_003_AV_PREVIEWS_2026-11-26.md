@@ -132,3 +132,24 @@ Android counts the bytes each app sends and receives. The app's counters were re
 | `AvPlayerLiveTest` with `avLive=true` (2): Commons audio and video streamed, paused, seeked (positive control) | 16.5 MB | 130 KB |
 
 The live and official-pack download tests skip themselves without their opt-in flags, which is why they show 0 in the first row. The positive control shows the counters capture the app's streaming traffic. Offline reading made no network traffic at all, and the only other traffic came from the two hosted-AI tests, which connect on purpose. The full suite also passed in one run on the A54 with this build: `OK (48 tests)` in 94 s. Afterwards the active pack was still `android-sample` and no staging was left behind.
+
+## Nothing lost on the way to the reader (`235f419e`, 2026-11-28)
+
+The opt-in real-pack audit (`audit_a_real_pack_for_complete_local_images`, `PACK003_PACK=…`, `--ignored`) now also counts formulas (`<math`), tables, reference marks (`id="cite_ref-`) and reference-list entries (`id="cite_note-`) in each article's stored HTML and in the reader document, and fails if they differ. Both real packs passed. The same counts were taken from a fresh Action API render of each pinned revision (`action=parse&oldid=…`; Wikipedia writes the underscore as `&#95;`, normalised before counting):
+
+| Article (revision) | Math | Tables | Ref. marks | Ref. entries |
+|---|---|---|---|---|
+| Pythagorean theorem (11017205) | 35 | 0 | 2 | 2 |
+| Prime number (10948951) | 2 | 1 | 6 | 5 |
+| Gravity (10910648) | 0 | 20 | 14 | 14 |
+| Moon (10950172) | 0 | 7 | 40 | 30 |
+| Tide (10845589) | 0 | 0 | 2 | 2 |
+| Water (11044704) | 0 | 2 | 450 | 401 |
+| Photosynthesis (10903963) | 1 | 23 | 16 | 16 |
+| Computer (11045056) | 0 | 2 | 10 | 9 |
+| Albert Einstein (11004286) | 3 | 6 | 29 | 26 |
+| Hypotenuse (8269413) | 0 | 0 | 0 | 0 |
+
+For every article the three agree: Wikipedia's render, the stored pack HTML and the document the reader shows. The maps pack (Tokyo, Eiffel Tower) also passed the stricter audit. Images and diagrams were already audited: every required image, SVG and drawn map is served from the pack (PACK-003). Images not loaded are page furniture only (navbox and sister-project icons, the Wikidata pencil) and formula fallback images, which are not needed because the MathML is kept. Both readers use the same sanitiser, `sanitize_pack_article_html`.
+
+CI on `235f419e`: [Rust workspace 46152572752](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46152572752), [Android FFI bridge 46152572790](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46152572790) and [Android Rust ABI qualification 46152572776](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46152572776) passed. [Platform shells 46152572697](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46152572697) failed for an unrelated reason: the desktop crate had no committed lockfile, and the newly released Tauri 2.8 needs Rust 1.92. `f86f7cb1` commits the lockfile and `dd049df7` makes CI build it `--locked`. On `dd049df7`: [Platform shells 46160471532](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46160471532), [Desktop launch smoke 46160471495](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46160471495) and [Rust workspace 46160471394](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46160471394) passed.
