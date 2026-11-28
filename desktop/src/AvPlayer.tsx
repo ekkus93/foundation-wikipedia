@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AV_START_TIMEOUT_MS, formatClock, nextCandidate, type AvStreamInfo } from "./avPlayer";
+import { AV_START_TIMEOUT_MS, formatClock, nextCandidate, type AvStreamInfo } from "./avStream";
 
 /**
  * MOBPACK-003: plays an article's audio or video inside the app, as the

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   AV_STREAM_DISCLOSURE, disclosureAccepted, encodeDisclosure, formatClock, isStreamAddress,
   loadDisclosureAccepted, nextCandidate, parseAvStreamInfo, positionFraction, saveDisclosureAccepted,
-} from "../src/avPlayer.ts";
+} from "../src/avStream.ts";
 
 test("the clock shows m:ss and h:mm:ss, and 0:00 for unknown times", () => {
   assert.equal(formatClock(0), "0:00");

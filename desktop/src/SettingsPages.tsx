@@ -125,7 +125,7 @@ export function AboutSettings() {
   }, []);
   return <section aria-label="About">
     <p>Foundation Library reader {version ? `version ${version}` : ""} — development preview.</p>
-    <p>An independent reader for Wikipedia; it is not made by or affiliated with the Wikimedia Foundation.
+    <p>An independent app for reading Wikipedia articles; it is not made by or affiliated with the Wikimedia Foundation.
       Wikipedia is a trademark of the Wikimedia Foundation.</p>
     <p>Article text is available under the Creative Commons Attribution-ShareAlike licence (CC BY-SA 4.0)
       from its authors; each article shows the exact revision it came from. Images have their own licences, shown on their Wikimedia pages.</p>

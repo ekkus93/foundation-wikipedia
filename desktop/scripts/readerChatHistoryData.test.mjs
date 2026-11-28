@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseReaderChatThreads, parseReaderChatExchanges, ReaderChatDeleteFence, ReaderChatExchangeReadFence, ReaderChatThreadListFence } from "../src/readerChatHistory.ts";
+import { parseReaderChatThreads, parseReaderChatExchanges, ReaderChatDeleteFence, ReaderChatExchangeReadFence, ReaderChatThreadListFence } from "../src/readerChatHistoryData.ts";
 
 test("thread IDs must be unique, bounded and exactly representable", () => {
   assert.deepEqual(parseReaderChatThreads([2, 1]), [2, 1]);
@@ -94,7 +94,7 @@ test("late thread-list responses cannot select a conversation from another artic
 });
 
 test("saved answers never show raw citation IDs", async () => {
-  const { displaySavedAnswer } = await import("../src/readerChatHistory.ts");
+  const { displaySavedAnswer } = await import("../src/readerChatHistoryData.ts");
   assert.equal(displaySavedAnswer("Tides follow the Moon [[cite:wkb:enwiki:2:7002:b0]]."), "Tides follow the Moon […].");
   assert.equal(displaySavedAnswer("[NO_EVIDENCE]"), "");
   assert.equal(displaySavedAnswer("Plain [[text]]"), "Plain [[text]]");

@@ -488,7 +488,7 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <div className="brand"><span aria-hidden="true" className="brandmark">FL</span><span>
-          <strong>Foundation Library</strong><small>Independent Wikipedia reader · preview</small>
+          <strong>Foundation Library</strong><small>Independent reader for Wikipedia articles · preview</small>
         </span></div>
         <span className="search-hint">Search Wikipedia in the reader below</span>
         <span className="status">Development preview</span>
