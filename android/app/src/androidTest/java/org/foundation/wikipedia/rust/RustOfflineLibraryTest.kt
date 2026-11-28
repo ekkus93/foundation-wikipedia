@@ -146,4 +146,42 @@ class RustOfflineLibraryTest {
             assertEquals("android-sample", library.activeSnapshot())
         }
     }
+
+    /**
+     * MOBPACK-002 on a device: a pack's images go into the library's one
+     * shared directory (taking the cross-process media lease in app storage),
+     * the snapshot keeps only its index, the images read back verified, and
+     * removing the pack deletes the images no other pack lists.
+     */
+    @Test
+    fun packImagesLiveInOneSharedDirectoryAndGoWithTheirLastPack(): Unit = runBlocking {
+        val images = File(context.cacheDir, "android-images-v2.wpack")
+        InstrumentationRegistry.getInstrumentation().context.assets
+            .open("android-images-v2.wpack").use { input ->
+                images.outputStream().use { input.copyTo(it) }
+            }
+        try {
+            RustOfflineLibrary.open(dataDir).use { library ->
+                library.installPack(pack, acceptCustomPack = true)
+                library.installPack(images, acceptCustomPack = true)
+                val shared = File(dataDir, "media")
+                val digests = shared.list()!!.sorted()
+                assertEquals(2, digests.size)
+                assertEquals(
+                    listOf("index.json"),
+                    File(dataDir, "snapshots/android-images/media").list()!!.toList(),
+                )
+                library.activate("android-images")
+                for (digest in digests) {
+                    assertTrue(library.readImageBlocking(digest)!!.bytes.isNotEmpty())
+                }
+                library.activate("android-sample")
+                library.removePack("android-images")
+                assertEquals(emptyList<String>(), shared.list()!!.toList())
+                assertEquals("android-sample", library.activeSnapshot())
+            }
+        } finally {
+            images.delete()
+        }
+    }
 }

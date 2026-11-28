@@ -22,6 +22,7 @@ pub mod pack_install;
 pub mod pack_media;
 pub mod pack_svg;
 pub mod search_index;
+pub mod shared_media;
 pub mod user_state;
 
 pub mod revision_lookup;

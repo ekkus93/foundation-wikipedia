@@ -49,6 +49,7 @@ use crate::pack_media::{
     MEDIA_INDEX_OBJECT,
 };
 use crate::search_index::{OfflineSearchIndex, SearchError};
+use crate::shared_media;
 
 pub const CATALOG_OBJECT: &str = "catalog.sqlite";
 pub const SEARCH_OBJECT: &str = "search.sqlite";
@@ -80,6 +81,9 @@ pub struct InstalledPack {
     pub manifest: Manifest,
     pub trust: TrustStatus,
     pub shards: ShardInventory,
+    /// Image bytes not stored again because an installed pack already had
+    /// them (MOBPACK-002).
+    pub shared_media_bytes: u64,
 }
 
 #[derive(Debug)]
@@ -267,6 +271,8 @@ pub fn reclaim_abandoned_staging(root: &Path) -> Result<(usize, usize), PackInst
     if removed > 0 {
         sync_dir(&staging)?;
     }
+    // An interrupted install may have shared images before failing.
+    shared_media::collect_unlisted_media(root)?;
     Ok((removed, retained))
 }
 
@@ -303,6 +309,27 @@ fn install_with_sync(
         Ok(prepared) => prepared,
         Err(cause) => return Err(rollback(&staging, &staged, cause, &mut sync)),
     };
+    // Images move into the library's shared directory under the exclusive
+    // media lease, held until the snapshot listing them is published, so a
+    // collection cannot delete one in between (MOBPACK-002). If this fails,
+    // images already moved are listed by no snapshot and are collected later.
+    let has_images = manifest
+        .objects
+        .iter()
+        .any(|object| is_media_object(&object.path) && object.path != MEDIA_INDEX_OBJECT);
+    let lease = if has_images {
+        match shared_media::exclusive_lease(root) {
+            Ok(lease) => Some(lease),
+            Err(error) => return Err(rollback(&staging, &staged, error.into(), &mut sync)),
+        }
+    } else {
+        None
+    };
+    let shared_media_bytes =
+        match shared_media::share_staged_media(root, &staged, &manifest.objects, &mut sync) {
+            Ok(bytes) => bytes,
+            Err(error) => return Err(rollback(&staging, &staged, error.into(), &mut sync)),
+        };
     let target = snapshots.join(&id);
     if let Err(error) = fs::rename(&staged, &target) {
         return Err(rollback(&staging, &staged, error.into(), &mut sync));
@@ -310,14 +337,16 @@ fn install_with_sync(
     // The snapshot is now published but inactive. A later sync failure is
     // reported; a retry reports AlreadyInstalled and activation re-syncs the
     // whole candidate tree before the selector can name it.
-    sync(&snapshots)?;
-    sync(&staging)?;
+    let synced = sync(&snapshots).and_then(|()| sync(&staging));
+    drop(lease);
+    synced?;
     Ok(InstalledPack {
         snapshot_id: id,
         path: target,
         manifest,
         trust,
         shards,
+        shared_media_bytes,
     })
 }
 
@@ -726,6 +755,10 @@ fn remove_installed_snapshot_with_sync(
     sync(&staging)?;
     fs::remove_dir_all(&doomed)?;
     sync(&staging)?;
+    // Images only this pack listed go too. The pack is already removed; if
+    // collecting fails, the images stay unlisted until the next collection
+    // (at removal or startup), which is harmless but for the space.
+    let _ = shared_media::collect_unlisted_media(root);
     Ok(())
 }
 

@@ -56,11 +56,14 @@ fn a_pack_image_installs_activates_and_reads_back_verified() {
     )));
     assert!(!reader.document.contains("upload.wikimedia.org"));
 
-    // Bytes changed on disk after install are never served.
-    let installed = dir
+    // Bytes changed on disk after install are never served. Images live
+    // once in the library's shared directory (MOBPACK-002).
+    let installed = dir.0.join("library/media").join(&digest);
+    assert!(!dir
         .0
         .join("library/snapshots/image-pack")
-        .join(media_object_path(&digest));
+        .join(media_object_path(&digest))
+        .exists());
     let mut swapped = RED_PNG;
     swapped[60] ^= 1;
     fs::write(&installed, swapped).unwrap();
@@ -259,4 +262,140 @@ fn content_counts(html: &str) -> ContentCounts {
         reference_marks: html.matches("id=\"cite_ref-").count(),
         reference_entries: html.matches("id=\"cite_note-").count(),
     }
+}
+
+fn green_svg() -> Vec<u8> {
+    wiki_store::pack_svg::sanitize_svg(
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" \
+          viewBox=\"0 0 32 32\"><rect width=\"32\" height=\"32\" fill=\"#00d400\"/></svg>",
+    )
+    .unwrap()
+}
+
+fn sha(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn shared_names(library_root: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(library_root.join("media"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn sorted(mut names: Vec<String>) -> Vec<String> {
+    names.sort();
+    names
+}
+
+/// MOBPACK-002: an image two packs share is stored once, and removing one
+/// pack keeps every image the other still lists.
+#[test]
+fn identical_images_are_stored_once_and_survive_removing_another_pack() {
+    let dir = test_dir("shared-media");
+    let root = dir.0.join("library");
+    let (red, blue, green) = (red_png_sha256(), sha(&blue_svg()), sha(&green_svg()));
+    let first = build_image_pack(&dir.0, "first-pack");
+    let second = build_image_pack_with_svg(&dir.0, "second-pack", &green_svg());
+    let library = library(&dir.0);
+    library
+        .install_pack(first.to_string_lossy().into_owned(), true)
+        .unwrap();
+    let installed = wiki_store::pack_install::install_custom_pack(
+        &root,
+        &mut fs::File::open(&second).unwrap(),
+        1 << 30,
+        |_| true,
+    )
+    .unwrap();
+    // The red PNG was already installed, so only the green SVG is new.
+    assert_eq!(installed.shared_media_bytes, RED_PNG.len() as u64);
+    assert_eq!(
+        shared_names(&root),
+        sorted(vec![red.clone(), blue.clone(), green.clone()])
+    );
+    for (pack, digest) in [("first-pack", &red), ("second-pack", &green)] {
+        assert!(!root
+            .join("snapshots")
+            .join(pack)
+            .join(media_object_path(digest))
+            .exists());
+    }
+
+    library.activate("second-pack".into()).unwrap();
+    library.remove_pack("first-pack".into()).unwrap();
+    assert_eq!(
+        shared_names(&root),
+        sorted(vec![red.clone(), green.clone()])
+    );
+    assert_eq!(
+        library.read_image(red.clone()).unwrap().unwrap().bytes,
+        RED_PNG
+    );
+    assert_eq!(
+        library.read_image(green.clone()).unwrap().unwrap().bytes,
+        green_svg()
+    );
+
+    // Reinstalling the first pack shares the red PNG again; removing the
+    // second then leaves exactly the first pack's images.
+    library
+        .install_pack(first.to_string_lossy().into_owned(), true)
+        .unwrap();
+    library.activate("first-pack".into()).unwrap();
+    library.remove_pack("second-pack".into()).unwrap();
+    assert_eq!(shared_names(&root), sorted(vec![red.clone(), blue]));
+    assert_eq!(library.read_image(red).unwrap().unwrap().bytes, RED_PNG);
+}
+
+/// A damaged shared copy is replaced by the next pack that carries the
+/// image; unlisted images are collected at startup; and nothing is
+/// collected while any pack's media index cannot be read.
+#[test]
+fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
+    let dir = test_dir("shared-media-repair");
+    let root = dir.0.join("library");
+    let red = red_png_sha256();
+    let first = build_image_pack(&dir.0, "first-pack");
+    let second = build_image_pack_with_svg(&dir.0, "second-pack", &green_svg());
+    let library = library(&dir.0);
+    library
+        .install_pack(first.to_string_lossy().into_owned(), true)
+        .unwrap();
+    library.activate("first-pack".into()).unwrap();
+    let mut damaged = RED_PNG;
+    damaged[60] ^= 1;
+    fs::write(root.join("media").join(&red), damaged).unwrap();
+    assert!(library.read_image(red.clone()).is_err());
+    library
+        .install_pack(second.to_string_lossy().into_owned(), true)
+        .unwrap();
+    assert_eq!(
+        library.read_image(red.clone()).unwrap().unwrap().bytes,
+        RED_PNG
+    );
+
+    // Startup collection removes an image no pack lists and leaves a file
+    // that is not named by a digest.
+    let stray = "ab".repeat(32);
+    fs::write(root.join("media").join(&stray), b"stray").unwrap();
+    fs::write(root.join("media/notes.txt"), b"keep").unwrap();
+    wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
+    assert!(!root.join("media").join(&stray).exists());
+    assert!(root.join("media/notes.txt").exists());
+
+    // With the first pack's index unreadable, removing the second pack
+    // still succeeds but deletes nothing, not even its own green SVG.
+    fs::write(
+        root.join("snapshots/first-pack")
+            .join(wiki_store::pack_media::MEDIA_INDEX_OBJECT),
+        b"not an index",
+    )
+    .unwrap();
+    let before = shared_names(&root);
+    library.remove_pack("second-pack".into()).unwrap();
+    assert_eq!(shared_names(&root), before);
 }

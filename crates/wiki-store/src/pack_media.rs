@@ -428,10 +428,13 @@ pub fn read_pack_image(
     let Some(image) = images.into_iter().find(|image| image.sha256 == sha256) else {
         return Ok(None);
     };
-    let bytes = read_bounded(
-        &snapshot.join(media_object_path(sha256)),
-        MAX_PACK_IMAGE_BYTES,
-    )?;
+    // Packs installed before sharing keep their own copy (MOBPACK-002).
+    let own = snapshot.join(media_object_path(sha256));
+    let path = match crate::shared_media::shared_image_path(snapshot, sha256) {
+        Some(shared) if !own.exists() => shared,
+        _ => own,
+    };
+    let bytes = read_bounded(&path, MAX_PACK_IMAGE_BYTES)?;
     let actual = format!("{:x}", Sha256::digest(&bytes));
     if actual != sha256 || bytes.len() as u64 != image.bytes {
         return Err(PackMediaError::Corrupt);
