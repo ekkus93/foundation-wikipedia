@@ -123,4 +123,33 @@ class ReaderRestoreUiTest {
         val after = onWebView { it.scrollY.toFloat() / scrollable(it) }!!
         assertTrue("before $before, after $after", kotlin.math.abs(after - before) < 0.05f)
     }
+
+    /**
+     * Leaving Settings returns to the same article at the same place: the
+     * reader's WebView stays loaded underneath, never reloaded.
+     */
+    @Test
+    fun leavingSettingsReturnsToTheSameArticleAtTheSameScrollPosition() {
+        openMoon()
+        onWebView { it.scrollTo(0, scrollable(it) / 2) }
+        compose.waitForIdle()
+        val before = onWebView { it.scrollY.toFloat() / scrollable(it) }!!
+        assertTrue("$before", before in 0.45f..0.55f)
+        val view = onWebView { it }
+
+        compose.onNodeWithText("Actions").performClick()
+        compose.onAllNodesWithText("Settings").onFirst().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Appearance & Reading").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Appearance & Reading").fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitForIdle()
+        val after = onWebView { it.scrollY.toFloat() / scrollable(it) }!!
+        assertTrue(onWebView { it === view } == true)
+        assertTrue(onWebView { it.title == "Moon" } == true)
+        assertTrue("before $before, after $after", kotlin.math.abs(after - before) < 0.02f)
+    }
 }

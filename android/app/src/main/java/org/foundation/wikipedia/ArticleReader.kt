@@ -550,6 +550,12 @@ fun ArticleReader(
                     view.webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             val web = view ?: return
+                            // On a cold start the A54 (Samsung, Vulkan
+                            // rendering) can leave the WebView's first frame
+                            // drawn over the search bar until the WebView next
+                            // redraws; ask it to redraw once laid out.
+                            web.postInvalidateOnAnimation()
+                            web.postDelayed({ web.invalidate() }, 300)
                             // Only the document being loaded now: an earlier
                             // page finishing late must not end the guard.
                             if (url?.substringBefore('#') != served.get()?.first) return
