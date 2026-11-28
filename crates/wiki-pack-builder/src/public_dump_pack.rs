@@ -1381,6 +1381,388 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    // ---- SEC-002: the exported sample carries attribution for all media ----
+
+    /// Every way an exported pack can fall short of the attribution the
+    /// spec requires ("Pack export must retain attribution metadata"),
+    /// judged from the manifest alone: the pack-level text licence and the
+    /// declared media attribution object.
+    fn audit_manifest(manifest: &wiki_pack_format::manifest::Manifest) -> Vec<String> {
+        let mut gaps = Vec::new();
+        let license = &manifest.metadata.license;
+        if !wiki_pack_format::manifest::valid_spdx(&license.text_spdx) {
+            gaps.push(format!(
+                "pack text licence {:?} is not stated",
+                license.text_spdx
+            ));
+        } else if wiki_source::attribution::text_license_name(&license.text_spdx).is_none() {
+            gaps.push(format!(
+                "pack text licence {} has no known name or link",
+                license.text_spdx
+            ));
+        }
+        if manifest.metadata.counts.media > 0 {
+            match &license.attribution_object {
+                Some(path) if manifest.objects.iter().any(|o| &o.path == path) => {}
+                other => gaps.push(format!(
+                    "media attribution object {other:?} is not in the pack"
+                )),
+            }
+        }
+        gaps
+    }
+
+    /// The gaps in one stored article's revision attribution and in the
+    /// credit of each media object, including what the offline reader
+    /// would show for it.
+    fn audit_article(article: &Article, text_spdx: &str) -> Vec<String> {
+        let mut gaps = Vec::new();
+        let at = |what: &str| format!("{}: {what}", article.title);
+        // Revision and history attribution: the exact revision, its time and
+        // the language and title the reader links the history from.
+        if article.revision.revision_id == 0 {
+            gaps.push(at("no revision id"));
+        }
+        if article.revision.timestamp.trim().is_empty() {
+            gaps.push(at("no revision timestamp"));
+        }
+        if article.revision.content_sha256.len() != 64 {
+            gaps.push(at("no content digest"));
+        }
+        let credits =
+            wiki_source::attribution::attribution_section_for_license(article, Some(text_spdx));
+        if !credits.contains(&format!("oldid={}", article.revision.revision_id))
+            || !credits.contains("action=history")
+        {
+            gaps.push(at("the reader cannot link the revision and its history"));
+        }
+        for (n, asset) in article.media.iter().enumerate() {
+            let at =
+                |what: &str| format!("{} media {n} ({}): {what}", article.title, asset.source_url);
+            if asset.creator.trim().is_empty() {
+                gaps.push(at("no creator"));
+            }
+            if asset.license.trim().is_empty() {
+                gaps.push(at("no licence"));
+            }
+            if asset.attribution.trim().is_empty() {
+                gaps.push(at("no attribution text"));
+            }
+            match url::Url::parse(&asset.source_url) {
+                Ok(url) if url.scheme() == "https" && url.host_str().is_some() => {}
+                _ => gaps.push(at("no https source or file page")),
+            }
+            let digest_ok = asset
+                .sha256
+                .as_deref()
+                .is_some_and(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()));
+            if !digest_ok {
+                gaps.push(at("no content digest"));
+            }
+            // A pack that converted the file must say so, and the note must
+            // match the format it stored. SVG is always rebuilt by the pack
+            // and WebP is never a Wikimedia original here.
+            let converted = asset.mime_type == "image/svg+xml"
+                || (asset.mime_type == "image/webp" && !asset.source_url.ends_with(".webp"));
+            match asset.derivation {
+                None if converted => gaps.push(at("converted but no derivation note")),
+                Some(d) if d.stored_mime() != asset.mime_type => {
+                    gaps.push(at("derivation does not match the stored format"))
+                }
+                _ => {}
+            }
+        }
+        // What the reader shows: one credit per media object, each with its
+        // creator, licence, source link and conversion note.
+        let items: Vec<&str> = credits.split("<li>").skip(1).collect();
+        if items.len() != article.media.len() {
+            gaps.push(at("the reader does not credit every media object"));
+        } else {
+            for (n, (asset, item)) in article.media.iter().zip(items).enumerate() {
+                let escaped = |text: &str| {
+                    text.trim()
+                        .replace('&', "&amp;")
+                        .replace('<', "&lt;")
+                        .replace('>', "&gt;")
+                        .replace('"', "&quot;")
+                        .replace('\'', "&#39;")
+                };
+                let shown = !asset.creator.trim().is_empty()
+                    && !asset.license.trim().is_empty()
+                    && item.contains(&escaped(&asset.creator))
+                    && item.contains(&escaped(&asset.license))
+                    && item.contains(">Source</a>")
+                    && asset.derivation.is_none_or(|d| {
+                        item.contains(wiki_source::attribution::derivation_note(d))
+                    });
+                if !shown {
+                    gaps.push(format!(
+                        "{} media {n}: its credit is incomplete in the reader",
+                        article.title
+                    ));
+                }
+            }
+        }
+        gaps
+    }
+
+    /// Install `pack` as the app would and read back what it stored.
+    fn exported_articles(
+        pack: &[u8],
+        root: &Path,
+    ) -> (wiki_pack_format::manifest::Manifest, Vec<Article>, PathBuf) {
+        let manifest =
+            wiki_pack_format::container::verify_container(&mut Cursor::new(pack)).unwrap();
+        fs::create_dir(root).unwrap();
+        let installed = wiki_store::pack_install::install_custom_pack(
+            root,
+            &mut Cursor::new(pack),
+            pack.len() as u64,
+            |_| true,
+        )
+        .unwrap();
+        let catalog =
+            SnapshotCatalog::open_read_only(&installed.path.join("catalog.sqlite")).unwrap();
+        let mut stored = Vec::new();
+        catalog
+            .visit_records(&installed.path, |record| {
+                if let PageRecord::Article(article) = record {
+                    stored.push(*article);
+                }
+                Ok::<(), wiki_store::catalog::CatalogError>(())
+            })
+            .unwrap();
+        (manifest, stored, installed.path)
+    }
+
+    /// Draw two maps, one from the base map alone and one with
+    /// OpenStreetMap detail, as the builder does for an article's maps.
+    fn sample_maps(media: &mut DumpMediaStore) -> Vec<MediaAsset> {
+        use crate::osm_extract::memory::{Element, Memory};
+        let base = crate::map_render::tests::base();
+        let html = "<a class=\"mw-kartographer-map\" data-lat=\"0.2\" data-lon=\"0.2\" \
+                    data-zoom=\"7\" data-width=\"300\" data-height=\"200\"><img src=\"y\"></a>";
+        let page = PublicDumpPage {
+            page_id: 5246,
+            title: "Eiffel Tower".into(),
+            namespace: 0,
+            revision_id: 11033818,
+            timestamp: "2026-10-01T00:00:00Z".into(),
+            redirect_target: None,
+        };
+        let requests = WikipediaRequests::new("simplewiki").unwrap();
+        let mut api = MapApi {
+            reply: String::new(),
+            requests: Vec::new(),
+        };
+        let mut planner = MapPlanner::default();
+        collect_article_maps(&mut api, &requests, &page, html, &mut planner).unwrap();
+        assert!(api.requests.is_empty(), "no map data needed");
+        let mut maps = planner
+            .draw(&base, &[], media)
+            .unwrap()
+            .remove(&("simplewiki".to_owned(), 5246))
+            .unwrap();
+        let extract = Memory {
+            elements: vec![
+                Element::Node(1, [-0.01, 0.0], vec![]),
+                Element::Node(2, [0.01, 0.0], vec![]),
+                Element::Way(10, vec![1, 2], vec![("highway", "primary")]),
+            ],
+            bounds: Some([-1.0, -1.0, 1.0, 1.0]),
+            passes: std::cell::Cell::new(0),
+        };
+        let mut planner = MapPlanner::default();
+        planner.articles.push(ArticleMaps {
+            key: ArticleKey {
+                project: "simplewiki".into(),
+                page_id: 7,
+            },
+            title: "Town".into(),
+            frames: vec![MapFrame {
+                lat: Some(0.0),
+                lon: Some(0.0),
+                zoom: Some(12),
+                width: 300,
+                height: 200,
+                groups: vec![],
+            }],
+            data: vec![vec![]],
+        });
+        maps.extend(
+            planner
+                .draw(&base, &[&extract], media)
+                .unwrap()
+                .remove(&("simplewiki".to_owned(), 7))
+                .unwrap(),
+        );
+        maps
+    }
+
+    type ExportedSample = (
+        PathBuf,
+        wiki_pack_format::manifest::Manifest,
+        Vec<Article>,
+        PathBuf,
+    );
+
+    /// Build the Hypotenuse sample pack the way `wiki-pack build-dump-pack`
+    /// does (dump page, rendered revision, downloaded and converted images,
+    /// drawn maps, `write_dump_pack`), install the exported file, and read
+    /// back what it stored.
+    fn export_sample(label: &str, diagrams: bool) -> ExportedSample {
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "dump-pack-sec002-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let mut media = DumpMediaStore::create(&dir.join("images")).unwrap();
+        let mut transport = Replay {
+            diagrams,
+            ..replay()
+        };
+        let mut article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        let maps = sample_maps(&mut media);
+        attach_maps(&mut article, maps).unwrap();
+        let identity = DumpPackIdentity {
+            pack_id: "hypotenuse-sec002",
+            project: "enwiki",
+            generation: "2026-11-01",
+            inventory_sha256: &"ab".repeat(32),
+            definition_sha256: &"cd".repeat(32),
+            definition_id: "hypotenuse",
+        };
+        let mut pack = Vec::new();
+        write_dump_pack(
+            std::slice::from_ref(&article),
+            &media,
+            &identity,
+            &dir.join("tree"),
+            &mut pack,
+        )
+        .unwrap();
+        let (manifest, stored, installed) = exported_articles(&pack, &dir.join("library"));
+        assert_eq!(stored, [article], "the export stores the article as built");
+        (dir, manifest, stored, installed)
+    }
+
+    #[test]
+    fn the_exported_sample_credits_every_embedded_media_object() {
+        let mut checked = 0;
+        // SVG diagrams kept as vectors, and the same diagrams as lossless
+        // WebP; both with drawn maps (plain and OpenStreetMap).
+        for (label, diagrams, expect) in [
+            ("svg", false, MediaDerivation::SanitizedSvg),
+            ("webp", true, MediaDerivation::LosslessWebp),
+        ] {
+            let (dir, manifest, articles, installed) = export_sample(label, diagrams);
+            assert_eq!(articles.len(), 1);
+            let article = &articles[0];
+            assert_eq!(article.media.len(), 5, "3 images and 2 drawn maps");
+            assert_eq!(manifest.metadata.counts.media, 5, "maps are pack media too");
+            assert_eq!(manifest.metadata.license.text_spdx, "CC-BY-SA-4.0");
+            let derivations: Vec<_> = article.media.iter().map(|m| m.derivation).collect();
+            let map = Some(MediaDerivation::RenderedMap);
+            assert_eq!(
+                derivations,
+                [Some(expect), Some(expect), Some(expect), map, map]
+            );
+
+            // Positive: nothing is missing.
+            let text = manifest.metadata.license.text_spdx.clone();
+            assert_eq!(audit_manifest(&manifest), Vec::<String>::new());
+            assert_eq!(audit_article(article, &text), Vec::<String>::new());
+            // Every pack image is present with its recorded format.
+            for asset in article.media.iter().filter(|m| m.derivation != map) {
+                let digest = asset.sha256.as_deref().unwrap();
+                let (mime, _) = wiki_store::pack_media::read_pack_image(&installed, digest)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(mime, asset.mime_type);
+            }
+            checked += article.media.len();
+
+            // Negative: damage one field of one object and the audit says
+            // which object and what is missing.
+            type Strip = fn(&mut MediaAsset);
+            let strips: [(&str, Strip); 8] = [
+                ("no creator", |m| m.creator = " ".into()),
+                ("no licence", |m| m.license.clear()),
+                ("no attribution text", |m| m.attribution.clear()),
+                ("no https source", |m| m.source_url = "file:///x.svg".into()),
+                ("no https source", |m| m.source_url.clear()),
+                ("no content digest", |m| m.sha256 = None),
+                ("derivation", |m| m.derivation = None),
+                ("derivation does not match", |m| {
+                    m.derivation = Some(if m.mime_type == "image/svg+xml" {
+                        MediaDerivation::LosslessWebp
+                    } else {
+                        MediaDerivation::SanitizedSvg
+                    })
+                }),
+            ];
+            for index in 0..article.media.len() {
+                for (expected, strip) in strips {
+                    let mut damaged = article.clone();
+                    strip(&mut damaged.media[index]);
+                    assert_ne!(damaged, *article, "{expected} changes nothing");
+                    let gaps = audit_article(&damaged, &text);
+                    let mine = format!("media {index}");
+                    assert!(
+                        gaps.iter()
+                            .any(|g| g.contains(&mine) && g.contains(expected)),
+                        "{label}: media {index} {expected}: {gaps:?}"
+                    );
+                    assert!(
+                        gaps.iter().all(|g| g.contains(&mine)),
+                        "only the damaged object is reported: {gaps:?}"
+                    );
+                }
+            }
+            for strip in [
+                (|a: &mut Article| a.revision.revision_id = 0) as fn(&mut Article),
+                |a| a.revision.timestamp.clear(),
+                |a| a.revision.content_sha256.clear(),
+                |a| a.title.clear(),
+                |a| a.language.clear(),
+            ] {
+                let mut damaged = article.clone();
+                strip(&mut damaged);
+                assert!(!audit_article(&damaged, &text).is_empty());
+            }
+
+            // Pack-level text licence and attribution object.
+            type StripManifest = fn(&mut wiki_pack_format::manifest::Manifest);
+            for strip in [
+                (|m: &mut wiki_pack_format::manifest::Manifest| {
+                    m.metadata.license.text_spdx.clear()
+                }) as StripManifest,
+                |m| m.metadata.license.text_spdx = "Proprietary".into(),
+                |m| m.metadata.license.attribution_object = None,
+                |m| m.metadata.license.attribution_object = Some("media/missing".into()),
+            ] {
+                let mut bad = manifest.clone();
+                strip(&mut bad);
+                assert!(!audit_manifest(&bad).is_empty());
+            }
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        assert_eq!(checked, 10);
+    }
     #[test]
     fn an_image_that_cannot_be_downloaded_fails_the_article() {
         let (bytes, member) = dump(1383416967);
