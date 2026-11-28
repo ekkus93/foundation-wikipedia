@@ -778,6 +778,55 @@ fn wrap_document(article: &Article, theme: ReaderTheme, body: &str) -> String {
     )
 }
 
+/// Hosts an online article's images may load from, as a CSP source list.
+const ONLINE_IMAGE_CSP: &str =
+    "https://upload.wikimedia.org https://thumb.wikimedia.org https://wikimedia.org";
+
+/// MOB-002: a complete, script-free document for one live Wikipedia
+/// revision, read online. The HTML is sanitised again here, image sources
+/// are limited to Wikimedia's media and math hosts (by the sanitiser and by
+/// the page's own Content-Security-Policy), and nothing else may load. It
+/// says plainly that it is live, not an offline copy, and credits the
+/// revision's authors under the article licence.
+pub fn online_reader_document(
+    article: &crate::online_article::OnlineRenderedRevision,
+    theme: ReaderTheme,
+) -> String {
+    let project = article.revision.key.project.as_str();
+    let language = project
+        .strip_suffix("wiki")
+        .filter(|lang| {
+            !lang.is_empty()
+                && lang.len() <= 32
+                && lang.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+        })
+        .unwrap_or("en");
+    let revision = article.revision.revision_id;
+    let title = escape_text(&article.revision.title);
+    format!(
+        "<!doctype html><html lang=\"{language}\"{class}><head><meta charset=\"utf-8\">\
+<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
+<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {ONLINE_IMAGE_CSP}\">\
+<meta name=\"color-scheme\" content=\"{scheme}\">\
+<title>{title}</title><style>{STYLE}</style></head><body>\
+<h1>{title}</h1><p class=\"revision\">Revision {revision} · live from Wikipedia, not saved</p>\
+<main>{body}</main><section class=\"foundation-attribution\"><h2>About this article</h2>\
+<p>Text from Wikipedia's article “{title}”, revision {revision}, by its contributors \
+(<a href=\"https://{language}.wikipedia.org/w/index.php?oldid={revision}&amp;action=history\">history</a>), \
+available under the Creative Commons Attribution-ShareAlike 4.0 licence. \
+Each image has its own licence, shown on its Wikimedia Commons page.</p></section></body></html>",
+        class = match theme {
+            ReaderTheme::Light => "",
+            ReaderTheme::Dark => " class=\"dark\"",
+        },
+        scheme = match theme {
+            ReaderTheme::Light => "light",
+            ReaderTheme::Dark => "dark",
+        },
+        body = sanitize_online_article_html(&article.html),
+    )
+}
+
 #[cfg(test)]
 mod tests {
 

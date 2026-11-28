@@ -120,11 +120,18 @@ class ReaderLinksTest {
         assertEquals(ReaderNavigation.MAX_DEPTH, long.entries.size)
         assertEquals(80L, long.current?.pageId)
 
-        val restored = ReaderNavigation.restore(ReaderNavigation().open(moon).open(tide).save())
-        assertEquals(listOf(moon, tide), restored.entries)
-        assertNull(ReaderNavigation.restore(listOf("enwiki", "x", "Moon")).current)
+        // The same page online and from a pack are different entries, and
+        // each keeps its source through saved state (MOB-002).
+        val liveMoon = ReaderEntry("enwiki", 1, "Moon", online = true)
+        val mixed = ReaderNavigation().open(moon).open(liveMoon).open(tide)
+        assertEquals(listOf(moon, liveMoon, tide), mixed.entries)
+        val restored = ReaderNavigation.restore(mixed.save())
+        assertEquals(listOf(moon, liveMoon, tide), restored.entries)
+        assertNull(ReaderNavigation.restore(listOf("enwiki", "1", "Moon", "elsewhere")).current)
+        assertNull(ReaderNavigation.restore(listOf("enwiki", "1", "Moon")).current)
+        assertNull(ReaderNavigation.restore(listOf("enwiki", "x", "Moon", "pack")).current)
         assertNull(ReaderNavigation.restore(listOf("enwiki", "1")).current)
-        assertNull(ReaderNavigation.restore(listOf("enwiki", "-1", "Moon")).current)
+        assertNull(ReaderNavigation.restore(listOf("enwiki", "-1", "Moon", "pack")).current)
         assertNull(ReaderNavigation.restore(null).current)
     }
 
@@ -149,6 +156,29 @@ class ReaderLinksTest {
             assertThrows(IllegalArgumentException::class.java) {
                 ReaderLinks.viewerDocument(bad)
             }
+        }
+    }
+
+    @Test
+    fun aLivePageMayLoadImagesOnlyFromWikimediaMediaHosts() {
+        for (url in listOf(
+            "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/Moon.jpg/250px-Moon.jpg",
+            "https://wikimedia.org/api/rest_v1/media/math/render/svg/abc123",
+        )) {
+            assertTrue(url, ReaderLinks.onlineImageAllowed(url, mainFrame = false))
+            assertFalse(url, ReaderLinks.onlineImageAllowed(url, mainFrame = true))
+        }
+        for (url in listOf(
+            "http://upload.wikimedia.org/x.png",
+            "https://upload.wikimedia.org.evil.example/x.png",
+            "https://upload.wikimedia.org:8443/x.png",
+            "https://en.wikipedia.org/w/index.php?title=Special:Random",
+            "https://wikimedia.org/api/rest_v1/page/html/Moon",
+            "https://maps.wikimedia.org/img/osm-intl,8,35,139,300x200.png",
+            "https://upload.wikimedia.org/x y.png",
+            "https://evil.example/https://upload.wikimedia.org/x.png",
+        )) {
+            assertFalse(url, ReaderLinks.onlineImageAllowed(url, mainFrame = false))
         }
     }
 }

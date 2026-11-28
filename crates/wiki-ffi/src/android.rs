@@ -1839,7 +1839,7 @@ pub struct ReaderPage {
 
 /// Percent-encode a title as a URL path (spaces become `_`, as on
 /// Wikipedia), so `?`, `#`, `%` and non-ASCII never change the URL's meaning.
-fn encode_title_path(title: &str) -> String {
+pub(crate) fn encode_title_path(title: &str) -> String {
     let mut path = String::with_capacity(title.len());
     for byte in title.replace(' ', "_").bytes() {
         if byte.is_ascii_alphanumeric() || b"-._~/:()!,'*".contains(&byte) {

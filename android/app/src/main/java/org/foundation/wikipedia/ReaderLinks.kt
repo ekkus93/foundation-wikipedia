@@ -95,6 +95,24 @@ img{display:block;width:100%;height:auto}
 """
     }
 
+    /**
+     * Image sources a live Wikipedia page may load (MOB-002), the same as
+     * `ONLINE_IMAGE_PREFIXES` in `wiki_source::reader_document`: Wikimedia's
+     * media hosts and its formula renderer. Never a page (main frame), and
+     * nothing with a port, credentials or an unusual character.
+     */
+    fun onlineImageAllowed(url: String, mainFrame: Boolean): Boolean {
+        if (mainFrame || url.length > 2048) return false
+        if (url.any { it.code <= 0x20 || it.code >= 0x7f || it in "\"\\<>`" }) return false
+        return ONLINE_IMAGE_PREFIXES.any { url.startsWith(it) }
+    }
+
+    private val ONLINE_IMAGE_PREFIXES = listOf(
+        "https://upload.wikimedia.org/",
+        "https://thumb.wikimedia.org/",
+        "https://wikimedia.org/api/rest_v1/media/math/render/",
+    )
+
     fun classify(url: String, currentDocumentUrl: String?): ReaderLink {
         val uri = try {
             URI(url)
@@ -129,8 +147,16 @@ img{display:block;width:100%;height:auto}
     }
 }
 
-/** One opened article in the reader's back stack. */
-data class ReaderEntry(val project: String, val pageId: Long, val title: String)
+/**
+ * One opened article in the reader's back stack: from the active pack, or
+ * [online] from live Wikipedia (MOB-002).
+ */
+data class ReaderEntry(
+    val project: String,
+    val pageId: Long,
+    val title: String,
+    val online: Boolean = false,
+)
 
 /**
  * The reader's in-app history: Back returns to the previous article. Bounded
@@ -141,7 +167,11 @@ data class ReaderNavigation(val entries: List<ReaderEntry> = emptyList()) {
     val canGoBack: Boolean get() = entries.size > 1
 
     fun open(entry: ReaderEntry): ReaderNavigation {
-        if (current?.project == entry.project && current?.pageId == entry.pageId) return this
+        if (current?.project == entry.project && current?.pageId == entry.pageId &&
+            current?.online == entry.online
+        ) {
+            return this
+        }
         return ReaderNavigation((entries + entry).takeLast(MAX_DEPTH))
     }
 
@@ -149,20 +179,26 @@ data class ReaderNavigation(val entries: List<ReaderEntry> = emptyList()) {
         if (canGoBack) ReaderNavigation(entries.dropLast(1)) else this
 
     /** Flat form for saved instance state. */
-    fun save(): List<String> = entries.flatMap { listOf(it.project, it.pageId.toString(), it.title) }
+    fun save(): List<String> = entries.flatMap {
+        listOf(it.project, it.pageId.toString(), it.title, if (it.online) ONLINE else PACK)
+    }
 
     companion object {
         const val MAX_DEPTH = 50
+        private const val ONLINE = "online"
+        private const val PACK = "pack"
 
         /** Restores [save] output; malformed input yields an empty stack. */
         fun restore(saved: List<*>?): ReaderNavigation {
-            if (saved == null || saved.size % 3 != 0) return ReaderNavigation()
-            val entries = saved.chunked(3).map { (project, pageId, title) ->
+            if (saved == null || saved.size % 4 != 0) return ReaderNavigation()
+            val entries = saved.chunked(4).map { (project, pageId, title, source) ->
                 val id = (pageId as? String)?.toLongOrNull()
-                if (project !is String || title !is String || id == null || id <= 0) {
+                if (project !is String || title !is String || id == null || id <= 0 ||
+                    (source != ONLINE && source != PACK)
+                ) {
                     return ReaderNavigation()
                 }
-                ReaderEntry(project, id, title)
+                ReaderEntry(project, id, title, online = source == ONLINE)
             }
             return ReaderNavigation(entries.takeLast(MAX_DEPTH))
         }

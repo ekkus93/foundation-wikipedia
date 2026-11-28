@@ -320,6 +320,7 @@ private fun FoundationApp() {
                 ArticleReader(
                     dark = isDark,
                     hidden = shell.settingsOpen,
+                    workingOffline = shell.offline,
                     hideFromAccessibility = shell.readerCovered,
                     citation = citation,
                     onCitationConsumed = { citation = null },

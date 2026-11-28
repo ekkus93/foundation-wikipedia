@@ -48,16 +48,37 @@ import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.rememberUpdatedState
 import org.foundation.wikipedia.rust.RustOfflineLibrary
+import org.foundation.wikipedia.rust.RustWikipediaOnline
+import uniffi.wiki_ffi.LibraryException
+import uniffi.wiki_ffi.OnlinePage
 import uniffi.wiki_ffi.ReaderPage
-import uniffi.wiki_ffi.SearchHit
 
 /** What the reader shows in the article WebView. */
 private sealed interface ReaderContent {
     data object Welcome : ReaderContent
     /** [fragment] scrolls to a highlighted citation; [nonce] repeats the scroll. */
     data class Article(val page: ReaderPage, val fragment: String? = null, val nonce: Long = 0) : ReaderContent
+    /** A live Wikipedia revision (MOB-002); its images load from Wikimedia. */
+    data class Online(val page: OnlinePage) : ReaderContent
 }
+
+/** The Wikipedia read online. */
+internal const val ONLINE_PROJECT = "enwiki"
+
+/** User-facing text for a failed online request. */
+internal fun onlineErrorMessage(error: Throwable): String = when (error) {
+    is LibraryException.Network, is java.io.IOException ->
+        "Could not reach Wikipedia. Check your connection and try again."
+    is LibraryException.InvalidInput -> "That search was not valid."
+    else -> "Wikipedia's reply could not be checked, so it was not shown."
+}
+
+/** Shown instead of an online page while Work offline is on. */
+internal const val ONLINE_NEEDS_NETWORK =
+    "Reading Wikipedia online needs Work offline to be off."
 
 /**
  * Every request other than the current document is refused: the document has
@@ -127,22 +148,25 @@ body{margin:24px;font:16px/1.6 sans-serif;color:#202122;background:#fff}
 h1{font:400 28px Georgia,serif;border-bottom:1px solid #a2a9b1}
 </style></head><body>
 <h1>Foundation Library</h1>
-<p>Search above to read articles from your active offline pack.</p>
-<p>Install or activate a pack in Settings › Wikipedia &amp; Offline Data.
-Online reading is not available on Android yet.</p>
+<p>Search above to read Wikipedia online, or switch to your offline pack.</p>
+<p>Online, articles come from live Wikipedia and are not saved; their images
+load from Wikimedia. Install or activate a pack in Settings › Wikipedia &amp;
+Offline Data to read without a connection.</p>
 </body></html>
 """
 
 /**
- * MOB-002 offline article reader: search the active pack, read a verified
- * article in a locked-down WebView, follow article links within the pack and
- * go Back through the articles opened.
+ * MOB-002 article reader: search live Wikipedia or the active pack, read an
+ * article in a locked-down WebView, follow article links within the same
+ * source and go Back through the articles opened. While Work offline is on
+ * nothing is requested online.
  */
 @SuppressLint("ClickableViewAccessibility") // taps only open an image; TalkBack double-tap sends the same tap
 @Composable
 fun ArticleReader(
     dark: Boolean,
     hidden: Boolean,
+    workingOffline: Boolean,
     hideFromAccessibility: Boolean,
     onMessage: (message: String, externalUrl: String?) -> Unit,
     modifier: Modifier = Modifier,
@@ -178,7 +202,15 @@ fun ArticleReader(
     // the reset to the top while loading is not recorded as the position.
     val loading = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<SearchHit>?>(null) }
+    var results by remember { mutableStateOf<List<ReaderEntry>?>(null) }
+    // Search live Wikipedia or the active pack: the user's choice, else the
+    // pack when one is active (offline first) and Wikipedia otherwise.
+    var searchOnline by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var hasActivePack by remember { mutableStateOf(false) }
+    val offlineNow by rememberUpdatedState(workingOffline)
+    // Read on WebView background threads: no online image while offline.
+    val offlineFlag = remember { java.util.concurrent.atomic.AtomicBoolean(workingOffline) }
+    offlineFlag.set(workingOffline)
     var busy by remember { mutableStateOf(false) }
     val served = remember { AtomicReference<Pair<String, String>?>(null) }
     // The library for image requests, read on WebView background threads.
@@ -219,6 +251,15 @@ fun ArticleReader(
         scroll = scroll.with(project, pageId, stored / 1_000_000f, navigation.entries)
     }
 
+    // Rechecked on returning from Settings, where a pack may be activated.
+    LaunchedEffect(library, hidden) {
+        hasActivePack = try {
+            library?.activeSnapshot() != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     LaunchedEffect(Unit) {
         library = try {
             OfflineLibraryHolder.get(context).also { imageLibrary.set(it) }
@@ -233,12 +274,34 @@ fun ArticleReader(
 
     // Load (or reload, e.g. on theme change or after restore) the current entry.
     LaunchedEffect(library, navigation.current, dark, highlight) {
-        val lib = library ?: return@LaunchedEffect
         val entry = navigation.current
         if (entry == null) {
             content = ReaderContent.Welcome
             return@LaunchedEffect
         }
+        if (entry.online) {
+            if (offlineNow) {
+                onMessage(ONLINE_NEEDS_NETWORK, null)
+                content = ReaderContent.Welcome
+                return@LaunchedEffect
+            }
+            content = try {
+                RustWikipediaOnline.get(context).openPage(entry.project, entry.pageId, dark)
+                    ?.let { ReaderContent.Online(it) }
+                    ?: run {
+                        onMessage("“${entry.title}” is no longer on Wikipedia.", null)
+                        ReaderContent.Welcome
+                    }
+            } catch (error: Exception) {
+                onMessage(onlineErrorMessage(error), null)
+                ReaderContent.Welcome
+            } catch (_: LinkageError) {
+                onMessage("Online reading is not available in this build.", null)
+                ReaderContent.Welcome
+            }
+            return@LaunchedEffect
+        }
+        val lib = library ?: return@LaunchedEffect
         val cite = highlight?.takeIf {
             it.target.project == entry.project && it.target.pageId == entry.pageId
         }
@@ -304,16 +367,38 @@ fun ArticleReader(
         )
     }
 
-    fun openPage(project: String, pageId: Long, title: String) {
+    fun openPage(project: String, pageId: Long, title: String, online: Boolean = false) {
         // Leave the search box, so the keyboard closes and the article can
         // be scrolled.
         focusManager.clearFocus()
         results = null
         highlight = null
-        navigation = navigation.open(ReaderEntry(project, pageId, title))
+        navigation = navigation.open(ReaderEntry(project, pageId, title, online))
     }
 
     fun followLink(title: String) {
+        // A link on a live page opens the live article it names.
+        (content as? ReaderContent.Online)?.page?.let { current ->
+            if (offlineNow) {
+                onMessage(ONLINE_NEEDS_NETWORK, null)
+                return
+            }
+            scope.launch {
+                try {
+                    val page = RustWikipediaOnline.get(context).openTitle(current.project, title, dark)
+                    if (page == null) {
+                        onMessage("“$title” is not on Wikipedia.", null)
+                    } else {
+                        openPage(page.project, page.pageId.toLong(), page.title, online = true)
+                    }
+                } catch (error: Exception) {
+                    onMessage(onlineErrorMessage(error), null)
+                } catch (_: LinkageError) {
+                    onMessage("Online reading is not available in this build.", null)
+                }
+            }
+            return
+        }
         val lib = library ?: return
         val project = (content as? ReaderContent.Article)?.page?.project ?: return
         scope.launch {
@@ -330,14 +415,34 @@ fun ArticleReader(
         }
     }
 
+    val online = (searchOnline ?: !hasActivePack) && !workingOffline
+
     fun search() {
-        val lib = library ?: return
         val text = query.trim()
         if (text.isEmpty()) return
+        if (online) {
+            scope.launch {
+                busy = true
+                results = try {
+                    RustWikipediaOnline.get(context).search(ONLINE_PROJECT, text)
+                        .map { ReaderEntry(ONLINE_PROJECT, it.pageId.toLong(), it.title, online = true) }
+                } catch (error: Exception) {
+                    onMessage(onlineErrorMessage(error), null)
+                    null
+                } catch (_: LinkageError) {
+                    onMessage("Online reading is not available in this build.", null)
+                    null
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
+        val lib = library ?: return
         scope.launch {
             busy = true
             results = try {
-                lib.search(text)
+                lib.search(text).map { ReaderEntry(it.project, it.pageId.toLong(), it.title) }
             } catch (error: Exception) {
                 onMessage(packErrorMessage(error), null)
                 null
@@ -354,20 +459,44 @@ fun ArticleReader(
     Column(modifier = modifier.fillMaxSize()) {
         if (!hidden) {
             Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = online,
+                    enabled = !workingOffline,
+                    onClick = {
+                        searchOnline = true
+                        results = null
+                    },
+                    label = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
+                )
+                Box(modifier = Modifier.padding(start = 8.dp)) {
+                    FilterChip(
+                        selected = !online,
+                        onClick = {
+                            searchOnline = false
+                            results = null
+                        },
+                        label = { Text("Offline pack") },
+                    )
+                }
+            }
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it.take(200) },
-                    label = { Text("Search offline articles") },
+                    label = { Text(if (online) "Search Wikipedia" else "Search offline articles") },
                     singleLine = true,
-                    enabled = library != null,
+                    enabled = online || library != null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(enabled = library != null && !busy, onClick = { search() }) {
+                TextButton(enabled = (online || library != null) && !busy, onClick = { search() }) {
                     Text("Search")
                 }
             }
@@ -465,7 +594,11 @@ fun ArticleReader(
                             // A linked image opens full screen (the tap
                             // listener does that); its link is not followed.
                             if (view != null && tappedImage(view) != null) return true
-                            val current = (content as? ReaderContent.Article)?.page?.baseUrl
+                            val current = when (val shown = content) {
+                                is ReaderContent.Article -> shown.page.baseUrl
+                                is ReaderContent.Online -> shown.page.baseUrl
+                                ReaderContent.Welcome -> null
+                            }
                             return when (val link = ReaderLinks.classify(url, current)) {
                                 is ReaderLink.InPage -> false
                                 is ReaderLink.Article -> {
@@ -485,11 +618,23 @@ fun ArticleReader(
                         override fun shouldInterceptRequest(
                             view: WebView?,
                             request: WebResourceRequest?,
-                        ): WebResourceResponse {
+                        ): WebResourceResponse? {
                             val shown = served.get() ?: return refuseResource()
                             val url = request?.url?.toString() ?: return refuseResource()
                             if (ReaderLinks.isDocumentRequest(url, request.isForMainFrame, shown.first)) {
                                 return documentResponse(shown.second)
+                            }
+                            // A live page's images load from Wikimedia itself
+                            // (null lets the WebView fetch it), never while
+                            // Work offline is on.
+                            if (shownContent.get() is ReaderContent.Online) {
+                                return if (!offlineFlag.get() &&
+                                    ReaderLinks.onlineImageAllowed(url, request.isForMainFrame)
+                                ) {
+                                    null
+                                } else {
+                                    refuseResource()
+                                }
                             }
                             val digest = ReaderLinks.imageDigest(url, request.isForMainFrame)
                                 ?: return refuseResource()
@@ -498,8 +643,13 @@ fun ArticleReader(
                     }
                     val shown = content
                     shownEntries.set(navigation.entries)
+                    // Only a live page may reach the network, and only while
+                    // Work offline is off; the request filter above narrows
+                    // that to Wikimedia's image hosts.
+                    view.settings.blockNetworkLoads = shown !is ReaderContent.Online || workingOffline
                     val (url, html) = when (shown) {
                         is ReaderContent.Article -> shown.page.baseUrl to shown.page.document
+                        is ReaderContent.Online -> shown.page.baseUrl to shown.page.document
                         ReaderContent.Welcome -> ReaderLinks.ORIGIN + "/" to
                             if (dark) WELCOME_HTML.replace("<html lang=\"en\">", "<html lang=\"en\" class=\"dark\">")
                             else WELCOME_HTML
@@ -542,17 +692,18 @@ fun ArticleReader(
                     if (hits.isEmpty()) {
                         item {
                             Text(
-                                "No articles in the active pack match “${query.trim()}”.",
+                                if (online) "No Wikipedia articles match “${query.trim()}”."
+                                else "No articles in the active pack match “${query.trim()}”.",
                                 modifier = Modifier.padding(16.dp),
                             )
                         }
                     }
-                    items(hits, key = { "${it.project}:${it.pageId}" }) { hit ->
+                    items(hits, key = { "${it.online}:${it.project}:${it.pageId}" }) { hit ->
                         Text(
                             hit.title,
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.fillMaxWidth()
-                                .clickable { openPage(hit.project, hit.pageId.toLong(), hit.title) }
+                                .clickable { openPage(hit.project, hit.pageId, hit.title, hit.online) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                         )
                         HorizontalDivider()

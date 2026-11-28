@@ -60,6 +60,7 @@ class ChatCitationUiTest {
             ArticleReader(
                 dark = false,
                 hidden = false,
+                workingOffline = false,
                 hideFromAccessibility = false,
                 onMessage = { message, _ -> messages += message },
                 citation = citation,

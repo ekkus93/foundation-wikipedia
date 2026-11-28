@@ -295,13 +295,22 @@ struct Response<'a> {
     location: Option<String>,
     content_length: Option<u64>,
     content_range: Option<String>,
+    /// `Transfer-Encoding: chunked`. Pack downloads refuse it; only the
+    /// Wikipedia API reader decodes it.
+    chunked: bool,
     body: BufReader<PatientReader<'a>>,
 }
+
+/// The User-Agent every request sends, as Wikimedia's policy asks: the app
+/// and where to find it, nothing about the user.
+pub const USER_AGENT: &str =
+    "FoundationLibrary/0.1 (+https://github.com/ekkus93/foundation-wikipedia)";
 
 fn request<'a>(
     connector: &dyn Connector,
     url: &HttpsUrl,
     range_from: Option<u64>,
+    accept: &str,
     cancelled: &'a dyn Fn() -> bool,
 ) -> Result<Response<'a>, DownloadError> {
     let mut stream = connector.connect(&url.host, cancelled)?;
@@ -309,8 +318,8 @@ fn request<'a>(
         .map(|from| format!("Range: bytes={from}-\r\n"))
         .unwrap_or_default();
     let head = format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: foundation-wikipedia-reader\r\n\
-         Accept: */*\r\nAccept-Encoding: identity\r\n{range}Connection: close\r\n\r\n",
+        "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {USER_AGENT}\r\n\
+         Accept: {accept}\r\nAccept-Encoding: identity\r\n{range}Connection: close\r\n\r\n",
         url.path, url.host
     );
     stream
@@ -353,6 +362,7 @@ fn request<'a>(
         location: None,
         content_length: None,
         content_range: None,
+        chunked: false,
         body,
     };
     for line in &lines[1..] {
@@ -368,12 +378,19 @@ fn request<'a>(
                     Some(value.parse().map_err(|_| DownloadError::Transport)?);
             }
             "content-range" => response.content_range = Some(value.to_owned()),
+            "transfer-encoding" if value.eq_ignore_ascii_case("chunked") && !response.chunked => {
+                response.chunked = true;
+            }
             "transfer-encoding" => return Err(DownloadError::Transport),
             "content-encoding" if !value.eq_ignore_ascii_case("identity") => {
                 return Err(DownloadError::Transport)
             }
             _ => {}
         }
+    }
+    // Both framings at once is the classic request-smuggling ambiguity.
+    if response.chunked && response.content_length.is_some() {
+        return Err(DownloadError::Transport);
     }
     Ok(response)
 }
@@ -389,7 +406,7 @@ fn open<'a>(
     if !first.is_release() {
         return Err(DownloadError::NotAllowed);
     }
-    let response = request(connector, &first, range_from, cancelled)?;
+    let response = request(connector, &first, range_from, "*/*", cancelled)?;
     if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
         return Ok(response);
     }
@@ -398,11 +415,100 @@ fn open<'a>(
     if !target.is_asset_host() {
         return Err(DownloadError::NotAllowed);
     }
-    let second = request(connector, &target, range_from, cancelled)?;
+    let second = request(connector, &target, range_from, "*/*", cancelled)?;
     if matches!(second.status, 301 | 302 | 303 | 307 | 308) {
         return Err(DownloadError::NotAllowed);
     }
     Ok(second)
+}
+
+/// GET one Wikipedia Action API response of at most `max_bytes`. The URL
+/// must already be checked by the caller. No redirect is followed: only a
+/// 200 is accepted. The body may be sized or chunked (never compressed).
+pub fn fetch_api_json(
+    connector: &dyn Connector,
+    url: &HttpsUrl,
+    max_bytes: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, DownloadError> {
+    let mut response = request(connector, url, None, "application/json", cancelled)?;
+    if response.status != 200 {
+        return Err(DownloadError::Http(response.status));
+    }
+    let limit = max_bytes as u64;
+    let mut bytes = Vec::new();
+    if response.chunked {
+        read_chunked(&mut response.body, limit, &mut bytes)?;
+    } else if let Some(length) = response.content_length {
+        if length > limit {
+            return Err(DownloadError::SizeMismatch);
+        }
+        (&mut response.body)
+            .take(length)
+            .read_to_end(&mut bytes)
+            .map_err(map_read)?;
+        if bytes.len() as u64 != length {
+            return Err(DownloadError::Transport);
+        }
+    } else {
+        // Delimited by the connection closing.
+        (&mut response.body)
+            .take(limit + 1)
+            .read_to_end(&mut bytes)
+            .map_err(map_read)?;
+        if bytes.len() as u64 > limit {
+            return Err(DownloadError::SizeMismatch);
+        }
+    }
+    Ok(bytes)
+}
+
+/// Longest chunk-size line accepted (hex size plus extensions).
+const MAX_CHUNK_LINE: u64 = 1024;
+
+fn chunk_line(body: &mut impl BufRead) -> Result<Vec<u8>, DownloadError> {
+    let mut line = Vec::new();
+    body.take(MAX_CHUNK_LINE)
+        .read_until(b'\n', &mut line)
+        .map_err(map_read)?;
+    if !line.ends_with(b"\r\n") {
+        return Err(DownloadError::Transport);
+    }
+    line.truncate(line.len() - 2);
+    Ok(line)
+}
+
+/// Decode a chunked body into `out`, refusing more than `limit` bytes.
+fn read_chunked(
+    body: &mut impl BufRead,
+    limit: u64,
+    out: &mut Vec<u8>,
+) -> Result<(), DownloadError> {
+    loop {
+        let line = chunk_line(body)?;
+        let size = line.split(|b| *b == b';').next().unwrap_or_default();
+        if size.is_empty() || size.len() > 16 || !size.iter().all(u8::is_ascii_hexdigit) {
+            return Err(DownloadError::Transport);
+        }
+        let size = u64::from_str_radix(
+            std::str::from_utf8(size).map_err(|_| DownloadError::Transport)?,
+            16,
+        )
+        .map_err(|_| DownloadError::Transport)?;
+        if size == 0 {
+            // Trailers, if any, end with an empty line.
+            while !chunk_line(body)?.is_empty() {}
+            return Ok(());
+        }
+        if out.len() as u64 + size > limit {
+            return Err(DownloadError::SizeMismatch);
+        }
+        let start = out.len();
+        body.take(size).read_to_end(out).map_err(map_read)?;
+        if (out.len() - start) as u64 != size || !chunk_line(body)?.is_empty() {
+            return Err(DownloadError::Transport);
+        }
+    }
 }
 
 /// Fetch a small file (catalog or signature) of at most `max_bytes`.
@@ -415,6 +521,9 @@ pub fn fetch_small(
     let mut response = open(connector, url, None, cancelled)?;
     if response.status != 200 {
         return Err(DownloadError::Http(response.status));
+    }
+    if response.chunked {
+        return Err(DownloadError::Transport);
     }
     let length = response.content_length.ok_or(DownloadError::Transport)?;
     if length > max_bytes as u64 {
@@ -463,6 +572,9 @@ pub fn download_resumable(
         return Ok(());
     }
     let mut response = open(connector, url, (have > 0).then_some(have), cancelled)?;
+    if response.chunked {
+        return Err(DownloadError::Transport);
+    }
     let length = response.content_length.ok_or(DownloadError::Transport)?;
     match response.status {
         206 if have > 0 => {
@@ -531,12 +643,22 @@ pub(crate) mod tests {
     pub(crate) fn fake_github(
         respond: impl Fn(&str, &str) -> Vec<u8> + Send + Sync + 'static,
     ) -> FakeGithub {
-        let names = vec![
-            RELEASE_HOST.to_owned(),
-            ASSET_HOSTS[0].to_owned(),
-            ASSET_HOSTS[1].to_owned(),
-            "evil.example".to_owned(),
-        ];
+        fake_server(
+            vec![
+                RELEASE_HOST.to_owned(),
+                ASSET_HOSTS[0].to_owned(),
+                ASSET_HOSTS[1].to_owned(),
+                "evil.example".to_owned(),
+            ],
+            respond,
+        )
+    }
+
+    /// A local TLS server whose certificate covers `names`.
+    pub(crate) fn fake_server(
+        names: Vec<String>,
+        respond: impl Fn(&str, &str) -> Vec<u8> + Send + Sync + 'static,
+    ) -> FakeGithub {
         let ca_key = rcgen::KeyPair::generate().unwrap();
         let mut ca_params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
         ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
