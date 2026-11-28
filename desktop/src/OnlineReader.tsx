@@ -17,6 +17,8 @@ export interface ReaderArticleContext {
   project: string;
   pageId: number;
   revisionId: number;
+  /** The title shown, kept with a bookmark so the saved list can name it. */
+  title: string;
   /** Live Wikipedia, or the active installed pack (chat needs a pack). */
   source: "online" | "pack";
 }
@@ -85,6 +87,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
     if (!article) return;
     void invoke<boolean>("record_reader_visit", {
       project: article.project, pageId: article.pageId, revisionId: article.revisionId,
+      title: article.title,
     }).catch(() => {
       // History recording cannot prevent navigation or disturb its provenance.
     });
@@ -92,7 +95,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
   useEffect(() => {
     onArticleChange?.(
       article?.title ?? null,
-      article ? { project: article.project, pageId: article.pageId, revisionId: article.revisionId, source: article.source } : null,
+      article ? { project: article.project, pageId: article.pageId, revisionId: article.revisionId, title: article.title, source: article.source } : null,
     );
   }, [article?.title, article?.pageId, article?.revisionId, article?.project, article?.source, onArticleChange]);
   const [busy, setBusy] = useState(false);

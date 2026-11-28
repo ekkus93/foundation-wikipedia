@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bookmarkSavedText } from "../src/bookmarkSavedText.ts";
+import { bookmarkSavedText, savedPageLabel, savedPageName } from "../src/bookmarkSavedText.ts";
 
 test("a saved bookmark shows its date from the formatter", () => {
   let seen;
@@ -17,4 +17,11 @@ test("a bookmark saved before dates were kept shows nothing", () => {
 
 test("the default formatter uses the platform locale and includes the year", () => {
   assert.match(bookmarkSavedText(1795651200), /^Saved .*2026/);
+});
+
+test("a saved page is listed by its title, or by page ID when none was kept", () => {
+  assert.equal(savedPageLabel("enwiki", 19331, "Moon"), "Moon · enwiki");
+  assert.equal(savedPageName("enwiki", 19331, "Moon"), "Moon (enwiki)");
+  assert.equal(savedPageLabel("enwiki", 19331, null), "enwiki · page 19331");
+  assert.equal(savedPageName("enwiki", 19331, null), "enwiki page 19331");
 });

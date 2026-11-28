@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::Manager;
 use wiki_model::ArticleKey;
-use wiki_store::user_state::{UserState, UserStateError};
+use wiki_store::user_state::{UserState, UserStateError, MAX_LIVE_TITLE_BYTES};
 use wiki_source::online_cache::OnlineRevisionCache;
 use wiki_source::online_curl::CurlTransport;
 use wiki_source::online_fetch::{
@@ -548,11 +548,21 @@ async fn delete_reader_chat_thread(
     .map_err(|_| "Chat deletion worker stopped".to_owned())?
 }
 
+/// The title shown for a saved page, kept so the saved list can name it without
+/// any pack or network lookup. A title that is empty, too long or holds a NUL
+/// is not kept: the page is still saved and listed by its page ID.
+fn saved_title(title: Option<&str>) -> Option<&str> {
+    title.filter(|title| {
+        !title.is_empty() && title.len() <= MAX_LIVE_TITLE_BYTES && !title.contains('\0')
+    })
+}
+
 fn toggle_saved_bookmark(
     state: &UserState,
     key: &ArticleKey,
     revision_id: u64,
     persistent_generation: u64,
+    title: Option<&str>,
 ) -> Result<bool, UserStateError> {
     key.validate().map_err(|_| UserStateError::InvalidValue)?;
     if revision_id == 0 || revision_id > i64::MAX as u64
@@ -569,7 +579,13 @@ fn toggle_saved_bookmark(
         false
     } else {
         // Empty anchor means page-level bookmark; it is not an AI citation.
-        if !state.set_bookmark_for_generation(persistent_generation, key, revision_id, "")? {
+        let saved = match saved_title(title) {
+            Some(title) => state.set_live_bookmark_for_generation(
+                persistent_generation, key, revision_id, title,
+            )?,
+            None => state.set_bookmark_for_generation(persistent_generation, key, revision_id, "")?,
+        };
+        if !saved {
             return Err(UserStateError::InvalidValue);
         }
         true
@@ -589,6 +605,7 @@ async fn toggle_reader_bookmark(
     project: String,
     page_id: u64,
     revision_id: u64,
+    title: Option<String>,
 ) -> Result<bool, String> {
     let gate = (*gate).clone();
     let generation = gate.generation();
@@ -597,7 +614,7 @@ async fn toggle_reader_bookmark(
         gate.write(generation, || {
             let state = open_private_bookmark_store(&app)?;
             let key = ArticleKey { project, page_id };
-            toggle_saved_bookmark(&state, &key, revision_id, persistent_generation)
+            toggle_saved_bookmark(&state, &key, revision_id, persistent_generation, title.as_deref())
                 .map_err(|_| "Invalid bookmark identity or stale privacy generation".to_owned())
         })
     })
@@ -606,15 +623,19 @@ async fn toggle_reader_bookmark(
 }
 
 
-/// `(project, page_id, revision_id, saved_at)`; `saved_at` is Unix seconds
-/// (UTC), or `None` for a bookmark saved before dates were kept.
-type BookmarkRow = (String, u64, u64, Option<i64>);
+/// `(project, page_id, revision_id, saved_at, title)`; `saved_at` is Unix
+/// seconds (UTC), or `None` for a bookmark saved before dates were kept;
+/// `title` is `None` for a bookmark saved before titles were kept.
+type BookmarkRow = (String, u64, u64, Option<i64>, Option<String>);
+
+/// `(project, page_id, revision_id, visited_at, title)`.
+type VisitRow = (String, u64, u64, i64, Option<String>);
 
 fn saved_bookmark_rows(state: &UserState) -> Result<Vec<BookmarkRow>, UserStateError> {
     Ok(state
         .list_bookmarks(100)?
         .into_iter()
-        .map(|item| (item.key.project, item.key.page_id, item.revision_id, item.saved_at))
+        .map(|item| (item.key.project, item.key.page_id, item.revision_id, item.saved_at, item.live_title))
         .collect())
 }
 
@@ -696,25 +717,25 @@ async fn clear_reader_personal_data(
 }
 
 
-fn reader_history_rows(state: &UserState) -> Result<Vec<(String, u64, u64, i64)>, UserStateError> {
+fn reader_history_rows(state: &UserState) -> Result<Vec<VisitRow>, UserStateError> {
     Ok(state.recent_history(50)?.into_iter()
-        .map(|entry| (entry.key.project, entry.key.page_id, entry.revision_id, entry.visited_at))
+        .map(|entry| (entry.key.project, entry.key.page_id, entry.revision_id, entry.visited_at, entry.live_title))
         .collect())
 }
 
 /// One generation-checked panel response prevents separate bookmark, consent
 /// and visit IPC calls from returning a mixed pre-/post-deletion snapshot.
-type SavedPanelRows = (Vec<BookmarkRow>, bool, Vec<(String, u64, u64, i64)>);
+type SavedPanelRows = (Vec<BookmarkRow>, bool, Vec<VisitRow>);
 
 fn saved_panel_rows(state: &UserState, generation: u64) -> Result<SavedPanelRows, UserStateError> {
     let (bookmarks, consent, visits) = state.saved_panel_snapshot_for_generation(generation)?;
     Ok((
         bookmarks.into_iter()
-            .map(|item| (item.key.project, item.key.page_id, item.revision_id, item.saved_at))
+            .map(|item| (item.key.project, item.key.page_id, item.revision_id, item.saved_at, item.live_title))
             .collect(),
         consent,
         visits.into_iter()
-            .map(|item| (item.key.project, item.key.page_id, item.revision_id, item.visited_at))
+            .map(|item| (item.key.project, item.key.page_id, item.revision_id, item.visited_at, item.live_title))
             .collect(),
     ))
 }
@@ -747,6 +768,7 @@ async fn record_reader_visit(
     project: String,
     page_id: u64,
     revision_id: u64,
+    title: Option<String>,
 ) -> Result<bool, String> {
     let gate = (*gate).clone();
     let generation = gate.generation();
@@ -759,9 +781,14 @@ async fn record_reader_visit(
             let seconds = SystemTime::now().duration_since(UNIX_EPOCH)
                 .map_err(|_| "System clock is invalid")?.as_secs();
             let timestamp = i64::try_from(seconds).map_err(|_| "System clock is invalid")?;
-            let recorded = state.record_visit_for_generation(
-                persistent_generation, &key, revision_id, timestamp
-            ).map_err(|_| "Cannot record reading history".to_owned())?;
+            let recorded = match saved_title(title.as_deref()) {
+                Some(title) => state.record_live_visit_for_generation(
+                    persistent_generation, &key, revision_id, timestamp, title,
+                ),
+                None => state.record_visit_for_generation(
+                    persistent_generation, &key, revision_id, timestamp,
+                ),
+            }.map_err(|_| "Cannot record reading history".to_owned())?;
             if state.personal_generation().map_err(|_| "Cannot check privacy generation")?
                 != persistent_generation
             {
@@ -830,7 +857,7 @@ async fn set_reader_history_enabled(
 async fn list_reader_history(
     app: tauri::AppHandle,
     gate: tauri::State<'_, DesktopPersonalDataGate>,
-) -> Result<Vec<(String, u64, u64, i64)>, String> {
+) -> Result<Vec<VisitRow>, String> {
     let gate = (*gate).clone();
     let generation = gate.generation();
     let persistent_generation = capture_persistent_generation(&app)?;
@@ -1232,8 +1259,8 @@ mod bookmark_tests {
         assert!(state.record_visit(&key, 333, 1700000001).unwrap());
         assert!(state.record_visit(&key, 334, 1700000002).unwrap());
         assert_eq!(reader_history_rows(&state).unwrap(),
-            vec![("enwiki".to_owned(), 42, 334, 1700000002),
-                 ("enwiki".to_owned(), 42, 333, 1700000001)]);
+            vec![("enwiki".to_owned(), 42, 334, 1700000002, None),
+                 ("enwiki".to_owned(), 42, 333, 1700000001, None)]);
         state.set_history_enabled(false).unwrap();
         assert!(!state.record_visit(&key, 335, 1700000003).unwrap());
         assert_eq!(state.clear_history().unwrap(), 2);
@@ -1328,7 +1355,7 @@ mod bookmark_tests {
         })
         .unwrap();
         gate.write(queued_generation, || {
-            toggle_saved_bookmark(&state, &key, 333, state.personal_generation().unwrap())
+            toggle_saved_bookmark(&state, &key, 333, state.personal_generation().unwrap(), None)
                 .map_err(|error| format!("{error:?}"))
         })
         .unwrap();
@@ -1349,7 +1376,7 @@ mod bookmark_tests {
             .is_err());
         assert!(gate
             .write(queued_generation, || {
-                toggle_saved_bookmark(&state, &key, 334, state.personal_generation().unwrap())
+                toggle_saved_bookmark(&state, &key, 334, state.personal_generation().unwrap(), None)
                     .map_err(|error| format!("{error:?}"))
             })
             .is_err());
@@ -1361,7 +1388,7 @@ mod bookmark_tests {
         assert_ne!(queued_generation, current_generation);
         assert!(gate
             .write(current_generation, || {
-                toggle_saved_bookmark(&state, &key, 335, state.personal_generation().unwrap())
+                toggle_saved_bookmark(&state, &key, 335, state.personal_generation().unwrap(), None)
                     .map_err(|error| format!("{error:?}"))
             })
             .unwrap());
@@ -1385,7 +1412,7 @@ mod bookmark_tests {
         })
         .unwrap();
         gate.write(generation, || {
-            toggle_saved_bookmark(&state, &key, 333, state.personal_generation().unwrap())
+            toggle_saved_bookmark(&state, &key, 333, state.personal_generation().unwrap(), None)
                 .map_err(|error| format!("{error:?}"))
         })
         .unwrap();
@@ -1585,12 +1612,12 @@ mod bookmark_tests {
         let other = UserState::open(&db).unwrap();
         let key = ArticleKey { project: "enwiki".to_owned(), page_id: 42 };
         let stale = other.personal_generation().unwrap();
-        assert!(toggle_saved_bookmark(&other, &key, 333, stale).unwrap());
+        assert!(toggle_saved_bookmark(&other, &key, 333, stale, None).unwrap());
         assert!(owner.clear_personal_reading_data_for_generation(stale).unwrap());
         let fresh = other.personal_generation().unwrap();
         assert!(other.set_bookmark_for_generation(fresh, &key, 334, "").unwrap());
         assert!(matches!(
-            toggle_saved_bookmark(&other, &key, 335, stale),
+            toggle_saved_bookmark(&other, &key, 335, stale, None),
             Err(UserStateError::InvalidValue)
         ));
         assert_eq!(owner.bookmark(&key).unwrap(), Some((334, String::new())));
@@ -1619,7 +1646,7 @@ mod bookmark_tests {
         let before = reader.personal_generation().unwrap();
         assert!(owner.set_bookmark_for_generation_at(before, &key, 333, "", 1_795_651_200).unwrap());
         let (bookmarks, consent, visits) = saved_panel_rows(&reader, before).unwrap();
-        assert_eq!(bookmarks, vec![("enwiki".to_owned(), 42, 333, Some(1_795_651_200))]);
+        assert_eq!(bookmarks, vec![("enwiki".to_owned(), 42, 333, Some(1_795_651_200), None)]);
         assert!(!consent);
         assert!(visits.is_empty());
         assert!(owner.clear_personal_reading_data_for_generation(before).unwrap());
@@ -1644,7 +1671,7 @@ mod bookmark_tests {
             project: "enwiki".to_owned(),
             page_id: 42,
         };
-        assert_eq!(toggle_saved_bookmark(&state, &article, 333, state.personal_generation().unwrap()).unwrap(), true);
+        assert_eq!(toggle_saved_bookmark(&state, &article, 333, state.personal_generation().unwrap(), None).unwrap(), true);
         assert_eq!(state.bookmark(&article).unwrap(), Some((333, String::new())));
         let rows = saved_bookmark_rows(&state).unwrap();
         assert_eq!(rows.len(), 1);
@@ -1652,11 +1679,36 @@ mod bookmark_tests {
         assert_eq!((rows[0].1, rows[0].2), (42, 333));
         // New bookmarks carry the time they were saved.
         assert!(rows[0].3.is_some_and(|time| time > 1_700_000_000));
-        assert_eq!(toggle_saved_bookmark(&state, &article, 334, state.personal_generation().unwrap()).unwrap(), false);
+        assert_eq!(toggle_saved_bookmark(&state, &article, 334, state.personal_generation().unwrap(), None).unwrap(), false);
         assert!(saved_bookmark_rows(&state).unwrap().is_empty());
         assert_eq!(state.bookmark(&article).unwrap(), None);
-        assert!(toggle_saved_bookmark(&state, &article, 0, state.personal_generation().unwrap()).is_err());
-        assert!(toggle_saved_bookmark(&state, &article, i64::MAX as u64 + 1, state.personal_generation().unwrap()).is_err());
+        assert!(toggle_saved_bookmark(&state, &article, 0, state.personal_generation().unwrap(), None).is_err());
+        assert!(toggle_saved_bookmark(&state, &article, i64::MAX as u64 + 1, state.personal_generation().unwrap(), None).is_err());
+    }
+
+    #[test]
+    fn saved_pages_keep_their_titles_for_the_saved_list() {
+        let state = UserState::in_memory().unwrap();
+        let moon = ArticleKey { project: "enwiki".to_owned(), page_id: 19331 };
+        let generation = state.personal_generation().unwrap();
+        assert!(toggle_saved_bookmark(&state, &moon, 333, generation, Some("Moon")).unwrap());
+        assert_eq!(saved_bookmark_rows(&state).unwrap()[0].4.as_deref(), Some("Moon"));
+        // Titles that cannot be kept still save the page, listed by page ID.
+        let too_long = "a".repeat(MAX_LIVE_TITLE_BYTES + 1);
+        for (page_id, title) in [(1, ""), (2, "Nul\0title"), (3, too_long.as_str())] {
+            let key = ArticleKey { project: "enwiki".to_owned(), page_id };
+            assert!(toggle_saved_bookmark(&state, &key, 7, generation, Some(title)).unwrap());
+        }
+        let rows = saved_bookmark_rows(&state).unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.iter().filter(|row| row.4.is_some()).count(), 1);
+        assert_eq!(saved_title(Some(&"a".repeat(MAX_LIVE_TITLE_BYTES))).map(str::len), Some(MAX_LIVE_TITLE_BYTES));
+
+        state.set_history_enabled(true).unwrap();
+        assert!(state.record_live_visit_for_generation(generation, &moon, 333, 1_700_000_000, "Moon").unwrap());
+        let (bookmarks, _, visits) = saved_panel_rows(&state, generation).unwrap();
+        assert!(bookmarks.iter().any(|row| row.1 == 19331 && row.4.as_deref() == Some("Moon")));
+        assert_eq!(visits, vec![("enwiki".to_owned(), 19331, 333, 1_700_000_000, Some("Moon".to_owned()))]);
     }
 }
 

@@ -5,8 +5,14 @@ export type ReaderSearchHit = [pageId: number, title: string];
  * that it is still the current revision (absent for pack articles). */
 export type ReaderArticle = [pageId: number, revisionId: number, title: string, html: string, cached?: boolean];
 /** `savedAt`: Unix seconds (UTC) when first bookmarked; null for a bookmark saved before dates were kept. */
-export type ReaderBookmark = [project: string, pageId: number, revisionId: number, savedAt: number | null];
-export type ReaderVisit = [project: string, pageId: number, revisionId: number, visitedAt: number];
+export type ReaderBookmark = [project: string, pageId: number, revisionId: number, savedAt: number | null, title: string | null];
+export type ReaderVisit = [project: string, pageId: number, revisionId: number, visitedAt: number, title: string | null];
+
+/** A saved page's title is shown as a label, so it obeys the same rules as an
+ * article title (at most 512 UTF-8 bytes); `null` for pages saved without one. */
+function validSavedTitle(value: unknown): value is string | null {
+  return value === null || validReaderTitleInput(value);
+}
 const SUPPORTED_PROJECTS = EDITION_IDS;
 
 const MAX_HTML_BYTES = 2_000_000;
@@ -121,7 +127,7 @@ export function parseReaderBookmarks(value: unknown): ReaderBookmark[] {
   if (!Array.isArray(value) || value.length > 100) throw new Error("Invalid bookmark list");
   const seen = new Set<string>();
   return Array.from(value, (row: unknown): ReaderBookmark => {
-    if (!Array.isArray(row) || row.length !== 4 ||
+    if (!Array.isArray(row) || row.length !== 5 || !validSavedTitle(row[4]) ||
         typeof row[0] !== "string" || !SUPPORTED_PROJECTS.has(row[0]) ||
         !validId(row[1]) || !validId(row[2]) ||
         !(row[3] === null || (typeof row[3] === "number" && Number.isSafeInteger(row[3]) &&
@@ -131,7 +137,7 @@ export function parseReaderBookmarks(value: unknown): ReaderBookmark[] {
     const identity = row[0] + ":" + row[1];
     if (seen.has(identity)) throw new Error("Duplicate bookmark identity");
     seen.add(identity);
-    return [row[0], row[1], row[2], row[3]];
+    return [row[0], row[1], row[2], row[3], row[4]];
   });
 }
 
@@ -139,14 +145,14 @@ export function parseReaderBookmarks(value: unknown): ReaderBookmark[] {
 export function parseReaderVisits(value: unknown): ReaderVisit[] {
   if (!Array.isArray(value) || value.length > 50) throw new Error("Invalid reading history list");
   return Array.from(value, (row: unknown): ReaderVisit => {
-    if (!Array.isArray(row) || row.length !== 4 ||
+    if (!Array.isArray(row) || row.length !== 5 || !validSavedTitle(row[4]) ||
         typeof row[0] !== "string" || !SUPPORTED_PROJECTS.has(row[0]) ||
         !validId(row[1]) || !validId(row[2]) ||
         typeof row[3] !== "number" || !Number.isSafeInteger(row[3]) ||
         row[3] <= 0 || row[3] > 253402300799) {
       throw new Error("Invalid reading history identity");
     }
-    return [row[0], row[1], row[2], row[3]];
+    return [row[0], row[1], row[2], row[3], row[4]];
   });
 }
 

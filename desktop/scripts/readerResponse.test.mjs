@@ -96,16 +96,18 @@ test("online search trims ordinary outer spacing but validates the exact UTF-8 q
 });
 
 test("bounded bookmark listing validates exact identities without treating them as article bytes", () => {
-  assert.deepEqual(parseReaderBookmarks([["enwiki", 42, 333, 1795651200], ["frwiki", 42, 991, null]]),
-    [["enwiki", 42, 333, 1795651200], ["frwiki", 42, 991, null]]);
+  assert.deepEqual(parseReaderBookmarks([["enwiki", 42, 333, 1795651200, "Moon"], ["frwiki", 42, 991, null, null]]),
+    [["enwiki", 42, 333, 1795651200, "Moon"], ["frwiki", 42, 991, null, null]]);
   const sparse = Array(2);
-  sparse[1] = ["enwiki", 42, 333, null];
-  for (const bad of [null, {}, sparse, [["dewiki", 0, 2, null]],
-    [["enwiki", 42, 0, null]], [["untrustedwiki", 42, 3, null]],
-    [["enwiki", 42, 3]], [["enwiki", 42, 3, 0]], [["enwiki", 42, 3, -5]],
-    [["enwiki", 42, 3, "1700000000"]], [["enwiki", 42, 3, 1.5]],
-    [["enwiki", 42, 3, 253402300800]], [["enwiki", 42, 3, Number.NaN]],
-    [["enwiki", 42, 3, null], ["enwiki", 42, 4, null]], Array(101).fill(["enwiki", 42, 3, null])]) {
+  sparse[1] = ["enwiki", 42, 333, null, null];
+  for (const bad of [null, {}, sparse, [["dewiki", 0, 2, null, null]],
+    [["enwiki", 42, 0, null, null]], [["untrustedwiki", 42, 3, null, null]],
+    [["enwiki", 42, 3, null]], [["enwiki", 42, 3, 0, null]], [["enwiki", 42, 3, -5, null]],
+    [["enwiki", 42, 3, "1700000000", null]], [["enwiki", 42, 3, 1.5, null]],
+    [["enwiki", 42, 3, 253402300800, null]], [["enwiki", 42, 3, Number.NaN, null]],
+    [["enwiki", 42, 3, null, ""]], [["enwiki", 42, 3, null, 7]], [["enwiki", 42, 3, null, "Nul\0"]],
+    [["enwiki", 42, 3, null, "é".repeat(257)]], [["enwiki", 42, 3, null, " Moon"]],
+    [["enwiki", 42, 3, null, null], ["enwiki", 42, 4, null, null]], Array(101).fill(["enwiki", 42, 3, null, null])]) {
     assert.throws(() => parseReaderBookmarks(bad), /Invalid bookmark|Duplicate bookmark/);
   }
 });
@@ -123,27 +125,27 @@ test("rejects malformed UTF-16 title identities before IPC or HTTP encoding", ()
 });
 
 test("opt-in reading history IPC accepts repeated visits but rejects malformed records", () => {
-  const entries = [["enwiki", 42, 123, 1700000000], ["enwiki", 42, 123, 1700000001]];
+  const entries = [["enwiki", 42, 123, 1700000000, "Moon"], ["enwiki", 42, 123, 1700000001, null]];
   assert.deepEqual(parseReaderVisits(entries), entries);
   const sparse = new Array(2);
   sparse[1] = entries[0];
-  for (const bad of [null, {}, sparse, [["enwiki", 42, 1]],
-    [["wrongwiki", 42, 1, 1]], [["enwiki", 0, 1, 1]], [["enwiki", 42, 0, 1]],
-    [["enwiki", 42, 1, 0]], [["enwiki", 42, 1, Number.NaN]],
-    [["enwiki", 42, 1, 253402300800]], Array(51).fill(entries[0])]) {
+  for (const bad of [null, {}, sparse, [["enwiki", 42, 1, 1]],
+    [["wrongwiki", 42, 1, 1, null]], [["enwiki", 0, 1, 1, null]], [["enwiki", 42, 0, 1, null]],
+    [["enwiki", 42, 1, 0, null]], [["enwiki", 42, 1, Number.NaN, null]], [["enwiki", 42, 1, 1, ""]],
+    [["enwiki", 42, 1, 253402300800, null]], Array(51).fill(entries[0])]) {
     assert.throws(() => parseReaderVisits(bad), /Invalid reading history/);
   }
 });
 
 
 test("saved panel response rejects mixed or incomplete IPC tuples as a unit", () => {
-  const bookmarks = [["enwiki", 42, 333, 1700000000]];
-  const visits = [["enwiki", 42, 333, 1700000000]];
+  const bookmarks = [["enwiki", 42, 333, 1700000000, "Moon"]];
+  const visits = [["enwiki", 42, 333, 1700000000, null]];
   assert.deepEqual(parseReaderSavedPanel([bookmarks, true, visits]), [bookmarks, true, visits]);
   assert.deepEqual(parseReaderSavedPanel([[], false, []]), [[], false, []]);
   for (const invalid of [null, {}, [bookmarks, false], [bookmarks, false, visits, []],
-    [bookmarks, "false", visits], [bookmarks, false, [["enwiki", 0, 333, 1700000000]]],
-    [[["enwiki", 42, 0, null]], false, visits], [bookmarks, false, null]]) {
+    [bookmarks, "false", visits], [bookmarks, false, [["enwiki", 0, 333, 1700000000, null]]],
+    [[["enwiki", 42, 0, null, null]], false, visits], [bookmarks, false, null]]) {
     assert.throws(() => parseReaderSavedPanel(invalid), /Invalid/);
   }
 });

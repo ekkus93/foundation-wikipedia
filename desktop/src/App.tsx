@@ -18,7 +18,7 @@ import { ReaderOfflineMode } from "./readerOfflineMode";
 import { ReaderPersonalDataSession } from "./readerPersonalDataSession";
 import { ReaderLatestPreferenceWriter } from "./readerLatestPreferenceWriter";
 import { ReaderBookmarkInFlight } from "./readerBookmarkInFlight";
-import { bookmarkSavedText } from "./bookmarkSavedText";
+import { bookmarkSavedText, savedPageLabel, savedPageName } from "./bookmarkSavedText";
 import { ReaderPrivacyGenerationMonitor } from "./readerPrivacyGeneration";
 
 export default function App() {
@@ -468,7 +468,7 @@ export default function App() {
         const operation = bookmarkInFlightRef.current.begin();
         if (operation === null) return;
         const revision = session.snapshot();
-        void invoke<boolean>("toggle_reader_bookmark", { project: current.project, pageId: current.pageId, revisionId: current.revisionId })
+        void invoke<boolean>("toggle_reader_bookmark", { project: current.project, pageId: current.pageId, revisionId: current.revisionId, title: current.title })
           .then((saved) => {
             if (session.accepts(revision)) setMessage(saved
               ? "Page bookmark saved. It opens the newest available revision of this page."
@@ -598,13 +598,13 @@ export default function App() {
           {savedError && <p role="alert">{savedError}</p>}
           {savedResult && <p role="status">{savedResult}</p>}
           {!savedBusy && !savedError && savedBookmarks.length === 0 && <p>No saved pages.</p>}
-          <ul>{savedBookmarks.map(([project, pageId, revisionId, savedAt]) => <li key={project + ":" + pageId}>
-            {project} · page {pageId} · saved revision {revisionId}{bookmarkSavedText(savedAt) ? ` · ${bookmarkSavedText(savedAt)}` : ""}{" "}
+          <ul>{savedBookmarks.map(([project, pageId, revisionId, savedAt, title]) => <li key={project + ":" + pageId}>
+            {savedPageLabel(project, pageId, title)} · saved revision {revisionId}{bookmarkSavedText(savedAt) ? ` · ${bookmarkSavedText(savedAt)}` : ""}{" "}
             <button type="button" disabled={savedBusy}
-              aria-label={`Open latest available article for ${project} page ${pageId}`}
+              aria-label={`Open latest available article for ${savedPageName(project, pageId, title)}`}
               onClick={() => openSavedBookmark(project, pageId)}>Open latest</button>{" "}
             <button type="button" disabled={savedBusy}
-              aria-label={`Remove bookmark for ${project} page ${pageId}`}
+              aria-label={`Remove bookmark for ${savedPageName(project, pageId, title)}`}
               onClick={() => void removeSavedBookmark(project, pageId)}>Remove</button>
           </li>)}</ul>
           <p>“Open latest” opens the newest revision available: from live Wikipedia when online, or from the active installed pack when Work offline is on. Bookmarks keep working when a pack is updated to a newer snapshot.</p>
@@ -614,10 +614,10 @@ export default function App() {
             onChange={(event) => void changeHistoryEnabled(event.target.checked)} />
             Save article visits on this device (off by default)</label>
           <p>Disabling history stops future recording; existing visits remain until cleared.
-            Saved visits contain edition, page ID, revision and visit time only.</p>
+            Saved visits contain edition, page ID, title, revision and visit time only.</p>
           {!savedBusy && recentVisits.length === 0 && <p>No recorded visits.</p>}
-          <ul>{recentVisits.map(([project, pageId, revisionId, visitedAt], index) =>
-            <li key={index}>{project} · page {pageId} · revision {revisionId} · {new Date(visitedAt * 1000).toLocaleString()}{" "}
+          <ul>{recentVisits.map(([project, pageId, revisionId, visitedAt, title], index) =>
+            <li key={index}>{savedPageLabel(project, pageId, title)} · revision {revisionId} · {new Date(visitedAt * 1000).toLocaleString()}{" "}
               <button type="button" disabled={savedBusy || historyBusy}
                 onClick={() => openSavedBookmark(project, pageId)}>Open latest</button>
             </li>)}</ul>
