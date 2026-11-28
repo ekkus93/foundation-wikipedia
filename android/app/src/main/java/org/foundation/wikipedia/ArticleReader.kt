@@ -214,6 +214,8 @@ fun ArticleReader(
     offlineFlag.set(workingOffline)
     var busy by remember { mutableStateOf(false) }
     val served = remember { AtomicReference<Pair<String, String>?>(null) }
+    // A citation fragment to scroll to once its page has fully loaded.
+    val pendingFragment = remember { AtomicReference<String?>(null) }
     // The library for image requests, read on WebView background threads.
     val imageLibrary = remember { AtomicReference<RustOfflineLibrary?>(null) }
     // The chat citation to highlight while its article is the current entry.
@@ -517,7 +519,7 @@ fun ArticleReader(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
-                    WebView(viewContext).apply {
+                    SelectionWebView(viewContext).apply {
                         settings.javaScriptEnabled = false
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         settings.domStorageEnabled = false
@@ -571,6 +573,14 @@ fun ArticleReader(
                             // Only the document being loaded now: an earlier
                             // page finishing late must not end the guard.
                             if (url?.substringBefore('#') != served.get()?.first) return
+                            // The new document is loaded: now go to its cited
+                            // passage, an in-page jump.
+                            pendingFragment.getAndSet(null)?.let { fragment ->
+                                val document = served.get()?.first ?: return
+                                loading.set(false)
+                                web.loadUrl("$document#$fragment")
+                                return
+                            }
                             val article = shownContent.get() as? ReaderContent.Article
                             val saved = article?.takeIf { it.fragment == null }
                                 ?.let { scroll.at(it.page.project, it.page.pageId.toLong()) }
@@ -687,7 +697,13 @@ fun ArticleReader(
                         served.set(url to html)
                         shownContent.set(shown)
                         loading.set(true)
-                        view.loadUrl(if (fragment != null) "$url#$fragment" else url)
+                        // Loading the page already shown with a fragment added
+                        // is only an in-page jump: the WebView would keep the
+                        // old document, without the highlight. Load the page
+                        // itself first, then jump (onPageFinished above).
+                        val sameUrl = view.url?.substringBefore('#') == url
+                        pendingFragment.set(fragment?.takeIf { sameUrl })
+                        view.loadUrl(if (fragment != null && !sameUrl) "$url#$fragment" else url)
                     }
                     view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
                     view.importantForAccessibility = if (hidden || hideFromAccessibility) {

@@ -2,5 +2,6 @@
 <resources>
     <string name="app_name">Foundation Library</string>
     <string name="ask_about_selection">Ask about this</string>
+    <string name="ask_about_selection_turn_on">Turn on Foundation Library here, then select the text again.</string>
     <string name="ask_about_selection_elsewhere">Open the article in Foundation Library to ask about it.</string>
 </resources>

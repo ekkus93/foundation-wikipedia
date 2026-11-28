@@ -39,6 +39,7 @@ class ChatCitationUiTest {
     private val messages = CopyOnWriteArrayList<String>()
     @Volatile private var shown: ArticleChatTarget? = null
     private var citation by mutableStateOf<CitationRequest?>(null)
+    private var open by mutableStateOf<ReaderEntry?>(null)
 
     @Before
     fun installFixturePackAndShowReader(): Unit = runBlocking {
@@ -66,6 +67,8 @@ class ChatCitationUiTest {
                 citation = citation,
                 onCitationConsumed = { citation = null },
                 onArticleShown = { shown = it },
+                openEntry = open,
+                onOpenConsumed = { open = null },
             )
         }
     }
@@ -113,6 +116,49 @@ class ChatCitationUiTest {
         } catch (error: Throwable) {
             throw AssertionError("$what; url=${currentUrl()} messages=$messages", error)
         }
+    }
+
+    /** Pixels of the reader's highlight background (light theme) now drawn. */
+    private fun highlightPixelsDrawn(): Int {
+        var count = 0
+        compose.runOnUiThread {
+            val view = webView()
+            val bitmap = android.graphics.Bitmap.createBitmap(
+                view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888,
+            )
+            view.draw(android.graphics.Canvas(bitmap))
+            val pixels = IntArray(view.width * view.height)
+            bitmap.getPixels(pixels, 0, view.width, 0, 0, view.width, view.height)
+            count = pixels.count { it == 0xFFFEF6E7.toInt() } // --cite: #fef6e7
+            bitmap.recycle()
+        }
+        return count
+    }
+
+    /**
+     * Found on the A54: citing the article already open only added a
+     * fragment to its URL, which the WebView treats as an in-page jump, so
+     * the old page stayed on screen without the highlight.
+     */
+    @Test
+    fun aCitationOfTheArticleAlreadyOpenIsDrawnHighlighted() {
+        compose.runOnUiThread { open = ReaderEntry("enwiki", 2, "Tide") }
+        waitFor("Tide did not open") { shown == tide && currentUrl() == "https://foundation.invalid/wiki/Tide" }
+        waitFor("Tide did not finish loading") {
+            var title: String? = null
+            compose.runOnUiThread { title = webView().title }
+            title == "Tide"
+        }
+        compose.waitForIdle()
+        assertEquals(0, highlightPixelsDrawn())
+        for (nonce in 1L..2L) { // and again, from the cited page itself
+            compose.runOnUiThread { citation = CitationRequest(tide, tideLead, nonce) }
+            waitFor("the highlight was not drawn (citation $nonce)") { highlightPixelsDrawn() > 1_000 }
+            waitFor("the page did not jump to the passage") {
+                currentUrl() == "https://foundation.invalid/wiki/Tide#foundation-cited"
+            }
+        }
+        assertTrue(messages.toString(), messages.isEmpty())
     }
 
     @Test
