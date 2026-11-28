@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -48,6 +49,20 @@ class ReaderRestoreUiTest {
         }
         library.activate("android-sample")
         pack.delete()
+        // Start from no stored place: with history off and Moon not
+        // bookmarked, no position is kept or restored unless a test sets one.
+        val state = ReaderStateHolder.get(context)
+        historyWasOn = state.savedContent().historyEnabled
+        state.setHistoryEnabled(false)
+        if (state.isBookmarked("enwiki", 1)) state.removeBookmark("enwiki", 1)
+        state.clearHistory()
+    }
+
+    private var historyWasOn = false
+
+    @After
+    fun restoreHistoryChoice(): Unit = runBlocking {
+        ReaderStateHolder.get(context).setHistoryEnabled(historyWasOn)
     }
 
     private fun <T> onWebView(block: (WebView) -> T): T? {

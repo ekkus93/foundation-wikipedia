@@ -187,6 +187,16 @@ class SavedContentUiTest {
             .commit()
         val state = ReaderStateHolder.get(context)
         state.setHistoryEnabled(true)
+        try {
+            readLiveMoonAndBookmarkIt(state)
+        } finally {
+            for (page in state.savedContent().bookmarks) state.removeBookmark(page.project, page.pageId.toLong())
+            state.clearHistory()
+            state.setHistoryEnabled(false)
+        }
+    }
+
+    private suspend fun readLiveMoonAndBookmarkIt(state: org.foundation.wikipedia.rust.RustReaderState) {
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Wikipedia").performClick()
         open("moon", "Moon")
@@ -205,8 +215,5 @@ class SavedContentUiTest {
         compose.openReaderActions()
         compose.waitUntil(timeoutMillis = 30_000) { shown("Remove bookmark") }
         compose.onNodeWithContentDescription("Close reader actions").performClick()
-        assertTrue(state.removeBookmark(bookmark.project, bookmark.pageId.toLong()))
-        state.clearHistory()
-        state.setHistoryEnabled(false)
     }
 }
