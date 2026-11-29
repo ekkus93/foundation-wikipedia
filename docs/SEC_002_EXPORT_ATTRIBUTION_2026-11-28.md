@@ -17,3 +17,7 @@ For every one of the 5 objects in each pack, the test blanks one field (creator,
 ## Gaps found
 
 No object in the sample lacks a field. One limit: each image's licence is stored as a name ("CC BY-SA 3.0") and the reader shows it unlinked; only the pack's text licence is linked to its deed. The spec asks for a licence name or identifier, which is met, and the file-page link leads to the licence.
+
+## CI
+
+Test commit `778f357e`; all seven workflows passed on `8abb4e54`, incl. [Rust workspace 46202051469](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46202051469), [Android FFI bridge 46202051437](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46202051437) (`OK (58 tests)`), [Desktop launch smoke 46202051413](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46202051413).
