@@ -205,6 +205,9 @@ fun OfflinePacksSection() {
                     OutlinedButton(enabled = !busy, onClick = { confirmRemove = pack }) { Text("Remove…") }
                 }
             }
+            if (!pack.damaged) {
+                PackNoticesToggle(library, pack.snapshotId)
+            }
         }
     }
 

@@ -1,0 +1,35 @@
+package org.foundation.wikipedia
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+
+/** The statement that the app is independent of the Wikimedia Foundation. */
+const val NON_AFFILIATION =
+    "An independent app for reading Wikipedia articles; it is not made by or affiliated " +
+        "with the Wikimedia Foundation. Wikipedia is a trademark of the Wikimedia Foundation."
+
+/**
+ * Settings › About (SEC-002): what the app is, that it is independent of the
+ * Wikimedia Foundation, and how article text and images are licensed. Static
+ * text, so it shows with no connection. Same wording as the desktop.
+ */
+@Composable
+fun AboutSection() {
+    val context = LocalContext.current
+    val version = try {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    } catch (_: Exception) {
+        null
+    }
+    Text("About", style = MaterialTheme.typography.titleLarge)
+    Text("Foundation Library ${version?.let { "version $it " } ?: ""}— development preview.")
+    Text(NON_AFFILIATION)
+    Text(
+        "Article text is available under the Creative Commons Attribution-ShareAlike licence " +
+            "(CC BY-SA 4.0) from its authors; each article shows the exact revision it came from. " +
+            "Images have their own licences, shown at the end of each article and under " +
+            "Wikipedia & Offline Data › Licence and credits.",
+    )
+}

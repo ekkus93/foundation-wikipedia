@@ -15,6 +15,7 @@ import uniffi.wiki_ffi.ArticleChat
 import uniffi.wiki_ffi.InstallReviewer
 import uniffi.wiki_ffi.InstalledPack
 import uniffi.wiki_ffi.InstalledSnapshot
+import uniffi.wiki_ffi.PackNotices
 import uniffi.wiki_ffi.LibraryException
 import uniffi.wiki_ffi.LocalChatRequest
 import uniffi.wiki_ffi.OfflineLibrary
@@ -92,6 +93,13 @@ class RustOfflineLibrary private constructor(
     }
 
     suspend fun listPacks(): List<InstalledSnapshot> = call { it.listPacks() }
+
+    /**
+     * SEC-002: the text licence an installed pack declares and a page of its
+     * image credits, read from the verified pack with no network.
+     */
+    suspend fun packNotices(snapshotId: String, offset: Long, limit: Int): PackNotices =
+        call { it.packNotices(snapshotId, offset.toULong(), limit.toUInt()) }
 
     /** The last verified official catalog (no network); null before a refresh. */
     suspend fun officialCatalog(): OfficialCatalogInfo? = call { it.officialCatalog() }

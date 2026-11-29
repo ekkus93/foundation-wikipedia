@@ -565,13 +565,13 @@ private fun FoundationApp() {
                                 )
                             }
                             Text(
-                                if (shell.offline) "Offline mode selected on this device."
-                                else "Offline mode is off. Online article fetching is not implemented yet.",
-                            )
-                            Text(
-                                "The article reader shows only articles from the active offline " +
-                                    "pack and never requests network resources, even when Work " +
-                                    "offline is off.",
+                                if (shell.offline) {
+                                    "Work offline is on: the reader shows only articles from the " +
+                                        "active offline pack and makes no network requests."
+                                } else {
+                                    "Work offline is off: you can also read live Wikipedia " +
+                                        "articles, which are not saved."
+                                },
                             )
                             OfflinePacksSection()
                             Text(
@@ -585,6 +585,8 @@ private fun FoundationApp() {
                             HostedAiSection()
                         } else if (category == ReaderSettingsCategory.PRIVACY_NETWORK) {
                             PrivacyNetworkSection()
+                        } else if (category == ReaderSettingsCategory.ABOUT) {
+                            AboutSection()
                         } else {
                             Text(category.title, style = MaterialTheme.typography.titleLarge)
                             Text(
