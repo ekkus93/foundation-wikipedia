@@ -73,7 +73,7 @@ jobs:
         run: |
           set +e
           timeout --signal=TERM 15s xvfb-run -a \
-            desktop/src-tauri/target/debug/foundation-wikipedia-desktop \
+            desktop/src-tauri/target/debug/foundation-library-desktop \
             > /tmp/foundation-desktop.log 2>&1
           status=$?
           set -e

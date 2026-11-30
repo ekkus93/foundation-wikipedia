@@ -20,6 +20,7 @@ import { ReaderLatestPreferenceWriter } from "./readerLatestPreferenceWriter";
 import { ReaderBookmarkInFlight } from "./readerBookmarkInFlight";
 import { bookmarkSavedText, savedPageLabel, savedPageName } from "./bookmarkSavedText";
 import { ReaderPrivacyGenerationMonitor } from "./readerPrivacyGeneration";
+import { readWithLegacy } from "./legacyStorage";
 
 export default function App() {
   const [expanded, setExpanded] = useState(false);
@@ -54,7 +55,7 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      const saved = window.localStorage.getItem("foundation-wikipedia.theme");
+      const saved = readWithLegacy(window.localStorage, "foundation-library.theme", "foundation-wikipedia.theme", isTheme);
       return isTheme(saved) ? saved : "system";
     } catch {
       return "system";
@@ -253,7 +254,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
-      window.localStorage.setItem("foundation-wikipedia.theme", theme);
+      window.localStorage.setItem("foundation-library.theme", theme);
     } catch {
       // The preference remains usable for this session when storage is denied.
     }

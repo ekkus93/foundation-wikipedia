@@ -17,7 +17,10 @@ use wiki_ai::{
     StreamEvent,
 };
 
-const SERVICE: &str = "org.foundation-wikipedia.reader";
+const SERVICE: &str = "org.foundationlibrary.reader";
+/// The service name used before the identifier rename. Read (and removed)
+/// only to migrate an existing key to `SERVICE`.
+const LEGACY_SERVICE: &str = "org.foundation-wikipedia.reader";
 const UNAVAILABLE: &str =
     "Secure credential storage is unavailable on this system; the key was not saved.";
 const READ_FAILED: &str = "The saved key could not be read from secure storage.";
@@ -45,22 +48,24 @@ pub(crate) trait SecretStore {
     fn delete(&self, account: &str) -> Result<bool, String>;
 }
 
-/// The OS keychain via `keyring`'s platform backends.
-pub(crate) struct OsKeychain;
+/// One OS keychain service via `keyring`'s platform backends.
+struct ServiceKeychain(&'static str);
 
-fn entry(account: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, account).map_err(|_| UNAVAILABLE.to_owned())
+impl ServiceKeychain {
+    fn entry(&self, account: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(self.0, account).map_err(|_| UNAVAILABLE.to_owned())
+    }
 }
 
-impl SecretStore for OsKeychain {
+impl SecretStore for ServiceKeychain {
     fn set(&self, account: &str, secret: &str) -> Result<(), String> {
-        entry(account)?
+        self.entry(account)?
             .set_password(secret)
             .map_err(|_| UNAVAILABLE.to_owned())
     }
 
     fn get(&self, account: &str) -> Result<Option<String>, String> {
-        match entry(account)?.get_password() {
+        match self.entry(account)?.get_password() {
             Ok(secret) => Ok(Some(secret)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(_) => Err(READ_FAILED.to_owned()),
@@ -68,11 +73,70 @@ impl SecretStore for OsKeychain {
     }
 
     fn delete(&self, account: &str) -> Result<bool, String> {
-        match entry(account)?.delete_credential() {
+        match self.entry(account)?.delete_credential() {
             Ok(()) => Ok(true),
             Err(keyring::Error::NoEntry) => Ok(false),
             Err(_) => Err(UNAVAILABLE.to_owned()),
         }
+    }
+}
+
+/// Read from `current`; if it has no entry but `legacy` does, copy the
+/// secret to `current` and remove the legacy entry only after the new entry
+/// reads back equal. Any failure leaves the legacy entry in place and the
+/// secret is still returned from it.
+fn get_migrating(
+    current: &dyn SecretStore,
+    legacy: &dyn SecretStore,
+    account: &str,
+) -> Result<Option<String>, String> {
+    if let Some(secret) = current.get(account)? {
+        return Ok(Some(secret));
+    }
+    let Some(secret) = legacy.get(account).ok().flatten() else {
+        return Ok(None);
+    };
+    if current.set(account, &secret).is_ok()
+        && matches!(current.get(account), Ok(Some(ref back)) if *back == secret)
+    {
+        let _ = legacy.delete(account);
+    }
+    Ok(Some(secret))
+}
+
+/// Delete from both services so a removed key cannot be migrated back.
+fn delete_both(
+    current: &dyn SecretStore,
+    legacy: &dyn SecretStore,
+    account: &str,
+) -> Result<bool, String> {
+    let had_current = current.delete(account)?;
+    let had_legacy = legacy.delete(account).unwrap_or(false);
+    Ok(had_current || had_legacy)
+}
+
+/// The OS keychain, with lazy migration from the pre-rename service name.
+pub(crate) struct OsKeychain;
+
+impl SecretStore for OsKeychain {
+    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
+        ServiceKeychain(SERVICE).set(account, secret)
+    }
+
+    fn get(&self, account: &str) -> Result<Option<String>, String> {
+        get_migrating(
+            &ServiceKeychain(SERVICE),
+            &ServiceKeychain(LEGACY_SERVICE),
+            account,
+        )
+    }
+
+    fn delete(&self, account: &str) -> Result<bool, String> {
+        delete_both(
+            &ServiceKeychain(SERVICE),
+            &ServiceKeychain(LEGACY_SERVICE),
+            account,
+        )
     }
 }
 
@@ -260,6 +324,64 @@ mod tests {
         let error = save_key(&unavailable, "openai", "sk-hidden-value".into()).unwrap_err();
         assert_eq!(error, UNAVAILABLE);
         assert!(!error.contains("sk-hidden-value"));
+    }
+
+    #[test]
+    fn legacy_key_migrates_once_and_is_removed_after_verified_write() {
+        let current = MemoryStore::default();
+        let legacy = MemoryStore::default();
+        legacy.set("hosted-ai.openai", "sk-old").unwrap();
+        assert_eq!(
+            get_migrating(&current, &legacy, "hosted-ai.openai").unwrap(),
+            Some("sk-old".to_owned())
+        );
+        assert_eq!(
+            current.get("hosted-ai.openai").unwrap().as_deref(),
+            Some("sk-old")
+        );
+        assert!(legacy.secrets.borrow().is_empty());
+        assert_eq!(
+            get_migrating(&current, &legacy, "hosted-ai.anthropic").unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn current_entry_wins_and_legacy_is_untouched() {
+        let current = MemoryStore::default();
+        let legacy = MemoryStore::default();
+        current.set("a", "new").unwrap();
+        legacy.set("a", "old").unwrap();
+        assert_eq!(
+            get_migrating(&current, &legacy, "a").unwrap().as_deref(),
+            Some("new")
+        );
+        assert_eq!(legacy.get("a").unwrap().as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn failed_new_write_keeps_the_legacy_entry() {
+        let current = MemoryStore {
+            unavailable: true,
+            ..MemoryStore::default()
+        };
+        let legacy = MemoryStore::default();
+        legacy.set("a", "old").unwrap();
+        assert_eq!(
+            get_migrating(&current, &legacy, "a").unwrap().as_deref(),
+            Some("old")
+        );
+        assert_eq!(legacy.get("a").unwrap().as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn delete_removes_both_services() {
+        let current = MemoryStore::default();
+        let legacy = MemoryStore::default();
+        legacy.set("a", "old").unwrap();
+        assert!(delete_both(&current, &legacy, "a").unwrap());
+        assert_eq!(get_migrating(&current, &legacy, "a").unwrap(), None);
+        assert!(!delete_both(&current, &legacy, "a").unwrap());
     }
 
     /// keyring falls back to an in-memory mock store when no platform

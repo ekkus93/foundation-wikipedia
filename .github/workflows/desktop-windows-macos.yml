@@ -60,7 +60,7 @@ jobs:
           exit 1
       - name: Launch desktop app for 15 seconds
         run: |
-          binary=desktop/src-tauri/target/debug/foundation-wikipedia-desktop
+          binary=desktop/src-tauri/target/debug/foundation-library-desktop
           if [ "$RUNNER_OS" = "Windows" ]; then binary="$binary.exe"; fi
           "$binary" > "$RUNNER_TEMP/foundation-desktop.log" 2>&1 &
           pid=$!
@@ -68,7 +68,7 @@ jobs:
           if kill -0 "$pid" 2>/dev/null; then
             echo "Desktop app stayed running for the 15-second launch window."
             kill "$pid" 2>/dev/null || true
-            if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM foundation-wikipedia-desktop.exe || true; fi
+            if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM foundation-library-desktop.exe || true; fi
           else
             wait "$pid"; status=$?
             cat "$RUNNER_TEMP/foundation-desktop.log"

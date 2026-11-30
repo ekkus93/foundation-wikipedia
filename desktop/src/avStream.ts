@@ -1,5 +1,7 @@
 /** MOBPACK-003: the pure parts of the in-app audio/video player. */
 
+import { readWithLegacy } from "./legacyStorage.ts";
+
 /** Shown once, before the app first contacts Wikimedia's media servers. */
 export const AV_STREAM_DISCLOSURE =
   "Audio and video are not stored in packs. To play this, the app connects to Wikimedia's " +
@@ -10,7 +12,8 @@ export const AV_STREAM_DISCLOSURE =
 /** A candidate that has not started playing within this long gives way to the next. */
 export const AV_START_TIMEOUT_MS = 30_000;
 
-export const AV_DISCLOSURE_KEY = "foundation-wikipedia.avStreamDisclosure";
+export const AV_DISCLOSURE_KEY = "foundation-library.avStreamDisclosure";
+const LEGACY_AV_DISCLOSURE_KEY = "foundation-wikipedia.avStreamDisclosure";
 const ACCEPTED = "v1:accepted";
 
 export function encodeDisclosure(): string {
@@ -24,7 +27,9 @@ export function disclosureAccepted(value: string | null | undefined): boolean {
 /** Whether the notice was accepted before; storage problems mean "not yet". */
 export function loadDisclosureAccepted(): boolean {
   try {
-    return disclosureAccepted(localStorage.getItem(AV_DISCLOSURE_KEY));
+    return disclosureAccepted(
+      readWithLegacy(localStorage, AV_DISCLOSURE_KEY, LEGACY_AV_DISCLOSURE_KEY, disclosureAccepted),
+    );
   } catch {
     return false;
   }

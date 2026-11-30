@@ -1,6 +1,7 @@
 //! Thin desktop Tauri adapter around the shared revision-safe Rust source API.
 //! Host-only HTTPS transport uses system curl and never qualifies offline media.
 
+mod data_migration;
 mod hosted_ai_keys;
 mod local_ai;
 mod local_ai_profiles;
@@ -1722,6 +1723,15 @@ pub fn run() {
             std::thread::spawn(move || {
                 responder.respond(offline_packs::pack_image_response(&app, &request));
             });
+        })
+        .setup(|app| {
+            // Before anything opens app data: move a pre-rename data
+            // directory to the new identifier path (never copies or
+            // deletes; on failure the old data stays and a fresh dir is used).
+            if let Ok(dir) = app.path().app_data_dir() {
+                let _ = data_migration::migrate_app_data(&dir);
+            }
+            Ok(())
         })
         .manage(offline_packs::OfflineLibraryState::default())
         .manage(offline_packs::ReviewedPack::default())
