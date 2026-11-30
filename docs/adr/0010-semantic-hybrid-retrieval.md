@@ -28,12 +28,13 @@ on all 100 questions before scoring anything else. Rankers:
   rankings; it abstains only when the lexical retriever abstains, so it needs
   no tuned threshold and keeps today's off-topic behaviour.
 
-Three open embedding models (Apache-2.0), run in Ollama on the development
-laptop (AMD Ryzen 7 5825U, integrated Radeon GPU):
+Three open embedding models (Apache-2.0), run in Ollama on a separate machine
+reached from the development computer (its hardware is not recorded; the
+development computer has no GPU):
 
 | Model | Params | File | Loaded | Dims |
 |---|---|---|---|---|
-| all-minilm (all-MiniLM-L6-v2) | 23M | 46 MB (F16) | not measured | 384 |
+| all-minilm (all-MiniLM-L6-v2) | 23M | 46 MB (F16) | 102 MB peak on the A54 | 384 |
 | nomic-embed-text | 137M | 274 MB | 336 MB | 768 |
 | qwen3-embedding:0.6b | 596M | 639 MB (Q8) | 1,229 MB | 1024 |
 
@@ -70,14 +71,40 @@ Recall by kind (lexical → hybrid all-minilm → hybrid qwen3): factual
   float32), about 384 bytes per passage; qwen3 3.0 MB int8 (11.9 MB
   float32). These 25 long articles average 116 passages; a typical article
   is much shorter.
-- **Indexing time** on the laptop GPU: all-minilm 80 s for 2,910 passages
-  (about 28 ms per passage, about 3 s for a long article); nomic 109 s;
-  qwen3 171 s. Phone CPU time is not measured.
+- **Indexing time** on the Ollama machine: all-minilm 80 s for 2,910
+  passages, nomic 109 s, qwen3 171 s (includes network round trips; not a
+  phone figure). Phone figures are below.
 - **Runtime:** the apps have no embedding runtime today. On a phone this
   means a new native dependency (an ONNX or llama.cpp-style runtime) plus the
   model file, memory beside any local chat model, and battery and heat. A
   0.6B model (1.2 GB loaded) is not realistic beside a local chat model; a
   23M model may be.
+
+## Measurement on the A54 (2026-11-30)
+
+all-minilm, the exact Ollama model file (SHA-256 `797b70c4…`), run with
+llama.cpp's `llama-embedding` (commit `c8476ae`, built with NDK r28 for
+arm64, static, CPU only, 4 threads) on the owner's Samsung Galaxy A54
+(SM-A546E, Exynos 1380, 5.3 GB RAM). Passages were cut to the model's
+512-token limit as Ollama does. Measured with `toybox time -v`:
+
+| Input | Wall time (incl. ~0.3 s model load) | Peak memory |
+|---|---|---|
+| Fourier transform, 241 passages (longest in the corpus) | 10.0 s | 102 MB |
+| Pi, 238 passages | 6.9 s | 102 MB |
+| 20 questions | 0.46 s in total | 98 MB |
+
+- About 30–40 ms per passage; a question embeds in about 10 ms once the
+  model is loaded.
+- Battery temperature stayed at 26.9 °C across the runs (phone on USB).
+- The phone's vectors match Ollama's (mean cosine 0.998 over 233 passages
+  given identical text), so the evaluation's scores carry over.
+- Not measured: the cost inside the app process beside a loaded local chat
+  model, and repeated use over time (heat, battery).
+
+So the memory condition is met (about 100 MB), but a long article takes 7–10
+seconds to embed the first time, more than "a few seconds". Typical articles
+are much shorter (the corpus average is 116 passages, about 4 s).
 
 ## Options
 
@@ -94,10 +121,12 @@ Recall by kind (lexical → hybrid all-minilm → hybrid qwen3): factual
 
 ## Recommendation
 
-Option 2 with all-minilm, **gated on an A54 measurement**: embedding time
-for a long article's passages, peak memory, and model and runtime size.
-Adopt it only if a long article embeds in a few seconds and memory fits
-beside the local chat model; otherwise defer and keep lexical. Keep lexical
+Option 2 with all-minilm, with the first-ask delay hidden: start embedding
+the article's passages in the background when the reader opens it (or when
+the chat sheet opens), cache the vectors as derived data, and until they are
+ready answer with lexical ranking alone. Memory (about 100 MB) fits the A54.
+The 7–10 s for a long article is acceptable only because it is off the
+question path; if background work is not wanted, defer instead. Keep lexical
 abstention (off-topic behaviour is unchanged) and keep vectors derived and
 rebuildable, never part of a pack's signed content.
 
