@@ -96,8 +96,38 @@ App `org.foundationlibrary.reader` at `4e91243c`, a fresh install (the old
 Input was still injected with `adb shell input`; the finger, TalkBack, dynamic
 colour and reduced-motion checks remain the owner's.
 
+## Reduced motion, dynamic colour and TalkBack on the A54 (2026-11-30)
+
+The owner asked for all three to be tried and switched back afterwards. The
+phone's settings were saved first and compared after: all identical.
+
+- **Reduced motion: works.** With Android's animation scales at 0 ("Remove
+  animations"), a screen recording at 60 fps showed the chat sheet moving
+  between sizes in 1 frame, both ways (`ChatSheetFrame` reads
+  `ANIMATOR_DURATION_SCALE`). With the scales at 1.0 the same move took about
+  10 frames.
+- **Dynamic colour: works.** A red system palette (set through
+  `theme_customization_overlay_packages`) turned the app's top bar, buttons,
+  search field and Actions button red; the article keeps its own reading
+  colours. One UI's own palette was off before the test. Emptying the setting
+  did not undo the overlay, so the three generated `com.android.systemui`
+  palette overlays were switched off again, which brought back the original
+  colours.
+- **TalkBack: not qualified.** TalkBack ran over the app, and the article
+  WebView and its text are in the accessibility tree. But input injected with
+  `adb shell input` is not handled the way a finger is: swipes did not move
+  TalkBack's focus, and some single taps activated controls (a link, the
+  Actions button) instead of focusing them. TalkBack still needs a person.
+
+Seen once, not reproduced: after the system colours changed several times
+within about a second (each change rebuilds the activity), the reader showed
+"Something went wrong with the offline pack." (`packErrorMessage`'s fallback,
+used for exceptions that are not pack errors). Four repeats of the same
+trigger, with Tide open, and an instrumented test that restarted page loads
+mid-way did not show it again. The fallback does not log the exception, so
+its type is unknown.
+
 ## Not covered here
 
-TalkBack, dynamic colour and reduced motion on the phone, and touch by finger
-(input here was injected with `adb shell input`), remain for the owner's
-by-hand check. A live hosted answer still needs the owner's API key (AI-003).
+TalkBack and touch by finger (input here was injected with `adb shell input`)
+remain for the owner's by-hand check. A live hosted answer still needs the owner's API key (AI-003).
