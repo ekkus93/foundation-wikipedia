@@ -505,6 +505,7 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [ ] Measure passage recall, answer support and citation precision; log reproducible test data.
   - **Accept:** regressions visible with score report and exact tested commit.
 - [ ] **RAG-004** Optional semantic/hybrid retrieval evaluation. **Depends:** RAG-003.  
+  - **Progress (2026-11-30, partial — lexical vs semantic vs hybrid on the RAG-003 suite):** Under the apps' exact selection rules, hybrid fusion of today's lexical ranking with a 23M-parameter embedding model (all-minilm) raises recall from 0.545 to 0.673 and all-relevant-sent from 0.483 to 0.604, with unchanged off-topic behaviour; a 0.6B model reaches 0.703. Index about 384 bytes per passage (int8); laptop indexing about 28 ms per passage; no phone measurement yet. [ADR 0010](adr/0010-semantic-hybrid-retrieval.md) is **Proposed**: hybrid with per-article on-device vectors, gated on an A54 measurement. Awaiting the owner's decision; **RAG-004 remains unchecked.**
   - [ ] Benchmark lexical vs embeddings vs hybrid/rerank for benefit, storage, index time and mobile RAM.
   - [ ] Keep semantic indexes derived and separately rebuildable; ship only if justified.
   - **Accept:** evidence-backed ADR records include/defer without requiring full-corpus vector DB.

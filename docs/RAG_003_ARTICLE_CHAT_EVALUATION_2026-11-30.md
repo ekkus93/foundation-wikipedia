@@ -112,6 +112,15 @@ article; numbers are left answerable because a year can be a real question.
 CI floors were raised to the new scores (545, 483, 110, at most 1 off-topic
 answer).
 
+## RAG-004 comparison
+
+`article_chat_eval --suite ... --export-rankings rankings.json` writes each
+question's full lexical ranking and every passage, and
+`scripts/rag004_semantic_eval.py rankings.json OUT_DIR all-minilm
+nomic-embed-text qwen3-embedding:0.6b` scores semantic and hybrid ranking
+under the same rules (local Ollama). Results and the proposed decision:
+[ADR 0010](adr/0010-semantic-hybrid-retrieval.md).
+
 ## Not done
 
 - Answer support and citation precision of real model answers: needs answers

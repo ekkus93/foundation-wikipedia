@@ -15,7 +15,9 @@
 //!   [--min-precision-per-mille N] [--max-off-topic-answers N]
 //! or `--dump-blocks OUT_DIR` (with --corpus) to write each article's
 //! passages for label authoring, or `--suite S --check-labels` to check
-//! labels and selections without retrieving or scoring.
+//! labels and selections without retrieving or scoring, or
+//! `--suite S --export-rankings OUT` to write the lexical rankings and
+//! passages for comparing other rankers (RAG-004).
 //!
 //! Scores retrieval only. Whether a model's answer is supported by the
 //! passages it cites needs human review (see the RAG-003 docs).
@@ -518,6 +520,89 @@ fn flag_value(args: &[String], name: &str) -> Option<String> {
         .map(|pair| pair[1].clone())
 }
 
+/// RAG-004: write, for each case, the full lexical ranking chat uses
+/// (before the passage and word limits) and every passage with its word
+/// cost, so other rankers can be scored under the same selection rules.
+fn export_rankings(
+    cases: &[Case],
+    corpus: &BTreeMap<String, Article>,
+    out: &Path,
+) -> Result<(), String> {
+    use wiki_search::retrieval::{Retrieval, RetrievalRequest, MAX_RETRIEVED_BLOCKS};
+    let mut articles = BTreeMap::new();
+    for article in corpus.values() {
+        let index = ArticleLexicalIndex::build(article).map_err(|e| format!("{e:?}"))?;
+        let passages: Vec<Value> = index
+            .evidence()
+            .iter()
+            .map(|hit| {
+                json!({
+                    "id": hit.block_id,
+                    "headings": hit.heading_path,
+                    "text": hit.excerpt,
+                    "words": wiki_search::evidence_word_cost(&hit.excerpt),
+                })
+            })
+            .collect();
+        articles.insert(
+            article.title.clone(),
+            json!({
+                "project": article.key.project,
+                "page_id": article.key.page_id,
+                "revision_id": article.revision.revision_id,
+                "passages": passages,
+            }),
+        );
+    }
+    let mut rows = Vec::new();
+    for case in cases {
+        let article = &corpus[&case.article];
+        let index = ArticleLexicalIndex::build(article).map_err(|e| format!("{e:?}"))?;
+        let selected = case
+            .selection
+            .as_deref()
+            .and_then(|text| index.evidence_containing(text));
+        let relevant: Vec<String> = case
+            .relevant
+            .iter()
+            .filter_map(|label| index.evidence_containing(label).map(|hit| hit.block_id))
+            .collect();
+        let lexical = match index.retrieve(&RetrievalRequest {
+            query: case.question.clone(),
+            expected_revision: article.revision.revision_id,
+            current_block_id: None,
+            selected_text: selected.as_ref().map(|hit| hit.excerpt.clone()),
+            limit: MAX_RETRIEVED_BLOCKS,
+            max_context_tokens: usize::MAX,
+        }) {
+            Retrieval::Evidence { blocks, .. } => {
+                blocks.into_iter().map(|block| block.hit.block_id).collect()
+            }
+            _ => Vec::new(),
+        };
+        rows.push(json!({
+            "id": case.id,
+            "kind": case.kind,
+            "article": case.article,
+            "question": case.question,
+            "selected": selected.map(|hit| hit.block_id),
+            "relevant": relevant,
+            "lexical_ranking": lexical,
+        }));
+    }
+    let export = json!({
+        "passage_limit": APP_PASSAGE_LIMIT,
+        "context_words": APP_CONTEXT_WORDS,
+        "articles": articles,
+        "cases": rows,
+    });
+    fs::write(
+        out,
+        serde_json::to_string(&export).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("{}: {e}", out.display()))
+}
+
 fn run(args: &[String]) -> Result<bool, String> {
     let corpus_dir = flag_value(args, "--corpus").ok_or("missing --corpus")?;
     let corpus = load_corpus(Path::new(&corpus_dir))?;
@@ -535,6 +620,15 @@ fn run(args: &[String]) -> Result<bool, String> {
         }
         println!("{} cases, {} label problems", cases.len(), problems.len());
         return Ok(problems.is_empty());
+    }
+    if let Some(out) = flag_value(args, "--export-rankings") {
+        let text = fs::read_to_string(&suite_path).map_err(|e| format!("{suite_path}: {e}"))?;
+        let (_, cases) = parse_suite(&text)?;
+        if !check_labels(&cases, &corpus).is_empty() {
+            return Err("fix the labels first (--check-labels)".into());
+        }
+        export_rankings(&cases, &corpus, Path::new(&out))?;
+        return Ok(true);
     }
     let sha = flag_value(args, "--sha").ok_or("missing --sha")?;
     if sha.len() != 40
