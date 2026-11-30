@@ -43,8 +43,8 @@ jobs:
             --corpus fixtures/wikimedia/enwiki/rag003 \
             --suite fixtures/rag003/article_chat_suite_v1.json \
             --sha "$GITHUB_SHA" --output rag003-article-chat-report.json \
-            --min-recall-per-mille 529 --min-all-found-per-mille 461 \
-            --min-precision-per-mille 105 --max-off-topic-answers 8 2>&1 | tee rag003-article-chat.log
+            --min-recall-per-mille 545 --min-all-found-per-mille 483 \
+            --min-precision-per-mille 110 --max-off-topic-answers 1 2>&1 | tee rag003-article-chat.log
       - name: Record codec probe
         shell: bash
         run: |

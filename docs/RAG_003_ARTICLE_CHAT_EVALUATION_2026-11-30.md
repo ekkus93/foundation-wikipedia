@@ -86,6 +86,32 @@ suite's SHA-256) and fails if a score drops. Checked locally: with the
 passage limit cut to 3 the run fails (recall 424, all-found 373). Raise the
 floors when retrieval improves.
 
+## Fix 1: everyday words no longer answer a question (2026-11-30)
+
+Cause: any matched word of three or more letters that was not one of 46
+question words made a question answerable, so everyday words ("change",
+"many", "way", "make", "good", "long") pulled passages for unrelated
+questions. `wiki-search` now has a list of 209 everyday English words that
+still rank passages but cannot on their own make a question answerable, unless
+the word is in the article's title or a section heading ("light" in "Speed of
+light"). Regression tests: `everyday_words_alone_do_not_make_a_question_answerable`
+(failed before the change) and `an_everyday_word_in_the_title_or_a_heading_still_counts`.
+
+| | Before | After |
+|---|---|---|
+| Off-topic questions given passages | 8 of 9 | 1 of 9 |
+| Answerable mean recall | 0.529 | 0.545 |
+| All relevant sent | 0.461 | 0.483 |
+| Mean precision | 0.105 | 0.110 |
+
+No question scored worse; nine improved (seven off-topic, plus
+`pythagoras-2` and `derivative-1`, where filler passages no longer crowded
+out the relevant one). The remaining off-topic answer is "Who won the
+football World Cup in 1998?" on Entropy, which matches the year 1998 in the
+article; numbers are left answerable because a year can be a real question.
+CI floors were raised to the new scores (545, 483, 110, at most 1 off-topic
+answer).
+
 ## Not done
 
 - Answer support and citation precision of real model answers: needs answers

@@ -374,3 +374,55 @@ fn question_words_neither_answer_a_question_nor_pad_the_evidence() {
     assert_eq!(blocks.len(), 1, "only the block with \"company\"");
     assert!(blocks[0].hit.excerpt.contains("engineering company"));
 }
+
+/// Found by the RAG-003 evaluation on real revisions (2026-11-30): off-topic
+/// questions got passages through everyday words, e.g. "How do I change a
+/// flat bicycle tyre?" matched "change" in Tide and "What's a good way to
+/// make sourdough rise?" matched "way" and "make" in Pi.
+#[test]
+fn everyday_words_alone_do_not_make_a_question_answerable() {
+    let mut everyday = article();
+    everyday.sections[2].blocks.push(paragraph(
+        2,
+        "Many visitors make a long way to see the change of the lights; a good view is best at night.",
+    ));
+    let index = ArticleLexicalIndex::build(&everyday).unwrap();
+    for question in [
+        "How do I change a flat bicycle tyre?",
+        "How many calories are in a banana?",
+        "What's a good way to make my bread rise better?",
+        "How long does it take to fly to Tokyo?",
+        "What's the best way to train for a marathon?",
+    ] {
+        assert_eq!(
+            index.retrieve(&request(question)),
+            Retrieval::NoEvidence,
+            "{question}"
+        );
+    }
+    // A topical word in the same question still answers it.
+    let (blocks, _, _) = evidence(index.retrieve(&request("How many visitors come?")));
+    assert!(blocks[0].hit.excerpt.contains("visitors"));
+}
+
+/// An everyday word that names the article or one of its sections is the
+/// topic, not filler ("light" in "Speed of light", "change" under a
+/// "Change" heading).
+#[test]
+fn an_everyday_word_in_the_title_or_a_heading_still_counts() {
+    let mut titled = article();
+    titled.title = "Long tower".into();
+    titled.display_title = "Long tower".into();
+    titled.lead = vec![paragraph(0, "The long tower is a wrought iron landmark.")];
+    titled.sections[2].heading = "Change".into();
+    titled.sections[2].blocks = vec![paragraph(0, "The change of colour happens every year.")];
+    let index = ArticleLexicalIndex::build(&titled).unwrap();
+    assert!(matches!(
+        index.retrieve(&request("How do I change it?")),
+        Retrieval::Evidence { .. }
+    ));
+    assert!(matches!(
+        index.retrieve(&request("How long is it?")),
+        Retrieval::Evidence { .. }
+    ));
+}
