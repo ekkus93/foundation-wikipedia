@@ -1,6 +1,7 @@
 package org.foundationlibrary.reader
 
 import android.content.Context
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -47,8 +48,16 @@ object OfflineLibraryHolder {
     }
 }
 
-/** User-facing text for a failed pack operation; never claims publisher trust. */
-fun packErrorMessage(error: Throwable): String = when (error) {
+/**
+ * User-facing text for a failed pack operation; never claims publisher trust.
+ * An error that is not a pack error gets a generic message and is passed to
+ * [report], so its type can be found later (it was seen once on the A54 after
+ * the system colours changed, and could not be traced).
+ */
+fun packErrorMessage(
+    error: Throwable,
+    report: (Throwable) -> Unit = ::logUnexpectedPackError,
+): String = when (error) {
     is LibraryException.VerificationFailed ->
         "This pack failed verification: it is damaged or was modified. Nothing was installed."
     is LibraryException.UnsignedOfficialPack ->
@@ -73,7 +82,15 @@ fun packErrorMessage(error: Throwable): String = when (error) {
     is LibraryException.Cancelled -> "Download paused. Choose Resume to continue."
     is LibraryException.CatalogRejected ->
         "The official pack list failed its signature check, so it was not used."
-    else -> "Something went wrong with the offline pack."
+    else -> {
+        report(error)
+        "Something went wrong with the offline pack."
+    }
+}
+
+/** Logs the exception's type, message and stack to logcat. */
+internal fun logUnexpectedPackError(error: Throwable) {
+    Log.w("FoundationLibrary", "Unexpected error shown as a generic pack error", error)
 }
 
 private fun formatBytes(bytes: ULong): String {
