@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "02e2071b8ec786a5c4fc80bf76f4e62fa97a817f43f5b8f3167c2cb15dce8308",
+  "content_sha256": "9bf50e05c5351a1b1781a2ad0e6638cadc407ea5739cfaf501a2fb60066a7b2b",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1388851333&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 9891,
+  "revision_id": 1388851333,
+  "title": "Entropy",
+  "timestamp": "2026-11-30T13:29:02Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

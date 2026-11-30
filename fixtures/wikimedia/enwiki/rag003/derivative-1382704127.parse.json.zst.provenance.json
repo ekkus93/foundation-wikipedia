@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "4c9a568ea8cc03715725249d144214ecf2e9247ec2efdf550b99d03b642e93f0",
+  "content_sha256": "c20ca4ff6fa55c417c715a94069b2ab3b02bedf4dbc8aa57667d63ddb4f13cb6",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1382704127&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 7921,
+  "revision_id": 1382704127,
+  "title": "Derivative",
+  "timestamp": "2026-10-29T21:46:56Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

@@ -815,8 +815,8 @@ pub fn run_hosted_check(
 // exact-revision thread with the cited evidence, and a follow-up question
 // resends that thread's recent turns (disclosed in the preview).
 
-const CHAT_PASSAGE_LIMIT: usize = 6;
-const CHAT_CONTEXT_WORDS: usize = 900;
+const CHAT_PASSAGE_LIMIT: usize = wiki_ai::rag::APP_PASSAGE_LIMIT;
+const CHAT_CONTEXT_WORDS: usize = wiki_ai::rag::APP_CONTEXT_WORDS;
 const CHAT_MAX_OUTPUT_TOKENS: u32 = 1024;
 const MAX_CHAT_QUESTION_BYTES: usize = 2048;
 

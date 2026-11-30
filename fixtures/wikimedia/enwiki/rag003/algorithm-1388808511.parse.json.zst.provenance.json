@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "a6dfc7b294fd2122b141bb121a178c4729ab2add860e327aed8049c3943e2ce6",
+  "content_sha256": "e4d6a7b66d975b4e560f4636710583d5a7ffd63ad433c9b74608ba9118c3fe8c",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1388808511&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 775,
+  "revision_id": 1388808511,
+  "title": "Algorithm",
+  "timestamp": "2026-11-30T05:26:00Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

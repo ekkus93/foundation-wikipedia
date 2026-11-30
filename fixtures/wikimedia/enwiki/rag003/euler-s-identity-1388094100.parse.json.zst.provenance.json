@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "7255815805e9437ec2f0d23e0a0d406970b972814aae37ea5d7a18c176a851e2",
+  "content_sha256": "de49cc685c109a3cb7a5c898547d96cef7aa9ef3caac631f2908d59a89118b3e",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1388094100&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 46740,
+  "revision_id": 1388094100,
+  "title": "Euler's identity",
+  "timestamp": "2026-11-26T15:30:03Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

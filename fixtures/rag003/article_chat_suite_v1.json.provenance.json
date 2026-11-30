@@ -1,0 +1,6 @@
+{
+  "source": "synthetic",
+  "license": "CC BY-SA 4.0 (labels quote Wikipedia article text; questions authored for this project)",
+  "sha256": "1b3c95cb48496371cd7473b01aad89151a4f849e3cb60effef5490428e781bb0",
+  "description": "RAG-003 article-chat evaluation questions over the 25 enwiki revisions in fixtures/wikimedia/enwiki/rag003: 100 reader questions (factual, explanation, multi-section, selection, ambiguity, off-topic), each labelled with verbatim text naming the passages a good answer needs. Written by model subagents against the passage text without seeing retrieval results; spot-checked by the owner."
+}

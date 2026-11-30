@@ -123,6 +123,12 @@ impl ArticleLexicalIndex {
         Some(hit.clone())
     }
 
+    /// Every evidence block of this revision, in article order, exactly as
+    /// chat ranks them (RAG-003 authors evaluation labels against these).
+    pub fn evidence(&self) -> &[EvidenceHit] {
+        &self.entries
+    }
+
     pub fn contains_evidence(&self, hit: &EvidenceHit) -> bool {
         hit.revision_id == self.revision_id
             && self.entries.iter().any(|entry| {
@@ -862,6 +868,33 @@ mod tests {
         ] {
             assert_eq!(index.evidence_containing(selection), None, "{selection:?}");
         }
+    }
+
+    #[test]
+    fn the_listed_evidence_is_every_block_chat_can_rank_in_article_order() {
+        let mut article = sample();
+        article.sections[0].blocks.push(Block {
+            ordinal: 1,
+            content: BlockContent::Paragraph("Gravity bends light near stars.".into()),
+        });
+        let index = ArticleLexicalIndex::build(&article).unwrap();
+        let ids: Vec<&str> = index
+            .evidence()
+            .iter()
+            .map(|hit| hit.block_id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "wkb:enwiki:9:12:b0",
+                "wkb:enwiki:9:12:1:b0",
+                "wkb:enwiki:9:12:1:b1"
+            ]
+        );
+        assert!(index
+            .evidence()
+            .iter()
+            .all(|hit| index.contains_evidence(hit)));
     }
 
     #[test]

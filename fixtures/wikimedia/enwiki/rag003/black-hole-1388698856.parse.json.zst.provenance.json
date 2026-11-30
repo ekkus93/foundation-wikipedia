@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "f4efd33836e0ff71edc92a04f02a7dc880ae2658f214a264a2f8e86aad2a8521",
+  "content_sha256": "c636ba57204a230280bb850697eb2deb821e7212c9207887d1cac4f971f2d1f5",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1388698856&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 4650,
+  "revision_id": 1388698856,
+  "title": "Black hole",
+  "timestamp": "2026-11-29T15:29:25Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

@@ -1,0 +1,941 @@
+{
+ "schema_version": 1,
+ "suite_id": "rag003-enwiki-science-v1",
+ "cases": [
+  {
+   "id": "tide-1",
+   "kind": "factual",
+   "article": "Tide",
+   "question": "How long is the period of the main lunar tidal component?",
+   "relevant": [
+    "about 12 hours and 25.2 minutes"
+   ]
+  },
+  {
+   "id": "tide-2",
+   "kind": "explanation",
+   "article": "Tide",
+   "question": "Why are the biggest tides around new moon and full moon?",
+   "relevant": [
+    "the tidal force due to the Sun reinforces that due to the Moon",
+    "the solar tidal force partially cancels the Moon's tidal force"
+   ]
+  },
+  {
+   "id": "tide-3",
+   "kind": "multi_section",
+   "article": "Tide",
+   "question": "Who first showed that gravity causes tides, and how do people predict them nowadays?",
+   "relevant": [
+    "was the first person to explain tides as the product of the gravitational attraction",
+    "Current procedure for analysing tides follows the method of harmonic analysis"
+   ]
+  },
+  {
+   "id": "tide-4",
+   "kind": "off_topic",
+   "article": "Tide",
+   "question": "How do I change a flat bicycle tyre?",
+   "relevant": []
+  },
+  {
+   "id": "light-1",
+   "kind": "factual",
+   "article": "Speed of light",
+   "question": "What exact number of metres per second is the speed of light fixed at?",
+   "relevant": [
+    "The constant c is defined in the International System of Units"
+   ]
+  },
+  {
+   "id": "light-2",
+   "kind": "multi_section",
+   "article": "Speed of light",
+   "question": "Who made the first estimate of light's speed, and how did the spinning cogwheel experiment work?",
+   "relevant": [
+    "Ole Rømer used an astronomical measurement",
+    "The setup as used by Fizeau consists of a beam of light"
+   ]
+  },
+  {
+   "id": "light-3",
+   "kind": "ambiguity",
+   "article": "Speed of light",
+   "question": "How fast does light go?",
+   "relevant": [
+    "The speed of light in vacuum is a universal physical constant",
+    "In a medium, light usually does not propagate at a speed equal to c"
+   ]
+  },
+  {
+   "id": "light-4",
+   "kind": "selection",
+   "article": "Speed of light",
+   "question": "Why isn't that a violation of relativity?",
+   "selection": "Simplistic calculations of the speed of distant galaxies due to the expansion of the universe",
+   "relevant": [
+    "In models of the expanding universe, the farther galaxies are from each other"
+   ]
+  },
+  {
+   "id": "photon-1",
+   "kind": "factual",
+   "article": "Photon",
+   "question": "Who came up with the name photon, and in what year?",
+   "relevant": [
+    "used in 1916 by the American physicist and psychologist Leonard T. Troland"
+   ]
+  },
+  {
+   "id": "photon-2",
+   "kind": "explanation",
+   "article": "Photon",
+   "question": "How would we notice if light particles actually had a tiny bit of mass?",
+   "relevant": [
+    "If photons were not purely massless, their speeds would vary with frequency",
+    "Coulomb's law would be modified"
+   ]
+  },
+  {
+   "id": "photon-3",
+   "kind": "selection",
+   "article": "Photon",
+   "question": "Did later experiments settle this question?",
+   "selection": "semiclassical models in which electromagnetic radiation is not quantized",
+   "relevant": [
+    "photon-correlation experiments definitively demonstrated quantum photon effects"
+   ]
+  },
+  {
+   "id": "photon-4",
+   "kind": "ambiguity",
+   "article": "Photon",
+   "question": "What kind of particle is a photon?",
+   "relevant": [
+    "is an elementary particle that is a quantum of the electromagnetic field",
+    "the photon is one of four gauge bosons in the electroweak interaction"
+   ]
+  },
+  {
+   "id": "electron-1",
+   "kind": "factual",
+   "article": "Electron",
+   "question": "How heavy is an electron in kilograms?",
+   "relevant": [
+    "The invariant mass of an electron is approximately"
+   ]
+  },
+  {
+   "id": "electron-2",
+   "kind": "explanation",
+   "article": "Electron",
+   "question": "Why do metals conduct electricity so well?",
+   "relevant": [
+    "In metals, the outermost electrons are delocalized"
+   ]
+  },
+  {
+   "id": "electron-3",
+   "kind": "multi_section",
+   "article": "Electron",
+   "question": "How was the electron discovered, and what is its charge?",
+   "relevant": [
+    "In 1897, the British physicist J. J. Thomson",
+    "Electrons have an electric charge of"
+   ]
+  },
+  {
+   "id": "electron-4",
+   "kind": "off_topic",
+   "article": "Electron",
+   "question": "How many calories are in a banana?",
+   "relevant": []
+  },
+  {
+   "id": "newton-1",
+   "kind": "factual",
+   "article": "Newton's laws of motion",
+   "question": "How is the second law written in modern form?",
+   "relevant": [
+    "time derivative of the momentum is the force"
+   ]
+  },
+  {
+   "id": "newton-2",
+   "kind": "explanation",
+   "article": "Newton's laws of motion",
+   "question": "If a fan on a sailboat blows into the boat's own sail, why doesn't the boat move forward?",
+   "relevant": [
+    "The fan and sail example is a situation studied",
+    "if one body exerts a force on a second body, the second body is also exerting a force"
+   ]
+  },
+  {
+   "id": "newton-3",
+   "kind": "ambiguity",
+   "article": "Newton's laws of motion",
+   "question": "What does motion mean in these laws?",
+   "relevant": [
+    "By \"motion\", Newton meant the quantity now called momentum",
+    "Every body continues in its state of rest, or of uniform motion"
+   ]
+  },
+  {
+   "id": "newton-4",
+   "kind": "selection",
+   "article": "Newton's laws of motion",
+   "question": "Why does a body in a circle need a force if its speed stays the same?",
+   "selection": "A cannonball that is lobbed weakly off the edge of a tall cliff",
+   "relevant": [
+    "the force on it changes the direction of its motion but not its speed"
+   ]
+  },
+  {
+   "id": "entropy-1",
+   "kind": "factual",
+   "article": "Entropy",
+   "question": "Who gave entropy its name, and where does the word come from?",
+   "relevant": [
+    "Clausius named the concept of"
+   ]
+  },
+  {
+   "id": "entropy-2",
+   "kind": "explanation",
+   "article": "Entropy",
+   "question": "Why can the entropy of an isolated system never go down?",
+   "relevant": [
+    "Entropy is central to the second law of thermodynamics",
+    "an irreversible process increases the total entropy of the system and surroundings"
+   ]
+  },
+  {
+   "id": "entropy-3",
+   "kind": "multi_section",
+   "article": "Entropy",
+   "question": "How did Clausius and Boltzmann each define entropy?",
+   "relevant": [
+    "The thermodynamic definition of entropy was developed in the early 1850s",
+    "The statistical definition was developed by Ludwig Boltzmann"
+   ]
+  },
+  {
+   "id": "entropy-4",
+   "kind": "off_topic",
+   "article": "Entropy",
+   "question": "Who won the football World Cup in 1998?",
+   "relevant": []
+  },
+  {
+   "id": "hole-1",
+   "kind": "factual",
+   "article": "Black hole",
+   "question": "When was the first picture of a black hole published?",
+   "relevant": [
+    "On 10 April 2019, the first direct image of a black hole"
+   ]
+  },
+  {
+   "id": "hole-2",
+   "kind": "explanation",
+   "article": "Black hole",
+   "question": "Why doesn't a black hole just swallow everything around it?",
+   "relevant": [
+    "Contrary to the popular notion of a black hole"
+   ]
+  },
+  {
+   "id": "hole-3",
+   "kind": "multi_section",
+   "article": "Black hole",
+   "question": "How can astronomers tell a black hole is there and work out how heavy it is?",
+   "relevant": [
+    "The presence of a black hole can be inferred through its interaction with matter",
+    "The total mass of a nearby black hole can be estimated"
+   ]
+  },
+  {
+   "id": "hole-4",
+   "kind": "selection",
+   "article": "Black hole",
+   "question": "What exactly is an event horizon?",
+   "selection": "event horizons emit Hawking radiation",
+   "relevant": [
+    "The defining feature of a black hole is the existence of an event horizon"
+   ]
+  },
+  {
+   "id": "ent-1",
+   "kind": "factual",
+   "article": "Quantum entanglement",
+   "question": "Who first used the word entanglement for this?",
+   "relevant": [
+    "used the word Verschränkung"
+   ]
+  },
+  {
+   "id": "ent-2",
+   "kind": "explanation",
+   "article": "Quantum entanglement",
+   "question": "Why can't entanglement be used to send messages faster than light?",
+   "relevant": [
+    "it cannot be used for faster-than-light communication"
+   ]
+  },
+  {
+   "id": "ent-3",
+   "kind": "selection",
+   "article": "Quantum entanglement",
+   "question": "What paradox is this about?",
+   "selection": "A possible resolution to the paradox is to assume that quantum theory is incomplete",
+   "relevant": [
+    "The singlet state described above is the basis for one version of the EPR paradox"
+   ]
+  },
+  {
+   "id": "ent-4",
+   "kind": "ambiguity",
+   "article": "Quantum entanglement",
+   "question": "How do you describe an entangled state?",
+   "relevant": [
+    "Quantum entanglement is the phenomenon in which the quantum state of each particle",
+    "it is impossible to attribute to either system A or system B a definite pure state"
+   ]
+  },
+  {
+   "id": "ohm-1",
+   "kind": "factual",
+   "article": "Ohm's law",
+   "question": "Who is the law named after and when did he publish it?",
+   "relevant": [
+    "The law was named after the German physicist Georg Ohm"
+   ]
+  },
+  {
+   "id": "ohm-2",
+   "kind": "factual",
+   "article": "Ohm's law",
+   "question": "What is the modern name for the unit that used to be called mho?",
+   "relevant": [
+    "a new name, the siemens, was adopted in 1971"
+   ]
+  },
+  {
+   "id": "ohm-3",
+   "kind": "explanation",
+   "article": "Ohm's law",
+   "question": "Why does the current in a wire stay steady instead of electrons speeding up forever?",
+   "relevant": [
+    "The Drude model treats electrons"
+   ]
+  },
+  {
+   "id": "ohm-4",
+   "kind": "multi_section",
+   "article": "Ohm's law",
+   "question": "Can I picture current and resistance like water in pipes, and what are the charge carriers really doing?",
+   "relevant": [
+    "A hydraulic analogy is sometimes used to describe Ohm's law",
+    "The Drude model treats electrons",
+    "The electron was discovered in 1897 by J. J. Thomson"
+   ]
+  },
+  {
+   "id": "pythagoras-1",
+   "kind": "factual",
+   "article": "Pythagorean theorem",
+   "question": "How many different proofs of this theorem are in that book of proofs?",
+   "relevant": [
+    "contains 370 proofs"
+   ]
+  },
+  {
+   "id": "pythagoras-2",
+   "kind": "multi_section",
+   "article": "Pythagorean theorem",
+   "question": "Was this relationship known before Pythagoras, and how did Euclid go about proving it?",
+   "relevant": [
+    "Historians of Mesopotamian mathematics have concluded",
+    "appears in Euclid's Elements as that of Proposition 47"
+   ]
+  },
+  {
+   "id": "pythagoras-3",
+   "kind": "selection",
+   "article": "Pythagorean theorem",
+   "question": "Why are only these listed, and what makes them special?",
+   "selection": "(3, 4, 5), (5, 12, 13), (7, 24, 25)",
+   "relevant": [
+    "a, b and c are coprime"
+   ]
+  },
+  {
+   "id": "pythagoras-4",
+   "kind": "off_topic",
+   "article": "Pythagorean theorem",
+   "question": "How long does it take to fly from London to Tokyo?",
+   "relevant": []
+  },
+  {
+   "id": "prime-1",
+   "kind": "factual",
+   "article": "Prime number",
+   "question": "What is the biggest prime anyone has found, and who found it?",
+   "relevant": [
+    "Luke Durant, Great Internet Mersenne Prime Search"
+   ]
+  },
+  {
+   "id": "prime-2",
+   "kind": "explanation",
+   "article": "Prime number",
+   "question": "Why isn't 1 counted as a prime?",
+   "relevant": [
+    "If 1 were to be considered a prime"
+   ]
+  },
+  {
+   "id": "prime-3",
+   "kind": "multi_section",
+   "article": "Prime number",
+   "question": "How do we know the list of primes never ends? I heard there's more than one way to show it.",
+   "relevant": [
+    "Euclid's proof shows that every finite list of primes is incomplete",
+    "Euler's proof that there are infinitely many primes considers"
+   ]
+  },
+  {
+   "id": "prime-4",
+   "kind": "ambiguity",
+   "article": "Prime number",
+   "question": "How do you find primes?",
+   "relevant": [
+    "The oldest known method for generating a list of primes",
+    "The most basic method of checking the primality of a given integer"
+   ]
+  },
+  {
+   "id": "pi-1",
+   "kind": "factual",
+   "article": "Pi",
+   "question": "Who first proved that this number is irrational, and when?",
+   "relevant": [
+    "Lambert in 1768 proved that"
+   ]
+  },
+  {
+   "id": "pi-2",
+   "kind": "explanation",
+   "article": "Pi",
+   "question": "If 22/7 is so close, why can't it just be the exact value?",
+   "relevant": [
+    "no common fraction (ratio of whole numbers)"
+   ]
+  },
+  {
+   "id": "pi-3",
+   "kind": "selection",
+   "article": "Pi",
+   "question": "Is there a version of this that gets to the answer faster?",
+   "selection": "This series, sometimes called the Gregory–Leibniz series",
+   "relevant": [
+    "published by Nilakantha in the 15th century"
+   ]
+  },
+  {
+   "id": "pi-4",
+   "kind": "off_topic",
+   "article": "Pi",
+   "question": "What's a good way to make my sourdough rise better overnight?",
+   "relevant": []
+  },
+  {
+   "id": "euler-1",
+   "kind": "factual",
+   "article": "Euler's identity",
+   "question": "What did the 1990 readers' poll say about this equation?",
+   "relevant": [
+    "A 1990 poll of readers by The Mathematical Intelligencer"
+   ]
+  },
+  {
+   "id": "euler-2",
+   "kind": "multi_section",
+   "article": "Euler's identity",
+   "question": "People call this equation beautiful, but where does it actually come from?",
+   "relevant": [
+    "Euler's identity is often cited as an example of deep mathematical beauty",
+    "Euler's identity is a special case of Euler's formula, which states"
+   ]
+  },
+  {
+   "id": "euler-3",
+   "kind": "ambiguity",
+   "article": "Euler's identity",
+   "question": "Why does it come out to zero?",
+   "relevant": [
+    "Euler's identity is a special case of Euler's formula, which states",
+    "has the effect of rotating z counterclockwise by an angle"
+   ]
+  },
+  {
+   "id": "euler-4",
+   "kind": "explanation",
+   "article": "Euler's identity",
+   "question": "What would it even mean to raise a number to an imaginary power?",
+   "relevant": [
+    "is defined for complex z by extending one of the definitions"
+   ]
+  },
+  {
+   "id": "fibonacci-1",
+   "kind": "factual",
+   "article": "Fibonacci sequence",
+   "question": "Who gave the sequence its name?",
+   "relevant": [
+    "first used by the 19th-century number theorist"
+   ]
+  },
+  {
+   "id": "fibonacci-2",
+   "kind": "explanation",
+   "article": "Fibonacci sequence",
+   "question": "How can you get a Fibonacci number just by rounding something?",
+   "relevant": [
+    "is the closest integer to"
+   ]
+  },
+  {
+   "id": "fibonacci-3",
+   "kind": "selection",
+   "article": "Fibonacci sequence",
+   "question": "What was the problem he was solving with it?",
+   "selection": "Liber Abaci (The Book of Calculation, 1202)",
+   "relevant": [
+    "At the end of the first month, they mate"
+   ]
+  },
+  {
+   "id": "fibonacci-4",
+   "kind": "multi_section",
+   "article": "Fibonacci sequence",
+   "question": "Did anyone know about these numbers before Fibonacci, and what did Kepler notice about them?",
+   "relevant": [
+    "Knowledge of the Fibonacci sequence was expressed as early as Pingala",
+    "Johannes Kepler observed that the ratio of consecutive Fibonacci numbers converges"
+   ]
+  },
+  {
+   "id": "derivative-1",
+   "kind": "factual",
+   "article": "Derivative",
+   "question": "Which mathematician is behind the f-prime way of writing it?",
+   "relevant": [
+    "This notation, due to Joseph-Louis Lagrange"
+   ]
+  },
+  {
+   "id": "derivative-2",
+   "kind": "explanation",
+   "article": "Derivative",
+   "question": "Why can't a function with a sudden jump have a derivative there?",
+   "relevant": [
+    "The function f cannot have a derivative at a"
+   ]
+  },
+  {
+   "id": "derivative-3",
+   "kind": "ambiguity",
+   "article": "Derivative",
+   "question": "How do I actually work one out?",
+   "relevant": [
+    "considering the difference quotient and computing its limit",
+    "Here the second term was computed using the chain rule"
+   ]
+  },
+  {
+   "id": "derivative-4",
+   "kind": "off_topic",
+   "article": "Derivative",
+   "question": "Who is expected to win the next football championship?",
+   "relevant": []
+  },
+  {
+   "id": "fourier-1",
+   "kind": "factual",
+   "article": "Fourier transform",
+   "question": "When did Fourier make his big claim about expanding any function?",
+   "relevant": [
+    "In 1822, Fourier claimed"
+   ]
+  },
+  {
+   "id": "fourier-2",
+   "kind": "multi_section",
+   "article": "Fourier transform",
+   "question": "Is there a function that is unchanged by the transform, and how does it relate to the trade-off between narrow and wide?",
+   "relevant": [
+    "e^−πx^2 is its own Fourier transform",
+    "the more concentrated f(x) is"
+   ]
+  },
+  {
+   "id": "fourier-3",
+   "kind": "selection",
+   "article": "Fourier transform",
+   "question": "Does every function have one of these partners?",
+   "selection": "referred to as a Fourier transform pair",
+   "relevant": [
+    "it is not well-defined for other integrability classes"
+   ]
+  },
+  {
+   "id": "fourier-4",
+   "kind": "ambiguity",
+   "article": "Fourier transform",
+   "question": "How do you calculate it?",
+   "relevant": [
+    "Sampling the DTFT at equally-spaced values of frequency",
+    "Tables of closed-form Fourier transforms"
+   ]
+  },
+  {
+   "id": "matrix-1",
+   "kind": "factual",
+   "article": "Matrix (mathematics)",
+   "question": "Who came up with the word matrix for this, and when?",
+   "relevant": [
+    "coined by James Joseph Sylvester in 1850"
+   ]
+  },
+  {
+   "id": "matrix-2",
+   "kind": "explanation",
+   "article": "Matrix (mathematics)",
+   "question": "Why does the order matter when you multiply two matrices?",
+   "relevant": [
+    "in marked contrast to (rational, real, or complex) numbers"
+   ]
+  },
+  {
+   "id": "matrix-3",
+   "kind": "selection",
+   "article": "Matrix (mathematics)",
+   "question": "What does the determinant tell me geometrically?",
+   "selection": "The determinant of 3 × 3 matrices involves six terms (rule of Sarrus)",
+   "relevant": [
+    "Its absolute value equals the area"
+   ]
+  },
+  {
+   "id": "matrix-4",
+   "kind": "factual",
+   "article": "Matrix (mathematics)",
+   "question": "What's the formula for a two-by-two determinant?",
+   "relevant": [
+    "The determinant of 2 × 2 matrices is given by"
+   ]
+  },
+  {
+   "id": "algorithm-1",
+   "kind": "factual",
+   "article": "Algorithm",
+   "question": "Where does the word \"algorithm\" come from?",
+   "relevant": [
+    "is the Latinization of Al-Khwarizmi's name"
+   ]
+  },
+  {
+   "id": "algorithm-2",
+   "kind": "explanation",
+   "article": "Algorithm",
+   "question": "Why do people say the feed-ranking systems on social platforms aren't really algorithms?",
+   "relevant": [
+    "heuristics are applied to problems without well-defined correct or optimal results"
+   ]
+  },
+  {
+   "id": "algorithm-3",
+   "kind": "multi_section",
+   "article": "Algorithm",
+   "question": "How do people write algorithms down, and what is a flowchart good for?",
+   "relevant": [
+    "Algorithms can be expressed in many kinds of notation",
+    "A flowchart is a graphical aid that describes and documents an algorithm"
+   ]
+  },
+  {
+   "id": "algorithm-4",
+   "kind": "selection",
+   "article": "Algorithm",
+   "question": "How does this approach work?",
+   "selection": "divide-and-conquer or dynamic programming",
+   "relevant": [
+    "A divide-and-conquer algorithm repeatedly reduces a problem"
+   ]
+  },
+  {
+   "id": "turing-1",
+   "kind": "factual",
+   "article": "Turing machine",
+   "question": "In what year did Turing come up with this machine?",
+   "relevant": [
+    "invented in 1936 by Alan Turing"
+   ]
+  },
+  {
+   "id": "turing-2",
+   "kind": "explanation",
+   "article": "Turing machine",
+   "question": "If it can compute anything, why aren't our laptops built like it?",
+   "relevant": [
+    "minimalist design makes them too slow for computation in practice"
+   ]
+  },
+  {
+   "id": "turing-3",
+   "kind": "selection",
+   "article": "Turing machine",
+   "question": "What does that imply for computing?",
+   "selection": "halting problem is unsolvable",
+   "relevant": [
+    "fundamental limitations on the power of mechanical computation"
+   ]
+  },
+  {
+   "id": "turing-4",
+   "kind": "ambiguity",
+   "article": "Turing machine",
+   "question": "What is a state in a Turing machine?",
+   "relevant": [
+    "can be a source of confusion, as it can mean two things",
+    "Q is a finite, non-empty set of states"
+   ]
+  },
+  {
+   "id": "binary-1",
+   "kind": "factual",
+   "article": "Binary search",
+   "question": "Who first published a version that works for arrays of any length?",
+   "relevant": [
+    "Derrick Henry Lehmer published a binary search algorithm"
+   ]
+  },
+  {
+   "id": "binary-2",
+   "kind": "ambiguity",
+   "article": "Binary search",
+   "question": "How fast is it?",
+   "relevant": [
+    "Binary search runs in logarithmic time in the worst case",
+    "binary search can jump to distant memory locations if the array is large"
+   ]
+  },
+  {
+   "id": "binary-3",
+   "kind": "multi_section",
+   "article": "Binary search",
+   "question": "Is it a better way to look things up than a hash table or a search tree?",
+   "relevant": [
+    "hash tables, a data structure that maps keys to records using a hash function, are generally faster",
+    "binary search trees will most likely be imperfectly balanced"
+   ]
+  },
+  {
+   "id": "binary-4",
+   "kind": "off_topic",
+   "article": "Binary search",
+   "question": "What's a good way to keep a sourdough starter alive?",
+   "relevant": []
+  },
+  {
+   "id": "hash-1",
+   "kind": "factual",
+   "article": "Hash table",
+   "question": "Who first used hashing with chaining, and when?",
+   "relevant": [
+    "In January 1953, Hans Peter Luhn wrote an internal IBM memorandum"
+   ]
+  },
+  {
+   "id": "hash-2",
+   "kind": "explanation",
+   "article": "Hash table",
+   "question": "Why does a hash table have to be rebuilt bigger as it fills up?",
+   "relevant": [
+    "The implementation of a hash table typically ensures that the load factor",
+    "The performance of open addressing becomes very bad when the load factor approaches 1"
+   ]
+  },
+  {
+   "id": "hash-3",
+   "kind": "multi_section",
+   "article": "Hash table",
+   "question": "When two keys end up in the same slot, what are the ways of handling it and how do they behave as the table gets crowded?",
+   "relevant": [
+    "building a linked list of key–value pairs for each search array index",
+    "Linear probing, in which the interval between probes is fixed",
+    "Separate chaining hash tables suffer gradually declining performance"
+   ]
+  },
+  {
+   "id": "hash-4",
+   "kind": "selection",
+   "article": "Hash table",
+   "question": "Can't they just be avoided?",
+   "selection": "Hash collisions, where the hash function generates the same index",
+   "relevant": [
+    "A perfect hash function can be created if all the keys are known"
+   ]
+  },
+  {
+   "id": "pkc-1",
+   "kind": "factual",
+   "article": "Public-key cryptography",
+   "question": "When did the British government reveal its secret early work on this?",
+   "relevant": [
+    "declassified by the British government in 1997"
+   ]
+  },
+  {
+   "id": "pkc-2",
+   "kind": "explanation",
+   "article": "Public-key cryptography",
+   "question": "Why does SSH use a shared secret key for the actual traffic instead of encrypting everything with the public key?",
+   "relevant": [
+    "nearly always much more computationally intensive than symmetric ones"
+   ]
+  },
+  {
+   "id": "pkc-3",
+   "kind": "ambiguity",
+   "article": "Public-key cryptography",
+   "question": "How can someone break this?",
+   "relevant": [
+    "All public key schemes are in theory susceptible to a brute-force key search attack",
+    "possibility of a man-in-the-middle attack, in which the communication of public keys is intercepted"
+   ]
+  },
+  {
+   "id": "pkc-4",
+   "kind": "off_topic",
+   "article": "Public-key cryptography",
+   "question": "How many calories are in a banana?",
+   "relevant": []
+  },
+  {
+   "id": "compiler-1",
+   "kind": "factual",
+   "article": "Compiler",
+   "question": "Who came up with the word \"compiler\"?",
+   "relevant": [
+    "Grace Hopper's team at Remington Rand wrote the compiler"
+   ]
+  },
+  {
+   "id": "compiler-2",
+   "kind": "explanation",
+   "article": "Compiler",
+   "question": "Why did some compilers read the program several times instead of once?",
+   "relevant": [
+    "early computers did not have enough memory to contain one program"
+   ]
+  },
+  {
+   "id": "compiler-3",
+   "kind": "multi_section",
+   "article": "Compiler",
+   "question": "What stages does my code go through on its way to becoming machine code?",
+   "relevant": [
+    "The front end analyzes the source code to build an internal representation",
+    "performs optimizations on the intermediate representation in order to improve",
+    "The back end is responsible for the CPU architecture specific optimizations"
+   ]
+  },
+  {
+   "id": "compiler-4",
+   "kind": "selection",
+   "article": "Compiler",
+   "question": "How is that different from just running the code through an interpreter?",
+   "selection": "just-in-time compilation allows for native execution speed",
+   "relevant": [
+    "An interpreter executes code without converting it to machine code"
+   ]
+  },
+  {
+   "id": "tcp-1",
+   "kind": "factual",
+   "article": "Transmission Control Protocol",
+   "question": "When was TCP first described, and by whom?",
+   "relevant": [
+    "In May 1974, Vint Cerf and Bob Kahn described an internetworking protocol"
+   ]
+  },
+  {
+   "id": "tcp-2",
+   "kind": "explanation",
+   "article": "Transmission Control Protocol",
+   "question": "How does TCP know when to send something again?",
+   "relevant": [
+    "The sender re-transmits a packet if the timer expires",
+    "if the sender receives three duplicate acknowledgments, it retransmits"
+   ]
+  },
+  {
+   "id": "tcp-3",
+   "kind": "selection",
+   "article": "Transmission Control Protocol",
+   "question": "Why does that take three steps?",
+   "selection": "three-way handshake procedure",
+   "relevant": [
+    "Steps 1 and 2 establish and acknowledge the sequence number for one direction"
+   ]
+  },
+  {
+   "id": "tcp-4",
+   "kind": "ambiguity",
+   "article": "Transmission Control Protocol",
+   "question": "Why can TCP feel slow?",
+   "relevant": [
+    "TCP is optimized for accurate delivery rather than timely delivery",
+    "Connection establishment is a major contributor to latency"
+   ]
+  },
+  {
+   "id": "recursion-1",
+   "kind": "factual",
+   "article": "Recursion (computer science)",
+   "question": "Who made the first language built around functions calling themselves, and in what year?",
+   "relevant": [
+    "John McCarthy took the first steps by creating the programming language LISP in 1960"
+   ]
+  },
+  {
+   "id": "recursion-2",
+   "kind": "factual",
+   "article": "Recursion (computer science)",
+   "question": "What is a base case?",
+   "relevant": [
+    "The base case specifies input values for which the function can provide a result directly"
+   ]
+  },
+  {
+   "id": "recursion-3",
+   "kind": "multi_section",
+   "article": "Recursion (computer science)",
+   "question": "Is it slower than a loop, and is there any way around that?",
+   "relevant": [
+    "for problems that can be solved easily by iteration, recursion is generally less efficient",
+    "significant time and space cost associated with recursive programs",
+    "tail recursion saves both space and time"
+   ]
+  },
+  {
+   "id": "recursion-4",
+   "kind": "off_topic",
+   "article": "Recursion (computer science)",
+   "question": "What's the best way to train for a marathon?",
+   "relevant": []
+  }
+ ]
+}

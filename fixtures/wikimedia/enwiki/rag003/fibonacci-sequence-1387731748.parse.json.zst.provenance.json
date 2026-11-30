@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "999a5317c8cff0b10aa4e12f6ca9943ec06facc05172ed2b93fa6e7a00be48c5",
+  "content_sha256": "2e401bf550aa9ca08c9da00d4f9a4538d048d59fad9583ab98e87302bbb52929",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1387731748&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 10918,
+  "revision_id": 1387731748,
+  "title": "Fibonacci sequence",
+  "timestamp": "2026-11-25T06:44:48Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

@@ -32,6 +32,10 @@ cargo run -p wiki-search --example answer_support_runner --locked -- \
 
 These values are **illustrative, not approved acceptance thresholds**. Select thresholds and required projects in a preregistered evaluation plan. Never fabricate the input files, reviewer identities, publisher authentication, results, or device evidence.
 
+## Owner decision (2026-11-30)
+
+The owner chose to score retrieval first on real enwiki text and to review answer support personally, as the single reviewer, on a smaller sample; the two-independent-reviewer requirement above no longer applies to this project. See [RAG_003_ARTICLE_CHAT_EVALUATION_2026-11-30.md](RAG_003_ARTICLE_CHAT_EVALUATION_2026-11-30.md).
+
 ## Current status
 
 **RAG-003 remains unchecked.** This document specifies an evidence collection and review procedure; it does not assert that an independently reviewed corpus exists or that any qualification was run. Next useful work is building a versioned, machine-validated provenance/reviewer manifest and independent annotation workflow, not another synthetic score gate.

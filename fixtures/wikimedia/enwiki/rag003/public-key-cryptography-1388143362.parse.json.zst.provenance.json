@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "442ed06616fcfc724b6d693415e1a68215b3ecef74e62fc3ffe788533b0d5aa2",
+  "content_sha256": "952cda479d230e36a1aab6e0f6ffb1fe85d2c1b6a69f83e56df047600cef46b7",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1388143362&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 24222,
+  "revision_id": 1388143362,
+  "title": "Public-key cryptography",
+  "timestamp": "2026-11-26T20:02:24Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

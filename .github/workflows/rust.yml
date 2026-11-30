@@ -30,8 +30,21 @@ jobs:
           cargo test --workspace --locked 2>&1 | tee rust-test.log
           cargo test -p wiki-search --example retrieval_suite_runner --locked 2>&1 | tee -a rust-test.log
           cargo test -p wiki-search --example answer_support_runner --locked 2>&1 | tee -a rust-test.log
+          cargo test -p wiki-ai --example article_chat_eval --locked 2>&1 | tee -a rust-test.log
       - name: Synthetic retrieval regression gate
         run: cargo run -p wiki-search --example synthetic_retrieval_gate --locked
+      - name: RAG-003 article-chat retrieval evaluation
+        # Real enwiki revisions, the apps' own evidence step and settings;
+        # floors are the measured baseline (docs/RAG_003_ARTICLE_CHAT_EVALUATION_2026-11-30.md).
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo run -p wiki-ai --example article_chat_eval --locked -- \
+            --corpus fixtures/wikimedia/enwiki/rag003 \
+            --suite fixtures/rag003/article_chat_suite_v1.json \
+            --sha "$GITHUB_SHA" --output rag003-article-chat-report.json \
+            --min-recall-per-mille 529 --min-all-found-per-mille 461 \
+            --min-precision-per-mille 105 --max-off-topic-answers 8 2>&1 | tee rag003-article-chat.log
       - name: Record codec probe
         shell: bash
         run: |
@@ -56,6 +69,8 @@ jobs:
             rust-test.log
             codec-probe.log
             retrieval-synthetic-report.json
+            rag003-article-chat-report.json
+            rag003-article-chat.log
           retention-days: 14
           if-no-files-found: warn
       - name: Confirm exact head

@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "18e31b06a300b699eb222a91cdbfd9f481ee99e543f09fa3c60952c1a827fb79",
+  "content_sha256": "db0962a7e50295a65c341362902f6fd9f2ba5e675a9f1b10b7618c585c0b3ccb",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1388526137&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 9476,
+  "revision_id": 1388526137,
+  "title": "Electron",
+  "timestamp": "2026-11-28T16:22:27Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}

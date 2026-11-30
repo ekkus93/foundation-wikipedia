@@ -17,6 +17,12 @@ use wiki_search::{
 
 const MAX_RESPONSE_BYTES: usize = 131_072;
 const MAX_CONTEXT_BYTES: usize = 65_536;
+/// Passages the apps send with one article question (RAG-003 evaluates
+/// retrieval with exactly these settings).
+pub const APP_PASSAGE_LIMIT: usize = 6;
+/// Word budget the apps give a question's evidence.
+pub const APP_CONTEXT_WORDS: usize = 900;
+
 /// At most this many earlier exchanges of the same article revision are sent.
 pub const MAX_PRIOR_TURNS: usize = 8;
 const MAX_PRIOR_TURN_BYTES: usize = 65_536;

@@ -1,0 +1,31 @@
+# RAG-003 article-chat evaluation corpus: English Wikipedia science articles
+# (physics, mathematics, computer science), fetched with
+# scripts/fetch_rag_corpus.py into fixtures/wikimedia/enwiki/rag003/.
+# Physics
+Tide
+Speed of light
+Photon
+Electron
+Newton's laws of motion
+Entropy
+Black hole
+Quantum entanglement
+Ohm's law
+# Mathematics
+Pythagorean theorem
+Prime number
+Pi
+Euler's identity
+Fibonacci sequence
+Derivative
+Fourier transform
+Matrix (mathematics)
+# Computer science
+Algorithm
+Turing machine
+Binary search
+Hash table
+Public-key cryptography
+Compiler
+Transmission Control Protocol
+Recursion (computer science)

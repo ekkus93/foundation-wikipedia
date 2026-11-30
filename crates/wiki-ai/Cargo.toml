@@ -17,4 +17,7 @@ rustls = { version = "0.23.46", default-features = false, features = ["std", "ri
 rustls-platform-verifier = "0.7.1"
 
 [dev-dependencies]
+wiki-source = { path = "../wiki-source" }
+sha2 = "0.10"
+zstd = "0.13"
 rcgen = "0.14.7"

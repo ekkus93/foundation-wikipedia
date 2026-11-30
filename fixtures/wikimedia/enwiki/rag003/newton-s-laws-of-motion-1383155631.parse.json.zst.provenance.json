@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "150c738c40ae367eb4ee9892617fd8cfcfdd9aac5bf9b4b8acb8708a04c411de",
+  "content_sha256": "6b3a4e781d3ff75f0cb147be97380cd999dee02bd1a8893290b2a90e288881f0",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1383155631&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 55212,
+  "revision_id": 1383155631,
+  "title": "Newton's laws of motion",
+  "timestamp": "2026-11-01T07:18:58Z",
+  "retrieved": "2026-11-30",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. RAG-003 article-chat evaluation corpus."
+}
