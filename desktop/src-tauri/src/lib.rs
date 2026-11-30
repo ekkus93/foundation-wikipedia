@@ -1731,6 +1731,13 @@ pub fn run() {
             if let Ok(dir) = app.path().app_data_dir() {
                 let _ = data_migration::migrate_app_data(&dir);
             }
+            // The window is created only now ("create": false in the
+            // config): its WebView writes its storage into the app data
+            // directory, which would otherwise exist before the migration
+            // and make it skip.
+            for window in app.config().app.windows.clone() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &window)?.build()?;
+            }
             Ok(())
         })
         .manage(offline_packs::OfflineLibraryState::default())
