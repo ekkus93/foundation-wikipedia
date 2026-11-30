@@ -73,6 +73,29 @@ apps sheet with the note, as intended.
   [Rust workspace 46196857544](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46196857544),
   [Platform shells 46196857292](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46196857292).
 
+## Rerun after the app id rename (2026-11-30)
+
+App `org.foundationlibrary.reader` at `4e91243c`, a fresh install (the old
+`org.foundation.wikipedia` app was removed at the owner's request), pack
+`android-sample`, same model and `adb reverse` setup as above.
+
+1. Before Foundation Library was switched on, long-press "gravity" → ⋮ showed
+   our fallback **Ask about this** beside **Manage apps**; **Manage apps**
+   opened Samsung's sheet, where Foundation Library is listed with the FL icon
+   as "Ask about this". It was switched on (the only app on in that list) and
+   left on for the owner's checks.
+2. Long-press "gravity" → ⋮ → **Ask about this** (now Samsung's own entry for
+   our text action): the menu closed and the chat sheet opened with
+   "Asking about: “gravity”".
+3. **Review request** listed 1 passage from “Tide”, revision 7002
+   (Introduction); **Send**. A checked answer with **[1] Introduction**
+   arrived in a few seconds.
+4. Tapping **[1] Introduction** lowered the sheet and the reader showed
+   "Tides follow the Moon's gravity." highlighted with the left bar.
+
+Input was still injected with `adb shell input`; the finger, TalkBack, dynamic
+colour and reduced-motion checks remain the owner's.
+
 ## Not covered here
 
 TalkBack, dynamic colour and reduced motion on the phone, and touch by finger
