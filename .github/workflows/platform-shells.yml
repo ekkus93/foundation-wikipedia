@@ -70,7 +70,7 @@ jobs:
       - name: Preserve debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: foundation-wikipedia-debug-apk
+          name: foundation-library-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Confirm head

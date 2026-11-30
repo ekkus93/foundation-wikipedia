@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn the_android_app_sends_the_same_image_csp() {
         let reader = include_str!(
-            "../../../android/app/src/main/java/org/foundation/wikipedia/ArticleReader.kt"
+            "../../../android/app/src/main/java/org/foundationlibrary/reader/ArticleReader.kt"
         );
         assert!(reader.contains(&format!(
             "internal const val PACK_IMAGE_CSP = \"{PACK_IMAGE_CSP}\""

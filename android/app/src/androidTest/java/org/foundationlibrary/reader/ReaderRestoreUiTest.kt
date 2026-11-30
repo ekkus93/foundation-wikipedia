@@ -1,0 +1,170 @@
+package org.foundationlibrary.reader
+
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import uniffi.wiki_ffi.LibraryException
+
+/**
+ * MOB-004: after the activity is recreated (as after a configuration change
+ * or process death, which restore the same saved state), the reader shows
+ * the same article at the same scroll position.
+ */
+@RunWith(AndroidJUnit4::class)
+class ReaderRestoreUiTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Before
+    fun installFixturePack(): Unit = runBlocking {
+        val pack = File(context.cacheDir, "restore-sample-v2.wpack")
+        InstrumentationRegistry.getInstrumentation().context.assets
+            .open("android-sample-v2.wpack").use { input ->
+                pack.outputStream().use { input.copyTo(it) }
+            }
+        val library = OfflineLibraryHolder.get(context)
+        try {
+            library.installPack(pack, acceptCustomPack = true)
+        } catch (_: LibraryException.AlreadyInstalled) {
+            // A previous test in this process installed it.
+        }
+        library.activate("android-sample")
+        pack.delete()
+        // Start from no stored place: with history off and Moon not
+        // bookmarked, no position is kept or restored unless a test sets one.
+        val state = ReaderStateHolder.get(context)
+        historyWasOn = state.savedContent().historyEnabled
+        state.setHistoryEnabled(false)
+        if (state.isBookmarked("enwiki", 1)) state.removeBookmark("enwiki", 1)
+        state.clearHistory()
+    }
+
+    private var historyWasOn = false
+
+    @After
+    fun restoreHistoryChoice(): Unit = runBlocking {
+        ReaderStateHolder.get(context).setHistoryEnabled(historyWasOn)
+    }
+
+    private fun <T> onWebView(block: (WebView) -> T): T? {
+        var result: T? = null
+        compose.runOnUiThread {
+            fun search(view: View) {
+                if (view is WebView) result = block(view)
+                if (view is ViewGroup) for (i in 0 until view.childCount) search(view.getChildAt(i))
+            }
+            search(compose.activity.window.decorView)
+        }
+        return result
+    }
+
+    private fun scrollable(web: WebView) =
+        (web.contentHeight * web.resources.displayMetrics.density).toInt() - web.height
+
+    private fun openMoon() {
+        compose.onNode(hasSetTextAction()).performTextInput("moon")
+        compose.onNodeWithText("Search").performClick()
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodesWithText("Moon").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Moon").onFirst().performClick()
+        compose.waitUntil(timeoutMillis = 30_000) {
+            onWebView { it.title == "Moon" && scrollable(it) > 2 * it.height } == true
+        }
+    }
+
+    @Test
+    fun aBookmarkedPageReturnsToItsStoredPlaceOnAFreshStartAndScrollingStoresIt(): Unit = runBlocking {
+        // Moon (revision 7001) is bookmarked and was left half way, as if in
+        // an earlier run of the app: this activity has no saved scroll state.
+        val state = ReaderStateHolder.get(context)
+        if (!state.isBookmarked("enwiki", 1)) state.toggleBookmark("enwiki", 1, 7001)
+        assertTrue(state.savePosition("enwiki", 1, 7001, 500_000))
+        try {
+            openMoon()
+            // Wait for the restored place itself, not just any scroll: the
+            // page may still be laying out when the first scroll happens.
+            val restoredNearHalf = {
+                onWebView { scrollable(it) > 0 && kotlin.math.abs(it.scrollY.toFloat() / scrollable(it) - 0.5f) < 0.05f } == true
+            }
+            try {
+                compose.waitUntil(timeoutMillis = 15_000) { restoredNearHalf() }
+            } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+                val restored = onWebView { it.scrollY.toFloat() / scrollable(it) }
+                throw AssertionError("not restored to half way: $restored", error)
+            }
+            // Scrolling elsewhere is stored once it stops.
+            onWebView { it.scrollTo(0, scrollable(it) / 4) }
+            compose.waitUntil(timeoutMillis = 10_000) {
+                runBlocking { state.position("enwiki", 1, 7001) }?.let { it in 200_000..300_000 } == true
+            }
+        } finally {
+            if (state.isBookmarked("enwiki", 1)) state.toggleBookmark("enwiki", 1, 7001)
+        }
+    }
+
+    @Test
+    fun recreationReturnsToTheSameArticleAtTheSameScrollPosition() {
+        openMoon()
+        // Scroll half way down, as a reader would.
+        onWebView { it.scrollTo(0, scrollable(it) / 2) }
+        compose.waitForIdle()
+        val before = onWebView { it.scrollY.toFloat() / scrollable(it) }!!
+        assertTrue("$before", before in 0.45f..0.55f)
+
+        compose.activityRule.scenario.recreate()
+        compose.waitUntil(timeoutMillis = 30_000) {
+            onWebView { it.title == "Moon" && it.scrollY > 0 } == true
+        }
+        val after = onWebView { it.scrollY.toFloat() / scrollable(it) }!!
+        assertTrue("before $before, after $after", kotlin.math.abs(after - before) < 0.05f)
+    }
+
+    /**
+     * Leaving Settings returns to the same article at the same place: the
+     * reader's WebView stays loaded underneath, never reloaded.
+     */
+    @Test
+    fun leavingSettingsReturnsToTheSameArticleAtTheSameScrollPosition() {
+        openMoon()
+        onWebView { it.scrollTo(0, scrollable(it) / 2) }
+        compose.waitForIdle()
+        val before = onWebView { it.scrollY.toFloat() / scrollable(it) }!!
+        assertTrue("$before", before in 0.45f..0.55f)
+        val view = onWebView { it }
+
+        compose.onNodeWithText("Actions").performClick()
+        compose.onAllNodesWithText("Settings").onFirst().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Appearance & Reading").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Appearance & Reading").fetchSemanticsNodes().isEmpty()
+        }
+        compose.waitForIdle()
+        val after = onWebView { it.scrollY.toFloat() / scrollable(it) }!!
+        assertTrue(onWebView { it === view } == true)
+        assertTrue(onWebView { it.title == "Moon" } == true)
+        assertTrue("before $before, after $after", kotlin.math.abs(after - before) < 0.02f)
+    }
+}

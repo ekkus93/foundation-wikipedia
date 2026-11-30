@@ -54,7 +54,7 @@ bash android/scripts/generate-uniffi-kotlin.sh   # or: gradle :app:generateUniFf
 This builds the host `wiki-ffi` library and runs the workspace-pinned
 `tools/uniffi-bindgen` in library mode with formatting disabled, so output is
 deterministic; CI fails if the committed bindings drift. App code uses the
-coroutine wrapper `org.foundation.wikipedia.rust.RustOfflineLibrary`, which runs
+coroutine wrapper `org.foundationlibrary.reader.rust.RustOfflineLibrary`, which runs
 every call on `Dispatchers.IO`, refuses main-thread calls, and surfaces typed
 `LibraryException`s. The bindings load `libwiki_ffi.so` through JNA, so a call
 fails at runtime unless the library was built into `jniLibs`.

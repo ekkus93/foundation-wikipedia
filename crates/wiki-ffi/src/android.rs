@@ -6,7 +6,7 @@
 //! code the desktop uses. Nothing here touches the network.
 //!
 //! All functions block. Kotlin must call them off the main thread (the
-//! generated bindings are wrapped by `org.foundation.wikipedia.rust`, which
+//! generated bindings are wrapped by `org.foundationlibrary.reader.rust`, which
 //! enforces that). This module contains no hand-written `unsafe`; UniFFI's
 //! generated scaffolding carries its own scoped allowance (see Cargo.toml).
 

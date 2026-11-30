@@ -24,5 +24,5 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = "FoundationWikipedia"
+rootProject.name = "FoundationLibrary"
 include(":app")

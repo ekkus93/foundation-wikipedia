@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "org.foundation.wikipedia"
+    namespace = "org.foundationlibrary.reader"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.foundation.wikipedia"
+        applicationId = "org.foundationlibrary.reader"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
