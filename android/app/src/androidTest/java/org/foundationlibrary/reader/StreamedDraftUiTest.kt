@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.onRoot
@@ -251,6 +252,32 @@ class StreamedDraftUiTest {
         } finally {
             if (addedKey) hosted.deleteKey(provider)
         }
+    }
+
+    /**
+     * Found on the A54 (2026-11-30): with the model server unreachable,
+     * Review request seemed to do nothing. The error was drawn at the end of
+     * the scrolling conversation, out of view on a short sheet (landscape).
+     * It must appear by the question box, which always stays in view.
+     */
+    @Test
+    fun anUnreachableModelServerIsReportedBesideTheQuestion() {
+        val fake = FakeOllama("unused", "unused")
+        openChatAndType(fake)
+        fake.close() // the server goes away after the model was chosen
+        compose.waitForIdle()
+        compose.onNodeWithText("Review request").performClick()
+        val error = "Nothing answered at that address. Is the server running?"
+        compose.waitUntil(timeoutMillis = 30_000) { shown(error, substring = false) }
+        val question = compose.onNode(hasSetTextAction() and hasTextLabel("Question"))
+            .fetchSemanticsNode().boundsInRoot
+        val shownError = compose.onNodeWithText(error).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "the error must be below the question box, not in the scrolled conversation: " +
+                "error $shownError, question $question",
+            shownError.top >= question.bottom,
+        )
+        compose.onNodeWithText(error).assertIsDisplayed()
     }
 
     /** AI-005: a model that finds no support says so; nothing is cited. */

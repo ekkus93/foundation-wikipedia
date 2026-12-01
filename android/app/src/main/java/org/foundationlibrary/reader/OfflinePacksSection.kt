@@ -1,6 +1,8 @@
 package org.foundationlibrary.reader
 
 import android.content.Context
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -150,9 +152,16 @@ fun OfflinePacksSection() {
         }
     }
 
+    // The chosen document survives the app being killed while the picker is
+    // open (found on the A54, 2026-11-30: Android's low-memory killer stopped
+    // the app; the restored app got the result before its library was
+    // loaded and dropped it). It is imported once the library is ready.
+    var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val lib = library ?: return@rememberLauncherForActivityResult
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri != null) pendingImport = uri.toString()
+    }
+
+    fun import(lib: RustOfflineLibrary, uri: Uri) {
         scope.launch {
             busy = true
             importTrust = PackTrust.NOT_YET_CHECKED
@@ -182,6 +191,13 @@ fun OfflinePacksSection() {
                 busy = false
             }
         }
+    }
+
+    LaunchedEffect(library, pendingImport) {
+        val lib = library ?: return@LaunchedEffect
+        val uri = pendingImport?.let(Uri::parse) ?: return@LaunchedEffect
+        pendingImport = null
+        import(lib, uri)
     }
 
     Text("Offline packs", style = MaterialTheme.typography.titleMedium)

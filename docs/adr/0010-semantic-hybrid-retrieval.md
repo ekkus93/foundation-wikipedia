@@ -168,6 +168,16 @@ Found on the way (not caused by this change):
 - With the local model server unreachable (the USB port forward had
   dropped), **Review request** did nothing visible. It should say why.
 
+Both were fixed the same day. The chat sheet's progress bar and error
+message now sit under the question and its buttons, which always stay in
+view, and the error is announced to screen readers
+(`anUnreachableModelServerIsReportedBesideTheQuestion` failed before the
+change: the message was drawn off screen, bounds zero). The import keeps the
+chosen document in saved state and starts once the library is loaded;
+checked on the A54 by killing the app with `am kill` while the picker was
+open: before the fix the restored app did nothing, after it the pack was
+verified and reported as already installed.
+
 ## Implementation (2026-11-30)
 
 - `third_party/llama-cpp-sys-2`: the binding crate 0.1.161 with one line

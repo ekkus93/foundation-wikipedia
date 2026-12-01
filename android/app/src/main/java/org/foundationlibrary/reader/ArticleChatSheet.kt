@@ -503,10 +503,7 @@ fun ArticleChatSheet(
             }
             if (request != null) {
                 inFlight(true)
-            } else if (busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
         // The question and its buttons stay at the bottom, always in view.
         OutlinedTextField(
@@ -533,6 +530,19 @@ fun ArticleChatSheet(
                     onClick = { review() },
                 ) { Text("Review request") }
             }
+        }
+        // Progress and errors sit by the buttons, always in view: drawn at the
+        // end of the scrolling conversation they were out of sight on a short
+        // sheet, so a failed review seemed to do nothing (A54, 2026-11-30).
+        if (busy && request == null) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        message?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
         if (request != null) {
             Text("Closing the chat stops the request.", style = MaterialTheme.typography.bodySmall)
