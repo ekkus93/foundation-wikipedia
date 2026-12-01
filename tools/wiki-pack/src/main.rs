@@ -60,6 +60,8 @@ fn usage() {
     println!("       wiki-pack verify-public-generation-live [--json] <project> <generation> <SHA256SUMS-sha256> <private-source-dir> <max-compressed-bytes-per-member>");
     println!("       wiki-pack fetch-public-generation [--json] <project> <generation> <independent-SHA256SUMS-sha256> <private-source-dir> <max-compressed-bytes-per-member>");
     println!("       wiki-pack audit-diagnostic <revision-content.jsonl> <expected-ids.txt> <project> <generation> <namespace> <expected-sha256> [revision-sha256]");
+    println!("{}", build_dump_pack::IMPORT_USAGE);
+    println!("{}", build_dump_pack::BUILD_USAGE);
     println!("{}", build_dump_pack::USAGE);
     println!("       wiki-pack export-custom [--json] <object-dir> <pack-id> <project> <snapshot> <definition-id> <metadata.json> <output.wpack>");
     println!(
@@ -1498,6 +1500,21 @@ fn main() {
             ) {
                 eprintln!("{error}");
                 std::process::exit(1);
+            }
+        }
+        Some(command @ ("import" | "build")) => {
+            let supplied: Vec<OsString> = args.collect();
+            let result = if command == "import" {
+                build_dump_pack::import(&supplied)
+            } else {
+                build_dump_pack::build(&supplied)
+            };
+            match result {
+                Ok(summary) => println!("{summary}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
             }
         }
         Some("build-public-dump-pack") => {

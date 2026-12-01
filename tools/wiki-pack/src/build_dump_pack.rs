@@ -1,28 +1,32 @@
-//! `wiki-pack build-public-dump-pack`: a custom pack of selected articles
-//! from a checksum-pinned public dump member, rendered by the free public
-//! Action API at exactly the dump's revisions (SRC-003). Every image an
-//! article shows is downloaded from Wikimedia's media hosts, checked and
-//! included with its licence (PACK-003); the build fails if one cannot be.
+//! `wiki-pack import`, `wiki-pack build` and the older
+//! `wiki-pack build-public-dump-pack` (PACK-004, SRC-003): build a custom
+//! pack of selected articles from a checksum-pinned public dump member,
+//! rendered by the free public Action API at exactly the dump's revisions.
+//! Every image an article shows is downloaded from Wikimedia's media hosts,
+//! checked and included with its licence (PACK-003); the build fails if one
+//! cannot be. The pipeline is `wiki_pack_builder::pack_build`, shared with
+//! the desktop Pack Builder.
 
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
-use std::io::BufReader;
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 use wiki_pack_builder::map_render::NaturalEarth;
 use wiki_pack_builder::osm_extract::{OsmSource, PbfFile};
-use wiki_pack_builder::public_dump_pack::{
-    attach_maps, render_dump_article, select_dump_pages, write_dump_pack, DumpMediaStore,
-    DumpPackIdentity, MapPlanner,
+use wiki_pack_builder::pack_build::{
+    build_pack, BuildProgress, BuildReport, DumpSource, MapSources, PackDefinition,
+    DEFINITION_SCHEMA,
 };
 use wiki_source::online_curl::CurlTransport;
-use wiki_source::public_dump::DumpChecksum;
 
 const MAX_TITLES_FILE_BYTES: u64 = 64 * 1024;
-const MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024 * 1024;
 
 pub const USAGE: &str = "       wiki-pack build-public-dump-pack [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <project> <language> <generation> <SHA256SUMS-sha256> <member.xml.bz2> <member-sha256> <titles.txt> <pack-id> <definition-id> <new-work-dir> <new-output.wpack>";
+pub const IMPORT_USAGE: &str =
+    "       wiki-pack import <definition.json> <downloaded-member.xml.bz2> <source-dir>";
+pub const BUILD_USAGE: &str = "       wiki-pack build [--json] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition.json> <source-dir> <new-work-dir> <new-output.wpack>";
 
 fn digest(value: &str, name: &str) -> Result<String, String> {
     if value.len() == 64
@@ -36,7 +40,7 @@ fn digest(value: &str, name: &str) -> Result<String, String> {
     }
 }
 
-fn read_titles(path: &PathBuf) -> Result<(Vec<String>, String), String> {
+fn read_titles(path: &PathBuf) -> Result<Vec<String>, String> {
     let size = fs::metadata(path)
         .map_err(|e| format!("titles file: {e}"))?
         .len();
@@ -44,22 +48,27 @@ fn read_titles(path: &PathBuf) -> Result<(Vec<String>, String), String> {
         return Err("titles file is too large".into());
     }
     let bytes = fs::read(path).map_err(|e| format!("titles file: {e}"))?;
-    let text = String::from_utf8(bytes.clone()).map_err(|_| "titles file is not UTF-8")?;
-    let titles = text
+    let text = String::from_utf8(bytes).map_err(|_| "titles file is not UTF-8")?;
+    Ok(text
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(str::to_owned)
-        .collect();
-    Ok((titles, format!("{:x}", Sha256::digest(&bytes))))
+        .collect())
 }
 
-pub fn run(args: &[OsString]) -> Result<String, String> {
-    let mut fields: Vec<&str> = args
-        .iter()
+fn utf8(args: &[OsString]) -> Result<Vec<&str>, String> {
+    args.iter()
         .map(|value| value.to_str())
         .collect::<Option<_>>()
-        .ok_or("arguments must be UTF-8")?;
+        .ok_or_else(|| "arguments must be UTF-8".to_owned())
+}
+
+/// Leading `--natural-earth <dir>` and `--osm <file>` options.
+fn map_options(
+    fields: &mut Vec<&str>,
+    usage: &str,
+) -> Result<(Option<NaturalEarth>, Vec<PbfFile>), String> {
     // Interactive maps are drawn from the pinned Natural Earth files and,
     // for street detail and Wikidata outlines, OpenStreetMap extracts
     // (PACK-003); without Natural Earth they stay online-only notes.
@@ -70,7 +79,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
             Some(&"--natural-earth") => {
                 let dir = fields
                     .get(1)
-                    .ok_or(format!("--natural-earth needs a directory\n{USAGE}"))?;
+                    .ok_or(format!("--natural-earth needs a directory\n{usage}"))?;
                 eprintln!("Loading the Natural Earth base map from {dir}…");
                 base_map = Some(NaturalEarth::load(&PathBuf::from(dir))?);
                 fields.drain(..2);
@@ -78,7 +87,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
             Some(&"--osm") => {
                 let path = fields
                     .get(1)
-                    .ok_or(format!("--osm needs an .osm.pbf extract\n{USAGE}"))?;
+                    .ok_or(format!("--osm needs an .osm.pbf extract\n{usage}"))?;
                 extracts.push(PbfFile::open(&PathBuf::from(path))?);
                 fields.drain(..2);
             }
@@ -87,135 +96,241 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     }
     if base_map.is_none() {
         if !extracts.is_empty() {
-            return Err(format!("--osm needs --natural-earth as well\n{USAGE}"));
+            return Err(format!("--osm needs --natural-earth as well\n{usage}"));
         }
         eprintln!("No --natural-earth directory: interactive maps will be online-only notes.");
     }
+    Ok((base_map, extracts))
+}
+
+fn show_progress(step: BuildProgress) {
+    match step {
+        BuildProgress::ReadingSource { compressed_bytes } => {
+            eprintln!(
+                "Reading the dump member ({compressed_bytes} bytes) and checking its SHA-256…"
+            );
+        }
+        BuildProgress::Article { done, total, title } => eprintln!("[{done}/{total}] {title}"),
+        BuildProgress::Maps => eprintln!("Drawing interactive maps…"),
+        BuildProgress::Writing => eprintln!("Writing and verifying the pack…"),
+    }
+}
+
+fn run_build(
+    definition: &PackDefinition,
+    member: &Path,
+    work_dir: &Path,
+    output: &Path,
+    base_map: Option<&NaturalEarth>,
+    extracts: &[PbfFile],
+) -> Result<BuildReport, String> {
+    let maps = MapSources {
+        base: base_map,
+        extracts: extracts.iter().map(|e| e as &dyn OsmSource).collect(),
+    };
+    let report = build_pack(
+        definition,
+        member,
+        work_dir,
+        output,
+        &mut CurlTransport::new(),
+        &maps,
+        &mut show_progress,
+    )
+    .map_err(|e| e.to_string())?;
+    for notice in &report.notices {
+        eprintln!("{notice}");
+    }
+    Ok(report)
+}
+
+/// Free bytes on the volume holding `path`, where the platform says.
+fn free_bytes(path: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        rustix::fs::statvfs(dir)
+            .ok()
+            .map(|stat| stat.f_bavail.saturating_mul(stat.f_frsize))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+fn mb(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+}
+
+/// The report people read; `--json` prints [`BuildReport`] plus free space.
+fn describe(report: &BuildReport, output: &Path, free: Option<u64>) -> String {
+    let mut text = format!(
+        "Wrote {} ({}): {} articles from {} {}, {} images ({} shown in all).\n\
+         Pack file {} · installed {} (articles {}, images {}, indexes {}).\n\
+         Downloaded {} while building; read {} of dump. Images shared between articles saved {}.",
+        output.display(),
+        report.pack_id,
+        report.articles,
+        report.project,
+        report.generation,
+        report.images,
+        report.image_references,
+        mb(report.pack_bytes),
+        mb(report.installed_bytes),
+        mb(report.article_bytes),
+        mb(report.media_bytes),
+        mb(report.index_bytes),
+        mb(report.downloaded_bytes),
+        mb(report.source_bytes),
+        mb(report.deduplicated_bytes),
+    );
+    if let Some(free) = free {
+        text.push_str(&format!(" {} free on that disk.", mb(free)));
+    }
+    text
+}
+
+/// `wiki-pack import`: check a downloaded dump member against the
+/// definition (name and SHA-256) and copy it into the source directory the
+/// build reads. Nothing is fetched.
+pub fn import(args: &[OsString]) -> Result<String, String> {
+    let fields = utf8(args)?;
+    let [definition, downloaded, source_dir] = fields.as_slice() else {
+        return Err(format!("expected three arguments\n{IMPORT_USAGE}"));
+    };
+    let definition = PackDefinition::read(Path::new(definition))?;
+    let source_dir = PathBuf::from(source_dir);
+    fs::create_dir_all(&source_dir).map_err(|e| format!("source directory: {e}"))?;
+    let target = source_dir.join(&definition.source.member);
+    if target.exists() {
+        return Err(format!("{} already exists", target.display()));
+    }
+    // Copy and hash in one pass into a temporary name; publish only a match.
+    let partial = source_dir.join(format!(".{}.part", definition.source.member));
+    let mut input = File::open(downloaded).map_err(|e| format!("dump member: {e}"))?;
+    let mut out = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&partial)
+        .map_err(|e| format!("{}: {e}", partial.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut copied = 0u64;
+    let result = (|| -> Result<(), String> {
+        loop {
+            let read = input.read(&mut buffer).map_err(|e| e.to_string())?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+            std::io::Write::write_all(&mut out, &buffer[..read]).map_err(|e| e.to_string())?;
+            copied += read as u64;
+        }
+        out.sync_all().map_err(|e| e.to_string())?;
+        let found = format!("{:x}", hasher.finalize_reset());
+        if found != definition.source.member_sha256 {
+            return Err(format!(
+                "SHA-256 {found} does not match the definition's {}",
+                definition.source.member_sha256
+            ));
+        }
+        fs::rename(&partial, &target).map_err(|e| e.to_string())
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&partial);
+        return Err(error);
+    }
+    Ok(format!(
+        "Imported {} ({copied} bytes, SHA-256 checked) into {}.",
+        definition.source.member,
+        source_dir.display()
+    ))
+}
+
+/// `wiki-pack build`: build a definition from its imported dump member.
+pub fn build(args: &[OsString]) -> Result<String, String> {
+    let mut fields = utf8(args)?;
+    let json = fields.first() == Some(&"--json");
+    if json {
+        fields.remove(0);
+    }
+    let (base_map, extracts) = map_options(&mut fields, BUILD_USAGE)?;
+    let [definition, source_dir, work_dir, output] = fields.as_slice() else {
+        return Err(format!("expected four arguments\n{BUILD_USAGE}"));
+    };
+    let definition = PackDefinition::read(Path::new(definition))?;
+    let member = Path::new(source_dir).join(&definition.source.member);
+    if !member.is_file() {
+        return Err(format!(
+            "{} is missing: run `wiki-pack import` first",
+            member.display()
+        ));
+    }
+    let output = PathBuf::from(output);
+    let report = run_build(
+        &definition,
+        &member,
+        Path::new(work_dir),
+        &output,
+        base_map.as_ref(),
+        &extracts,
+    )?;
+    let free = free_bytes(&output);
+    if json {
+        let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
+        value["output"] = output.display().to_string().into();
+        value["free_bytes"] = free.into();
+        return serde_json::to_string_pretty(&value).map_err(|e| e.to_string());
+    }
+    Ok(describe(&report, &output, free))
+}
+
+/// The older positional form: the titles file becomes a definition.
+pub fn run(args: &[OsString]) -> Result<String, String> {
+    let mut fields = utf8(args)?;
+    let (base_map, extracts) = map_options(&mut fields, USAGE)?;
     let [project, language, generation, inventory, member_path, member_sha, titles_path, pack_id, definition_id, work_dir, output] =
         fields.as_slice()
     else {
         return Err(format!("expected eleven arguments\n{USAGE}"));
     };
-    let inventory = digest(inventory, "SHA256SUMS-sha256")?;
-    let member_sha = digest(member_sha, "member-sha256")?;
     let member_path = PathBuf::from(member_path);
-    let member_name = member_path
+    let member = member_path
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|name| name.ends_with(".xml.bz2"))
         .ok_or("the member must be a .xml.bz2 file")?
         .to_owned();
-    let (titles, definition_sha256) = read_titles(&PathBuf::from(titles_path))?;
-    let work_dir = PathBuf::from(work_dir);
-    let output = PathBuf::from(output);
-    // Downloaded images wait beside the work directory until packed.
-    let image_dir = PathBuf::from(format!("{}-images", work_dir.display()));
-    if work_dir.exists() || output.exists() || image_dir.exists() {
-        return Err(format!(
-            "the work directory, {} and the output must not exist yet",
-            image_dir.display()
-        ));
-    }
-
-    let file = File::open(&member_path).map_err(|e| format!("dump member: {e}"))?;
-    let compressed = file.metadata().map_err(|e| e.to_string())?.len();
-    eprintln!("Reading {member_name} ({compressed} bytes) and checking its SHA-256…");
-    let selected = select_dump_pages(
-        BufReader::new(file),
-        &DumpChecksum {
-            relative_path: member_name,
-            sha256: member_sha,
+    let definition = PackDefinition {
+        schema: DEFINITION_SCHEMA,
+        definition_id: (*definition_id).to_owned(),
+        pack_id: (*pack_id).to_owned(),
+        name: (*pack_id).to_owned(),
+        project: (*project).to_owned(),
+        language: (*language).to_owned(),
+        source: DumpSource {
+            generation: (*generation).to_owned(),
+            inventory_sha256: digest(inventory, "SHA256SUMS-sha256")?,
+            member,
+            member_sha256: digest(member_sha, "member-sha256")?,
         },
-        project,
-        &titles,
-        compressed.max(1),
-        MAX_DECODED_BYTES,
-    )
-    .map_err(|e| e.to_string())?;
-
-    let mut transport = CurlTransport::new();
-    let mut media = DumpMediaStore::create(&image_dir).map_err(|e| e.to_string())?;
-    let mut articles = Vec::with_capacity(selected.len());
-    let mut images = 0;
-    let mut planner = base_map.as_ref().map(|_| MapPlanner::default());
-    for (index, selection) in selected.iter().enumerate() {
-        eprintln!(
-            "[{}/{}] {} (page {}, revision {})",
-            index + 1,
-            selected.len(),
-            selection.page.title,
-            selection.page.page_id,
-            selection.page.revision_id
-        );
-        let article = render_dump_article(
-            &mut transport,
-            project,
-            language,
-            selection,
-            &mut media,
-            planner.as_mut(),
-        )
-        .map_err(|e| e.to_string())?;
-        images += article.media.len();
-        articles.push(article);
-    }
-    if let (Some(planner), Some(base)) = (planner, &base_map) {
-        if !extracts.is_empty() {
-            eprintln!(
-                "Reading map detail from {} OpenStreetMap extract(s)…",
-                extracts.len()
-            );
-        }
-        let sources: Vec<&dyn OsmSource> = extracts.iter().map(|e| e as &dyn OsmSource).collect();
-        let mut drawn = planner
-            .draw(base, &sources, &mut media)
-            .map_err(|e| e.to_string())?;
-        for article in &mut articles {
-            if let Some(maps) = drawn.remove(&(article.key.project.clone(), article.key.page_id)) {
-                images += maps.len();
-                attach_maps(article, maps).map_err(|e| e.to_string())?;
-            }
-        }
-    }
-
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&output)
-        .map_err(|e| format!("output: {e}"))?;
-    let identity = DumpPackIdentity {
-        pack_id,
-        project,
-        generation,
-        inventory_sha256: &inventory,
-        definition_sha256: &definition_sha256,
-        definition_id,
+        include: read_titles(&PathBuf::from(titles_path))?,
+        exclude: Vec::new(),
     };
-    if let Err(error) = write_dump_pack(&articles, &media, &identity, &work_dir, &mut file) {
-        drop(file);
-        let _ = fs::remove_file(&output);
-        return Err(error.to_string());
-    }
-    file.sync_all().map_err(|e| e.to_string())?;
-    let stored = fs::read_dir(media.path()).map_or(0, Iterator::count);
-    for (title, reason) in media.map_notices() {
-        eprintln!("{title}: {reason}");
-    }
-    if media.maps_drawn() > 0 {
-        eprintln!(
-            "{} interactive map(s) drawn offline, {} with OpenStreetMap detail.",
-            media.maps_drawn(),
-            media.maps_with_openstreetmap()
-        );
-    }
-    for (file, reason) in media.svg_fallbacks() {
-        eprintln!("{file}: kept as its 1280 px rendering, not as a vector ({reason})");
-    }
-    fs::remove_dir_all(media.path()).map_err(|e| format!("image directory: {e}"))?;
-    Ok(format!(
-        "Wrote {} with {} articles from {project} {generation}. All {images} article images \
-         are included ({stored} distinct files), each with its licence and creator.",
-        output.display(),
-        articles.len()
-    ))
+    definition.validate().map_err(|e| e.to_string())?;
+    let output = PathBuf::from(output);
+    let report = run_build(
+        &definition,
+        &member_path,
+        Path::new(work_dir),
+        &output,
+        base_map.as_ref(),
+        &extracts,
+    )?;
+    Ok(describe(&report, &output, free_bytes(&output)))
 }

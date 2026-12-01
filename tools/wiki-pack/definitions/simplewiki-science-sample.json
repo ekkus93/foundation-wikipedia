@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "definition_id": "simplewiki-science-sample",
+  "pack_id": "simplewiki-science-sample",
+  "name": "Simple English Wikipedia science sample",
+  "project": "simplewiki",
+  "language": "en",
+  "source": {
+    "generation": "2026-11-01",
+    "inventory_sha256": "1023faa9b883aea03274a9644edaaedb66567b951e8fbf7a07d8b05d228dfd99",
+    "member": "simplewiki-2026-11-01-p1p1289025.xml.bz2",
+    "member_sha256": "4176326bf5951d458844694ff7fa8a0da496f97e041f22790f9b48ed6c015ad2"
+  },
+  "include": [
+    "Albert Einstein",
+    "Computer",
+    "Gravity",
+    "Hypotenuse",
+    "Moon",
+    "Photosynthesis",
+    "Prime number",
+    "Pythagorean theorem",
+    "Tide",
+    "Water"
+  ],
+  "exclude": []
+}

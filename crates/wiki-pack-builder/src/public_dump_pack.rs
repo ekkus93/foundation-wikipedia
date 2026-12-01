@@ -898,6 +898,143 @@ mod tests {
         )
     }
 
+    /// PACK-004 accept: a definition builds through the library pipeline
+    /// into a `.wpack` that installs, is found by offline search, renders
+    /// with every image local, and whose report is measured.
+    #[test]
+    fn a_definition_builds_a_pack_that_installs_searches_and_renders_offline() {
+        use crate::pack_build::{
+            build_pack, BuildProgress, DumpSource, MapSources, PackDefinition,
+        };
+        let (bytes, member) = dump(1383416967);
+        let dir = std::env::temp_dir().join(format!(
+            "pack-build-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let definition = PackDefinition {
+            schema: 1,
+            definition_id: "geometry-basics".into(),
+            pack_id: "geometry-basics".into(),
+            name: "Geometry basics".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            // The redirect and its target are one article; an excluded
+            // title the dump lacks is never asked for.
+            include: vec!["Hypotenuses".into(), "hypotenuse".into(), "Cathetus".into()],
+            exclude: vec!["Cathetus".into()],
+        };
+        let mut steps = Vec::new();
+        let output = dir.join("geometry.wpack");
+        let report = build_pack(
+            &definition,
+            &member_path,
+            &dir.join("tree"),
+            &output,
+            &mut replay(),
+            &MapSources::default(),
+            &mut |step| steps.push(step),
+        )
+        .unwrap();
+        assert!(matches!(
+            steps.first(),
+            Some(BuildProgress::ReadingSource { .. })
+        ));
+        assert_eq!(steps.last(), Some(&BuildProgress::Writing));
+        assert!(
+            !dir.join("tree-images").exists(),
+            "downloads are cleaned up"
+        );
+
+        // The report is measured from what was written.
+        assert_eq!(report.articles, 1);
+        assert_eq!((report.image_references, report.images), (3, 3));
+        assert_eq!(report.definition_sha256, definition.sha256());
+        assert_eq!(report.source_bytes, bytes.len() as u64);
+        assert_eq!(report.pack_bytes, fs::metadata(&output).unwrap().len());
+        assert!(report.downloaded_bytes > report.media_bytes);
+        assert_eq!(
+            report.article_bytes,
+            fs::metadata(dir.join("tree/articles.shard")).unwrap().len()
+        );
+        assert!(report.media_bytes > 0 && report.index_bytes > 0);
+        assert!(
+            report.installed_bytes
+                >= report.article_bytes + report.media_bytes + report.index_bytes
+        );
+        assert_eq!(report.deduplicated_bytes, 0, "one article shares nothing");
+
+        // The pack verifies, records the definition, and installs.
+        let pack = fs::read(&output).unwrap();
+        let manifest =
+            wiki_pack_format::container::verify_container(&mut Cursor::new(&pack)).unwrap();
+        assert_eq!(manifest.pack_id, "geometry-basics");
+        assert_eq!(manifest.metadata.source.kind, SourceKind::PublicDump);
+        let root = dir.join("library");
+        fs::create_dir(&root).unwrap();
+        let installed = wiki_store::pack_install::install_custom_pack(
+            &root,
+            &mut Cursor::new(&pack),
+            pack.len() as u64,
+            |_| true,
+        )
+        .unwrap();
+        // Offline search finds it by a prefix and by its redirect.
+        let catalog =
+            SnapshotCatalog::open_read_only(&installed.path.join("catalog.sqlite")).unwrap();
+        let found = catalog
+            .search_title_prefix(&installed.path, "enwiki", "Hypot", 10)
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].revision.revision_id, 1383416967);
+        assert!(catalog
+            .resolve_title(&installed.path, "enwiki", "Hypotenuses")
+            .unwrap()
+            .is_some());
+        // It renders with every image served from the installed pack.
+        let document = wiki_source::reader_document::reader_document(
+            &found[0],
+            wiki_source::reader_document::ReaderTheme::Light,
+        );
+        for asset in &found[0].media {
+            let digest = asset.sha256.as_deref().unwrap();
+            assert!(document.contains(&format!("https://foundation.invalid/media/{digest}")));
+            assert!(
+                wiki_store::pack_media::read_pack_image(&installed.path, digest)
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
+        // A rebuild into a used output is refused and leaves it intact.
+        assert!(matches!(
+            build_pack(
+                &definition,
+                &member_path,
+                &dir.join("tree2"),
+                &output,
+                &mut replay(),
+                &MapSources::default(),
+                &mut |_| {},
+            ),
+            Err(DumpPackError::InvalidRequest(_))
+        ));
+        assert_eq!(fs::read(&output).unwrap(), pack);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_dump_named_revision_becomes_an_installable_pack() {
         let (bytes, member) = dump(1383416967);

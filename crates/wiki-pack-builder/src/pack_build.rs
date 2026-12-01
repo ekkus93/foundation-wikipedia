@@ -1,0 +1,657 @@
+//! PACK-004: the pack pipeline behind `wiki-pack build` (and, later, the
+//! desktop Pack Builder: both call [`build_pack`]).
+//!
+//! A [`PackDefinition`] is the reusable, editable product: which articles
+//! of which pinned public dump member go into which pack. Building it runs
+//! source → selection → exact revisions → images (and maps) → article
+//! shard, catalog and media index → verification → `.wpack`, and returns a
+//! [`BuildReport`] measured from what was written, never estimated.
+//!
+//! Search and chat need nothing else from the pack: the catalog is the
+//! offline title index, and the apps derive the lexical passages (RAG
+//! chunks) and embeddings deterministically from each article's blocks.
+//!
+//! Sources are public dumps only; Enterprise is never used (SRC-002 holds
+//! that path).
+
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::{BufReader, Cursor, Read};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::map_render::NaturalEarth;
+use crate::osm_extract::OsmSource;
+use crate::public_dump_pack::{
+    attach_maps, render_dump_article, select_dump_pages, write_dump_pack, DumpMediaStore,
+    DumpPackError, DumpPackIdentity, MapPlanner, MAX_DUMP_PACK_ARTICLES,
+};
+use wiki_source::media_download::MediaFileTransport;
+use wiki_source::online_fetch::MediaWikiTransport;
+use wiki_source::public_dump::DumpChecksum;
+use wiki_store::pack_media::{parse_media_index, MEDIA_INDEX_OBJECT};
+
+/// Version of the definition format this build reads.
+pub const DEFINITION_SCHEMA: u32 = 1;
+/// A definition file is small: a list of titles and a source.
+pub const MAX_DEFINITION_BYTES: u64 = 256 * 1024;
+const MAX_DECODED_BYTES: u64 = 256 * 1024 * 1024 * 1024;
+
+/// A reusable pack definition (spec §8, §17): kept separate from the built
+/// artifact, and identified by the SHA-256 of its canonical form, which the
+/// pack's provenance records.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackDefinition {
+    pub schema: u32,
+    /// Stable identifier of this definition, kept across rebuilds.
+    pub definition_id: String,
+    /// Identifier of the packs built from it.
+    pub pack_id: String,
+    /// Name shown to people.
+    pub name: String,
+    /// Wikimedia project, e.g. `enwiki`.
+    pub project: String,
+    /// Article language, e.g. `en`.
+    pub language: String,
+    pub source: DumpSource,
+    /// Article titles to include (redirects resolve to their target).
+    pub include: Vec<String>,
+    /// Titles to leave out even if included.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
+/// One checksum-pinned public dump member.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DumpSource {
+    /// Dump generation date, `YYYY-MM-DD`.
+    pub generation: String,
+    /// SHA-256 of the generation's `SHA256SUMS` inventory.
+    pub inventory_sha256: String,
+    /// File name of the `pages-articles` member, `*.xml.bz2`.
+    pub member: String,
+    pub member_sha256: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DefinitionError {
+    TooLarge,
+    Malformed(String),
+    UnsupportedSchema(u32),
+    Invalid(&'static str),
+}
+
+impl std::fmt::Display for DefinitionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => write!(
+                f,
+                "the definition is larger than {MAX_DEFINITION_BYTES} bytes"
+            ),
+            Self::Malformed(why) => write!(f, "the definition is not valid JSON: {why}"),
+            Self::UnsupportedSchema(found) => write!(
+                f,
+                "definition schema {found} is not supported (this build reads {DEFINITION_SCHEMA})"
+            ),
+            Self::Invalid(why) => write!(f, "invalid definition: {why}"),
+        }
+    }
+}
+
+fn identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+        && value.as_bytes()[0].is_ascii_alphanumeric()
+}
+
+fn sha256_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn generation_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+}
+
+/// Wikipedia's title normalisation for matching: spaces for underscores and
+/// a capital first letter.
+fn title_key(title: &str) -> String {
+    let title = title.trim().replace('_', " ");
+    let mut chars = title.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+impl PackDefinition {
+    /// Read and check a definition file's bytes.
+    pub fn parse(bytes: &[u8]) -> Result<Self, DefinitionError> {
+        if bytes.len() as u64 > MAX_DEFINITION_BYTES {
+            return Err(DefinitionError::TooLarge);
+        }
+        let definition: Self =
+            serde_json::from_slice(bytes).map_err(|e| DefinitionError::Malformed(e.to_string()))?;
+        definition.validate()?;
+        Ok(definition)
+    }
+
+    /// Read a definition file.
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let mut bytes = Vec::new();
+        File::open(path)
+            .and_then(|file| file.take(MAX_DEFINITION_BYTES + 1).read_to_end(&mut bytes))
+            .map_err(|e| format!("definition {}: {e}", path.display()))?;
+        Self::parse(&bytes).map_err(|e| e.to_string())
+    }
+
+    pub fn validate(&self) -> Result<(), DefinitionError> {
+        use DefinitionError::Invalid;
+        if self.schema != DEFINITION_SCHEMA {
+            return Err(DefinitionError::UnsupportedSchema(self.schema));
+        }
+        if !identifier(&self.definition_id) {
+            return Err(Invalid(
+                "definition_id must be 1-64 lowercase letters, digits, - or _",
+            ));
+        }
+        if !identifier(&self.pack_id) {
+            return Err(Invalid(
+                "pack_id must be 1-64 lowercase letters, digits, - or _",
+            ));
+        }
+        if self.name.trim().is_empty() || self.name.len() > 200 || self.name.contains('\n') {
+            return Err(Invalid("name must be one line of at most 200 bytes"));
+        }
+        if !self.project.ends_with("wiki")
+            || self.project.len() > 32
+            || !self
+                .project
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b == b'_')
+        {
+            return Err(Invalid(
+                "project must be a Wikipedia database name, e.g. enwiki",
+            ));
+        }
+        if self.language.is_empty()
+            || self.language.len() > 16
+            || !self
+                .language
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b == b'-')
+        {
+            return Err(Invalid("language must be a language code, e.g. en"));
+        }
+        let source = &self.source;
+        if !generation_date(&source.generation) {
+            return Err(Invalid("source.generation must be YYYY-MM-DD"));
+        }
+        if !sha256_hex(&source.inventory_sha256) || !sha256_hex(&source.member_sha256) {
+            return Err(Invalid("source digests must be 64 lowercase hex digits"));
+        }
+        if !source.member.ends_with(".xml.bz2")
+            || source.member.contains(['/', '\\'])
+            || source.member.starts_with('.')
+            || !source.member.starts_with(&format!("{}-", self.project))
+        {
+            return Err(Invalid(
+                "source.member must be the project's .xml.bz2 dump file name",
+            ));
+        }
+        let titles = self.titles();
+        if titles.is_empty() {
+            return Err(Invalid(
+                "include must name at least one article that is not excluded",
+            ));
+        }
+        if titles.len() > MAX_DUMP_PACK_ARTICLES {
+            return Err(Invalid("too many articles for one pack"));
+        }
+        if self
+            .include
+            .iter()
+            .chain(&self.exclude)
+            .any(|title| title.trim().is_empty() || title.len() > 255 || title.contains('\n'))
+        {
+            return Err(Invalid(
+                "titles must be non-empty single lines of at most 255 bytes",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The titles to select: included, minus excluded, each once, sorted.
+    pub fn titles(&self) -> Vec<String> {
+        let excluded: BTreeSet<String> = self.exclude.iter().map(|t| title_key(t)).collect();
+        self.include
+            .iter()
+            .map(|t| title_key(t))
+            .filter(|key| !key.is_empty() && !excluded.contains(key))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    /// The canonical form: this definition as compact JSON in field order.
+    /// Formatting of the file does not change it.
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        serde_json::to_vec(self).expect("a definition always serializes")
+    }
+
+    /// SHA-256 of [`Self::canonical_bytes`], recorded in the pack.
+    pub fn sha256(&self) -> String {
+        format!("{:x}", Sha256::digest(self.canonical_bytes()))
+    }
+}
+
+/// What the build is doing now, for progress display.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BuildProgress {
+    /// Reading and checking the dump member.
+    ReadingSource { compressed_bytes: u64 },
+    /// Rendering one article and fetching its images (1-based).
+    Article {
+        done: usize,
+        total: usize,
+        title: String,
+    },
+    /// Drawing interactive maps.
+    Maps,
+    /// Writing and verifying the pack.
+    Writing,
+}
+
+/// Sizes and counts measured from the build (spec §17 "Estimate"; nothing
+/// here is a guess).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct BuildReport {
+    pub pack_id: String,
+    pub definition_id: String,
+    pub definition_sha256: String,
+    pub project: String,
+    pub generation: String,
+    pub articles: usize,
+    /// Images the articles show, counting one shown by two articles twice.
+    pub image_references: usize,
+    /// Distinct image files in the pack.
+    pub images: usize,
+    /// The dump member read (already on disk).
+    pub source_bytes: u64,
+    /// Bytes downloaded during the build (rendered articles, image data).
+    pub downloaded_bytes: u64,
+    /// The article shard.
+    pub article_bytes: u64,
+    /// The distinct image files.
+    pub media_bytes: u64,
+    /// The catalog (offline title index) and the media index.
+    pub index_bytes: u64,
+    /// The `.wpack` file: what someone downloads or copies.
+    pub pack_bytes: u64,
+    /// What the pack occupies once installed, before sharing images with
+    /// other packs.
+    pub installed_bytes: u64,
+    /// Bytes saved by storing an image shown by several articles once.
+    pub deduplicated_bytes: u64,
+    /// Maps drawn offline, and notes on maps left online-only.
+    pub maps_drawn: usize,
+    pub notices: Vec<String>,
+}
+
+/// Counts the bytes a transport returns.
+struct Counting<'a, T> {
+    inner: &'a mut T,
+    bytes: u64,
+}
+
+impl<T: MediaWikiTransport> MediaWikiTransport for Counting<'_, T> {
+    type Error = T::Error;
+    fn get(&mut self, url: &str, max_bytes: usize) -> Result<Vec<u8>, Self::Error> {
+        let body = self.inner.get(url, max_bytes)?;
+        self.bytes += body.len() as u64;
+        Ok(body)
+    }
+}
+
+impl<T: MediaFileTransport> MediaFileTransport for Counting<'_, T> {
+    type Error = T::Error;
+    fn get_media(
+        &mut self,
+        url: &str,
+        accept: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, Self::Error> {
+        let body = self.inner.get_media(url, accept, max_bytes)?;
+        self.bytes += body.len() as u64;
+        Ok(body)
+    }
+}
+
+/// Optional offline maps (PACK-003): the Natural Earth base map and any
+/// OpenStreetMap extracts. Without a base map, maps stay online-only notes.
+#[derive(Default)]
+pub struct MapSources<'a> {
+    pub base: Option<&'a NaturalEarth>,
+    pub extracts: Vec<&'a dyn OsmSource>,
+}
+
+fn file_bytes(path: &Path) -> u64 {
+    fs::metadata(path).map_or(0, |m| m.len())
+}
+
+fn tree_bytes(path: &Path) -> u64 {
+    fs::read_dir(path).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|entry| match entry.file_type() {
+                Ok(kind) if kind.is_dir() => tree_bytes(&entry.path()),
+                _ => file_bytes(&entry.path()),
+            })
+            .sum()
+    })
+}
+
+/// Build `definition` from the dump member at `member` into `output`.
+///
+/// `work_dir` (the pack tree) and `output` must not exist; images wait in
+/// `<work_dir>-images` while the build runs and are removed afterwards. On
+/// any failure the output is removed. The finished `.wpack` is verified
+/// again before the report is returned.
+pub fn build_pack<T>(
+    definition: &PackDefinition,
+    member: &Path,
+    work_dir: &Path,
+    output: &Path,
+    transport: &mut T,
+    maps: &MapSources<'_>,
+    progress: &mut dyn FnMut(BuildProgress),
+) -> Result<BuildReport, DumpPackError>
+where
+    T: MediaWikiTransport + MediaFileTransport,
+    <T as MediaWikiTransport>::Error: std::fmt::Debug,
+    <T as MediaFileTransport>::Error: std::fmt::Debug,
+{
+    let write = |reason: String| DumpPackError::Write(reason);
+    definition
+        .validate()
+        .map_err(|e| DumpPackError::InvalidRequest(e.to_string()))?;
+    if member.file_name().and_then(|n| n.to_str()) != Some(definition.source.member.as_str()) {
+        return Err(DumpPackError::InvalidRequest(format!(
+            "the dump member must be named {}",
+            definition.source.member
+        )));
+    }
+    if maps.base.is_none() && !maps.extracts.is_empty() {
+        return Err(DumpPackError::InvalidRequest(
+            "OpenStreetMap extracts need the Natural Earth base map".into(),
+        ));
+    }
+    let image_dir = PathBuf::from(format!("{}-images", work_dir.display()));
+    if work_dir.exists() || output.exists() || image_dir.exists() {
+        return Err(DumpPackError::InvalidRequest(format!(
+            "{}, {} and {} must not exist yet",
+            work_dir.display(),
+            image_dir.display(),
+            output.display()
+        )));
+    }
+
+    let file = File::open(member).map_err(|e| DumpPackError::Dump(e.to_string()))?;
+    let source_bytes = file
+        .metadata()
+        .map_err(|e| DumpPackError::Dump(e.to_string()))?
+        .len();
+    progress(BuildProgress::ReadingSource {
+        compressed_bytes: source_bytes,
+    });
+    let selected = select_dump_pages(
+        BufReader::new(file),
+        &DumpChecksum {
+            relative_path: definition.source.member.clone(),
+            sha256: definition.source.member_sha256.clone(),
+        },
+        &definition.project,
+        &definition.titles(),
+        source_bytes.max(1),
+        MAX_DECODED_BYTES,
+    )?;
+
+    let mut media = DumpMediaStore::create(&image_dir)?;
+    let result = (|| {
+        let mut counting = Counting {
+            inner: transport,
+            bytes: 0,
+        };
+        let mut planner = maps.base.map(|_| MapPlanner::default());
+        let mut articles = Vec::with_capacity(selected.len());
+        for (index, selection) in selected.iter().enumerate() {
+            progress(BuildProgress::Article {
+                done: index + 1,
+                total: selected.len(),
+                title: selection.page.title.clone(),
+            });
+            articles.push(render_dump_article(
+                &mut counting,
+                &definition.project,
+                &definition.language,
+                selection,
+                &mut media,
+                planner.as_mut(),
+            )?);
+        }
+        if let (Some(planner), Some(base)) = (planner, maps.base) {
+            progress(BuildProgress::Maps);
+            let mut drawn = planner.draw(base, &maps.extracts, &mut media)?;
+            for article in &mut articles {
+                if let Some(found) =
+                    drawn.remove(&(article.key.project.clone(), article.key.page_id))
+                {
+                    attach_maps(article, found)?;
+                }
+            }
+        }
+
+        progress(BuildProgress::Writing);
+        let definition_sha256 = definition.sha256();
+        let identity = DumpPackIdentity {
+            pack_id: &definition.pack_id,
+            project: &definition.project,
+            generation: &definition.source.generation,
+            inventory_sha256: &definition.source.inventory_sha256,
+            definition_sha256: &definition_sha256,
+            definition_id: &definition.definition_id,
+        };
+        let mut out = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output)
+            .map_err(|e| write(format!("output: {e}")))?;
+        write_dump_pack(&articles, &media, &identity, work_dir, &mut out)?;
+        out.sync_all().map_err(|e| write(e.to_string()))?;
+        drop(out);
+
+        // Check the artifact as an installer would, then measure it.
+        let pack = fs::read(output).map_err(|e| write(e.to_string()))?;
+        wiki_pack_format::container::verify_container(&mut Cursor::new(&pack))
+            .map_err(|e| write(format!("the written pack does not verify: {e:?}")))?;
+        let image_references = articles.iter().map(|a| a.media.len()).sum();
+        let (images, media_bytes, referenced_bytes) = measure_images(work_dir, &articles)?;
+        let index_bytes = file_bytes(&work_dir.join("catalog.sqlite"))
+            + file_bytes(&work_dir.join(MEDIA_INDEX_OBJECT));
+        let mut notices: Vec<String> = media
+            .map_notices()
+            .iter()
+            .map(|(title, why)| format!("{title}: {why}"))
+            .collect();
+        notices.extend(media.svg_fallbacks().iter().map(|(file, why)| {
+            format!("{file}: kept as its 1280 px rendering, not as a vector ({why})")
+        }));
+        Ok(BuildReport {
+            pack_id: definition.pack_id.clone(),
+            definition_id: definition.definition_id.clone(),
+            definition_sha256,
+            project: definition.project.clone(),
+            generation: definition.source.generation.clone(),
+            articles: articles.len(),
+            image_references,
+            images,
+            source_bytes,
+            downloaded_bytes: counting.bytes,
+            article_bytes: file_bytes(&work_dir.join("articles.shard")),
+            media_bytes,
+            index_bytes,
+            pack_bytes: pack.len() as u64,
+            installed_bytes: tree_bytes(work_dir),
+            deduplicated_bytes: referenced_bytes.saturating_sub(media_bytes),
+            maps_drawn: media.maps_drawn(),
+            notices,
+        })
+    })();
+    let _ = fs::remove_dir_all(media.path());
+    if result.is_err() {
+        let _ = fs::remove_file(output);
+    }
+    result
+}
+
+/// Distinct images, their bytes, and the bytes all references would take
+/// if each article stored its own copies.
+fn measure_images(
+    work_dir: &Path,
+    articles: &[wiki_model::Article],
+) -> Result<(usize, u64, u64), DumpPackError> {
+    let index_path = work_dir.join(MEDIA_INDEX_OBJECT);
+    if !index_path.exists() {
+        return Ok((0, 0, 0));
+    }
+    let bytes = fs::read(&index_path).map_err(|e| DumpPackError::Write(e.to_string()))?;
+    let index = parse_media_index(&bytes).map_err(|e| DumpPackError::Write(format!("{e:?}")))?;
+    let size = |digest: &str| {
+        index
+            .iter()
+            .find(|image| image.sha256 == digest)
+            .map_or(0, |image| image.bytes)
+    };
+    let distinct = index.iter().map(|image| image.bytes).sum();
+    let referenced = articles
+        .iter()
+        .map(|article| {
+            // An article showing one image twice stores it once anyway.
+            let mine: BTreeSet<&str> = article
+                .media
+                .iter()
+                .filter_map(|asset| asset.sha256.as_deref())
+                .collect();
+            mine.into_iter().map(size).sum::<u64>()
+        })
+        .sum();
+    Ok((index.len(), distinct, referenced))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn definition() -> PackDefinition {
+        PackDefinition {
+            schema: 1,
+            definition_id: "physics-start".into(),
+            pack_id: "physics-start".into(),
+            name: "Physics, a start".into(),
+            project: "simplewiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: "simplewiki-20261101-pages-articles-multistream.xml.bz2".into(),
+                member_sha256: "cd".repeat(32),
+            },
+            include: vec![
+                "Tide".into(),
+                "light".into(),
+                "Light".into(),
+                "Photon".into(),
+            ],
+            exclude: vec!["photon".into()],
+        }
+    }
+
+    #[test]
+    fn a_definition_selects_its_titles_once_in_a_fixed_order() {
+        assert_eq!(definition().titles(), ["Light", "Tide"]);
+    }
+
+    #[test]
+    fn the_definition_hash_ignores_formatting_but_not_content() {
+        let compact = serde_json::to_vec(&definition()).unwrap();
+        let pretty = serde_json::to_vec_pretty(&definition()).unwrap();
+        let a = PackDefinition::parse(&compact).unwrap();
+        let b = PackDefinition::parse(&pretty).unwrap();
+        assert_eq!(a.sha256(), b.sha256());
+        let mut changed = definition();
+        changed.include.push("Moon".into());
+        assert_ne!(changed.sha256(), a.sha256());
+    }
+
+    #[test]
+    fn malformed_or_unsafe_definitions_are_refused() {
+        let check = |edit: &dyn Fn(&mut PackDefinition)| {
+            let mut d = definition();
+            edit(&mut d);
+            d.validate()
+        };
+        assert_eq!(
+            check(&|d| d.schema = 2),
+            Err(DefinitionError::UnsupportedSchema(2))
+        );
+        for edit in [
+            &(|d: &mut PackDefinition| d.pack_id = "../escape".into())
+                as &dyn Fn(&mut PackDefinition),
+            &|d| d.definition_id = "Upper".into(),
+            &|d| d.project = "enwiki.org".into(),
+            &|d| d.source.member = "../simplewiki-x.xml.bz2".into(),
+            &|d| d.source.member = "enwiki-20261101-pages-articles.xml.bz2".into(),
+            &|d| d.source.member_sha256 = "AB".repeat(32),
+            &|d| d.source.generation = "2026-1-01".into(),
+            &|d| d.include = vec!["Tide".into()],
+            &|d| d.exclude = vec!["Tide".into(), "Light".into(), "Photon".into()],
+            &|d| d.include.push("two\nlines".into()),
+            &|d| d.name = String::new(),
+        ] {
+            let mut d = definition();
+            edit(&mut d);
+            if d.include == ["Tide"] {
+                assert!(d.validate().is_ok(), "one article is enough");
+                continue;
+            }
+            assert!(
+                matches!(d.validate(), Err(DefinitionError::Invalid(_))),
+                "{d:?}"
+            );
+        }
+        assert!(matches!(
+            PackDefinition::parse(br#"{"schema":1,"surprise":true}"#),
+            Err(DefinitionError::Malformed(_))
+        ));
+        assert_eq!(
+            PackDefinition::parse(&vec![b' '; MAX_DEFINITION_BYTES as usize + 1]),
+            Err(DefinitionError::TooLarge)
+        );
+    }
+}

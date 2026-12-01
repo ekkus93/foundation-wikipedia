@@ -17,5 +17,9 @@ sha2 = "0.10"
 wiki-source = { path = "../../crates/wiki-source" }
 wiki-store = { path = "../../crates/wiki-store" }
 
+[target.'cfg(unix)'.dependencies]
+# Free disk space for the build report (PACK-004); already in the lock.
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 bzip2 = "0.6.1"

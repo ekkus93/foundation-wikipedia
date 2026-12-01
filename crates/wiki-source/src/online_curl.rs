@@ -49,7 +49,13 @@ pub enum CurlTransportError {
 #[derive(Clone, Debug)]
 pub struct CurlTransport {
     executable: std::path::PathBuf,
+    /// Waits before retrying a request Wikimedia answered with 429 (too
+    /// many requests) or 503 (busy); one retry per entry (PACK-004).
+    retry_delays: Vec<std::time::Duration>,
 }
+
+/// Back off politely when Wikimedia asks a bulk build to slow down.
+const RETRY_DELAYS_SECONDS: [u64; 4] = [5, 15, 45, 120];
 
 impl Default for CurlTransport {
     fn default() -> Self {
@@ -61,6 +67,10 @@ impl CurlTransport {
     pub fn new() -> Self {
         Self {
             executable: "curl".into(),
+            retry_delays: RETRY_DELAYS_SECONDS
+                .iter()
+                .map(|s| std::time::Duration::from_secs(*s))
+                .collect(),
         }
     }
 
@@ -132,8 +142,26 @@ impl MediaFileTransport for CurlTransport {
 }
 
 impl CurlTransport {
-    /// `url` must already be checked by the caller.
+    /// `url` must already be checked by the caller. Only GET requests are
+    /// made, so retrying one Wikimedia asked to slow down is safe.
     fn fetch(
+        &self,
+        url: &str,
+        max_bytes: usize,
+        accept: &str,
+    ) -> Result<Vec<u8>, CurlTransportError> {
+        let mut delays = self.retry_delays.iter();
+        loop {
+            match self.fetch_once(url, max_bytes, accept) {
+                Err(CurlTransportError::HttpStatus(429 | 503)) if delays.len() > 0 => {
+                    std::thread::sleep(*delays.next().expect("checked"));
+                }
+                other => return other,
+            }
+        }
+    }
+
+    fn fetch_once(
         &self,
         url: &str,
         max_bytes: usize,
@@ -276,9 +304,45 @@ mod tests {
         (
             CurlTransport {
                 executable: path.clone(),
+                retry_delays: vec![std::time::Duration::ZERO; 2],
             },
             path,
         )
+    }
+
+    #[test]
+    fn a_busy_or_rate_limited_reply_is_retried_a_few_times() {
+        // Answers 429 until a counter file reaches 2, then the body.
+        let counter = std::env::temp_dir().join(format!(
+            "foundation-wiki-curl-count-{}-{}",
+            std::process::id(),
+            TEST_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let script = format!(
+            "n=$(cat '{c}' 2>/dev/null || echo 0); echo $((n+1)) > '{c}'\n\
+             if [ \"$n\" -lt 2 ]; then printf 'FW_HTTP_CODE:429\\n' >&2; exit 0; fi\n\
+             printf 'ok'; printf 'FW_HTTP_CODE:200\\n' >&2",
+            c = counter.display()
+        );
+        let url = "https://upload.wikimedia.org/wikipedia/commons/a/ab/A.png";
+        let (mut client, path) = fake_curl(&script);
+        assert_eq!(client.get_media(url, "image/png", 64), Ok(b"ok".to_vec()));
+        assert_eq!(fs::read_to_string(&counter).unwrap().trim(), "3");
+        // Out of retries: the status is reported, not hidden.
+        fs::write(&counter, "-5").unwrap();
+        assert_eq!(
+            client.get_media(url, "image/png", 64),
+            Err(CurlTransportError::HttpStatus(429))
+        );
+        // Other failures are not retried.
+        let (mut missing, other) = fake_curl("printf 'FW_HTTP_CODE:404\\n' >&2");
+        assert_eq!(
+            missing.get_media(url, "image/png", 64),
+            Err(CurlTransportError::HttpStatus(404))
+        );
+        for file in [path, other, counter] {
+            let _ = fs::remove_file(file);
+        }
     }
 
     #[test]
@@ -498,6 +562,7 @@ done
         // boundary without depending on process-resource exhaustion in CI.
         let mut client = CurlTransport {
             executable: "/".into(),
+            retry_delays: Vec::new(),
         };
         assert_eq!(client.get(&url, 128), Err(CurlTransportError::SpawnFailed));
     }
