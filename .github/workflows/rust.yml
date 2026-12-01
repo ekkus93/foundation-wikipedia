@@ -38,6 +38,7 @@ jobs:
           cargo test -p wiki-search --example retrieval_suite_runner --locked 2>&1 | tee -a rust-test.log
           cargo test -p wiki-search --example answer_support_runner --locked 2>&1 | tee -a rust-test.log
           cargo test -p wiki-ai --example article_chat_eval --locked 2>&1 | tee -a rust-test.log
+          cargo test -p wiki-ai --example local_answer_eval --locked 2>&1 | tee -a rust-test.log
       - name: Synthetic retrieval regression gate
         run: cargo run -p wiki-search --example synthetic_retrieval_gate --locked
       - name: RAG-003 article-chat retrieval evaluation
