@@ -179,6 +179,15 @@ rebuildable, never part of a pack's signed content.
 
 ## Validation
 
+- Exact-head CI on `3189e48f`: Rust workspace (hybrid gate), Android FFI
+  bridge on the API 35 emulator (`OK (61 tests)`, after one emulator
+  download failure and one scroll-restore timeout on re-runs), Android
+  install smoke, Platform shells, Desktop launch smoke, and Desktop Windows
+  and macOS (llama.cpp builds and the app launches on all three).
+- Owner's Galaxy A54, same build: `OK (61 tests)`, including
+  `EmbeddingModelTest` (bundled model installed and loaded, an article's
+  vectors prepared with the arm64 llama.cpp runtime).
+
 - Simulation matches the Rust evaluator on all 100 questions (lexical).
 - `scripts/test_rag004_semantic_eval.py` covers selection rules, scoring,
   fusion, caching, abstention, and a regression where every model was
