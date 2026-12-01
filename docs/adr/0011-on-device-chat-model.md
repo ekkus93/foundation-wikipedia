@@ -1,6 +1,6 @@
 # ADR 0011 — On-device chat model and runtime for Android
 
-**Status:** Proposed (awaiting the owner's decision)  
+**Status:** Accepted (owner, 2026-12-01)  
 **Date:** 2026-11-30  
 **Requirements:** LOCAL-001 (LOCAL-002, LOCAL-003 follow), SPEC §15 (downloaded, not bundled, compact Q4-class model; Qwen3.5-0.8B as the first candidate; 4K–8K context pending benchmarks)
 
@@ -120,7 +120,16 @@ Option 3 on llama.cpp CPU, with three conditions found here:
 - **Smaller prompt chunks** (64 tokens instead of 256) so a stop request
   takes effect within about a second even while the prompt is read.
 
-## Qualified-device thresholds (proposed)
+## Decision
+
+The owner accepted the recommendation on 2026-12-01: option 3 on llama.cpp
+CPU (Qwen3.5-0.8B Q4_0 by default, Qwen3.5-2B Q4_0 as an optional download
+on phones with 8 GB RAM), with dot-product kernels chosen at run time, short
+`[1]`–`[6]` passage labels and 64-token prompt chunks, and the thresholds
+below. The battery measurement is deferred by the owner; the thresholds stay
+open to revision once a lower-end phone is measured.
+
+## Qualified-device thresholds
 
 On-device chat is offered only where all hold; otherwise the app explains
 why and keeps LAN, localhost and hosted chat:
@@ -139,7 +148,8 @@ should be measured before the thresholds are final.
 
 ## Not covered
 
-- Battery drain (needs the phone off USB power).
+- Battery drain (needs the phone off USB power; deferred by the owner on
+  2026-12-01).
 - The 2B's generation collapse on the dot-product run (confirm whether it is
   memory pressure).
 - Answer correctness (owner's RAG-003 review) and Q4_0 rather than Q8_0
