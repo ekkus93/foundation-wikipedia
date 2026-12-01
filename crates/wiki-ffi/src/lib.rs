@@ -12,6 +12,7 @@ pub mod android_tls;
 pub mod article_chat;
 pub(crate) mod article_vectors;
 pub mod official_packs;
+pub mod on_device_models;
 pub mod online_https;
 pub mod online_reader;
 pub mod pack_download;

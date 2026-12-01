@@ -580,6 +580,8 @@ private fun FoundationApp() {
                             )
                         } else if (category == ReaderSettingsCategory.AI_ASSISTANT) {
                             Text("AI Assistant", style = MaterialTheme.typography.titleLarge)
+                            OnDeviceModelSection()
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                             LocalAiSection()
                             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                             HostedAiSection()

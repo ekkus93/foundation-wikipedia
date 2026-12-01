@@ -8,6 +8,7 @@ members = [
     "crates/wiki-search",
     "crates/wiki-ai",
     "crates/wiki-embed",
+    "crates/wiki-local-model",
     "crates/wiki-pack-format",
     "crates/wiki-pack-builder",
     "crates/wiki-ffi",

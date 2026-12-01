@@ -106,6 +106,8 @@ pub enum AnswerDto {
 fn locality(locality: ChatLocality) -> &'static str {
     match locality {
         ChatLocality::ThisDevice => "this device",
+        // The desktop offers no on-device model (LOCAL-002 is Android).
+        ChatLocality::OnDevice => "this app",
         ChatLocality::LocalNetwork => "local network",
         ChatLocality::Cloud => "internet",
     }

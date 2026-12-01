@@ -98,6 +98,7 @@ fun ChatLocality.describe(): String = when (this) {
     ChatLocality.CLOUD -> "a hosted service on the internet"
     ChatLocality.LOCAL_NETWORK -> "a computer on your local network"
     ChatLocality.THIS_DEVICE -> "a server on this device"
+    ChatLocality.ON_DEVICE -> "the on-device model inside this app"
 }
 
 private fun LocalAiProtocol.label() = when (this) {

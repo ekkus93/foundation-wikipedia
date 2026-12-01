@@ -30,23 +30,26 @@ def digest(path):
     return hasher.hexdigest()
 
 
-def fetch(out, opener=urllib.request.urlopen):
+def fetch(out, opener=urllib.request.urlopen, url=None, sha256=None, max_bytes=None):
+    # Defaults are read at call time, so tests can patch the module values.
+    url, sha256 = url or URL, sha256 or SHA256
+    max_bytes = max_bytes or MAX_BYTES
     out = Path(out)
-    if out.is_file() and digest(out) == SHA256:
+    if out.is_file() and digest(out) == sha256:
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
-    request = urllib.request.Request(URL, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     fd, tmp = tempfile.mkstemp(dir=out.parent, prefix=".model-")
     try:
         hasher, total = hashlib.sha256(), 0
         with os.fdopen(fd, "wb") as handle, opener(request, timeout=300) as response:
             for chunk in iter(lambda: response.read(1 << 20), b""):
                 total += len(chunk)
-                if total > MAX_BYTES:
+                if total > max_bytes:
                     raise ValueError("model download too large")
                 hasher.update(chunk)
                 handle.write(chunk)
-        if hasher.hexdigest() != SHA256:
+        if hasher.hexdigest() != sha256:
             raise ValueError(f"model digest mismatch: {hasher.hexdigest()}")
         os.chmod(tmp, 0o644)
         os.replace(tmp, out)

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layout
 
-Cargo workspace (`crates/*`, `tools/wiki-pack`), toolchain pinned to 1.85.1 by `rust-toolchain.toml`, `unsafe_code = "forbid"`. `desktop/` (Tauri 2 + React/Vite, Rust 1.90) and `android/` (Kotlin/Compose) are bootstrap previews outside the workspace. The ten library crates must not import Tauri or Android APIs. `wiki-embed` runs the bundled embedding model through llama.cpp (ADR 0010), built from the patched `third_party/llama-cpp-sys-2`. Most active work is in `crates/wiki-source`.
+Cargo workspace (`crates/*`, `tools/wiki-pack`), toolchain pinned to 1.85.1 by `rust-toolchain.toml`, `unsafe_code = "forbid"`. `desktop/` (Tauri 2 + React/Vite, Rust 1.90) and `android/` (Kotlin/Compose) are bootstrap previews outside the workspace. The eleven library crates must not import Tauri or Android APIs. `wiki-embed` runs the bundled embedding model through llama.cpp (ADR 0010), built from the patched `third_party/llama-cpp-sys-2`; `wiki-local-model` holds the downloadable on-device chat models (catalog, verified store, llama.cpp runtime; ADR 0011) and shares that llama.cpp backend. Most active work is in `crates/wiki-source`.
 
 ## Verify before committing
 
@@ -12,6 +12,7 @@ Run in CI order; all must pass:
 
 ```
 python3 scripts/fetch_embedding_model.py   # once: models/all-minilm.gguf, needed by wiki-embed tests
+python3 scripts/fetch_test_chat_model.py   # once: models/test-stories260K.gguf, needed by wiki-local-model tests
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked

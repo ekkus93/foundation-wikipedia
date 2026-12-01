@@ -233,6 +233,14 @@ class RustOfflineLibrary private constructor(
         history: RustChatHistory?,
     ): ArticleChat = call { it.prepareLocalChat(request, history?.history) }
 
+    /** See [RustOnDeviceModels.prepareArticleChat]. */
+    internal suspend fun prepareOnDeviceChat(
+        request: uniffi.wiki_ffi.OnDeviceChatRequest,
+        models: uniffi.wiki_ffi.OnDeviceModels,
+        measurements: uniffi.wiki_ffi.DeviceMeasurements,
+        history: RustChatHistory?,
+    ): ArticleChat = call { it.prepareOnDeviceChat(request, models, measurements, history?.history) }
+
     override fun close() = library.close()
 
     /** Saved bookmarks and history with titles from this library's active pack. */

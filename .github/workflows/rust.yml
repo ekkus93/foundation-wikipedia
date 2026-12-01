@@ -26,6 +26,13 @@ jobs:
           key: embedding-model-797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662
       - name: Fetch and verify embedding model (ADR 0010)
         run: python3 scripts/fetch_embedding_model.py
+      - name: Cache on-device runtime test model
+        uses: actions/cache@v4
+        with:
+          path: models/test-stories260K.gguf
+          key: test-chat-model-270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+      - name: Fetch and verify on-device runtime test model (LOCAL-002)
+        run: python3 scripts/fetch_test_chat_model.py
       - name: Format
         run: cargo fmt --all -- --check
       - name: Lint

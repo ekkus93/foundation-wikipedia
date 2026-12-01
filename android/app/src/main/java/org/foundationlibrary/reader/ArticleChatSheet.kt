@@ -55,6 +55,7 @@ import org.foundationlibrary.reader.rust.RustHostedAi
 import uniffi.wiki_ffi.ChatAnswer
 import uniffi.wiki_ffi.ChatAnswerPart
 import uniffi.wiki_ffi.ChatException
+import uniffi.wiki_ffi.ChatLocality
 import uniffi.wiki_ffi.HostedAiProvider
 import uniffi.wiki_ffi.LocalAiException
 import uniffi.wiki_ffi.ArticleChat
@@ -119,6 +120,11 @@ sealed interface ChatChoice {
     data class Local(val local: LocalAiChoice) : ChatChoice {
         override val label: String get() = "${local.model} (local)"
     }
+
+    /** LOCAL-002: the downloaded model chosen in Settings, run on this phone. */
+    data class OnDevice(val modelId: String) : ChatChoice {
+        override val label: String get() = "$modelId (on this phone, no network)"
+    }
 }
 
 /** User-facing text for a failed chat request. Never includes key material. */
@@ -144,6 +150,9 @@ fun chatErrorMessage(error: Throwable): String = when (error) {
     is ChatException.Unverifiable ->
         "The answer's citations did not match this article, so it is not shown."
     is ChatException.Storage -> "Chat history could not be saved."
+    is ChatException.OnDeviceUnavailable ->
+        "The on-device model cannot run now: it may have been removed, or too little memory " +
+            "is free. Nothing was sent. Check Settings › AI Assistant."
     is ChatException.SelectionNotFound ->
         "The selected text was not found within one paragraph of this article. " +
             "Select text inside a single paragraph."
@@ -237,7 +246,14 @@ fun ArticleChatSheet(
             emptyList()
         }
         val localChoice = LocalAiPreference.load(context)?.let { ChatChoice.Local(it) }
-        val all = listOfNotNull(localChoice) + hostedChoices
+        val onDeviceChoice = try {
+            OnDeviceModelsHolder.get(context).selected()?.let { ChatChoice.OnDevice(it) }
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+        val all = listOfNotNull(onDeviceChoice, localChoice) + hostedChoices
         choices = all
         if (busy || request != null || preview != null) return@LaunchedEffect
         val kept = choice?.takeIf { it in all }
@@ -282,6 +298,9 @@ fun ArticleChatSheet(
                     is ChatChoice.Hosted -> hosted.prepareArticleChat(
                         library, article.project, article.pageId, text, chosen.provider,
                         model.trim(), history, thread, selection,
+                    )
+                    is ChatChoice.OnDevice -> OnDeviceModelsHolder.get(context).prepareArticleChat(
+                        library, article.project, article.pageId, text, history, thread, selection,
                     )
                     is ChatChoice.Local -> {
                         // Reads the server's model list only; nothing is sent yet.
@@ -329,6 +348,7 @@ fun ArticleChatSheet(
                 val reply = when (chosen) {
                     is ChatChoice.Hosted -> hosted.send(chat, onProgress)
                     is ChatChoice.Local -> localAi.send(chat, onProgress)
+                    is ChatChoice.OnDevice -> OnDeviceModelsHolder.get(context).send(chat, onProgress)
                 }
                 if (chosen is ChatChoice.Hosted) HostedAiModelPreference.save(context, chosen.provider, chatModel)
                 progress?.takeIf { it.finished }?.let { done ->
@@ -426,9 +446,9 @@ fun ArticleChatSheet(
             available == null -> Text("Checking AI models…")
             available.isEmpty() -> {
                 Text(
-                    "Chat needs a model: a local or LAN model server (such as Ollama), or a " +
-                        "hosted AI provider with an API key. Questions and article excerpts " +
-                        "you send go to the model you choose.",
+                    "Chat needs a model: one downloaded to this phone, a local or LAN model " +
+                        "server (such as Ollama), or a hosted AI provider with an API key. " +
+                        "Questions and article excerpts you send go to the model you choose.",
                 )
                 OutlinedButton(onClick = onOpenAiSettings) { Text("Set up in Settings › AI Assistant") }
                 return@Column
@@ -477,6 +497,10 @@ fun ArticleChatSheet(
                 )
                 is ChatChoice.Local -> Text(
                     "Model ${chosen.local.model} at ${chosen.local.endpoint}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                is ChatChoice.OnDevice -> Text(
+                    "Model ${chosen.modelId} on this phone. Nothing is sent over the network.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 null -> {}
@@ -621,8 +645,12 @@ private fun DisclosureCard(chat: ArticleChat, question: String) {
     Card(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Request review" }) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                "This will be sent to ${chat.destination()}, ${chat.locality().describe()} " +
-                    "(model ${chat.model()}):",
+                if (chat.locality() == ChatLocality.ON_DEVICE) {
+                    "This stays on this phone: the on-device model (${chat.model()}) will read:"
+                } else {
+                    "This will be sent to ${chat.destination()}, ${chat.locality().describe()} " +
+                        "(model ${chat.model()}):"
+                },
                 fontWeight = FontWeight.SemiBold,
             )
             Text("Question: “$question”")

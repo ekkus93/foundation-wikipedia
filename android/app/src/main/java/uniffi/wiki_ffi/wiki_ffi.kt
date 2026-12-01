@@ -628,6 +628,12 @@ internal interface UniffiCallbackInterfaceInstallReviewerMethod0 : com.sun.jna.C
 internal interface UniffiCallbackInterfacePackSourceMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`maxBytes`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceModelTaskObserverMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`phase`: RustBuffer.ByValue,`doneBytes`: Long,`totalBytes`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceModelTaskObserverMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onProgress")
 internal open class UniffiVTableCallbackInterfaceChatProgress(
     @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
@@ -704,6 +710,28 @@ internal open class UniffiVTableCallbackInterfacePackSource(
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `read` = other.`read`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "progress", "isCancelled")
+internal open class UniffiVTableCallbackInterfaceModelTaskObserver(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `progress`: UniffiCallbackInterfaceModelTaskObserverMethod0? = null,
+    @JvmField internal var `isCancelled`: UniffiCallbackInterfaceModelTaskObserverMethod1? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `progress`: UniffiCallbackInterfaceModelTaskObserverMethod0? = null,
+        `isCancelled`: UniffiCallbackInterfaceModelTaskObserverMethod1? = null,
+    ): UniffiVTableCallbackInterfaceModelTaskObserver(`uniffiFree`,`uniffiClone`,`progress`,`isCancelled`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceModelTaskObserver) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `progress` = other.`progress`
+        `isCancelled` = other.`isCancelled`
     }
 
 }
@@ -818,6 +846,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_local_chat(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog(
@@ -829,6 +859,24 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_packsource_read(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_modeltaskobserver_progress(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_modeltaskobserver_is_cancelled(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_ondevicemodels_download(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_ondevicemodels_models(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_ondevicemodels_remove(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_ondevicemodels_select(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_ondevicemodels_selected(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_ondevicemodels_used_bytes(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_ondevicemodels_verify(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_wikipediaonline_open_page(
     ): Int
@@ -858,6 +906,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_constructor_ondevicemodels_new(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_constructor_wikipediaonline_new(
     ): Int
     external fun uniffi_wiki_ffi_checksum_constructor_readerstate_new(
@@ -881,6 +931,7 @@ internal object UniffiLib {
         uniffiCallbackInterfaceChatProgress.register(this)
         uniffiCallbackInterfaceDownloadObserver.register(this)
         uniffiCallbackInterfaceInstallReviewer.register(this)
+        uniffiCallbackInterfaceModelTaskObserver.register(this)
         uniffiCallbackInterfacePackSource.register(this)
         
     }
@@ -998,6 +1049,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_hosted_chat(`ptr`:
 ): Long
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_local_chat(`ptr`: Long,`request`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_on_device_chat(`ptr`: Long,`request`: RustBuffer.ByValue,`models`: Long,`measurements`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_read_image(`ptr`: Long,`sha256`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_refresh_official_catalog(`ptr`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1016,6 +1069,36 @@ external fun uniffi_wiki_ffi_fn_init_callback_vtable_packsource(`vtable`: Uniffi
 ): Unit
 external fun uniffi_wiki_ffi_fn_method_packsource_read(`ptr`: Long,`maxBytes`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_clone_modeltaskobserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_wiki_ffi_fn_free_modeltaskobserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_init_callback_vtable_modeltaskobserver(`vtable`: UniffiVTableCallbackInterfaceModelTaskObserver,
+): Unit
+external fun uniffi_wiki_ffi_fn_method_modeltaskobserver_progress(`ptr`: Long,`phase`: RustBuffer.ByValue,`doneBytes`: Long,`totalBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_method_modeltaskobserver_is_cancelled(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_wiki_ffi_fn_clone_ondevicemodels(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_wiki_ffi_fn_free_ondevicemodels(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_constructor_ondevicemodels_new(`dataDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_wiki_ffi_fn_method_ondevicemodels_download(`ptr`: Long,`id`: RustBuffer.ByValue,`measurements`: RustBuffer.ByValue,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_method_ondevicemodels_models(`ptr`: Long,`measurements`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_ondevicemodels_remove(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_method_ondevicemodels_select(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_method_ondevicemodels_selected(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_ondevicemodels_used_bytes(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_wiki_ffi_fn_method_ondevicemodels_verify(`ptr`: Long,`id`: RustBuffer.ByValue,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 external fun uniffi_wiki_ffi_fn_clone_wikipediaonline(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_wiki_ffi_fn_free_wikipediaonline(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1315,6 +1398,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_local_chat() != 32534) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat() != 52625) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 20598) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1331,6 +1417,33 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_packsource_read() != 38010) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_modeltaskobserver_progress() != 25848) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_modeltaskobserver_is_cancelled() != 59484) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_ondevicemodels_download() != 40089) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_ondevicemodels_models() != 57808) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_ondevicemodels_remove() != 6652) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_ondevicemodels_select() != 29468) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_ondevicemodels_selected() != 60731) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_ondevicemodels_used_bytes() != 30871) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_ondevicemodels_verify() != 7086) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_wikipediaonline_open_page() != 1833) {
@@ -1373,6 +1486,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new() != 26112) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_constructor_ondevicemodels_new() != 32178) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_constructor_wikipediaonline_new() != 23095) {
@@ -3880,6 +3996,348 @@ public object FfiConverterTypeLocalAiServer: FfiConverter<LocalAiServer, Long> {
 
 
 /**
+ * Progress and cancellation of a download or verification, called on the
+ * working thread.
+ */
+public interface ModelTaskObserver {
+    
+    fun `progress`(`phase`: ModelTaskPhase, `doneBytes`: kotlin.ULong, `totalBytes`: kotlin.ULong)
+    
+    fun `isCancelled`(): kotlin.Boolean
+    
+    companion object
+}
+
+/**
+ * Progress and cancellation of a download or verification, called on the
+ * working thread.
+ */
+open class ModelTaskObserverImpl: Disposable, AutoCloseable, ModelTaskObserver
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_wiki_ffi_fn_free_modeltaskobserver(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_wiki_ffi_fn_clone_modeltaskobserver(handle, status)
+        }
+    }
+
+    override fun `progress`(`phase`: ModelTaskPhase, `doneBytes`: kotlin.ULong, `totalBytes`: kotlin.ULong)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_modeltaskobserver_progress(
+        it,
+        FfiConverterTypeModelTaskPhase.lower(`phase`),FfiConverterULong.lower(`doneBytes`),FfiConverterULong.lower(`totalBytes`),_status)
+}
+    }
+    
+    
+
+    override fun `isCancelled`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_modeltaskobserver_is_cancelled(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceModelTaskObserver {
+    internal object `progress`: UniffiCallbackInterfaceModelTaskObserverMethod0 {
+        override fun callback(`uniffiHandle`: Long,`phase`: RustBuffer.ByValue,`doneBytes`: Long,`totalBytes`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeModelTaskObserver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`progress`(
+                    FfiConverterTypeModelTaskPhase.lift(`phase`),
+                    FfiConverterULong.lift(`doneBytes`),
+                    FfiConverterULong.lift(`totalBytes`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `isCancelled`: UniffiCallbackInterfaceModelTaskObserverMethod1 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeModelTaskObserver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`isCancelled`(
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeModelTaskObserver.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeModelTaskObserver.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceModelTaskObserver.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `progress`,
+        `isCancelled`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_wiki_ffi_fn_init_callback_vtable_modeltaskobserver(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeModelTaskObserver: FfiConverter<ModelTaskObserver, Long> {
+    internal val handleMap = UniffiHandleMap<ModelTaskObserver>()
+
+    override fun lower(value: ModelTaskObserver): Long {
+        if (value is ModelTaskObserverImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): ModelTaskObserver {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return ModelTaskObserverImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): ModelTaskObserver {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: ModelTaskObserver) = 8UL
+
+    override fun write(value: ModelTaskObserver, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * One app-private offline library. Create a single instance per data
  * directory per process: it assumes exclusive ownership of that directory.
  */
@@ -3978,6 +4436,14 @@ public interface OfflineLibraryInterface {
      * request may go only to a loopback or private-network address.
      */
     fun `prepareLocalChat`(`request`: LocalChatRequest, `history`: ChatHistory?): ArticleChat
+    
+    /**
+     * Prepare a question for the chosen on-device model, loading it if
+     * needed (a second or two; call off the main thread). Nothing leaves
+     * the phone: the request may go only to an on-device model, and there
+     * is no fallback to a network model.
+     */
+    fun `prepareOnDeviceChat`(`request`: OnDeviceChatRequest, `models`: OnDeviceModels, `measurements`: DeviceMeasurements, `history`: ChatHistory?): ArticleChat
     
     /**
      * One image of the active pack by SHA-256, re-hashed on every read;
@@ -4397,6 +4863,26 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
+     * Prepare a question for the chosen on-device model, loading it if
+     * needed (a second or two; call off the main thread). Nothing leaves
+     * the phone: the request may go only to an on-device model, and there
+     * is no fallback to a network model.
+     */
+    @Throws(ChatException::class)override fun `prepareOnDeviceChat`(`request`: OnDeviceChatRequest, `models`: OnDeviceModels, `measurements`: DeviceMeasurements, `history`: ChatHistory?): ArticleChat {
+            return FfiConverterTypeArticleChat.lift(
+    callWithHandle {
+    uniffiRustCallWithError(ChatException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_on_device_chat(
+        it,
+        FfiConverterTypeOnDeviceChatRequest.lower(`request`),FfiConverterTypeOnDeviceModels.lower(`models`),FfiConverterTypeDeviceMeasurements.lower(`measurements`),FfiConverterOptionalTypeChatHistory.lower(`history`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * One image of the active pack by SHA-256, re-hashed on every read;
      * `None` if the pack holds no such image (PACK-003).
      */
@@ -4516,6 +5002,416 @@ public object FfiConverterTypeOfflineLibrary: FfiConverter<OfflineLibrary, Long>
     override fun allocationSize(value: OfflineLibrary) = 8UL
 
     override fun write(value: OfflineLibrary, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * The on-device models of one app data directory.
+ */
+public interface OnDeviceModelsInterface {
+    
+    /**
+     * Download (resuming any earlier attempt), verify and install a model.
+     * The caller must have the user's consent and an allowed network. A
+     * model already installed is left as it is.
+     */
+    fun `download`(`id`: kotlin.String, `measurements`: DeviceMeasurements, `observer`: ModelTaskObserver)
+    
+    /**
+     * Every model the app offers, recommended first, with its state here.
+     */
+    fun `models`(`measurements`: DeviceMeasurements): List<OnDeviceModelInfo>
+    
+    /**
+     * Delete a model, its partial download and, if chosen, the choice.
+     */
+    fun `remove`(`id`: kotlin.String)
+    
+    /**
+     * Choose the model chat uses on this device (`None`: none). Only an
+     * installed, verified model can be chosen.
+     */
+    fun `select`(`id`: kotlin.String?)
+    
+    /**
+     * The chosen model's identifier, if it is still installed and verified.
+     */
+    fun `selected`(): kotlin.String?
+    
+    /**
+     * Bytes the models directory takes, partial downloads included.
+     */
+    fun `usedBytes`(): kotlin.ULong
+    
+    /**
+     * Hash an installed model again. `false`: it no longer matched and was
+     * removed.
+     */
+    fun `verify`(`id`: kotlin.String, `observer`: ModelTaskObserver): kotlin.Boolean
+    
+    companion object
+}
+
+/**
+ * The on-device models of one app data directory.
+ */
+open class OnDeviceModels: Disposable, AutoCloseable, OnDeviceModelsInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * Open the models of an absolute app-private data directory (the same
+     * one as the offline library). Leftover files of models the app no
+     * longer offers are deleted.
+     */
+    constructor(`dataDir`: kotlin.String) :
+        this(UniffiWithHandle, 
+    uniffiRustCallWithError(OnDeviceModelException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_constructor_ondevicemodels_new(
+    
+        FfiConverterString.lower(`dataDir`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_wiki_ffi_fn_free_ondevicemodels(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_wiki_ffi_fn_clone_ondevicemodels(handle, status)
+        }
+    }
+
+    
+    /**
+     * Download (resuming any earlier attempt), verify and install a model.
+     * The caller must have the user's consent and an allowed network. A
+     * model already installed is left as it is.
+     */
+    @Throws(OnDeviceModelException::class)override fun `download`(`id`: kotlin.String, `measurements`: DeviceMeasurements, `observer`: ModelTaskObserver)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(OnDeviceModelException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_ondevicemodels_download(
+        it,
+        FfiConverterString.lower(`id`),FfiConverterTypeDeviceMeasurements.lower(`measurements`),FfiConverterTypeModelTaskObserver.lower(`observer`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Every model the app offers, recommended first, with its state here.
+     */override fun `models`(`measurements`: DeviceMeasurements): List<OnDeviceModelInfo> {
+            return FfiConverterSequenceTypeOnDeviceModelInfo.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_ondevicemodels_models(
+        it,
+        FfiConverterTypeDeviceMeasurements.lower(`measurements`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Delete a model, its partial download and, if chosen, the choice.
+     */
+    @Throws(OnDeviceModelException::class)override fun `remove`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(OnDeviceModelException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_ondevicemodels_remove(
+        it,
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Choose the model chat uses on this device (`None`: none). Only an
+     * installed, verified model can be chosen.
+     */
+    @Throws(OnDeviceModelException::class)override fun `select`(`id`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(OnDeviceModelException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_ondevicemodels_select(
+        it,
+        FfiConverterOptionalString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The chosen model's identifier, if it is still installed and verified.
+     */override fun `selected`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_ondevicemodels_selected(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Bytes the models directory takes, partial downloads included.
+     */override fun `usedBytes`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_ondevicemodels_used_bytes(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Hash an installed model again. `false`: it no longer matched and was
+     * removed.
+     */
+    @Throws(OnDeviceModelException::class)override fun `verify`(`id`: kotlin.String, `observer`: ModelTaskObserver): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(OnDeviceModelException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_ondevicemodels_verify(
+        it,
+        FfiConverterString.lower(`id`),FfiConverterTypeModelTaskObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOnDeviceModels: FfiConverter<OnDeviceModels, Long> {
+    override fun lower(value: OnDeviceModels): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): OnDeviceModels {
+        return OnDeviceModels(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): OnDeviceModels {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: OnDeviceModels) = 8UL
+
+    override fun write(value: OnDeviceModels, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -5963,6 +6859,52 @@ public object FfiConverterTypeCitedReaderPage: FfiConverterRustBuffer<CitedReade
 
 
 /**
+ * Memory and storage as the app measured them just now.
+ */
+data class DeviceMeasurements (
+    var `totalRamBytes`: kotlin.ULong
+    , 
+    var `availableRamBytes`: kotlin.ULong
+    , 
+    var `freeStorageBytes`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDeviceMeasurements: FfiConverterRustBuffer<DeviceMeasurements> {
+    override fun read(buf: ByteBuffer): DeviceMeasurements {
+        return DeviceMeasurements(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: DeviceMeasurements) = (
+            FfiConverterULong.allocationSize(value.`totalRamBytes`) +
+            FfiConverterULong.allocationSize(value.`availableRamBytes`) +
+            FfiConverterULong.allocationSize(value.`freeStorageBytes`)
+    )
+
+    override fun write(value: DeviceMeasurements, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`totalRamBytes`, buf)
+            FfiConverterULong.write(value.`availableRamBytes`, buf)
+            FfiConverterULong.write(value.`freeStorageBytes`, buf)
+    }
+}
+
+
+
+/**
  * Reply to an explicit connection check.
  */
 data class HostedAiCheck (
@@ -6423,6 +7365,155 @@ public object FfiConverterTypeOfficialPackInfo: FfiConverterRustBuffer<OfficialP
             FfiConverterULong.write(value.`downloadedBytes`, buf)
             FfiConverterULong.write(value.`requiredFreeBytes`, buf)
             FfiConverterBoolean.write(value.`installed`, buf)
+    }
+}
+
+
+
+/**
+ * A question for the on-device model chosen in Settings (LOCAL-002).
+ */
+data class OnDeviceChatRequest (
+    var `project`: kotlin.String
+    , 
+    var `pageId`: kotlin.ULong
+    , 
+    var `question`: kotlin.String
+    , 
+    var `threadId`: kotlin.Long?
+    , 
+    var `selection`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOnDeviceChatRequest: FfiConverterRustBuffer<OnDeviceChatRequest> {
+    override fun read(buf: ByteBuffer): OnDeviceChatRequest {
+        return OnDeviceChatRequest(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OnDeviceChatRequest) = (
+            FfiConverterString.allocationSize(value.`project`) +
+            FfiConverterULong.allocationSize(value.`pageId`) +
+            FfiConverterString.allocationSize(value.`question`) +
+            FfiConverterOptionalLong.allocationSize(value.`threadId`) +
+            FfiConverterOptionalString.allocationSize(value.`selection`)
+    )
+
+    override fun write(value: OnDeviceChatRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`project`, buf)
+            FfiConverterULong.write(value.`pageId`, buf)
+            FfiConverterString.write(value.`question`, buf)
+            FfiConverterOptionalLong.write(value.`threadId`, buf)
+            FfiConverterOptionalString.write(value.`selection`, buf)
+    }
+}
+
+
+
+/**
+ * One model the app offers, and where it stands on this phone.
+ */
+data class OnDeviceModelInfo (
+    var `id`: kotlin.String
+    , 
+    var `name`: kotlin.String
+    , 
+    /**
+     * Repository, commit and original authors.
+     */
+    var `source`: kotlin.String
+    , 
+    var `license`: kotlin.String
+    , 
+    var `licenseUrl`: kotlin.String
+    , 
+    var `bytes`: kotlin.ULong
+    , 
+    /**
+     * The model offered first; others are optional upgrades.
+     */
+    var `recommended`: kotlin.Boolean
+    , 
+    var `state`: OnDeviceModelState
+    , 
+    /**
+     * The model chat uses on this device.
+     */
+    var `selected`: kotlin.Boolean
+    , 
+    /**
+     * Why it cannot be downloaded here (empty: it can).
+     */
+    var `downloadProblems`: List<OnDeviceProblem>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOnDeviceModelInfo: FfiConverterRustBuffer<OnDeviceModelInfo> {
+    override fun read(buf: ByteBuffer): OnDeviceModelInfo {
+        return OnDeviceModelInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeOnDeviceModelState.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeOnDeviceProblem.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OnDeviceModelInfo) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`source`) +
+            FfiConverterString.allocationSize(value.`license`) +
+            FfiConverterString.allocationSize(value.`licenseUrl`) +
+            FfiConverterULong.allocationSize(value.`bytes`) +
+            FfiConverterBoolean.allocationSize(value.`recommended`) +
+            FfiConverterTypeOnDeviceModelState.allocationSize(value.`state`) +
+            FfiConverterBoolean.allocationSize(value.`selected`) +
+            FfiConverterSequenceTypeOnDeviceProblem.allocationSize(value.`downloadProblems`)
+    )
+
+    override fun write(value: OnDeviceModelInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`source`, buf)
+            FfiConverterString.write(value.`license`, buf)
+            FfiConverterString.write(value.`licenseUrl`, buf)
+            FfiConverterULong.write(value.`bytes`, buf)
+            FfiConverterBoolean.write(value.`recommended`, buf)
+            FfiConverterTypeOnDeviceModelState.write(value.`state`, buf)
+            FfiConverterBoolean.write(value.`selected`, buf)
+            FfiConverterSequenceTypeOnDeviceProblem.write(value.`downloadProblems`, buf)
     }
 }
 
@@ -7425,6 +8516,17 @@ sealed class ChatException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * No on-device model is chosen, or it cannot run now (not installed,
+     * the phone does not qualify, too little free memory). Nothing was
+     * sent anywhere.
+     */
+    class OnDeviceUnavailable(
+        ) : ChatException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -7461,6 +8563,7 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
             15 -> ChatException.Unverifiable()
             16 -> ChatException.SelectionNotFound()
             17 -> ChatException.Storage()
+            18 -> ChatException.OnDeviceUnavailable()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -7532,6 +8635,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 4UL
             )
             is ChatException.Storage -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is ChatException.OnDeviceUnavailable -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -7608,6 +8715,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 buf.putInt(17)
                 Unit
             }
+            is ChatException.OnDeviceUnavailable -> {
+                buf.putInt(18)
+                Unit
+            }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
@@ -7632,7 +8743,12 @@ enum class ChatLocality {
     /**
      * A server on this device.
      */
-    THIS_DEVICE;
+    THIS_DEVICE,
+    /**
+     * A downloaded model running inside the app itself (LOCAL-002): no
+     * server and no network at all.
+     */
+    ON_DEVICE;
 
     
 
@@ -8330,6 +9446,506 @@ public object FfiConverterTypeLocalAiProtocol: FfiConverterRustBuffer<LocalAiPro
 
     override fun write(value: LocalAiProtocol, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * What a long model task is doing, for its progress bar.
+ */
+
+enum class ModelTaskPhase {
+    
+    DOWNLOADING,
+    VERIFYING;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeModelTaskPhase: FfiConverterRustBuffer<ModelTaskPhase> {
+    override fun read(buf: ByteBuffer) = try {
+        ModelTaskPhase.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ModelTaskPhase) = 4UL
+
+    override fun write(value: ModelTaskPhase, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+
+sealed class OnDeviceModelException: kotlin.Exception() {
+    
+    /**
+     * Not a model the app offers, or a malformed request.
+     */
+    class InvalidInput(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * This phone cannot use the model (see the problems).
+     */
+    class Unqualified(
+        
+        val `problems`: List<OnDeviceProblem>
+        ) : OnDeviceModelException() {
+        override val message
+            get() = "problems=${ `problems` }"
+    }
+    
+    /**
+     * The download failed; a partial download is kept so a retry resumes.
+     */
+    class Network(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+    class Cancelled(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * The downloaded file is not the pinned model; it was deleted.
+     */
+    class VerificationFailed(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * The model is not installed and verified.
+     */
+    class NotInstalled(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * The model file could not be loaded.
+     */
+    class LoadFailed(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * Reading or writing the models directory failed.
+     */
+    class Storage(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * The OS certificate verifier has not been initialised.
+     */
+    class NotReady(
+        ) : OnDeviceModelException() {
+        override val message
+            get() = ""
+    }
+    
+
+    
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<OnDeviceModelException> {
+        override fun lift(error_buf: RustBuffer.ByValue): OnDeviceModelException = FfiConverterTypeOnDeviceModelError.lift(error_buf)
+    }
+
+    
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOnDeviceModelError : FfiConverterRustBuffer<OnDeviceModelException> {
+    override fun read(buf: ByteBuffer): OnDeviceModelException {
+        
+
+        return when(buf.getInt()) {
+            1 -> OnDeviceModelException.InvalidInput()
+            2 -> OnDeviceModelException.Unqualified(
+                FfiConverterSequenceTypeOnDeviceProblem.read(buf),
+                )
+            3 -> OnDeviceModelException.Network()
+            4 -> OnDeviceModelException.Cancelled()
+            5 -> OnDeviceModelException.VerificationFailed()
+            6 -> OnDeviceModelException.NotInstalled()
+            7 -> OnDeviceModelException.LoadFailed()
+            8 -> OnDeviceModelException.Storage()
+            9 -> OnDeviceModelException.NotReady()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: OnDeviceModelException): ULong {
+        return when(value) {
+            is OnDeviceModelException.InvalidInput -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is OnDeviceModelException.Unqualified -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterSequenceTypeOnDeviceProblem.allocationSize(value.`problems`)
+            )
+            is OnDeviceModelException.Network -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is OnDeviceModelException.Cancelled -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is OnDeviceModelException.VerificationFailed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is OnDeviceModelException.NotInstalled -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is OnDeviceModelException.LoadFailed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is OnDeviceModelException.Storage -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is OnDeviceModelException.NotReady -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: OnDeviceModelException, buf: ByteBuffer) {
+        when(value) {
+            is OnDeviceModelException.InvalidInput -> {
+                buf.putInt(1)
+                Unit
+            }
+            is OnDeviceModelException.Unqualified -> {
+                buf.putInt(2)
+                FfiConverterSequenceTypeOnDeviceProblem.write(value.`problems`, buf)
+                Unit
+            }
+            is OnDeviceModelException.Network -> {
+                buf.putInt(3)
+                Unit
+            }
+            is OnDeviceModelException.Cancelled -> {
+                buf.putInt(4)
+                Unit
+            }
+            is OnDeviceModelException.VerificationFailed -> {
+                buf.putInt(5)
+                Unit
+            }
+            is OnDeviceModelException.NotInstalled -> {
+                buf.putInt(6)
+                Unit
+            }
+            is OnDeviceModelException.LoadFailed -> {
+                buf.putInt(7)
+                Unit
+            }
+            is OnDeviceModelException.Storage -> {
+                buf.putInt(8)
+                Unit
+            }
+            is OnDeviceModelException.NotReady -> {
+                buf.putInt(9)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
+sealed class OnDeviceModelState {
+    
+    object NotDownloaded : OnDeviceModelState()
+    
+    
+    /**
+     * Part is downloaded; downloading again resumes.
+     */
+    data class Partial(
+        val `downloadedBytes`: kotlin.ULong) : OnDeviceModelState()
+        
+    {
+        
+
+        companion object
+    }
+    
+    object Installed : OnDeviceModelState()
+    
+    
+    /**
+     * The file changed since it was verified; verify or remove it.
+     */
+    object NeedsCheck : OnDeviceModelState()
+    
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOnDeviceModelState : FfiConverterRustBuffer<OnDeviceModelState>{
+    override fun read(buf: ByteBuffer): OnDeviceModelState {
+        return when(buf.getInt()) {
+            1 -> OnDeviceModelState.NotDownloaded
+            2 -> OnDeviceModelState.Partial(
+                FfiConverterULong.read(buf),
+                )
+            3 -> OnDeviceModelState.Installed
+            4 -> OnDeviceModelState.NeedsCheck
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: OnDeviceModelState) = when(value) {
+        is OnDeviceModelState.NotDownloaded -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is OnDeviceModelState.Partial -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`downloadedBytes`)
+            )
+        }
+        is OnDeviceModelState.Installed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is OnDeviceModelState.NeedsCheck -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: OnDeviceModelState, buf: ByteBuffer) {
+        when(value) {
+            is OnDeviceModelState.NotDownloaded -> {
+                buf.putInt(1)
+                Unit
+            }
+            is OnDeviceModelState.Partial -> {
+                buf.putInt(2)
+                FfiConverterULong.write(value.`downloadedBytes`, buf)
+                Unit
+            }
+            is OnDeviceModelState.Installed -> {
+                buf.putInt(3)
+                Unit
+            }
+            is OnDeviceModelState.NeedsCheck -> {
+                buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Why this phone cannot use a model.
+ */
+sealed class OnDeviceProblem {
+    
+    object NotArm64 : OnDeviceProblem()
+    
+    
+    /**
+     * No ARMv8.2 dot-product instructions: answers would take minutes.
+     */
+    object NoDotProduct : OnDeviceProblem()
+    
+    
+    /**
+     * The phone has less memory than the model needs.
+     */
+    data class TooLittleMemory(
+        val `neededBytes`: kotlin.ULong) : OnDeviceProblem()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Too little memory is free right now to load it.
+     */
+    data class TooLittleFreeMemory(
+        val `neededBytes`: kotlin.ULong) : OnDeviceProblem()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Too little free storage to download it.
+     */
+    data class TooLittleStorage(
+        val `neededBytes`: kotlin.ULong) : OnDeviceProblem()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOnDeviceProblem : FfiConverterRustBuffer<OnDeviceProblem>{
+    override fun read(buf: ByteBuffer): OnDeviceProblem {
+        return when(buf.getInt()) {
+            1 -> OnDeviceProblem.NotArm64
+            2 -> OnDeviceProblem.NoDotProduct
+            3 -> OnDeviceProblem.TooLittleMemory(
+                FfiConverterULong.read(buf),
+                )
+            4 -> OnDeviceProblem.TooLittleFreeMemory(
+                FfiConverterULong.read(buf),
+                )
+            5 -> OnDeviceProblem.TooLittleStorage(
+                FfiConverterULong.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: OnDeviceProblem) = when(value) {
+        is OnDeviceProblem.NotArm64 -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is OnDeviceProblem.NoDotProduct -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is OnDeviceProblem.TooLittleMemory -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`neededBytes`)
+            )
+        }
+        is OnDeviceProblem.TooLittleFreeMemory -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`neededBytes`)
+            )
+        }
+        is OnDeviceProblem.TooLittleStorage -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterULong.allocationSize(value.`neededBytes`)
+            )
+        }
+    }
+
+    override fun write(value: OnDeviceProblem, buf: ByteBuffer) {
+        when(value) {
+            is OnDeviceProblem.NotArm64 -> {
+                buf.putInt(1)
+                Unit
+            }
+            is OnDeviceProblem.NoDotProduct -> {
+                buf.putInt(2)
+                Unit
+            }
+            is OnDeviceProblem.TooLittleMemory -> {
+                buf.putInt(3)
+                FfiConverterULong.write(value.`neededBytes`, buf)
+                Unit
+            }
+            is OnDeviceProblem.TooLittleFreeMemory -> {
+                buf.putInt(4)
+                FfiConverterULong.write(value.`neededBytes`, buf)
+                Unit
+            }
+            is OnDeviceProblem.TooLittleStorage -> {
+                buf.putInt(5)
+                FfiConverterULong.write(value.`neededBytes`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 }
 
@@ -9195,6 +10811,34 @@ public object FfiConverterSequenceTypeOfficialPackInfo: FfiConverterRustBuffer<L
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeOnDeviceModelInfo: FfiConverterRustBuffer<List<OnDeviceModelInfo>> {
+    override fun read(buf: ByteBuffer): List<OnDeviceModelInfo> {
+        val len = buf.getInt()
+        return List<OnDeviceModelInfo>(len) {
+            FfiConverterTypeOnDeviceModelInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<OnDeviceModelInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeOnDeviceModelInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<OnDeviceModelInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeOnDeviceModelInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeOnlineSearchHit: FfiConverterRustBuffer<List<OnlineSearchHit>> {
     override fun read(buf: ByteBuffer): List<OnlineSearchHit> {
         val len = buf.getInt()
@@ -9353,6 +10997,34 @@ public object FfiConverterSequenceTypeChatAnswerPart: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeChatAnswerPart.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeOnDeviceProblem: FfiConverterRustBuffer<List<OnDeviceProblem>> {
+    override fun read(buf: ByteBuffer): List<OnDeviceProblem> {
+        val len = buf.getInt()
+        return List<OnDeviceProblem>(len) {
+            FfiConverterTypeOnDeviceProblem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<OnDeviceProblem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeOnDeviceProblem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<OnDeviceProblem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeOnDeviceProblem.write(it, buf)
         }
     }
 }

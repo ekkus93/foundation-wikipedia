@@ -2474,11 +2474,22 @@ dependencies = [
  "wiki-ai",
  "wiki-core",
  "wiki-embed",
+ "wiki-local-model",
  "wiki-model",
  "wiki-pack-format",
  "wiki-search",
  "wiki-source",
  "wiki-store",
+]
+
+[[package]]
+name = "wiki-local-model"
+version = "0.1.0"
+dependencies = [
+ "llama-cpp-2",
+ "sha2",
+ "wiki-ai",
+ "wiki-embed",
 ]
 
 [[package]]

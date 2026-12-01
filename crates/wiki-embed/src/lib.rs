@@ -55,7 +55,9 @@ impl std::fmt::Display for EmbedError {
 
 impl std::error::Error for EmbedError {}
 
-fn backend() -> Result<&'static LlamaBackend, EmbedError> {
+/// The process's one llama.cpp backend, shared with the on-device chat
+/// model (`wiki-local-model`): llama.cpp may be initialised only once.
+pub fn llama_backend() -> Result<&'static LlamaBackend, String> {
     static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
     BACKEND
         .get_or_init(|| {
@@ -64,7 +66,11 @@ fn backend() -> Result<&'static LlamaBackend, EmbedError> {
             Ok(backend)
         })
         .as_ref()
-        .map_err(|why| EmbedError::Runtime(why.clone()))
+        .map_err(Clone::clone)
+}
+
+fn backend() -> Result<&'static LlamaBackend, EmbedError> {
+    llama_backend().map_err(EmbedError::Runtime)
 }
 
 fn file_sha256(path: &Path) -> Result<String, EmbedError> {

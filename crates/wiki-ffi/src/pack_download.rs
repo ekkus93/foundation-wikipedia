@@ -30,6 +30,24 @@ pub const ASSET_HOSTS: &[&str] = &[
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
 ];
+/// Where a download may start and where it may be redirected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// Official catalogs and packs: the release host, redirected at most
+    /// once to GitHub's asset hosts.
+    OfficialRelease,
+    /// An on-device model pinned in the app (LOCAL-002): a Hugging Face
+    /// `resolve/<commit>/` URL, redirected at most once to its download
+    /// network (`*.hf.co`). The host is not trusted: every byte is checked
+    /// against the SHA-256 pinned in the app before use.
+    PinnedModel,
+}
+
+/// The only host a model download may start from.
+pub const MODEL_HOST: &str = "huggingface.co";
+/// Hugging Face's download network, reachable only by redirect.
+const MODEL_ASSET_DOMAIN: &str = ".hf.co";
+
 /// The signed catalog's stable location.
 pub const CATALOG_URL: &str =
     "https://github.com/ekkus93/foundation-wikipedia/releases/download/catalog/catalog.json";
@@ -121,6 +139,41 @@ impl HttpsUrl {
 
     fn is_asset_host(&self) -> bool {
         ASSET_HOSTS.contains(&self.host.as_str())
+    }
+
+    /// A pinned `https://huggingface.co/<owner>/<repo>/resolve/<40-hex commit>/<file>`.
+    fn is_pinned_model(&self) -> bool {
+        let parts: Vec<&str> = self.path.split('/').collect();
+        self.host == MODEL_HOST
+            && parts.len() == 6
+            && parts[0].is_empty()
+            && parts[3] == "resolve"
+            && parts[4].len() == 40
+            && parts[4].bytes().all(|b| b.is_ascii_hexdigit())
+            && parts.iter().skip(1).all(|part| {
+                !part.is_empty() && *part != "." && *part != ".." && !part.contains('?')
+            })
+    }
+
+    fn is_model_asset_host(&self) -> bool {
+        self.host.ends_with(MODEL_ASSET_DOMAIN)
+            && self.host.len() > MODEL_ASSET_DOMAIN.len()
+            && !self.host.starts_with('.')
+            && !self.host.contains("..")
+    }
+
+    fn may_start(&self, origin: Origin) -> bool {
+        match origin {
+            Origin::OfficialRelease => self.is_release(),
+            Origin::PinnedModel => self.is_pinned_model(),
+        }
+    }
+
+    fn may_redirect_to(&self, origin: Origin) -> bool {
+        match origin {
+            Origin::OfficialRelease => self.is_asset_host(),
+            Origin::PinnedModel => self.is_model_asset_host(),
+        }
     }
 }
 
@@ -395,15 +448,16 @@ fn request<'a>(
     Ok(response)
 }
 
-/// Follow at most one redirect: from the release host to an asset host.
+/// Follow at most one redirect: from the starting host to an asset host.
 fn open<'a>(
     connector: &dyn Connector,
+    origin: Origin,
     url: &str,
     range_from: Option<u64>,
     cancelled: &'a dyn Fn() -> bool,
 ) -> Result<Response<'a>, DownloadError> {
     let first = HttpsUrl::parse(url)?;
-    if !first.is_release() {
+    if !first.may_start(origin) {
         return Err(DownloadError::NotAllowed);
     }
     let response = request(connector, &first, range_from, "*/*", cancelled)?;
@@ -412,7 +466,7 @@ fn open<'a>(
     }
     let location = response.location.ok_or(DownloadError::Transport)?;
     let target = HttpsUrl::parse(&location).map_err(|_| DownloadError::NotAllowed)?;
-    if !target.is_asset_host() {
+    if !target.may_redirect_to(origin) {
         return Err(DownloadError::NotAllowed);
     }
     let second = request(connector, &target, range_from, "*/*", cancelled)?;
@@ -518,7 +572,7 @@ pub fn fetch_small(
     max_bytes: usize,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, DownloadError> {
-    let mut response = open(connector, url, None, cancelled)?;
+    let mut response = open(connector, Origin::OfficialRelease, url, None, cancelled)?;
     if response.status != 200 {
         return Err(DownloadError::Http(response.status));
     }
@@ -552,6 +606,27 @@ pub fn download_resumable(
     cancelled: &dyn Fn() -> bool,
     progress: &dyn Fn(u64, u64),
 ) -> Result<(), DownloadError> {
+    download_resumable_from(
+        connector,
+        Origin::OfficialRelease,
+        url,
+        expected_bytes,
+        partial,
+        cancelled,
+        progress,
+    )
+}
+
+/// [`download_resumable`] from a given origin.
+pub fn download_resumable_from(
+    connector: &dyn Connector,
+    origin: Origin,
+    url: &str,
+    expected_bytes: u64,
+    partial: &Path,
+    cancelled: &dyn Fn() -> bool,
+    progress: &dyn Fn(u64, u64),
+) -> Result<(), DownloadError> {
     if expected_bytes == 0 {
         return Err(DownloadError::SizeMismatch);
     }
@@ -571,7 +646,13 @@ pub fn download_resumable(
     if have == expected_bytes {
         return Ok(());
     }
-    let mut response = open(connector, url, (have > 0).then_some(have), cancelled)?;
+    let mut response = open(
+        connector,
+        origin,
+        url,
+        (have > 0).then_some(have),
+        cancelled,
+    )?;
     if response.chunked {
         return Err(DownloadError::Transport);
     }
@@ -801,6 +882,46 @@ pub(crate) mod tests {
         assert!(!other_repo.unwrap().is_release());
         let traversal = HttpsUrl::parse(&release("../../../../other/x")).unwrap();
         assert!(!traversal.is_release());
+    }
+
+    #[test]
+    fn model_downloads_start_only_at_a_pinned_commit_and_redirect_only_to_hf_co() {
+        let pinned =
+            |url: &str| HttpsUrl::parse(url).is_ok_and(|u| u.may_start(Origin::PinnedModel));
+        for spec in wiki_local_model::catalog::MODELS {
+            assert!(pinned(spec.url), "{}", spec.url);
+            // A model URL is never a starting point for official packs.
+            assert!(!HttpsUrl::parse(spec.url)
+                .unwrap()
+                .may_start(Origin::OfficialRelease));
+        }
+        for bad in [
+            "https://huggingface.co/o/r/resolve/main/m.gguf",
+            "https://huggingface.co/o/r/blob/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/m.gguf",
+            "https://huggingface.co/o/r/resolve/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/../m.gguf",
+            "https://huggingface.co/o/r/resolve/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/d/m.gguf",
+            "https://huggingface.co/o/r/resolve/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/m.gguf?x=1",
+            "https://hf.co/o/r/resolve/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/m.gguf",
+            "https://github.com/o/r/resolve/1c0b5292de5ccd62235595d1557c0d70d46c3d9d/m.gguf",
+        ] {
+            assert!(!pinned(bad), "{bad}");
+        }
+        let redirect =
+            |url: &str| HttpsUrl::parse(url).is_ok_and(|u| u.may_redirect_to(Origin::PinnedModel));
+        assert!(redirect("https://us.aws.cdn.hf.co/xet-bridge-us/abc?sig=1"));
+        assert!(redirect("https://cas-bridge.xethub.hf.co/x"));
+        for bad in [
+            "https://hf.co/x",
+            "https://evilhf.co/x",
+            "https://hf.co.evil.example/x",
+            "https://objects.githubusercontent.com/x",
+        ] {
+            assert!(!redirect(bad), "{bad}");
+        }
+        // And pack downloads may not be redirected to the model network.
+        assert!(!HttpsUrl::parse("https://us.aws.cdn.hf.co/x")
+            .unwrap()
+            .may_redirect_to(Origin::OfficialRelease));
     }
 
     #[test]

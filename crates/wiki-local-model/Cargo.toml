@@ -1,0 +1,20 @@
+[package]
+name = "wiki-local-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Downloadable on-device chat models: pinned catalog, verified store and llama.cpp runtime (ADR 0011)"
+
+[lints]
+workspace = true
+
+[dependencies]
+wiki-ai = { path = "../wiki-ai" }
+wiki-embed = { path = "../wiki-embed" }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["static-stdcxx"] }
+sha2 = "0.10"
+
+
+[dev-dependencies]
+sha2 = "0.10"

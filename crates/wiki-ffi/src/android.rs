@@ -855,6 +855,10 @@ pub enum ChatError {
     SelectionNotFound,
     /// Chat history could not be read or written.
     Storage,
+    /// No on-device model is chosen, or it cannot run now (not installed,
+    /// the phone does not qualify, too little free memory). Nothing was
+    /// sent anywhere.
+    OnDeviceUnavailable,
 }
 
 impl std::fmt::Display for ChatError {
@@ -989,6 +993,9 @@ pub enum ChatLocality {
     LocalNetwork,
     /// A server on this device.
     ThisDevice,
+    /// A downloaded model running inside the app itself (LOCAL-002): no
+    /// server and no network at all.
+    OnDevice,
 }
 
 impl From<wiki_ai::Locality> for ChatLocality {
@@ -996,7 +1003,8 @@ impl From<wiki_ai::Locality> for ChatLocality {
         match locality {
             wiki_ai::Locality::Cloud => Self::Cloud,
             wiki_ai::Locality::LocalNetwork => Self::LocalNetwork,
-            wiki_ai::Locality::Localhost | wiki_ai::Locality::OnDevice => Self::ThisDevice,
+            wiki_ai::Locality::Localhost => Self::ThisDevice,
+            wiki_ai::Locality::OnDevice => Self::OnDevice,
         }
     }
 }
@@ -1100,7 +1108,12 @@ struct ChatDestination {
 enum ChatTarget {
     Hosted(wiki_ai::hosted_selection::SelectedHostedModel),
     Local(wiki_ai::local_selection::SelectedLocalModel),
+    /// LOCAL-002: a downloaded model running on the phone.
+    OnDevice(wiki_local_model::runtime::OnDeviceModel),
 }
+
+/// What chat discloses as the destination of an on-device model.
+const ON_DEVICE_DESTINATION: &str = "this device";
 
 impl ChatDestination {
     fn new(target: ChatTarget) -> Self {
@@ -1131,6 +1144,7 @@ impl wiki_ai::article_destination::ArticleDestination for ChatDestination {
             ChatTarget::Local(selected) => {
                 wiki_ai::article_destination::ArticleDestination::model(selected)
             }
+            ChatTarget::OnDevice(model) => model.id(),
         }
     }
 
@@ -1138,6 +1152,7 @@ impl wiki_ai::article_destination::ArticleDestination for ChatDestination {
         match &self.target {
             ChatTarget::Hosted(selected) => selected.locality(),
             ChatTarget::Local(selected) => selected.locality(),
+            ChatTarget::OnDevice(_) => wiki_ai::Locality::OnDevice,
         }
     }
 
@@ -1145,6 +1160,7 @@ impl wiki_ai::article_destination::ArticleDestination for ChatDestination {
         match &self.target {
             ChatTarget::Hosted(selected) => selected.destination(),
             ChatTarget::Local(selected) => selected.destination(),
+            ChatTarget::OnDevice(_) => ON_DEVICE_DESTINATION,
         }
     }
 
@@ -1152,6 +1168,7 @@ impl wiki_ai::article_destination::ArticleDestination for ChatDestination {
         let inner = match &self.target {
             ChatTarget::Hosted(selected) => selected.connect()?,
             ChatTarget::Local(selected) => selected.connect()?,
+            ChatTarget::OnDevice(model) => Box::new(model.clone()),
         };
         let sink = self.progress.lock().ok().and_then(|sink| sink.clone());
         Ok(match sink {
@@ -1982,6 +1999,56 @@ impl OfflineLibrary {
             },
             ChatDestination::new(ChatTarget::Local(selected)),
             wiki_ai::OutboundPolicy::AllowLocalEndpoints,
+            history,
+        )
+    }
+}
+
+/// A question for the on-device model chosen in Settings (LOCAL-002).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OnDeviceChatRequest {
+    pub project: String,
+    pub page_id: u64,
+    pub question: String,
+    pub thread_id: Option<i64>,
+    pub selection: Option<String>,
+}
+
+#[uniffi::export]
+impl OfflineLibrary {
+    /// Prepare a question for the chosen on-device model, loading it if
+    /// needed (a second or two; call off the main thread). Nothing leaves
+    /// the phone: the request may go only to an on-device model, and there
+    /// is no fallback to a network model.
+    pub fn prepare_on_device_chat(
+        &self,
+        request: OnDeviceChatRequest,
+        models: Arc<crate::on_device_models::OnDeviceModels>,
+        measurements: crate::on_device_models::DeviceMeasurements,
+        history: Option<Arc<ChatHistory>>,
+    ) -> Result<Arc<ArticleChat>, ChatError> {
+        let OnDeviceChatRequest {
+            project,
+            page_id,
+            question,
+            thread_id,
+            selection,
+        } = request;
+        let model = models
+            .chat_model(measurements)
+            .ok()
+            .flatten()
+            .ok_or(ChatError::OnDeviceUnavailable)?;
+        self.prepare_chat(
+            ChatQuestion {
+                project,
+                page_id,
+                question,
+                thread_id,
+                selection,
+            },
+            ChatDestination::new(ChatTarget::OnDevice(model)),
+            wiki_ai::OutboundPolicy::OnDeviceOnly,
             history,
         )
     }
