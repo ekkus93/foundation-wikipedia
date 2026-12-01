@@ -9,6 +9,7 @@ ALLOWED = {
     "Apache-2.0",
     "MIT OR Apache-2.0",
     "MIT/Apache-2.0",  # Legacy dual-license metadata from version_check 0.9.5
+    "Apache-2.0/MIT",  # Legacy spelling of "Apache-2.0 OR MIT" (cexpr 0.6.0, via bindgen for llama.cpp, ADR 0010)
     "Apache-2.0 OR MIT",
     "BSD-3-Clause",
     "ISC",

@@ -511,6 +511,7 @@ mod tests {
             max_output_tokens: 64,
             outbound_policy: OutboundPolicy::AllowLocalEndpoints,
             prior_turns: &[],
+            semantic_ranking: None,
         };
         let preview = selected
             .prepare_article_preview(&article, &question)
@@ -604,6 +605,7 @@ mod tests {
         ] {
             let follow_up = ArticleQuestion {
                 prior_turns: turns,
+                semantic_ranking: None,
                 ..question.clone()
             };
             let follow_up_preview = selected

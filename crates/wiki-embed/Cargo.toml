@@ -1,0 +1,18 @@
+[package]
+name = "wiki-embed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "On-device passage embeddings for hybrid article-chat retrieval (ADR 0010)"
+
+[lints]
+workspace = true
+
+[dependencies]
+wiki-search = { path = "../wiki-search" }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["static-stdcxx"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+wiki-model = { path = "../wiki-model" }

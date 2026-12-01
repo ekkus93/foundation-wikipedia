@@ -19,6 +19,13 @@ jobs:
         with:
           toolchain: "1.85.1"
           components: rustfmt, clippy
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: models/all-minilm.gguf
+          key: embedding-model-797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662
+      - name: Fetch and verify embedding model (ADR 0010)
+        run: python3 scripts/fetch_embedding_model.py
       - name: Format
         run: cargo fmt --all -- --check
       - name: Lint
@@ -45,6 +52,18 @@ jobs:
             --sha "$GITHUB_SHA" --output rag003-article-chat-report.json \
             --min-recall-per-mille 545 --min-all-found-per-mille 483 \
             --min-precision-per-mille 110 --max-off-topic-answers 1 2>&1 | tee rag003-article-chat.log
+      - name: RAG-003 article-chat hybrid retrieval evaluation
+        # What the apps send once an article's vectors are ready (ADR 0010).
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo run -p wiki-ai --example article_chat_eval --locked -- \
+            --corpus fixtures/wikimedia/enwiki/rag003 \
+            --suite fixtures/rag003/article_chat_suite_v1.json \
+            --embedding-model models/all-minilm.gguf \
+            --sha "$GITHUB_SHA" --output rag003-article-chat-hybrid-report.json \
+            --min-recall-per-mille 677 --min-all-found-per-mille 604 \
+            --min-precision-per-mille 144 --max-off-topic-answers 1 2>&1 | tee rag003-article-chat-hybrid.log
       - name: Record codec probe
         shell: bash
         run: |
@@ -71,6 +90,8 @@ jobs:
             retrieval-synthetic-report.json
             rag003-article-chat-report.json
             rag003-article-chat.log
+            rag003-article-chat-hybrid-report.json
+            rag003-article-chat-hybrid.log
           retention-days: 14
           if-no-files-found: warn
       - name: Confirm exact head

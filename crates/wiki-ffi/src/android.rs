@@ -1337,6 +1337,7 @@ impl ArticleChat {
             max_output_tokens: CHAT_MAX_OUTPUT_TOKENS,
             outbound_policy: policy,
             prior_turns: &prior_turns,
+            semantic_ranking: None,
         })
     }
 }

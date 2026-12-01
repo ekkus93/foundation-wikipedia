@@ -25,3 +25,6 @@ android/app/src/main/jniLibs/
 
 # Local scratch space for large downloads and build experiments (never committed).
 /tmp/
+
+# ADR 0010: bundled embedding model, fetched by scripts/fetch_embedding_model.py
+/models/

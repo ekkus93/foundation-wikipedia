@@ -7,6 +7,7 @@ members = [
     "crates/wiki-store",
     "crates/wiki-search",
     "crates/wiki-ai",
+    "crates/wiki-embed",
     "crates/wiki-pack-format",
     "crates/wiki-pack-builder",
     "crates/wiki-ffi",
@@ -22,3 +23,8 @@ rust-version = "1.85"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# ADR 0010: llama.cpp's binding with its llamafile kernels kept on for
+# Android (one-line change, see third_party/README.md).
+[patch.crates-io]
+llama-cpp-sys-2 = { path = "third_party/llama-cpp-sys-2" }

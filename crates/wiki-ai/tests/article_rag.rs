@@ -104,6 +104,7 @@ fn question<'a>() -> ArticleQuestion<'a> {
         max_output_tokens: 80,
         outbound_policy: OutboundPolicy::OnDeviceOnly,
         prior_turns: &[],
+        semantic_ranking: None,
     }
 }
 

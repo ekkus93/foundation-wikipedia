@@ -123,6 +123,11 @@ impl ArticleLexicalIndex {
         Some(hit.clone())
     }
 
+    /// The article revision this index was built from.
+    pub fn revision_id(&self) -> u64 {
+        self.revision_id
+    }
+
     /// Every evidence block of this revision, in article order, exactly as
     /// chat ranks them (RAG-003 authors evaluation labels against these).
     pub fn evidence(&self) -> &[EvidenceHit] {

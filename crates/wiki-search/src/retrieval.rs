@@ -506,6 +506,25 @@ impl ArticleLexicalIndex {
     }
 }
 
+/// Reciprocal-rank fusion constant (ADR 0010 evaluated k = 60).
+const FUSION_K: f64 = 60.0;
+
+/// Fuse a lexical and a semantic ranking of block IDs (reciprocal-rank
+/// fusion, k = 60): each list adds 1 / (k + rank) to a block's score, best
+/// first, ties by block ID. Blocks in only one list are kept, so a passage
+/// that shares no word with the question can still rank (ADR 0010).
+pub fn fuse_rankings(lexical: &[String], semantic: &[String]) -> Vec<String> {
+    let mut scores: BTreeMap<&str, f64> = BTreeMap::new();
+    for ranking in [lexical, semantic] {
+        for (rank, id) in ranking.iter().enumerate() {
+            *scores.entry(id.as_str()).or_default() += 1.0 / (FUSION_K + rank as f64 + 1.0);
+        }
+    }
+    let mut fused: Vec<(&str, f64)> = scores.into_iter().collect();
+    fused.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    fused.into_iter().map(|(id, _)| id.to_owned()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -516,5 +535,17 @@ mod tests {
         assert!(EVERYDAY_WORDS
             .iter()
             .all(|word| word.len() >= 3 && word.chars().all(|c| c.is_ascii_lowercase())));
+    }
+
+    #[test]
+    fn fusion_rewards_agreement_and_keeps_blocks_from_either_list() {
+        let ids = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            fuse_rankings(&ids(&["a", "b"]), &ids(&["b", "c"])),
+            ids(&["b", "a", "c"])
+        );
+        assert_eq!(fuse_rankings(&ids(&["a"]), &[]), ids(&["a"]));
+        // Equal scores: by block ID.
+        assert_eq!(fuse_rankings(&ids(&["y"]), &ids(&["x"])), ids(&["x", "y"]));
     }
 }

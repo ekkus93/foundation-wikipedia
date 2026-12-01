@@ -163,6 +163,7 @@ fn question(policy: OutboundPolicy) -> ArticleQuestion<'static> {
         max_output_tokens: 80,
         outbound_policy: policy,
         prior_turns: &[],
+        semantic_ranking: None,
     }
 }
 

@@ -518,6 +518,7 @@ mod tests {
             max_output_tokens: 64,
             outbound_policy: OutboundPolicy::AllowLocalEndpoints,
             prior_turns: &[],
+            semantic_ranking: None,
         };
         let cancellation = CancellationToken::default();
         let preview = selected

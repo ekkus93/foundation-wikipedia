@@ -4,6 +4,8 @@
 //! partial AI-005/RAG-002 implementation, not a factual entailment verifier.
 //! The reader must never display unvalidated streamed text as a cited answer.
 
+use std::collections::BTreeMap;
+
 use crate::{
     stream_selected, CancellationToken, GenerateRequest, LlmProvider, Message, MessageRole,
     OutboundPolicy, ProviderError, StreamEvent,
@@ -50,6 +52,10 @@ pub struct ArticleQuestion<'a> {
     /// most recent that fit the context budget (at most `MAX_PRIOR_TURNS`)
     /// are sent, after the current evidence; citation markers are removed.
     pub prior_turns: &'a [PriorTurn<'a>],
+    /// Every passage of this revision ordered by similarity to the question
+    /// (ADR 0010), when its vectors are ready. Fused with the lexical
+    /// ranking; never used when the lexical retriever abstains.
+    pub semantic_ranking: Option<&'a [String]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -333,7 +339,27 @@ pub fn prepare_article_context(
         limit: MAX_RETRIEVED_BLOCKS,
         max_context_tokens: usize::MAX,
     }) {
-        Retrieval::Evidence { blocks, .. } => blocks.into_iter().map(|block| block.hit).collect(),
+        Retrieval::Evidence { blocks, .. } => match question.semantic_ranking {
+            // ADR 0010: fuse with the semantic ranking only when the lexical
+            // retriever found evidence, so it never answers an off-topic
+            // question; passages only the semantic ranking found can join.
+            Some(semantic) => {
+                let lexical: Vec<String> = blocks
+                    .iter()
+                    .map(|block| block.hit.block_id.clone())
+                    .collect();
+                let by_id: BTreeMap<&str, &EvidenceHit> = index
+                    .evidence()
+                    .iter()
+                    .map(|hit| (hit.block_id.as_str(), hit))
+                    .collect();
+                wiki_search::retrieval::fuse_rankings(&lexical, semantic)
+                    .iter()
+                    .filter_map(|id| by_id.get(id.as_str()).map(|hit| (*hit).clone()))
+                    .collect()
+            }
+            None => blocks.into_iter().map(|block| block.hit).collect(),
+        },
         Retrieval::NoEvidence => Vec::new(),
         Retrieval::RevisionMismatch { .. } | Retrieval::InvalidRequest => {
             return Err(RagError::InvalidQuestion)
@@ -614,6 +640,7 @@ mod citation_parser_tests {
             max_output_tokens: 16,
             outbound_policy: OutboundPolicy::OnDeviceOnly,
             prior_turns: &[],
+            semantic_ranking: None,
         };
         assert!(oversized.len() > MAX_LEXICAL_QUERY_BYTES);
         assert_eq!(
@@ -646,6 +673,7 @@ mod citation_parser_tests {
             max_output_tokens: 16,
             outbound_policy: OutboundPolicy::OnDeviceOnly,
             prior_turns: &[],
+            semantic_ranking: None,
         };
         assert_eq!(
             answer_article(
@@ -713,6 +741,7 @@ mod citation_parser_tests {
             max_output_tokens: 16,
             outbound_policy: OutboundPolicy::OnDeviceOnly,
             prior_turns: &[],
+            semantic_ranking: None,
         };
         // The consent preview is prepared locally and obeys the identical
         // byte and evidence constraints as the eventual provider request.
@@ -894,6 +923,7 @@ mod citation_parser_tests {
             max_output_tokens: 32,
             outbound_policy: OutboundPolicy::AllowLocalEndpoints,
             prior_turns: &[],
+            semantic_ranking: None,
         };
         for (oversized, expected) in [
             (false, RagError::Provider(ProviderError::Rejected)),
@@ -1001,6 +1031,7 @@ mod citation_parser_tests {
             max_output_tokens: 32,
             outbound_policy: OutboundPolicy::OnDeviceOnly,
             prior_turns: &[],
+            semantic_ranking: None,
         };
         assert!(matches!(
             answer_article(
@@ -1391,6 +1422,7 @@ mod history_tests {
             max_output_tokens: 64,
             outbound_policy: OutboundPolicy::OnDeviceOnly,
             prior_turns,
+            semantic_ranking: None,
         }
     }
 
@@ -1527,5 +1559,69 @@ mod history_tests {
             .unwrap()
             .history
             .is_empty());
+    }
+
+    fn sectioned_article() -> Article {
+        let mut article = article();
+        article.sections = vec![wiki_model::Section {
+            ordinal: 1,
+            heading: "Weight".into(),
+            blocks: vec![
+                Block {
+                    ordinal: 0,
+                    content: BlockContent::Paragraph(
+                        "A dropped stone falls towards the ground.".into(),
+                    ),
+                },
+                Block {
+                    ordinal: 1,
+                    content: BlockContent::Paragraph("Scales show how heavy a person is.".into()),
+                },
+            ],
+            subsections: vec![],
+        }];
+        article
+    }
+
+    /// ADR 0010: the semantic ranking can bring in a passage that shares no
+    /// word with the question ("What pulls a stone down?" means the falling
+    /// stone), but only when the lexical retriever found something.
+    #[test]
+    fn a_semantic_ranking_adds_passages_the_words_missed() {
+        let article = sectioned_article();
+        let semantic: Vec<String> = vec![
+            "wkb:enwiki:9:12:1:b0".into(),
+            "wkb:enwiki:9:12:b0".into(),
+            "wkb:enwiki:9:12:1:b1".into(),
+        ];
+        let mut ask = question(&[]);
+        ask.question = "Why does gravity pull a falling thing?";
+        let lexical_only: Vec<String> = prepare_article_context(&article, &ask)
+            .unwrap()
+            .unwrap()
+            .evidence
+            .into_iter()
+            .map(|hit| hit.block_id)
+            .collect();
+        assert_eq!(lexical_only, ["wkb:enwiki:9:12:b0"]);
+        ask.semantic_ranking = Some(&semantic);
+        let fused: Vec<String> = prepare_article_context(&article, &ask)
+            .unwrap()
+            .unwrap()
+            .evidence
+            .into_iter()
+            .map(|hit| hit.block_id)
+            .collect();
+        assert_eq!(fused, ["wkb:enwiki:9:12:b0", "wkb:enwiki:9:12:1:b0"]);
+    }
+
+    #[test]
+    fn a_semantic_ranking_never_answers_what_the_words_abstain_on() {
+        let article = sectioned_article();
+        let semantic: Vec<String> = vec!["wkb:enwiki:9:12:1:b1".into()];
+        let mut ask = question(&[]);
+        ask.question = "How do I change a flat bicycle tyre?";
+        ask.semantic_ranking = Some(&semantic);
+        assert!(prepare_article_context(&article, &ask).unwrap().is_none());
     }
 }

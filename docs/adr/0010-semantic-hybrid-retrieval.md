@@ -1,6 +1,6 @@
 # ADR 0010 — Semantic and hybrid retrieval for article chat
 
-**Status:** Proposed (awaiting the owner's decision)  
+**Status:** Accepted (owner decision, 2026-11-30): hybrid retrieval with all-minilm, embedded in the background on the device, llama.cpp runtime, model bundled in the apps  
 **Date:** 2026-11-30  
 **Requirements:** RAG-004, RAG-003, LOCAL-001, SPEC §16 (no mandatory vector database)
 
@@ -105,6 +105,23 @@ arm64, static, CPU only, 4 threads) on the owner's Samsung Galaxy A54
 So the memory condition is met (about 100 MB), but a long article takes 7–10
 seconds to embed the first time, more than "a few seconds". Typical articles
 are much shorter (the corpus average is 116 passages, about 4 s).
+
+## Runtime choice (measured 2026-11-30)
+
+The owner first chose a pure-Rust runtime with the model bundled. The same
+model and passages (Fourier transform, 241 passages) were then run in three
+runtimes; all produce the same vectors (cosine 1.0000 to each other):
+
+| Runtime | A54 (Exynos 1380) | Development computer (Ryzen 7 5825U, CPU) |
+|---|---|---|
+| llama.cpp `c8476ae` (C++) | 10.0 s, 102 MB | 6.1 s (4 threads) |
+| candle 0.9.1 (pure Rust, F32 safetensors) | 70.0 s, 187 MB | 37 s (used about 2 threads) |
+| tract-onnx 0.21 (pure Rust, ONNX export) | not run | 111 s (single thread) |
+
+candle would keep the phone's CPU busy for about a minute per long article.
+The owner therefore chose **llama.cpp**, accepting a C++ build in the Android,
+desktop and CI builds. candle 0.9.2 also fails to build on the pinned Rust
+1.85.1 (uses `is_multiple_of`); 0.9.1 builds.
 
 ## Options
 

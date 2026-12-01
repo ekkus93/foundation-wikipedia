@@ -13,7 +13,9 @@
 //!   --sha <40-hex commit> --output report.json \
 //!   [--min-recall-per-mille N] [--min-all-found-per-mille N] \
 //!   [--min-precision-per-mille N] [--max-off-topic-answers N]
-//! or `--dump-blocks OUT_DIR` (with --corpus) to write each article's
+//! With `--embedding-model models/all-minilm.gguf` it scores the apps'
+//! hybrid retrieval (ADR 0010) instead of lexical retrieval alone.
+//! Or `--dump-blocks OUT_DIR` (with --corpus) to write each article's
 //! passages for label authoring, or `--suite S --check-labels` to check
 //! labels and selections without retrieving or scoring, or
 //! `--suite S --export-rankings OUT` to write the lexical rankings and
@@ -260,7 +262,18 @@ impl Outcome {
     }
 }
 
-fn run_case(case: &Case, corpus: &BTreeMap<String, Article>) -> Result<Outcome, String> {
+/// The bundled embedding model and every article's passage vectors, for
+/// scoring hybrid retrieval (ADR 0010).
+type Semantic<'a> = Option<(
+    &'a wiki_embed::Embedder,
+    &'a BTreeMap<String, wiki_embed::ArticleVectors>,
+)>;
+
+fn run_case(
+    case: &Case,
+    corpus: &BTreeMap<String, Article>,
+    semantic: Semantic<'_>,
+) -> Result<Outcome, String> {
     let fail = |why: String| format!("case {}: {why}", case.id);
     let article = corpus
         .get(&case.article)
@@ -284,6 +297,15 @@ fn run_case(case: &Case, corpus: &BTreeMap<String, Article>) -> Result<Outcome, 
         ),
         None => None,
     };
+    let ranking = match semantic {
+        Some((embedder, vectors)) => {
+            let query = embedder
+                .embed(&[case.question.as_str()])
+                .map_err(|e| fail(e.to_string()))?;
+            Some(vectors[&case.article].ranking(&query[0]))
+        }
+        None => None,
+    };
     let question = ArticleQuestion {
         question: &case.question,
         model: "evaluation",
@@ -293,6 +315,7 @@ fn run_case(case: &Case, corpus: &BTreeMap<String, Article>) -> Result<Outcome, 
         max_output_tokens: 1024,
         outbound_policy: OutboundPolicy::OnDeviceOnly,
         prior_turns: &[],
+        semantic_ranking: ranking.as_deref(),
     };
     let sent: Vec<String> = match prepare_article_context(article, &question) {
         Ok(Some(context)) => context
@@ -368,13 +391,14 @@ fn evaluate(
     corpus: &BTreeMap<String, Article>,
     sha: &str,
     floors: Floors,
+    semantic: Semantic<'_>,
 ) -> Result<(Value, Vec<String>), String> {
     let mut answered = Totals::default();
     let mut by_kind: BTreeMap<&str, Totals> = BTreeMap::new();
     let mut off_topic_answers = 0;
     let mut results = Vec::new();
     for case in cases {
-        let outcome = run_case(case, corpus)?;
+        let outcome = run_case(case, corpus, semantic)?;
         if case.kind == "off_topic" {
             off_topic_answers += usize::from(!outcome.sent.is_empty());
         } else {
@@ -424,6 +448,11 @@ fn evaluate(
         "suite_id": suite_id,
         "tested_commit": sha,
         "settings": {"passage_limit": APP_PASSAGE_LIMIT, "context_words": APP_CONTEXT_WORDS},
+        "retrieval": if semantic.is_some() {
+            json!({"kind": "hybrid", "embedding_model_sha256": wiki_embed::MODEL_SHA256})
+        } else {
+            json!({"kind": "lexical"})
+        },
         "articles": articles,
         "answerable": summary,
         "off_topic_answers": off_topic_answers,
@@ -671,7 +700,22 @@ fn run(args: &[String]) -> Result<bool, String> {
     }
     let suite_text = String::from_utf8(suite_bytes).map_err(|_| "suite is not UTF-8")?;
     let (suite_id, cases) = parse_suite(&suite_text)?;
-    let (mut report, failures) = evaluate(&suite_id, &cases, &corpus, &sha, floors)?;
+    let model = flag_value(args, "--embedding-model");
+    let embedder = match &model {
+        Some(path) => Some(wiki_embed::Embedder::load(Path::new(path)).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let mut vectors = BTreeMap::new();
+    if let Some(embedder) = &embedder {
+        for (title, article) in &corpus {
+            let index = ArticleLexicalIndex::build(article).map_err(|e| format!("{e:?}"))?;
+            let built =
+                wiki_embed::ArticleVectors::build(embedder, &index).map_err(|e| e.to_string())?;
+            vectors.insert(title.clone(), built);
+        }
+    }
+    let semantic = embedder.as_ref().map(|embedder| (embedder, &vectors));
+    let (mut report, failures) = evaluate(&suite_id, &cases, &corpus, &sha, floors, semantic)?;
     report["suite_sha256"] = json!(hex(suite_text.as_bytes()));
     let pretty = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     fs::write(&output, pretty + "\n").map_err(|e| format!("{output}: {e}"))?;
@@ -734,8 +778,12 @@ mod tests {
     fn a_label_must_name_exactly_one_passage() {
         let corpus = corpus();
         // "the" occurs in many passages: never guessed.
-        let error =
-            run_case(&case("factual", "What causes tides?", &["the"]), &corpus).unwrap_err();
+        let error = run_case(
+            &case("factual", "What causes tides?", &["the"]),
+            &corpus,
+            None,
+        )
+        .unwrap_err();
         assert!(
             error.contains("does not name exactly one passage"),
             "{error}"
@@ -743,6 +791,7 @@ mod tests {
         let error = run_case(
             &case("factual", "What causes tides?", &["no such text anywhere"]),
             &corpus,
+            None,
         )
         .unwrap_err();
         assert!(
