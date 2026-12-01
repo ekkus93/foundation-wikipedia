@@ -18,6 +18,8 @@ rustls-platform-verifier = "0.7.1"
 
 [dev-dependencies]
 wiki-embed = { path = "../wiki-embed" }
+# LOCAL-002/003: the evaluation example can run the on-device model.
+wiki-local-model = { path = "../wiki-local-model" }
 wiki-source = { path = "../wiki-source" }
 sha2 = "0.10"
 zstd = "0.13"

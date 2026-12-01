@@ -10,6 +10,9 @@
 //!   --endpoint http://127.0.0.1:11434 --protocol ollama --model qwen3.5:0.8b \
 //!   --output answers.json [--embedding-model models/all-minilm.gguf] [--limit N]
 //!
+//! or, for the apps' on-device runtime (LOCAL-002/003) instead of a server:
+//!   --on-device-model Qwen3.5-0.8B-Q4_0.gguf (a catalog model; no --endpoint)
+//!
 //! It records outcomes (a cited answer, an abstention, or an answer the
 //! pipeline rejected) and whether a cited passage is one labelled relevant.
 //! It does NOT judge whether an answer is correct or supported: that is the
@@ -25,6 +28,41 @@ use wiki_search::{ArticleLexicalIndex, GroundedAnswer};
 
 mod rag003_corpus;
 use rag003_corpus::*;
+
+/// Where questions go: a model server, or the apps' on-device runtime.
+enum Answerer {
+    Server(wiki_ai::local_selection::SelectedLocalModel),
+    OnDevice(wiki_local_model::runtime::OnDeviceModel),
+}
+
+impl Answerer {
+    fn answer(
+        &self,
+        article: &wiki_model::Article,
+        question: &ArticleQuestion<'_>,
+    ) -> Result<GroundedAnswer, String> {
+        let cancel = CancellationToken::default();
+        match self {
+            Self::Server(selected) => selected
+                .answer_article(article, question, true, &cancel)
+                .map_err(|e| format!("{e:?}")),
+            Self::OnDevice(model) => {
+                wiki_ai::rag::answer_article(article, model, question, &cancel)
+                    .map_err(|e| format!("{e:?}"))
+            }
+        }
+    }
+}
+
+/// The catalog model a file is, by its SHA-256.
+fn on_device_spec(path: &Path) -> Result<&'static wiki_local_model::catalog::ModelSpec, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let digest = hex(&bytes);
+    wiki_local_model::catalog::MODELS
+        .iter()
+        .find(|spec| spec.sha256 == digest)
+        .ok_or_else(|| format!("{} is not a catalog model", path.display()))
+}
 
 /// What one question got back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,17 +121,36 @@ fn run(args: &[String]) -> Result<(), String> {
     if let Some(limit) = flag(args, "--limit") {
         cases.truncate(limit.parse().map_err(|_| "invalid --limit")?);
     }
-    let protocol = match need("--protocol")?.as_str() {
-        "ollama" => LocalProtocol::Ollama,
-        "openai" => LocalProtocol::OpenAiCompatible,
-        other => return Err(format!("unknown protocol {other}")),
+    let (answerer, endpoint, model) = match flag(args, "--on-device-model") {
+        Some(path) => {
+            let spec = on_device_spec(Path::new(&path))?;
+            let loaded = wiki_local_model::runtime::OnDeviceModel::open(
+                Path::new(&path),
+                spec.id,
+                wiki_local_model::runtime::RuntimeSettings::for_spec(spec),
+            )
+            .map_err(|e| e.to_string())?;
+            (
+                Answerer::OnDevice(loaded),
+                "on-device".to_owned(),
+                spec.id.to_owned(),
+            )
+        }
+        None => {
+            let protocol = match need("--protocol")?.as_str() {
+                "ollama" => LocalProtocol::Ollama,
+                "openai" => LocalProtocol::OpenAiCompatible,
+                other => return Err(format!("unknown protocol {other}")),
+            };
+            let endpoint = need("--endpoint")?;
+            let model = need("--model")?;
+            let selected = discover_local_models(protocol, &endpoint)
+                .map_err(|e| format!("discovery: {e:?}"))?
+                .select(&model)
+                .map_err(|e| format!("model: {e:?}"))?;
+            (Answerer::Server(selected), endpoint, model)
+        }
     };
-    let endpoint = need("--endpoint")?;
-    let model = need("--model")?;
-    let selected = discover_local_models(protocol, &endpoint)
-        .map_err(|e| format!("discovery: {e:?}"))?
-        .select(&model)
-        .map_err(|e| format!("model: {e:?}"))?;
     let embedder = match flag(args, "--embedding-model") {
         Some(path) => {
             Some(wiki_embed::Embedder::load(Path::new(&path)).map_err(|e| e.to_string())?)
@@ -136,7 +193,10 @@ fn run(args: &[String]) -> Result<(), String> {
             context_word_budget: APP_CONTEXT_WORDS,
             selected_evidence: selected_hit.as_ref(),
             max_output_tokens: 1024,
-            outbound_policy: OutboundPolicy::AllowLocalEndpoints,
+            outbound_policy: match answerer {
+                Answerer::OnDevice(_) => OutboundPolicy::OnDeviceOnly,
+                Answerer::Server(_) => OutboundPolicy::AllowLocalEndpoints,
+            },
             prior_turns: &[],
             semantic_ranking: ranking.as_deref(),
         };
@@ -144,18 +204,13 @@ fn run(args: &[String]) -> Result<(), String> {
         let outcome = match wiki_ai::rag::prepare_article_context(article, &question) {
             Ok(None) => Outcome::NoPassages,
             Err(error) => Outcome::Rejected(format!("{error:?}")),
-            Ok(Some(_)) => match selected.answer_article(
-                article,
-                &question,
-                true,
-                &CancellationToken::default(),
-            ) {
+            Ok(Some(_)) => match answerer.answer(article, &question) {
                 Ok(GroundedAnswer::Supported { text, citations }) => Outcome::Supported {
                     text,
                     cited: citations.into_iter().map(|hit| hit.block_id).collect(),
                 },
                 Ok(GroundedAnswer::InsufficientEvidence) => Outcome::Abstained,
-                Err(error) => Outcome::Rejected(format!("{error:?}")),
+                Err(error) => Outcome::Rejected(error),
             },
         };
         let seconds = started.elapsed().as_secs_f64();

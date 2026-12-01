@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -177,8 +179,10 @@ fun OnDeviceModelSection() {
             } finally {
                 progress = null
                 job = null
+                // Also after Stop: the coroutine is cancelled, but the list
+                // must show what is now on disk (a partial download to resume).
                 try {
-                    refresh(handle)
+                    withContext(NonCancellable) { refresh(handle) }
                 } catch (_: Exception) {
                 }
             }

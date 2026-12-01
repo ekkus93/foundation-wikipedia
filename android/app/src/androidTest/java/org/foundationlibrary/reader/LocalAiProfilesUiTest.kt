@@ -111,6 +111,9 @@ class LocalAiProfilesUiTest {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("AI Assistant").performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shown("Saved models", substring = false) }
+        // The on-device models above load a moment later and move this section
+        // down; wait, or a tap lands where a button used to be (CI emulator).
+        compose.waitUntil(timeoutMillis = 15_000) { shown("Qwen3.5 0.8B (recommended)") }
 
         // Test the active model: only its model list is read.
         compose.onAllNodesWithText("Test", substring = false)[1].performScrollTo().performClick()

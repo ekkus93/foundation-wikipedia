@@ -131,6 +131,8 @@ class PrivacySettingsUiTest {
         try {
             openSettings("AI Assistant", "Hosted AI provider")
             compose.waitUntil(timeoutMillis = 10_000) { shown("Delete key…") }
+            // The on-device models load a moment later and move this down.
+            compose.waitUntil(timeoutMillis = 15_000) { shown("Qwen3.5 0.8B (recommended)") }
 
             compose.onNodeWithText("Delete key…").performScrollTo().performClick()
             compose.waitUntil(timeoutMillis = 5_000) { shown("Delete the Anthropic key?") }
