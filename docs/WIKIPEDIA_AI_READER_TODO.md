@@ -504,12 +504,13 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [ ] Factual, explanation, multi-section, selection, ambiguity and no-answer questions.
   - [ ] Measure passage recall, answer support and citation precision; log reproducible test data.
   - **Accept:** regressions visible with score report and exact tested commit.
-- [ ] **RAG-004** Optional semantic/hybrid retrieval evaluation. **Depends:** RAG-003.  
+- [x] **RAG-004** Optional semantic/hybrid retrieval evaluation. **Depends:** RAG-003.  
   - **Progress (2026-11-30, partial — hybrid retrieval shipped behind background embedding):** Owner chose hybrid retrieval with all-minilm, llama.cpp and the model bundled (ADR 0010, Accepted). Pure-Rust runtimes were measured and rejected (candle 70 s, tract slower, vs llama.cpp 10 s on the A54). `wiki-embed` + patched `third_party/llama-cpp-sys-2`; vectors prepared in the background on article open on Android and desktop, kept in memory only; CI gates hybrid retrieval at recall 0.677 / all relevant 0.604 (lexical 0.545 / 0.483). Awaiting exact-head CI on Android, desktop (Linux, Windows, macOS) and an A54 run; **RAG-004 remains unchecked.**
   - **Progress (2026-11-30, partial — lexical vs semantic vs hybrid on the RAG-003 suite):** Under the apps' exact selection rules, hybrid fusion of today's lexical ranking with a 23M-parameter embedding model (all-minilm) raises recall from 0.545 to 0.673 and all-relevant-sent from 0.483 to 0.604, with unchanged off-topic behaviour; a 0.6B model reaches 0.703. Index about 384 bytes per passage (int8). On the A54 (llama.cpp, CPU, 4 threads) a long article's 241 passages embed in 10 s, 238 in 6.9 s, peak memory about 100 MB, a question about 10 ms. [ADR 0010](adr/0010-semantic-hybrid-retrieval.md) is **Proposed**: hybrid with per-article on-device vectors embedded in the background when an article opens. Awaiting the owner's decision; **RAG-004 remains unchecked.**
-  - [ ] Benchmark lexical vs embeddings vs hybrid/rerank for benefit, storage, index time and mobile RAM.
-  - [ ] Keep semantic indexes derived and separately rebuildable; ship only if justified.
+  - [x] Benchmark lexical vs embeddings vs hybrid/rerank for benefit, storage, index time and mobile RAM. Lexical vs semantic vs hybrid on the RAG-003 suite with three models (ADR 0010); A54 runtime measured (llama.cpp 10 s and 102 MB for the longest article; candle 70 s; tract slower).
+  - [x] Keep semantic indexes derived and separately rebuildable; ship only if justified. Vectors are derived per article on the device, kept in memory only and rebuilt on demand; never part of a pack. Shipped because hybrid raised recall 0.545 → 0.677.
   - **Accept:** evidence-backed ADR records include/defer without requiring full-corpus vector DB.
+  - **Ticked/Accepted by the owner 2026-11-30:** [ADR 0010](adr/0010-semantic-hybrid-retrieval.md) Accepted and implemented (hybrid retrieval, all-minilm via patched llama.cpp, model bundled, background embedding, no vector database). Exact-head CI on `3189e48f` passed on all six workflows including desktop Windows/macOS and the Android emulator (`OK (61 tests)` on re-run); owner's A54 `OK (61 tests)`. Hands-on use with a long-article pack is still to be done by the owner.
 
 ## Phase 7 — Desktop Wikipedia-like reader
 
