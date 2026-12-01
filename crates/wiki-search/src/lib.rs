@@ -441,11 +441,14 @@ pub fn validate_claimed_citations(
         }
     }
 
+    // A passage cited after several claims is one citation, listed where it
+    // is first cited (LOCAL-001: the prompt asks for a citation after each
+    // claim). Every ID is still checked against the supplied evidence.
     let mut seen = BTreeSet::new();
     let mut validated = Vec::with_capacity(claimed_ids.len());
     for id in claimed_ids {
         if !seen.insert(id.as_str()) {
-            return Err(CitationError::DuplicateCitation(id.clone()));
+            continue;
         }
         let hit = supplied
             .get(id.as_str())
@@ -1037,15 +1040,14 @@ mod tests {
             validate_claimed_citations(&index, &supplied, &["invented".into()]),
             Err(CitationError::UnretrievedCitation("invented".into()))
         );
+        // One passage cited after two claims is one citation (LOCAL-001).
         assert_eq!(
             validate_claimed_citations(
                 &index,
                 &supplied,
                 &[supplied[0].block_id.clone(), supplied[0].block_id.clone()]
             ),
-            Err(CitationError::DuplicateCitation(
-                supplied[0].block_id.clone()
-            ))
+            Ok(vec![supplied[0].clone()])
         );
     }
 

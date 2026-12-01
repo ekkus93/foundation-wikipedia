@@ -163,20 +163,31 @@ pub fn answer_display_parts(
         return Ok(Vec::new());
     };
     let claimed = claimed_citations(text).map_err(|_| AnswerDisplayError::MalformedCitation)?;
-    let mut seen = std::collections::BTreeSet::new();
+    // The validated list holds each cited passage once, in order of first
+    // citation; the text may cite a passage again (LOCAL-001).
+    let mut first_cited = Vec::new();
+    for id in &claimed {
+        if !first_cited.contains(&id) {
+            first_cited.push(id);
+        }
+    }
     if claimed.is_empty()
-        || claimed.len() != citations.len()
-        || claimed
+        || first_cited.len() != citations.len()
+        || first_cited
             .iter()
             .zip(citations)
-            .any(|(id, hit)| id != &hit.block_id || !seen.insert(id))
+            .any(|(id, hit)| *id != &hit.block_id)
     {
         return Err(AnswerDisplayError::CitationMismatch);
     }
 
-    let mut parts = Vec::with_capacity(citations.len() * 2 + 1);
+    let mut parts = Vec::with_capacity(claimed.len() * 2 + 1);
     let mut remaining = text.as_str();
-    for hit in citations {
+    for id in &claimed {
+        let hit = citations
+            .iter()
+            .find(|hit| &hit.block_id == id)
+            .ok_or(AnswerDisplayError::CitationMismatch)?;
         // The first pass has already checked the complete marker grammar.
         let start = remaining
             .find(CITE_OPEN)
@@ -1623,5 +1634,60 @@ mod history_tests {
         ask.question = "How do I change a flat bicycle tyre?";
         ask.semantic_ranking = Some(&semantic);
         assert!(prepare_article_context(&article, &ask).unwrap().is_none());
+    }
+
+    /// Found by LOCAL-001 (2026-11-30): the prompt asks for a citation after
+    /// each claim, so a model naturally cites one passage after two claims;
+    /// such answers were rejected as duplicates (41 of 42 rejections for a
+    /// 9B model on the RAG-003 suite). One passage cited twice is one
+    /// citation, shown at both places with the same number.
+    #[test]
+    fn a_passage_cited_after_two_claims_is_one_citation_shown_twice() {
+        let id = "wkb:enwiki:9:12:b0";
+        // The stand-in model writes "…masses. [[cite:ID]] It also bends
+        // light. [[cite:ID]]".
+        let provider = CaptureProvider {
+            sent: Mutex::new(Vec::new()),
+            cite: format!("{id}]] It also bends light. [[cite:{id}"),
+        };
+        let answer = answer_article(
+            &article(),
+            &provider,
+            &question(&[]),
+            &CancellationToken::default(),
+        )
+        .unwrap();
+        let GroundedAnswer::Supported { citations, .. } = &answer else {
+            panic!("expected a supported answer, got {answer:?}");
+        };
+        let ids: Vec<&str> = citations.iter().map(|hit| hit.block_id.as_str()).collect();
+        assert_eq!(ids, [id]);
+        let parts = answer_display_parts(&answer).unwrap();
+        let shown: Vec<&str> = parts
+            .iter()
+            .filter_map(|part| match part {
+                AnswerDisplayPart::Citation(hit) => Some(hit.block_id.as_str()),
+                AnswerDisplayPart::Text(_) => None,
+            })
+            .collect();
+        assert_eq!(shown, [id, id]);
+    }
+
+    #[test]
+    fn a_repeated_citation_still_cannot_hide_a_forged_one() {
+        let id = "wkb:enwiki:9:12:b0";
+        let provider = CaptureProvider {
+            sent: Mutex::new(Vec::new()),
+            cite: format!("{id}]] Also [[cite:wkb:enwiki:9:12:b7]] and [[cite:{id}"),
+        };
+        assert!(matches!(
+            answer_article(
+                &article(),
+                &provider,
+                &question(&[]),
+                &CancellationToken::default()
+            ),
+            Err(RagError::Citation(CitationError::UnretrievedCitation(_)))
+        ));
     }
 }
