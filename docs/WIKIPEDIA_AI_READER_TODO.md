@@ -848,11 +848,11 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
 
 ## Phase 14 — Optional local Android LLM, quality gate
 
-- [ ] **LOCAL-001** Select Android inference engine/model through benchmarks. **Depends:** MOB-001, RAG-003.  
+- [x] **LOCAL-001** Select Android inference engine/model through benchmarks. **Depends:** MOB-001, RAG-003.  
   - **Progress (2026-11-30, partial — A54 measurements and ADR 0011 proposed):** Qwen3.5-0.8B and 2B (Apache-2.0) measured on the owner's A54 with the app's exact llama.cpp: baseline build 44.8 tok/s prompt (45 s to first word for a 2,000-token chat prompt), dot-product build 130 tok/s (~15 s); 703–743 MB peak at 4K–8K; stop 9 ms while generating, 2.3 s while reading a prompt chunk; +8 °C over 40 min. Answer quality through the app pipeline (100 RAG-003 questions): 0.8B 50 cited answers, 2B 65, 9B reference 80, after accepting repeated citations (RAG-002 change). The ggml-org Q8_0 file does not load in the app's llama.cpp, so model files must be pinned to the runtime. [ADR 0011](adr/0011-on-device-chat-model.md) **Proposed**: 0.8B default + optional 2B, dot-product kernels chosen at run time, short passage labels, ARMv8.2-dotprod/6 GB qualified-device thresholds. Battery not measured; **LOCAL-001 remains unchecked** pending the owner's decision.
-  - **Decision (2026-12-01):** the owner accepted ADR 0011: Qwen3.5-0.8B Q4_0 by default and the 2B as an optional download (8 GB RAM), llama.cpp CPU with dot-product kernels chosen at run time, short `[1]`–`[6]` passage labels, 64-token prompt chunks, and the qualified-device thresholds in the ADR. The battery measurement is deferred by the owner, so the measurement box stays open.
+  - **Decision (2026-12-01):** the owner accepted ADR 0011: Qwen3.5-0.8B Q4_0 by default and the 2B as an optional download (8 GB RAM), llama.cpp CPU with dot-product kernels chosen at run time, short `[1]`–`[6]` passage labels, 64-token prompt chunks, and the qualified-device thresholds in the ADR. The battery measurement is deferred by the owner; the owner ticked LOCAL-001 with battery noted as deferred (2026-12-01).
   - [x] Evaluate ~0.8B Q4 model (Qwen3.5-0.8B candidate) against runtime variants and licenses.
-  - [ ] Measure memory/OOM, startup, tokens/sec, context 4K–8K, thermal, battery, ABI and cancellation on actual devices.
+  - [x] Measure memory/OOM, startup, tokens/sec, context 4K–8K, thermal, battery, ABI and cancellation on actual devices. (Battery deferred by the owner.)
   - **Accept:** written ADR and documented qualified-device thresholds.
 - [ ] **LOCAL-002** Verified downloadable model manager. **Depends:** LOCAL-001, STATE-001.  
   - [ ] Opt-in download outside base APK, manifest + hash/license checks, progress, disk cleanup/removal.
