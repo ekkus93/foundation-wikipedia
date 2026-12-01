@@ -2,6 +2,9 @@
 # Cross-build the wiki-ffi UniFFI library for Android (MOB-001).
 # RUST_ANDROID_ABIS selects ABIs (default "arm64-v8a"; the CI emulator also
 # needs "x86_64"). Each library is copied to app/src/main/jniLibs/<abi>/.
+# For arm64-v8a a second library, libwiki_ffi_dotprod.so, is built with
+# llama.cpp's ARMv8.2 dot-product kernels (ADR 0011); the app loads it only on
+# CPUs that report them. RUST_ANDROID_DOTPROD=0 skips it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -59,14 +62,31 @@ for ABI in $ABIS; do
   export "CC_${NORMALIZED}=$CLANG"
   export "CXX_${NORMALIZED}=$CXX"
   export "AR_${NORMALIZED}=$AR"
-  cargo build --manifest-path "$ROOT/Cargo.toml" --package wiki-ffi --target "$TARGET" --release --locked
-  LIB="$ROOT/target/$TARGET/release/libwiki_ffi.so"
-  test -f "$LIB"
-  if [[ "$ABI" == arm64-v8a ]]; then
-    python3 "$ROOT/scripts/verify_android_elf.py" "$LIB"
-  fi
   OUT="$ROOT/android/app/src/main/jniLibs/$ABI"
   mkdir -p "$OUT"
-  cp "$LIB" "$OUT/libwiki_ffi.so"
-  printf 'Built %s for %s\n' "$OUT/libwiki_ffi.so" "$ABI"
+  # Variant name, then its target directory and ggml-cpu Arm architecture.
+  VARIANTS=("wiki_ffi|$ROOT/target|")
+  if [[ "$ABI" == arm64-v8a && "${RUST_ANDROID_DOTPROD:-1}" != 0 ]]; then
+    VARIANTS+=("wiki_ffi_dotprod|$ROOT/target/android-dotprod|armv8.2-a+dotprod")
+  else
+    rm -f "$OUT/libwiki_ffi_dotprod.so"
+  fi
+  for VARIANT in "${VARIANTS[@]}"; do
+    IFS='|' read -r NAME TARGET_DIR ARM_ARCH <<<"$VARIANT"
+    # A separate target directory per variant keeps both builds cached.
+    if [[ -n "$ARM_ARCH" ]]; then
+      GGML_CPU_ARM_ARCH="$ARM_ARCH" CARGO_TARGET_DIR="$TARGET_DIR" \
+        cargo build --manifest-path "$ROOT/Cargo.toml" --package wiki-ffi --target "$TARGET" --release --locked
+    else
+      (unset GGML_CPU_ARM_ARCH; CARGO_TARGET_DIR="$TARGET_DIR" \
+        cargo build --manifest-path "$ROOT/Cargo.toml" --package wiki-ffi --target "$TARGET" --release --locked)
+    fi
+    LIB="$TARGET_DIR/$TARGET/release/libwiki_ffi.so"
+    test -f "$LIB"
+    if [[ "$ABI" == arm64-v8a ]]; then
+      python3 "$ROOT/scripts/verify_android_elf.py" "$LIB"
+    fi
+    cp "$LIB" "$OUT/lib$NAME.so"
+    printf 'Built %s for %s\n' "$OUT/lib$NAME.so" "$ABI"
+  done
 done

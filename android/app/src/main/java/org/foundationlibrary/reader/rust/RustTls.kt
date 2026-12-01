@@ -23,7 +23,8 @@ object RustTls {
             if (initialized) return
             // JNA loads the library for UniFFI; JNI resolves this class's
             // native method only from libraries loaded through the runtime.
-            System.loadLibrary("wiki_ffi")
+            // The same library UniFFI uses (baseline or dot-product).
+            System.loadLibrary(WikiNative.library())
             nativeInit(context.applicationContext)
             check(hostedAiReady()) { "Android certificate verifier did not initialise" }
             initialized = true

@@ -24,7 +24,7 @@ permissions:
 jobs:
   android-arm64-cdylib:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -46,11 +46,25 @@ jobs:
         run: |
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash android/scripts/build-rust-android.sh
           python3 scripts/verify_android_elf.py android/app/src/main/jniLibs/arm64-v8a/libwiki_ffi.so
+          python3 scripts/verify_android_elf.py android/app/src/main/jniLibs/arm64-v8a/libwiki_ffi_dotprod.so
+      - name: Only the dot-product library uses dot-product instructions
+        run: |
+          # ADR 0011: the baseline must run on any ARMv8 CPU; the app loads the
+          # other one only where the CPU reports asimddp.
+          OBJDUMP="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+          count() { "$OBJDUMP" -d --no-show-raw-insn "$1" | grep -cw sdot || true; }
+          BASE=$(count android/app/src/main/jniLibs/arm64-v8a/libwiki_ffi.so)
+          DOT=$(count android/app/src/main/jniLibs/arm64-v8a/libwiki_ffi_dotprod.so)
+          echo "sdot instructions: baseline $BASE, dot-product $DOT"
+          test "$BASE" -eq 0
+          test "$DOT" -gt 100
       - name: Preserve opt-in native ABI artifact
         uses: actions/upload-artifact@v4
         with:
           name: wiki-ffi-android-arm64
-          path: android/app/src/main/jniLibs/arm64-v8a/libwiki_ffi.so
+          path: |
+            android/app/src/main/jniLibs/arm64-v8a/libwiki_ffi.so
+            android/app/src/main/jniLibs/arm64-v8a/libwiki_ffi_dotprod.so
           retention-days: 14
           if-no-files-found: error
       - name: Confirm exact head

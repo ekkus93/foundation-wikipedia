@@ -3,6 +3,7 @@
     <!-- MOBPACK-001: tell Wi-Fi from mobile data before downloading packs. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application
+        android:name=".FoundationLibraryApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
