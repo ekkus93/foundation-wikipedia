@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,6 +23,13 @@ android {
         // MOB-001 instrumented tests read the committed synthetic fixture
         // pack directly from the repository's provenance-tracked fixtures.
         getByName("androidTest").assets.srcDir(rootProject.file("../fixtures/synthetic/wpack"))
+        // ADR 0010: the bundled embedding model (scripts/fetch_embedding_model.py).
+        getByName("main").assets.srcDir(rootProject.file("../models"))
+    }
+
+    androidResources {
+        // llama.cpp reads the model from a file; an uncompressed asset copies fast.
+        noCompress += "gguf"
     }
 
     buildTypes {
@@ -51,6 +60,32 @@ tasks.register<Exec>("buildRustArm64") {
     workingDir = rootProject.projectDir
     commandLine("bash", "scripts/build-rust-android.sh")
 }
+
+// ADR 0010: every APK bundles the exact embedding model; fail early if it is
+// missing or different (fetch it with scripts/fetch_embedding_model.py).
+val checkEmbeddingModel = tasks.register("checkEmbeddingModel") {
+    val model = rootProject.file("../models/all-minilm.gguf")
+    inputs.file(model).optional()
+    doLast {
+        check(model.isFile) {
+            "Missing ${model.path}: run `python3 scripts/fetch_embedding_model.py`"
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        model.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        val hex = digest.digest().joinToString("") { byte -> String.format("%02x", byte) }
+        check(hex == "797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662") {
+            "${model.path} is not the bundled embedding model ($hex)"
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkEmbeddingModel) }
 
 tasks.register<Exec>("generateUniFfiKotlin") {
     group = "build"

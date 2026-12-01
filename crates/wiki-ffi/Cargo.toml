@@ -23,6 +23,7 @@ wiki-store = { path = "../wiki-store" }
 wiki-source = { path = "../wiki-source" }
 wiki-search = { path = "../wiki-search" }
 wiki-ai = { path = "../wiki-ai" }
+wiki-embed = { path = "../wiki-embed" }
 wiki-pack-format = { path = "../wiki-pack-format" }
 uniffi = { version = "0.31", default-features = false }
 # MOBPACK-001 pack downloads: the same rustls stack as wiki-ai's hosted

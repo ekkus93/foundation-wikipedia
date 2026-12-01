@@ -10,6 +10,7 @@ pub mod android;
 #[cfg(target_os = "android")]
 pub mod android_tls;
 pub mod article_chat;
+pub(crate) mod article_vectors;
 pub mod official_packs;
 pub mod online_https;
 pub mod online_reader;

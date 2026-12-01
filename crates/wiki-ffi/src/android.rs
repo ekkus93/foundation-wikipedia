@@ -343,6 +343,8 @@ struct OpenSnapshot {
 pub struct OfflineLibrary {
     root: PathBuf,
     open: Mutex<Option<OpenSnapshot>>,
+    /// ADR 0010: the bundled embedding model and recent articles' vectors.
+    embeddings: crate::article_vectors::ArticleEmbeddings,
 }
 
 fn snapshot_license(root: &Path, id: &str) -> Option<String> {
@@ -395,6 +397,7 @@ impl OfflineLibrary {
         Ok(Arc::new(Self {
             root,
             open: Mutex::new(None),
+            embeddings: Default::default(),
         }))
     }
 
@@ -1291,6 +1294,9 @@ pub struct ArticleChat {
     generation: u64,
     prior_turns: Vec<(String, String)>,
     snapshot_id: Option<String>,
+    /// Semantic passage ranking used for the preview, reused at send so the
+    /// passages sent are exactly those disclosed (ADR 0010).
+    semantic_ranking: Option<Vec<String>>,
 }
 
 /// How one question is asked; the same values at preview and at send.
@@ -1300,6 +1306,7 @@ struct QuestionSettings<'a> {
     prior: &'a [(String, String)],
     policy: wiki_ai::OutboundPolicy,
     selection: Option<&'a wiki_search::EvidenceHit>,
+    semantic: Option<&'a [String]>,
 }
 
 impl ArticleChat {
@@ -1310,6 +1317,7 @@ impl ArticleChat {
             prior: &self.prior_turns,
             policy: self.policy,
             selection: self.selection.as_ref(),
+            semantic: self.semantic_ranking.as_deref(),
         }
     }
 
@@ -1323,6 +1331,7 @@ impl ArticleChat {
             prior,
             policy,
             selection,
+            semantic,
         } = settings;
         let prior_turns: Vec<wiki_ai::rag::PriorTurn<'_>> = prior
             .iter()
@@ -1337,7 +1346,7 @@ impl ArticleChat {
             max_output_tokens: CHAT_MAX_OUTPUT_TOKENS,
             outbound_policy: policy,
             prior_turns: &prior_turns,
-            semantic_ranking: None,
+            semantic_ranking: semantic,
         })
     }
 }
@@ -1829,12 +1838,15 @@ impl OfflineLibrary {
             None => (0, Vec::new()),
         };
         let model = wiki_ai::article_destination::ArticleDestination::model(&selected).to_owned();
+        // Hybrid ranking when this article's vectors are ready; never waits.
+        let semantic_ranking = self.embeddings.ranking(&article, &question);
         let settings = QuestionSettings {
             question: &question,
             model: &model,
             prior: &prior_turns,
             policy,
             selection: selection.as_ref(),
+            semantic: semantic_ranking.as_deref(),
         };
         let preview = ArticleChat::with_question(settings, |question| {
             wiki_ai::article_destination::prepare_article_preview(&selected, &article, question)
@@ -1854,7 +1866,50 @@ impl OfflineLibrary {
             generation,
             prior_turns,
             snapshot_id,
+            semantic_ranking,
         }))
+    }
+}
+
+/// ADR 0010: on-device passage vectors for hybrid article chat.
+#[uniffi::export]
+impl OfflineLibrary {
+    /// Load the embedding model bundled with the app (an absolute path to
+    /// its file). Any other file is refused. Until it is loaded, chat uses
+    /// lexical retrieval alone.
+    pub fn set_embedding_model(&self, path: String) -> Result<(), LibraryError> {
+        self.embeddings
+            .load_model(&path)
+            .map_err(|error| match error {
+                crate::article_vectors::ModelLoadError::InvalidPath => LibraryError::InvalidInput,
+                crate::article_vectors::ModelLoadError::Rejected => {
+                    LibraryError::VerificationFailed
+                }
+            })
+    }
+
+    /// Prepare an article's passage vectors so later questions about it use
+    /// hybrid retrieval. Blocking (seconds for a long article): call it off
+    /// the main thread when the reader opens an article. Kept in memory
+    /// only. `false` when no model is loaded.
+    pub fn prepare_article_vectors(
+        &self,
+        project: String,
+        page_id: u64,
+    ) -> Result<bool, LibraryError> {
+        let key = ArticleKey { project, page_id };
+        key.validate().map_err(|_| LibraryError::InvalidInput)?;
+        let article = self
+            .with_active(|reader| {
+                reader
+                    .reader()
+                    .open_page(&key)
+                    .map_err(|_| LibraryError::VerificationFailed)
+            })?
+            .ok_or(LibraryError::NotInstalled)?;
+        self.embeddings
+            .prepare(&article)
+            .map_err(|_| LibraryError::Storage)
     }
 }
 

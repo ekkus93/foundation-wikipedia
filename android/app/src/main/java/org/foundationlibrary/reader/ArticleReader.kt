@@ -381,6 +381,23 @@ fun ArticleReader(
         )
     }
 
+    // ADR 0010: prepare the shown offline article's passage vectors in the
+    // background so questions about it use hybrid retrieval. Reading never
+    // waits for it; any failure only means keyword search.
+    val shownOffline = (content as? ReaderContent.Article)?.page
+    LaunchedEffect(library, shownOffline?.project, shownOffline?.pageId, shownOffline?.revisionId) {
+        val page = shownOffline ?: return@LaunchedEffect
+        val lib = library ?: return@LaunchedEffect
+        if (!OfflineLibraryHolder.awaitEmbeddingModel()) return@LaunchedEffect
+        try {
+            lib.prepareArticleVectors(page.project, page.pageId.toLong())
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+        } catch (_: LinkageError) {
+        }
+    }
+
     fun openPage(project: String, pageId: Long, title: String, online: Boolean = false) {
         // Leave the search box, so the keyboard closes and the article can
         // be scrolled.

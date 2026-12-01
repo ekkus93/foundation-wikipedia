@@ -79,11 +79,7 @@ pub fn build_pack(dir: &Path, pack_id: &str) -> PathBuf {
 /// Like `build_pack`, with each article's revision ID `base + page_id`
 /// (a newer snapshot of the same pages).
 pub fn build_pack_at(dir: &Path, pack_id: &str, revision_base: u64) -> PathBuf {
-    let tree = dir.join(format!("{pack_id}-tree"));
-    fs::create_dir_all(&tree).unwrap();
-    let mut shard = Vec::new();
-    let mut frames = Vec::new();
-    for article in [
+    let articles = [
         {
             // A long page for reader scroll restoration (MOB-004); its text
             // block, used by search and chat, is unchanged.
@@ -111,9 +107,23 @@ pub fn build_pack_at(dir: &Path, pack_id: &str, revision_base: u64) -> PathBuf {
             .into();
             tide
         },
-    ] {
-        let mut article = article;
+    ]
+    .into_iter()
+    .map(|mut article| {
         article.revision.revision_id = revision_base + article.key.page_id;
+        article
+    })
+    .collect::<Vec<_>>();
+    build_pack_of(dir, pack_id, articles)
+}
+
+/// A custom pack of exactly `articles` (revision IDs as given).
+pub fn build_pack_of(dir: &Path, pack_id: &str, articles: Vec<Article>) -> PathBuf {
+    let tree = dir.join(format!("{pack_id}-tree"));
+    fs::create_dir_all(&tree).unwrap();
+    let mut shard = Vec::new();
+    let mut frames = Vec::new();
+    for article in articles {
         let offset = shard.len() as u64;
         append_record_frame(&mut shard, &PageRecord::Article(Box::new(article))).unwrap();
         frames.push((offset, shard.len() as u64 - offset));

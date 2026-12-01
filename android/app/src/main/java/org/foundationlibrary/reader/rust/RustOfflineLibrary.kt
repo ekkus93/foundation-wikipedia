@@ -160,6 +160,20 @@ class RustOfflineLibrary private constructor(
 
     suspend fun activeSnapshot(): String? = call { it.activeSnapshot() }
 
+    /**
+     * ADR 0010: load the bundled embedding model from [model] (an app-private
+     * copy). Rust refuses any file but the bundled model.
+     */
+    suspend fun setEmbeddingModel(model: File) = call { it.setEmbeddingModel(model.absolutePath) }
+
+    /**
+     * ADR 0010: prepare an article's passage vectors (seconds for a long
+     * article, kept in memory only) so questions about it use hybrid
+     * retrieval. False when no model is loaded.
+     */
+    suspend fun prepareArticleVectors(project: String, pageId: Long): Boolean =
+        call { it.prepareArticleVectors(project, pageId.toULong()) }
+
     suspend fun search(query: String, limit: Int = 20): List<SearchHit> {
         require(limit in 1..100) { "limit must be between 1 and 100" }
         return call { it.search(query, limit.toUInt()) }

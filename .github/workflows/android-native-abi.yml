@@ -11,6 +11,8 @@ on:
       - 'crates/wiki-ai/**'
       - 'crates/wiki-pack-format/**'
       - 'Cargo.lock'
+      - 'crates/wiki-embed/**'
+      - 'third_party/**'
       - 'android/scripts/build-rust-android.sh'
       - 'scripts/verify_android_elf.py'
       - '.github/workflows/android-native-abi.yml'

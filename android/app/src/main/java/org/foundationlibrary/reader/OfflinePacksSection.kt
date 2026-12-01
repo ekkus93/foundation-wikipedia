@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,12 +43,23 @@ import uniffi.wiki_ffi.PackTrust
 object OfflineLibraryHolder {
     private val lock = Mutex()
     private var library: RustOfflineLibrary? = null
+    private val embeddingModel = CompletableDeferred<Boolean>()
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun get(context: Context): RustOfflineLibrary = lock.withLock {
         library ?: RustOfflineLibrary.open(
             File(context.applicationContext.filesDir, "offline-library"),
-        ).also { library = it }
+        ).also { opened ->
+            library = opened
+            // ADR 0010: load the bundled embedding model without delaying
+            // the reader; chat uses keyword search until it is ready.
+            val app = context.applicationContext
+            background.launch { embeddingModel.complete(EmbeddingModel.install(app, opened)) }
+        }
     }
+
+    /** Wait for the embedding model; false if this build has none. */
+    suspend fun awaitEmbeddingModel(): Boolean = embeddingModel.await()
 }
 
 /**

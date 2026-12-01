@@ -8,6 +8,8 @@ on:
       - 'android/**'
       - 'fixtures/synthetic/wpack/**'
       - 'Cargo.lock'
+      - 'third_party/**'
+      - 'scripts/fetch_embedding_model.py'
       - '.github/workflows/android-ffi-bridge.yml'
   workflow_dispatch:
 
@@ -21,6 +23,13 @@ jobs:
     steps:
       - name: Checkout exact head
         uses: actions/checkout@v4
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: models/all-minilm.gguf
+          key: embedding-model-797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662
+      - name: Fetch and verify embedding model (ADR 0010)
+        run: python3 scripts/fetch_embedding_model.py
       - name: Install pinned Rust toolchain and Android x86_64 target
         uses: dtolnay/rust-toolchain@master
         with:
@@ -98,7 +107,7 @@ jobs:
             adb shell am instrument -w -r org.foundationlibrary.reader.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/android-ffi-bridge.log
             adb logcat -d > /tmp/android-ffi-bridge-logcat.txt || true
             adb pull /sdcard/Android/data/org.foundationlibrary.reader.test/cache /tmp/android-ffi-bridge-screens || true
-            grep -F 'OK (60 tests)' /tmp/android-ffi-bridge.log
+            grep -F 'OK (61 tests)' /tmp/android-ffi-bridge.log
       - name: Preserve instrumented test evidence
         if: always()
         uses: actions/upload-artifact@v4

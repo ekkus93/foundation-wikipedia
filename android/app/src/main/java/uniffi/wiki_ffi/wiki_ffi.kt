@@ -812,6 +812,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_article_vectors(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_hosted_chat(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_local_chat(
@@ -823,6 +825,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_search(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_packsource_read(
     ): Int
@@ -988,6 +992,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_title(`ptr`: L
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_pack_notices(`ptr`: Long,`snapshotId`: RustBuffer.ByValue,`offset`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_article_vectors(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_hosted_chat(`ptr`: Long,`request`: RustBuffer.ByValue,`apiKey`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_local_chat(`ptr`: Long,`request`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1000,6 +1006,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_pack(`ptr`: Long,`s
 ): Unit
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search(`ptr`: Long,`query`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_wiki_ffi_fn_clone_packsource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_wiki_ffi_fn_free_packsource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1298,6 +1306,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices() != 20833) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_article_vectors() != 56460) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_hosted_chat() != 36063) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1314,6 +1325,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 59778) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_packsource_read() != 38010) {
@@ -3944,6 +3958,14 @@ public interface OfflineLibraryInterface {
     fun `packNotices`(`snapshotId`: kotlin.String, `offset`: kotlin.ULong, `limit`: kotlin.UInt): PackNotices
     
     /**
+     * Prepare an article's passage vectors so later questions about it use
+     * hybrid retrieval. Blocking (seconds for a long article): call it off
+     * the main thread when the reader opens an article. Kept in memory
+     * only. `false` when no model is loaded.
+     */
+    fun `prepareArticleVectors`(`project`: kotlin.String, `pageId`: kotlin.ULong): kotlin.Boolean
+    
+    /**
      * Prepare (no network) a hosted question about an article of the active
      * pack. `api_key` comes from the app's secure storage and is kept only
      * in memory by the returned object.
@@ -3978,6 +4000,13 @@ public interface OfflineLibraryInterface {
      * Full-text search of the active snapshot, best match first.
      */
     fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit>
+    
+    /**
+     * Load the embedding model bundled with the app (an absolute path to
+     * its file). Any other file is refused. Until it is loaded, chat uses
+     * lexical retrieval alone.
+     */
+    fun `setEmbeddingModel`(`path`: kotlin.String)
     
     companion object
 }
@@ -4310,6 +4339,26 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
+     * Prepare an article's passage vectors so later questions about it use
+     * hybrid retrieval. Blocking (seconds for a long article): call it off
+     * the main thread when the reader opens an article. Kept in memory
+     * only. `false` when no model is loaded.
+     */
+    @Throws(LibraryException::class)override fun `prepareArticleVectors`(`project`: kotlin.String, `pageId`: kotlin.ULong): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_article_vectors(
+        it,
+        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Prepare (no network) a hosted question about an article of the active
      * pack. `api_key` comes from the app's secure storage and is kept only
      * in memory by the returned object.
@@ -4413,6 +4462,24 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Load the embedding model bundled with the app (an absolute path to
+     * its file). Any other file is refused. Until it is loaded, chat uses
+     * lexical retrieval alone.
+     */
+    @Throws(LibraryException::class)override fun `setEmbeddingModel`(`path`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(
+        it,
+        FfiConverterString.lower(`path`),_status)
+}
+    }
+    
     
 
     
