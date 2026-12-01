@@ -176,7 +176,7 @@ change: the message was drawn off screen, bounds zero). The import keeps the
 chosen document in saved state and starts once the library is loaded;
 checked on the A54 by killing the app with `am kill` while the picker was
 open: before the fix the restored app did nothing, after it the pack was
-verified and reported as already installed.
+verified and reported as already installed. Exact-head CI on `f3e3e1ba` passed (emulator `OK (62 tests)`); the owner's A54, locked to portrait for the run and restored afterwards: `OK (62 tests)`.
 
 ## Implementation (2026-11-30)
 
