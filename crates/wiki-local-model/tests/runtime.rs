@@ -33,6 +33,7 @@ const SETTINGS: RuntimeSettings = RuntimeSettings {
     context_tokens: 256,
     prompt_format: PromptFormat::ChatMlNoThinking,
     threads: 2,
+    time_limit: wiki_local_model::runtime::ANSWER_TIME_LIMIT,
 };
 
 fn model() -> &'static OnDeviceModel {
@@ -150,6 +151,22 @@ fn a_prompt_too_long_for_the_context_is_refused_not_cut() {
 }
 
 #[test]
+fn an_answer_that_takes_too_long_ends_with_a_timeout() {
+    let slow = OnDeviceModel::open(
+        &model_path(),
+        "stories",
+        RuntimeSettings {
+            time_limit: std::time::Duration::ZERO,
+            ..SETTINGS
+        },
+    )
+    .unwrap();
+    let (result, text, _) = run(&slow, &request("A fox", 32), &CancellationToken::default());
+    assert_eq!(result, Err(ProviderError::Timeout));
+    assert!(text.is_empty());
+}
+
+#[test]
 fn only_the_loaded_model_answers() {
     let mut other = request("A bird", 8);
     other.model = "qwen3.5-0.8b-q4_0".into();
@@ -177,6 +194,7 @@ fn the_store_loads_only_a_verified_model_on_a_qualified_phone() {
         total_ram: 6 << 30,
         available_ram: 2 << 30,
         free_storage: 10 << 30,
+        too_hot: false,
     };
     assert_eq!(
         store.load(&spec, &phone).unwrap_err(),

@@ -934,7 +934,7 @@ mod local_chat {
         )));
         let request = server.join().unwrap();
         assert!(request.starts_with("POST /v1/chat/completions "));
-        assert!(request.contains(&format!("Evidence ID: {lead}")));
+        assert!(request.contains("\\nPassage [1]\\n"));
         let updates = progress.0.lock().unwrap().clone();
         assert_eq!(updates.first().unwrap().output_chars, 0);
         assert!(updates.first().unwrap().first_output_ms.is_none());

@@ -2,6 +2,9 @@ package org.foundationlibrary.reader.rust
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.os.PowerManager
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -42,15 +45,24 @@ class RustOnDeviceModels private constructor(
         }
     }
 
-    /** Memory and storage measured now. */
+    /** Memory, storage and temperature measured now. */
     fun measurements(): DeviceMeasurements {
         val memory = ActivityManager.MemoryInfo()
         app.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
         val free = org.foundationlibrary.reader.allocatableBytes(app)
+        // LOCAL-003: a phone throttling hard to cool down waits (API 29+).
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            app.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0
+        } else {
+            0
+        }
         return DeviceMeasurements(
             memory.totalMem.coerceAtLeast(0).toULong(),
             memory.availMem.coerceAtLeast(0).toULong(),
             free.coerceAtLeast(0).toULong(),
+            thermal.coerceAtLeast(0).toUInt(),
+            // Debuggable builds only: the x86_64 emulator may run models.
+            (app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
         )
     }
 

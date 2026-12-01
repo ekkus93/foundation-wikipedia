@@ -47,10 +47,51 @@ impl Answerer {
                 .answer_article(article, question, true, &cancel)
                 .map_err(|e| format!("{e:?}")),
             Self::OnDevice(model) => {
-                wiki_ai::rag::answer_article(article, model, question, &cancel)
-                    .map_err(|e| format!("{e:?}"))
+                let recording = Recording {
+                    inner: model,
+                    text: std::sync::Mutex::default(),
+                };
+                wiki_ai::rag::answer_article(article, &recording, question, &cancel).map_err(|e| {
+                    // What the model wrote, so a refusal can be explained.
+                    format!("{e:?} | model wrote: {:?}", recording.text.lock().unwrap())
+                })
             }
         }
+    }
+}
+
+/// Passes a request to the on-device model and keeps what it wrote.
+struct Recording<'a> {
+    inner: &'a wiki_local_model::runtime::OnDeviceModel,
+    text: std::sync::Mutex<String>,
+}
+
+impl wiki_ai::LlmProvider for Recording<'_> {
+    fn locality(&self) -> wiki_ai::Locality {
+        self.inner.locality()
+    }
+    fn capabilities(&self) -> wiki_ai::ProviderCapabilities {
+        self.inner.capabilities()
+    }
+    fn list_models(&self) -> Result<Vec<wiki_ai::ModelInfo>, wiki_ai::ProviderError> {
+        self.inner.list_models()
+    }
+    fn test_connection(&self) -> Result<(), wiki_ai::ProviderError> {
+        self.inner.test_connection()
+    }
+    fn stream(
+        &self,
+        request: &wiki_ai::GenerateRequest,
+        cancellation: &CancellationToken,
+        on_event: &mut dyn FnMut(wiki_ai::StreamEvent) -> Result<(), wiki_ai::ProviderError>,
+    ) -> Result<(), wiki_ai::ProviderError> {
+        self.text.lock().unwrap().clear();
+        self.inner.stream(request, cancellation, &mut |event| {
+            if let wiki_ai::StreamEvent::TextDelta(delta) = &event {
+                self.text.lock().unwrap().push_str(delta);
+            }
+            on_event(event)
+        })
     }
 }
 

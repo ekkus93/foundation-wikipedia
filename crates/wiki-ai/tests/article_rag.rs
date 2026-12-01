@@ -43,9 +43,7 @@ impl LlmProvider for FixtureProvider<'_> {
         on_event: &mut dyn FnMut(StreamEvent) -> Result<(), ProviderError>,
     ) -> Result<(), ProviderError> {
         assert!(request.messages[1].content.contains("revision: 12"));
-        assert!(request.messages[1]
-            .content
-            .contains("Evidence ID: wkb:enwiki:9:12:1:b0"));
+        assert!(request.messages[1].content.contains("\nPassage [1]\n"));
         self.calls.fetch_add(1, Ordering::Relaxed);
         on_event(StreamEvent::TextDelta(self.output.to_string()))?;
         on_event(StreamEvent::Completed {
@@ -132,6 +130,52 @@ fn exact_retrieved_revision_can_be_cited() {
         GroundedAnswer::InsufficientEvidence => panic!("expected supported result"),
     }
     assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_cited_passage_label_is_checked_as_the_exact_evidence_id() {
+    // ADR 0011: the prompt labels passages [1], [2], ...; the answer keeps
+    // the exact marker of the labelled passage, and validation is as strict.
+    let calls = AtomicUsize::new(0);
+    let provider = FixtureProvider {
+        output: "Gravity bends spacetime [1].",
+        locality: Locality::OnDevice,
+        calls: &calls,
+    };
+    let answer = answer_article(
+        &sample(),
+        &provider,
+        &question(),
+        &CancellationToken::default(),
+    )
+    .unwrap();
+    let GroundedAnswer::Supported { citations, text } = answer else {
+        panic!("expected supported result");
+    };
+    assert_eq!(citations.len(), 1);
+    assert_eq!(citations[0].block_id, "wkb:enwiki:9:12:1:b0");
+    assert_eq!(
+        text,
+        "Gravity bends spacetime [[cite:wkb:enwiki:9:12:1:b0]]."
+    );
+
+    // A label no passage had is an unretrieved citation, not dropped.
+    let provider = FixtureProvider {
+        output: "Gravity bends spacetime [1][5].",
+        locality: Locality::OnDevice,
+        calls: &calls,
+    };
+    assert_eq!(
+        answer_article(
+            &sample(),
+            &provider,
+            &question(),
+            &CancellationToken::default()
+        ),
+        Err(RagError::Citation(CitationError::UnretrievedCitation(
+            "[5]".into()
+        )))
+    );
 }
 
 #[test]
@@ -228,6 +272,32 @@ fn provider_abstention_has_explicit_insufficient_evidence_state() {
             &CancellationToken::default()
         ),
         Ok(GroundedAnswer::InsufficientEvidence)
+    );
+}
+
+#[test]
+fn an_explained_abstention_is_an_abstention_and_its_text_is_not_shown() {
+    let calls = AtomicUsize::new(0);
+    let abstains = |output| {
+        answer_article(
+            &sample(),
+            &FixtureProvider {
+                output,
+                locality: Locality::OnDevice,
+                calls: &calls,
+            },
+            &question(),
+            &CancellationToken::default(),
+        )
+    };
+    assert_eq!(
+        abstains("The passages do not say who proved it.\n\n[NO_EVIDENCE]"),
+        Ok(GroundedAnswer::InsufficientEvidence)
+    );
+    // Cited text that also abstains contradicts itself.
+    assert_eq!(
+        abstains("Gravity bends spacetime [1]. [NO_EVIDENCE]"),
+        Err(RagError::Citation(CitationError::UnsupportedAnswer))
     );
 }
 

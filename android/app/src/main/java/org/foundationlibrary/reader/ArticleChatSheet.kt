@@ -55,6 +55,7 @@ import org.foundationlibrary.reader.rust.RustHostedAi
 import uniffi.wiki_ffi.ChatAnswer
 import uniffi.wiki_ffi.ChatAnswerPart
 import uniffi.wiki_ffi.ChatException
+import uniffi.wiki_ffi.OnDeviceChatProblem
 import uniffi.wiki_ffi.ChatLocality
 import uniffi.wiki_ffi.HostedAiProvider
 import uniffi.wiki_ffi.LocalAiException
@@ -127,8 +128,11 @@ sealed interface ChatChoice {
     }
 }
 
-/** User-facing text for a failed chat request. Never includes key material. */
-fun chatErrorMessage(error: Throwable): String = when (error) {
+/**
+ * User-facing text for a failed chat request. Never includes key material.
+ * [onDevice]: the request went to the on-device model (LOCAL-003).
+ */
+fun chatErrorMessage(error: Throwable, onDevice: Boolean = false): String = when (error) {
     is HostedAiKeyMissingException -> "Save an API key for this provider in Settings › AI Assistant."
     is ChatException.InvalidInput -> "Enter a question and a valid model name."
     is ChatException.InvalidKey -> "The saved API key is not valid. Replace it in Settings › AI Assistant."
@@ -144,15 +148,22 @@ fun chatErrorMessage(error: Throwable): String = when (error) {
     is ChatException.Rejected ->
         "The model refused the request or stopped before finishing an answer. " +
             "Check the model name (and the API key for a hosted provider), or try again."
-    is ChatException.Timeout -> "The provider did not respond in time."
+    is ChatException.Timeout ->
+        if (onDevice) {
+            "The on-device model took too long and was stopped. The phone may be slowing " +
+                "down to cool off; try again later or ask a shorter question."
+        } else {
+            "The provider did not respond in time."
+        }
     is ChatException.Network -> "Could not connect securely. Check the network connection."
     is ChatException.InvalidResponse -> "The provider sent an unexpected response."
     is ChatException.Unverifiable ->
         "The answer's citations did not match this article, so it is not shown."
     is ChatException.Storage -> "Chat history could not be saved."
-    is ChatException.OnDeviceUnavailable ->
-        "The on-device model cannot run now: it may have been removed, or too little memory " +
-            "is free. Nothing was sent. Check Settings › AI Assistant."
+    is ChatException.OnDeviceUnavailable -> onDeviceUnavailableText(error.reason)
+    is ChatException.OnDeviceFailed ->
+        "The on-device model stopped with an error, probably for lack of memory. Nothing was " +
+            "sent anywhere. Close other apps and try again."
     is ChatException.SelectionNotFound ->
         "The selected text was not found within one paragraph of this article. " +
             "Select text inside a single paragraph."
@@ -160,6 +171,22 @@ fun chatErrorMessage(error: Throwable): String = when (error) {
     is LinkageError -> "Chat is not available in this build."
     else -> "Something went wrong with the chat request."
 }
+
+/** Why the on-device model cannot answer now; nothing was sent anywhere. */
+fun onDeviceUnavailableText(reason: OnDeviceChatProblem): String = when (reason) {
+    OnDeviceChatProblem.NO_MODEL_CHOSEN ->
+        "No on-device model is chosen. Choose one in Settings › AI Assistant."
+    OnDeviceChatProblem.MODEL_MISSING ->
+        "The on-device model's file is missing or changed. Verify or download it again in " +
+            "Settings › AI Assistant."
+    OnDeviceChatProblem.PHONE_UNQUALIFIED -> "This phone cannot run the chosen on-device model."
+    OnDeviceChatProblem.LOW_MEMORY ->
+        "Too little memory is free to load the on-device model. Close other apps and try again."
+    OnDeviceChatProblem.TOO_HOT ->
+        "The phone is too hot to run the on-device model. Try again once it has cooled down."
+    OnDeviceChatProblem.LOAD_FAILED ->
+        "The on-device model could not be loaded. Verify it in Settings › AI Assistant."
+} + " Nothing was sent."
 
 private fun HostedAiProvider.label() = when (this) {
     HostedAiProvider.ANTHROPIC -> "Anthropic"
@@ -366,7 +393,7 @@ fun ArticleChatSheet(
                 message = chatErrorMessage(ChatException.Cancelled())
                 throw error
             } catch (error: Exception) {
-                message = chatErrorMessage(error)
+                message = chatErrorMessage(error, onDevice = chosen is ChatChoice.OnDevice)
             } finally {
                 discardPreview()
                 busy = false

@@ -83,6 +83,7 @@ fun onDeviceProblemText(problem: OnDeviceProblem): String = when (problem) {
             "Close other apps and try again."
     is OnDeviceProblem.TooLittleStorage ->
         "Not enough free storage: this needs ${formatStorage(problem.neededBytes.toLong())}."
+    is OnDeviceProblem.TooHot -> "The phone is too hot right now. Try again once it has cooled down."
 }
 
 /** The RAM a phone is sold with for a threshold Android reports (ADR 0011). */

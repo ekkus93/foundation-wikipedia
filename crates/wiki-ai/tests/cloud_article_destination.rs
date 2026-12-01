@@ -84,7 +84,7 @@ impl LlmProvider for ScriptedProvider {
             .last()
             .unwrap()
             .content
-            .contains("Evidence ID: wkb:enwiki:9:12:1:b0"));
+            .contains("\nPassage [1]\n"));
         on_event(StreamEvent::TextDelta(self.reply.into()))?;
         on_event(StreamEvent::Completed {
             input_tokens: None,

@@ -5,6 +5,7 @@
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_batch::LlamaBatch;
@@ -25,6 +26,10 @@ use crate::catalog::{ModelSpec, PromptFormat};
 pub const PROMPT_CHUNK: usize = 64;
 /// Fixed sampling seed, so a question asked twice gets the same answer.
 const SEED: u32 = 0x5eed;
+/// Longest one answer may take, prompt included (LOCAL-003). A hot,
+/// throttled phone can slow to a crawl; the user then gets a clear timeout
+/// rather than an answer that never finishes.
+pub const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuntimeError {
@@ -48,6 +53,8 @@ pub struct RuntimeSettings {
     pub context_tokens: u32,
     pub prompt_format: PromptFormat,
     pub threads: i32,
+    /// Checked between prompt chunks and tokens; past it, `Timeout`.
+    pub time_limit: Duration,
 }
 
 impl RuntimeSettings {
@@ -60,6 +67,7 @@ impl RuntimeSettings {
             context_tokens: spec.context_tokens,
             prompt_format: spec.prompt_format,
             threads: i32::try_from(threads).unwrap_or(2),
+            time_limit: ANSWER_TIME_LIMIT,
         }
     }
 }
@@ -168,6 +176,9 @@ impl Utf8Pieces {
     }
 }
 
+/// llama.cpp failed while answering (most likely too little memory for the
+/// context). Reported as `Transport`: the answer did not arrive. The apps
+/// name it an on-device failure, never a network one.
 fn runtime_failure<E>(_: E) -> ProviderError {
     ProviderError::Transport
 }
@@ -217,6 +228,16 @@ impl LlmProvider for OnDeviceModel {
         }
         let max_output = (request.max_output_tokens as usize).min(n_ctx - tokens.len());
 
+        let started = Instant::now();
+        let stop = || {
+            if cancellation.is_cancelled() {
+                Err(ProviderError::Cancelled)
+            } else if started.elapsed() > self.settings.time_limit {
+                Err(ProviderError::Timeout)
+            } else {
+                Ok(())
+            }
+        };
         let backend = wiki_embed::llama_backend().map_err(runtime_failure)?;
         let params = LlamaContextParams::default()
             .with_n_ctx(NonZeroU32::new(self.settings.context_tokens))
@@ -232,9 +253,7 @@ impl LlmProvider for OnDeviceModel {
         let mut batch = LlamaBatch::new(PROMPT_CHUNK, 1);
         let mut position = 0i32;
         for chunk in tokens.chunks(PROMPT_CHUNK) {
-            if cancellation.is_cancelled() {
-                return Err(ProviderError::Cancelled);
-            }
+            stop()?;
             batch.clear();
             for (i, token) in chunk.iter().enumerate() {
                 let last = position as usize + i + 1 == tokens.len();
@@ -257,9 +276,7 @@ impl LlmProvider for OnDeviceModel {
         let mut logits = batch.n_tokens() - 1;
         let mut generated = 0u32;
         for _ in 0..max_output {
-            if cancellation.is_cancelled() {
-                return Err(ProviderError::Cancelled);
-            }
+            stop()?;
             let token = sampler.sample(&context, logits);
             sampler.accept(token);
             if vocab.is_eog(token) {

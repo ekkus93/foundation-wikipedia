@@ -6859,7 +6859,7 @@ public object FfiConverterTypeCitedReaderPage: FfiConverterRustBuffer<CitedReade
 
 
 /**
- * Memory and storage as the app measured them just now.
+ * Memory, storage and temperature as the app measured them just now.
  */
 data class DeviceMeasurements (
     var `totalRamBytes`: kotlin.ULong
@@ -6867,6 +6867,19 @@ data class DeviceMeasurements (
     var `availableRamBytes`: kotlin.ULong
     , 
     var `freeStorageBytes`: kotlin.ULong
+    , 
+    /**
+     * Android's `PowerManager.getCurrentThermalStatus()` (0 = none; 0 when
+     * unknown). From "severe" (3) on, on-device answers wait.
+     */
+    var `thermalStatus`: kotlin.UInt
+    , 
+    /**
+     * Debuggable builds only (the owner's choice for LOCAL-003 testing):
+     * an x86_64 CPU with AVX2, as in the Android emulator, counts as a
+     * qualified phone. Release builds must pass `false`.
+     */
+    var `debugEmulator`: kotlin.Boolean
     
 ){
     
@@ -6886,19 +6899,25 @@ public object FfiConverterTypeDeviceMeasurements: FfiConverterRustBuffer<DeviceM
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: DeviceMeasurements) = (
             FfiConverterULong.allocationSize(value.`totalRamBytes`) +
             FfiConverterULong.allocationSize(value.`availableRamBytes`) +
-            FfiConverterULong.allocationSize(value.`freeStorageBytes`)
+            FfiConverterULong.allocationSize(value.`freeStorageBytes`) +
+            FfiConverterUInt.allocationSize(value.`thermalStatus`) +
+            FfiConverterBoolean.allocationSize(value.`debugEmulator`)
     )
 
     override fun write(value: DeviceMeasurements, buf: ByteBuffer) {
             FfiConverterULong.write(value.`totalRamBytes`, buf)
             FfiConverterULong.write(value.`availableRamBytes`, buf)
             FfiConverterULong.write(value.`freeStorageBytes`, buf)
+            FfiConverterUInt.write(value.`thermalStatus`, buf)
+            FfiConverterBoolean.write(value.`debugEmulator`, buf)
     }
 }
 
@@ -8517,11 +8536,22 @@ sealed class ChatException: kotlin.Exception() {
     }
     
     /**
-     * No on-device model is chosen, or it cannot run now (not installed,
-     * the phone does not qualify, too little free memory). Nothing was
-     * sent anywhere.
+     * The on-device model cannot answer now; nothing was sent anywhere
+     * and no other model was asked (LOCAL-003).
      */
     class OnDeviceUnavailable(
+        
+        val `reason`: OnDeviceChatProblem
+        ) : ChatException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+    
+    /**
+     * The on-device model failed while answering (most likely too little
+     * memory). Nothing was sent anywhere; no other model was asked.
+     */
+    class OnDeviceFailed(
         ) : ChatException() {
         override val message
             get() = ""
@@ -8563,7 +8593,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
             15 -> ChatException.Unverifiable()
             16 -> ChatException.SelectionNotFound()
             17 -> ChatException.Storage()
-            18 -> ChatException.OnDeviceUnavailable()
+            18 -> ChatException.OnDeviceUnavailable(
+                FfiConverterTypeOnDeviceChatProblem.read(buf),
+                )
+            19 -> ChatException.OnDeviceFailed()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -8639,6 +8672,11 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 4UL
             )
             is ChatException.OnDeviceUnavailable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypeOnDeviceChatProblem.allocationSize(value.`reason`)
+            )
+            is ChatException.OnDeviceFailed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -8717,6 +8755,11 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
             }
             is ChatException.OnDeviceUnavailable -> {
                 buf.putInt(18)
+                FfiConverterTypeOnDeviceChatProblem.write(value.`reason`, buf)
+                Unit
+            }
+            is ChatException.OnDeviceFailed -> {
+                buf.putInt(19)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -9490,6 +9533,65 @@ public object FfiConverterTypeModelTaskPhase: FfiConverterRustBuffer<ModelTaskPh
 
 
 
+/**
+ * Why the on-device model cannot answer now.
+ */
+
+enum class OnDeviceChatProblem {
+    
+    /**
+     * No on-device model is chosen in Settings.
+     */
+    NO_MODEL_CHOSEN,
+    /**
+     * The chosen model's file is gone or changed since it was verified.
+     */
+    MODEL_MISSING,
+    /**
+     * This phone does not qualify for the model.
+     */
+    PHONE_UNQUALIFIED,
+    /**
+     * Too little memory is free right now to load it.
+     */
+    LOW_MEMORY,
+    /**
+     * The phone is too hot; try again once it has cooled down.
+     */
+    TOO_HOT,
+    /**
+     * The model file could not be loaded.
+     */
+    LOAD_FAILED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOnDeviceChatProblem: FfiConverterRustBuffer<OnDeviceChatProblem> {
+    override fun read(buf: ByteBuffer) = try {
+        OnDeviceChatProblem.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: OnDeviceChatProblem) = 4UL
+
+    override fun write(value: OnDeviceChatProblem, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 
 sealed class OnDeviceModelException: kotlin.Exception() {
@@ -9853,6 +9955,12 @@ sealed class OnDeviceProblem {
         companion object
     }
     
+    /**
+     * The phone is too hot to answer now; it can once it cools down.
+     */
+    object TooHot : OnDeviceProblem()
+    
+    
 
     
 
@@ -9880,6 +9988,7 @@ public object FfiConverterTypeOnDeviceProblem : FfiConverterRustBuffer<OnDeviceP
             5 -> OnDeviceProblem.TooLittleStorage(
                 FfiConverterULong.read(buf),
                 )
+            6 -> OnDeviceProblem.TooHot
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
         }
     }
@@ -9918,6 +10027,12 @@ public object FfiConverterTypeOnDeviceProblem : FfiConverterRustBuffer<OnDeviceP
                 + FfiConverterULong.allocationSize(value.`neededBytes`)
             )
         }
+        is OnDeviceProblem.TooHot -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
     }
 
     override fun write(value: OnDeviceProblem, buf: ByteBuffer) {
@@ -9943,6 +10058,10 @@ public object FfiConverterTypeOnDeviceProblem : FfiConverterRustBuffer<OnDeviceP
             is OnDeviceProblem.TooLittleStorage -> {
                 buf.putInt(5)
                 FfiConverterULong.write(value.`neededBytes`, buf)
+                Unit
+            }
+            is OnDeviceProblem.TooHot -> {
+                buf.putInt(6)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

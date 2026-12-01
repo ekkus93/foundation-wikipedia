@@ -16,18 +16,31 @@ pub struct DeviceFacts {
     pub available_ram: u64,
     /// Free space where models are stored, in bytes.
     pub free_storage: u64,
+    /// The phone is throttling hard to cool down (Android thermal status
+    /// "severe" or worse): an answer would crawl and heat it further.
+    pub too_hot: bool,
 }
 
+/// Android's `PowerManager.THERMAL_STATUS_SEVERE`: from here on the
+/// platform throttles heavily, so on-device answers wait (LOCAL-003).
+pub const ANDROID_THERMAL_SEVERE: u32 = 3;
+
 impl DeviceFacts {
-    /// The CPU facts of the device this code runs on, with the memory and
-    /// storage the app measured.
-    pub fn this_device(total_ram: u64, available_ram: u64, free_storage: u64) -> Self {
+    /// The CPU facts of the device this code runs on, with the memory,
+    /// storage and temperature the app measured.
+    pub fn this_device(
+        total_ram: u64,
+        available_ram: u64,
+        free_storage: u64,
+        too_hot: bool,
+    ) -> Self {
         Self {
             arm64: cfg!(target_arch = "aarch64"),
             dot_product: cpu_has_dot_product(),
             total_ram,
             available_ram,
             free_storage,
+            too_hot,
         }
     }
 }
@@ -55,6 +68,8 @@ pub enum Unqualified {
     TooLittleFreeMemory { needed: u64 },
     /// Not enough free storage to download it.
     TooLittleStorage { needed: u64 },
+    /// The phone is too hot to answer now; it can once it cools down.
+    TooHot,
 }
 
 /// Free storage needed to download `spec` with `already` bytes of it on
@@ -90,8 +105,8 @@ pub fn check_download(spec: &ModelSpec, facts: &DeviceFacts, already: u64) -> Ve
     problems
 }
 
-/// Whether `spec` may be loaded now: the phone qualifies and enough memory
-/// is free.
+/// Whether `spec` may be loaded now: the phone qualifies, enough memory
+/// is free and it is not too hot.
 pub fn check_load(spec: &ModelSpec, facts: &DeviceFacts) -> Vec<Unqualified> {
     let mut problems = phone_problems(spec, facts);
     if facts.available_ram < spec.min_available_ram {
@@ -99,7 +114,14 @@ pub fn check_load(spec: &ModelSpec, facts: &DeviceFacts) -> Vec<Unqualified> {
             needed: spec.min_available_ram,
         });
     }
+    problems.extend(check_answer(facts));
     problems
+}
+
+/// Whether an already loaded model may answer now: not while the phone is
+/// too hot.
+pub fn check_answer(facts: &DeviceFacts) -> Option<Unqualified> {
+    facts.too_hot.then_some(Unqualified::TooHot)
 }
 
 #[cfg(test)]
@@ -117,6 +139,7 @@ mod tests {
             total_ram: 5_600_000_000,
             available_ram: 2 * GIB,
             free_storage: 20 * GIB,
+            too_hot: false,
         }
     }
 
@@ -169,6 +192,18 @@ mod tests {
             }]
         );
         assert!(check_download(spec, &tight, spec.bytes / 2).is_empty());
+    }
+
+    #[test]
+    fn a_hot_phone_waits_but_keeps_its_model() {
+        let hot = DeviceFacts {
+            too_hot: true,
+            ..a54()
+        };
+        assert!(check_download(&QWEN35_0_8B, &hot, 0).is_empty());
+        assert_eq!(check_load(&QWEN35_0_8B, &hot), vec![Unqualified::TooHot]);
+        assert_eq!(check_answer(&hot), Some(Unqualified::TooHot));
+        assert_eq!(check_answer(&a54()), None);
     }
 
     #[test]

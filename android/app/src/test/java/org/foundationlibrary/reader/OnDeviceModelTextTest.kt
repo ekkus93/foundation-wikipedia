@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.wiki_ffi.ChatException
+import uniffi.wiki_ffi.OnDeviceChatProblem
 import uniffi.wiki_ffi.OnDeviceModelException
 import uniffi.wiki_ffi.OnDeviceModelInfo
 import uniffi.wiki_ffi.OnDeviceModelState
@@ -49,6 +51,20 @@ class OnDeviceModelTextTest {
         assertTrue(onDeviceModelErrorMessage(OnDeviceModelException.VerificationFailed()).contains("deleted"))
         val unqualified = OnDeviceModelException.Unqualified(listOf(OnDeviceProblem.NotArm64))
         assertEquals("This phone's processor type is not supported.", onDeviceModelErrorMessage(unqualified))
+    }
+
+    @Test
+    fun onDeviceChatFailuresSayWhyAndThatNothingWasSent() {
+        for (reason in OnDeviceChatProblem.entries) {
+            assertTrue(reason.name, onDeviceUnavailableText(reason).endsWith("Nothing was sent."))
+        }
+        assertTrue(onDeviceUnavailableText(OnDeviceChatProblem.TOO_HOT).contains("cooled down"))
+        assertTrue(onDeviceUnavailableText(OnDeviceChatProblem.LOW_MEMORY).contains("memory"))
+        assertTrue(chatErrorMessage(ChatException.OnDeviceFailed()).contains("Nothing was sent"))
+        // A slow on-device answer is not blamed on a provider or the network.
+        assertTrue(chatErrorMessage(ChatException.Timeout(), onDevice = true).contains("on-device"))
+        assertEquals("The provider did not respond in time.", chatErrorMessage(ChatException.Timeout()))
+        assertTrue(onDeviceProblemText(OnDeviceProblem.TooHot).contains("too hot"))
     }
 
     @Test

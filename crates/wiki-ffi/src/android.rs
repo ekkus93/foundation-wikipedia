@@ -855,10 +855,53 @@ pub enum ChatError {
     SelectionNotFound,
     /// Chat history could not be read or written.
     Storage,
-    /// No on-device model is chosen, or it cannot run now (not installed,
-    /// the phone does not qualify, too little free memory). Nothing was
-    /// sent anywhere.
-    OnDeviceUnavailable,
+    /// The on-device model cannot answer now; nothing was sent anywhere
+    /// and no other model was asked (LOCAL-003).
+    OnDeviceUnavailable {
+        reason: OnDeviceChatProblem,
+    },
+    /// The on-device model failed while answering (most likely too little
+    /// memory). Nothing was sent anywhere; no other model was asked.
+    OnDeviceFailed,
+}
+
+/// Why the on-device model cannot answer now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OnDeviceChatProblem {
+    /// No on-device model is chosen in Settings.
+    NoModelChosen,
+    /// The chosen model's file is gone or changed since it was verified.
+    ModelMissing,
+    /// This phone does not qualify for the model.
+    PhoneUnqualified,
+    /// Too little memory is free right now to load it.
+    LowMemory,
+    /// The phone is too hot; try again once it has cooled down.
+    TooHot,
+    /// The model file could not be loaded.
+    LoadFailed,
+}
+
+impl From<crate::on_device_models::OnDeviceModelError> for OnDeviceChatProblem {
+    fn from(error: crate::on_device_models::OnDeviceModelError) -> Self {
+        use crate::on_device_models::{OnDeviceModelError as E, OnDeviceProblem as P};
+        match error {
+            E::NotInstalled | E::VerificationFailed => Self::ModelMissing,
+            E::Unqualified { problems } => {
+                if problems.contains(&P::TooHot) {
+                    Self::TooHot
+                } else if problems
+                    .iter()
+                    .any(|p| matches!(p, P::TooLittleFreeMemory { .. }))
+                {
+                    Self::LowMemory
+                } else {
+                    Self::PhoneUnqualified
+                }
+            }
+            _ => Self::LoadFailed,
+        }
+    }
 }
 
 impl std::fmt::Display for ChatError {
@@ -1450,6 +1493,22 @@ impl ArticleChat {
         share_article_passages: bool,
         progress: Option<Arc<dyn ChatProgress>>,
     ) -> Result<ChatReply, ChatError> {
+        let reply = self.send_once(share_article_passages, progress);
+        match (&self.selected.target, reply) {
+            // The on-device runtime reports its own failures as a broken
+            // stream; there was no network involved (LOCAL-003).
+            (ChatTarget::OnDevice(_), Err(ChatError::Network)) => Err(ChatError::OnDeviceFailed),
+            (_, reply) => reply,
+        }
+    }
+}
+
+impl ArticleChat {
+    fn send_once(
+        &self,
+        share_article_passages: bool,
+        progress: Option<Arc<dyn ChatProgress>>,
+    ) -> Result<ChatReply, ChatError> {
         if !share_article_passages {
             return Err(ChatError::ConsentRequired);
         }
@@ -2036,9 +2095,12 @@ impl OfflineLibrary {
         } = request;
         let model = models
             .chat_model(measurements)
-            .ok()
-            .flatten()
-            .ok_or(ChatError::OnDeviceUnavailable)?;
+            .map_err(|error| ChatError::OnDeviceUnavailable {
+                reason: error.into(),
+            })?
+            .ok_or(ChatError::OnDeviceUnavailable {
+                reason: OnDeviceChatProblem::NoModelChosen,
+            })?;
         self.prepare_chat(
             ChatQuestion {
                 project,

@@ -49,8 +49,8 @@ def select(ranking, selected, passages, question, project, page_id, revision_id,
                   f"Wikipedia project: {project}, page: {page_id}, revision: {revision_id}\n"
                   .encode())
 
-    def record(passage):
-        return len((f"\nEvidence ID: {passage['id']}\n"
+    def record(label, passage):
+        return len((f"\nPassage [{label}]\n"
                     f"Headings (JSON): {json.dumps(passage['headings'], ensure_ascii=False, separators=(',', ':'))}\n"
                     f"Excerpt (JSON): {json.dumps(passage['text'], ensure_ascii=False)}\n").encode())
 
@@ -58,7 +58,7 @@ def select(ranking, selected, passages, question, project, page_id, revision_id,
     if selected is not None:
         sent.append(selected)
         words = by_id[selected]["words"]
-        message += record(by_id[selected])
+        message += record(1, by_id[selected])
     for block_id in ranking:
         if len(sent) >= passage_limit:
             break
@@ -67,7 +67,7 @@ def select(ranking, selected, passages, question, project, page_id, revision_id,
         passage = by_id[block_id]
         if passage["words"] > context_words - words:
             continue
-        size = record(passage)
+        size = record(len(sent) + 1, passage)
         if message + size > MAX_CONTEXT_BYTES:
             continue
         words += passage["words"]

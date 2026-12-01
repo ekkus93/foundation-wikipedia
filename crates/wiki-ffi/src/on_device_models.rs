@@ -107,6 +107,8 @@ pub enum OnDeviceProblem {
     TooLittleStorage {
         needed_bytes: u64,
     },
+    /// The phone is too hot to answer now; it can once it cools down.
+    TooHot,
 }
 
 impl From<Unqualified> for OnDeviceProblem {
@@ -123,26 +125,50 @@ impl From<Unqualified> for OnDeviceProblem {
             Unqualified::TooLittleStorage { needed } => Self::TooLittleStorage {
                 needed_bytes: needed,
             },
+            Unqualified::TooHot => Self::TooHot,
         }
     }
 }
 
-/// Memory and storage as the app measured them just now.
+/// Memory, storage and temperature as the app measured them just now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct DeviceMeasurements {
     pub total_ram_bytes: u64,
     pub available_ram_bytes: u64,
     pub free_storage_bytes: u64,
+    /// Android's `PowerManager.getCurrentThermalStatus()` (0 = none; 0 when
+    /// unknown). From "severe" (3) on, on-device answers wait.
+    pub thermal_status: u32,
+    /// Debuggable builds only (the owner's choice for LOCAL-003 testing):
+    /// an x86_64 CPU with AVX2, as in the Android emulator, counts as a
+    /// qualified phone. Release builds must pass `false`.
+    pub debug_emulator: bool,
 }
 
 impl DeviceMeasurements {
     fn facts(&self) -> DeviceFacts {
-        DeviceFacts::this_device(
+        let mut facts = DeviceFacts::this_device(
             self.total_ram_bytes,
             self.available_ram_bytes,
             self.free_storage_bytes,
-        )
+            self.thermal_status >= device::ANDROID_THERMAL_SEVERE,
+        );
+        if self.debug_emulator && x86_64_with_avx2() {
+            facts.arm64 = true;
+            facts.dot_product = true;
+        }
+        facts
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn x86_64_with_avx2() -> bool {
+    std::arch::is_x86_feature_detected!("avx2")
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn x86_64_with_avx2() -> bool {
+    false
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -284,12 +310,18 @@ impl OnDeviceModels {
             .loaded
             .lock()
             .map_err(|_| OnDeviceModelError::Storage)?;
+        let facts = measurements.facts();
         if let Some(model) = loaded.as_ref().filter(|model| model.id() == spec.id) {
+            if let Some(problem) = device::check_answer(&facts) {
+                return Err(OnDeviceModelError::Unqualified {
+                    problems: vec![problem.into()],
+                });
+            }
             return Ok(Some(model.clone()));
         }
         // Release the old model before loading another.
         *loaded = None;
-        let model = self.store.load(spec, &measurements.facts())?;
+        let model = self.store.load(spec, &facts)?;
         *loaded = Some(model.clone());
         Ok(Some(model))
     }
@@ -442,6 +474,8 @@ mod tests {
         total_ram_bytes: 5_600_000_000,
         available_ram_bytes: 2 << 30,
         free_storage_bytes: 20 << 30,
+        thermal_status: 0,
+        debug_emulator: false,
     };
 
     /// The A54 (an arm64 phone with dot-product), whatever runs the tests.
@@ -451,6 +485,7 @@ mod tests {
         total_ram: 5_600_000_000,
         available_ram: 2 << 30,
         free_storage: 20 << 30,
+        too_hot: false,
     };
 
     fn spec_for(bytes: &[u8]) -> ModelSpec {
@@ -590,7 +625,73 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn chat_says_why_the_on_device_model_cannot_answer() {
+        use crate::android::OnDeviceChatProblem as Why;
+        let dir = scratch("why");
+        let models = OnDeviceModels::new(dir.to_string_lossy().into_owned()).unwrap();
+        // Nothing chosen: no model, and no other model is offered instead.
+        assert_eq!(models.chat_model(A54).map(|m| m.is_none()), Ok(true));
+        let problems =
+            |problems: Vec<OnDeviceProblem>| OnDeviceModelError::Unqualified { problems };
+        for (error, why) in [
+            (OnDeviceModelError::NotInstalled, Why::ModelMissing),
+            (OnDeviceModelError::VerificationFailed, Why::ModelMissing),
+            (
+                problems(vec![OnDeviceProblem::NotArm64]),
+                Why::PhoneUnqualified,
+            ),
+            (
+                problems(vec![OnDeviceProblem::TooLittleFreeMemory {
+                    needed_bytes: 1,
+                }]),
+                Why::LowMemory,
+            ),
+            (
+                problems(vec![
+                    OnDeviceProblem::TooLittleFreeMemory { needed_bytes: 1 },
+                    OnDeviceProblem::TooHot,
+                ]),
+                Why::TooHot,
+            ),
+            (OnDeviceModelError::LoadFailed, Why::LoadFailed),
+        ] {
+            assert_eq!(Why::from(error.clone()), why, "{error:?}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_a_debug_build_on_an_avx2_x86_64_counts_as_qualified() {
+        let release = A54.facts();
+        let debug = DeviceMeasurements {
+            debug_emulator: true,
+            ..A54
+        }
+        .facts();
+        let on_arm = cfg!(target_arch = "aarch64");
+        assert_eq!(release.arm64, on_arm);
+        assert_eq!(debug.arm64, on_arm || x86_64_with_avx2());
+        assert_eq!(debug.dot_product, release.dot_product || x86_64_with_avx2());
+    }
+
+    #[test]
+    fn a_severe_thermal_status_makes_the_phone_too_hot() {
+        let at = |thermal_status| {
+            DeviceMeasurements {
+                thermal_status,
+                ..A54
+            }
+            .facts()
+            .too_hot
+        };
+        assert!(!at(0));
+        assert!(!at(2));
+        assert!(at(3));
+        assert!(at(6));
+    }
+
     fn device_has_dotprod() -> bool {
-        DeviceFacts::this_device(0, 0, 0).dot_product
+        DeviceFacts::this_device(0, 0, 0, false).dot_product
     }
 }
