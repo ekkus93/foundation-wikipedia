@@ -147,6 +147,27 @@ question path; if background work is not wanted, defer instead. Keep lexical
 abstention (off-topic behaviour is unchanged) and keep vectors derived and
 rebuildable, never part of a pack's signed content.
 
+## Hands-on check on the A54 (2026-11-30)
+
+The owner asked for the check to be driven on the phone. The Simple English
+sample pack (`simplewiki-sample-images`, 10 articles, custom, integrity
+verified) was imported through the app's picker and activated. Tide was
+opened and given a few seconds; the question "Why does the sea go up and
+down?" was put to the chat. **Review request** listed **6 passages** from
+Tide (revision 10845589), led by the article's definition ("A tide is the
+periodic rising and falling of Earth's ocean surface…"); lexical retrieval
+alone gives 1 passage for this question. This matches the hybrid result
+computed for the same pack on the development computer. Nothing was sent.
+
+Found on the way (not caused by this change):
+
+- The app process was killed by Android's low-memory killer while the
+  file picker was open (about 80 MB resident; the phone's swap was low),
+  and the chosen pack was then not imported; a second attempt worked. An
+  import should survive the app being killed during the picker.
+- With the local model server unreachable (the USB port forward had
+  dropped), **Review request** did nothing visible. It should say why.
+
 ## Implementation (2026-11-30)
 
 - `third_party/llama-cpp-sys-2`: the binding crate 0.1.161 with one line
