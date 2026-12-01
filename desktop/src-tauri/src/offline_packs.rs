@@ -43,6 +43,42 @@ pub(crate) fn library(app: &tauri::AppHandle) -> Result<Arc<OfflineLibrary>, Str
     Ok(library)
 }
 
+/// ADR 0010: the bundled embedding model, a Tauri resource.
+const EMBEDDING_MODEL_RESOURCE: &str = "models/all-minilm.gguf";
+
+/// Load the bundled embedding model into the library once per process.
+/// False if this build has none (chat then uses keyword search alone).
+fn ensure_embedding_model(app: &tauri::AppHandle, library: &OfflineLibrary) -> bool {
+    static LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LOADED.get_or_init(|| {
+        let Ok(path) = app
+            .path()
+            .resolve(EMBEDDING_MODEL_RESOURCE, tauri::path::BaseDirectory::Resource)
+        else {
+            return false;
+        };
+        let Ok(path) = std::fs::canonicalize(path) else {
+            return false;
+        };
+        library
+            .set_embedding_model(path.to_string_lossy().into_owned())
+            .is_ok()
+    })
+}
+
+/// ADR 0010: prepare an opened pack article's passage vectors in the
+/// background, so questions about it use hybrid retrieval. Seconds for a
+/// long article; kept in memory only; reading never waits for it.
+pub(crate) fn prepare_vectors_in_background(app: &tauri::AppHandle, project: String, page_id: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(library) = library(&app) else { return };
+        if ensure_embedding_model(&app, &library) {
+            let _ = library.prepare_article_vectors(project, page_id);
+        }
+    });
+}
+
 /// Plain-language text for a failed pack operation.
 fn message(error: LibraryError) -> String {
     match error {
@@ -453,10 +489,14 @@ pub async fn open_offline_page(
     page_id: u64,
 ) -> Result<OfflineArticle, String> {
     blocking(move || {
-        Ok(library(&app)?
-            .open_page(project, page_id)
+        let page = library(&app)?
+            .open_page(project.clone(), page_id)
             .map_err(message)?
-            .map(sanitized))
+            .map(sanitized);
+        if page.is_some() {
+            prepare_vectors_in_background(&app, project, page_id);
+        }
+        Ok(page)
     })
     .await
 }
@@ -476,10 +516,14 @@ pub async fn open_offline_title(
         else {
             return Ok(None);
         };
-        Ok(library
-            .open_page(project, page.page_id)
+        let opened = library
+            .open_page(project.clone(), page.page_id)
             .map_err(message)?
-            .map(sanitized))
+            .map(sanitized);
+        if opened.is_some() {
+            prepare_vectors_in_background(&app, project, page.page_id);
+        }
+        Ok(opened)
     })
     .await
 }

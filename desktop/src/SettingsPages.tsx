@@ -129,5 +129,7 @@ export function AboutSettings() {
       Wikipedia is a trademark of the Wikimedia Foundation.</p>
     <p>Article text is available under the Creative Commons Attribution-ShareAlike licence (CC BY-SA 4.0)
       from its authors; each article shows the exact revision it came from. Images have their own licences, shown on their Wikimedia pages.</p>
+    <p>Chat finds passages on this computer with the all-MiniLM-L6-v2 model (sentence-transformers, Apache License 2.0)
+      run by llama.cpp (MIT License, copyright the ggml authors).</p>
   </section>;
 }

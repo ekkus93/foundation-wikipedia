@@ -34,3 +34,9 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 
 # Separate from the platform-neutral root workspace.
 [workspace]
+
+# ADR 0010: llama.cpp's binding with its llamafile kernels kept on for
+# Android (one-line change, see ../../third_party/README.md); the desktop
+# must build the same patched source as the shared core.
+[patch.crates-io]
+llama-cpp-sys-2 = { path = "../../third_party/llama-cpp-sys-2" }

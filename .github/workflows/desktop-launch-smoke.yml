@@ -4,6 +4,8 @@ on:
     branches: [master]
     paths:
       - 'desktop/**'
+      - 'third_party/**'
+      - 'crates/wiki-embed/**'
       - '.github/workflows/desktop-launch-smoke.yml'
   workflow_dispatch:
 
@@ -17,6 +19,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: models/all-minilm.gguf
+          key: embedding-model-797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662
+      - name: Fetch and verify embedding model (ADR 0010)
+        shell: bash
+        run: |
+          if command -v python3 >/dev/null; then python3 scripts/fetch_embedding_model.py; else python scripts/fetch_embedding_model.py; fi
       - name: Install desktop prerequisites
         run: |
           # GitHub-hosted runners may route apt through an unreachable Azure mirror.

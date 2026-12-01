@@ -35,6 +35,8 @@ class SettingsNoticesUiTest {
         compose.setContent { Column { AboutSection() } }
         compose.onNodeWithText(NON_AFFILIATION).assertExists()
         compose.onNodeWithText("CC BY-SA 4.0", substring = true).assertExists()
+        // ADR 0010: the bundled search model and runtime are credited.
+        compose.onNodeWithText(ON_DEVICE_SEARCH_CREDITS).assertExists()
     }
 
     @Test

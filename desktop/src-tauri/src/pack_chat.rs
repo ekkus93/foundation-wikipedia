@@ -429,11 +429,12 @@ pub async fn open_offline_citation(
 ) -> Result<Option<(u64, u64, String, String, bool)>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let Some(cited) = library(&app)?
-            .open_reader_citation(project, page_id, revision_id, block_id, false)
+            .open_reader_citation(project.clone(), page_id, revision_id, block_id, false)
             .map_err(|_| "The cited article could not be opened.")?
         else {
             return Ok(None);
         };
+        crate::offline_packs::prepare_vectors_in_background(&app, project, page_id);
         let body =
             article_body(&cited.page.document).ok_or("The cited article could not be opened.")?;
         Ok(Some((

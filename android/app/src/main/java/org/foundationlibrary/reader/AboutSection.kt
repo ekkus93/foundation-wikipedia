@@ -32,4 +32,11 @@ fun AboutSection() {
             "Images have their own licences, shown at the end of each article and under " +
             "Wikipedia & Offline Data › Licence and credits.",
     )
+    Text(ON_DEVICE_SEARCH_CREDITS)
 }
+
+/** ADR 0010: the on-device passage search model and runtime the app ships. */
+const val ON_DEVICE_SEARCH_CREDITS =
+    "Chat finds passages on this device with the all-MiniLM-L6-v2 model " +
+        "(sentence-transformers, Apache License 2.0) run by llama.cpp " +
+        "(MIT License, copyright the ggml authors)."

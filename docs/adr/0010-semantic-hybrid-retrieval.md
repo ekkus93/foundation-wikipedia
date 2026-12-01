@@ -147,6 +147,36 @@ question path; if background work is not wanted, defer instead. Keep lexical
 abstention (off-topic behaviour is unchanged) and keep vectors derived and
 rebuildable, never part of a pack's signed content.
 
+## Implementation (2026-11-30)
+
+- `third_party/llama-cpp-sys-2`: the binding crate 0.1.161 with one line
+  removed so llama.cpp keeps its llamafile kernels on Android (37 s → 11.5 s
+  for 241 passages on the A54, identical vectors); see
+  `third_party/README.md`. Used through `[patch.crates-io]`.
+- `crates/wiki-embed`: loads only the bundled model (SHA-256 checked),
+  packs passages into 512-token batches, cuts inputs at 512 tokens,
+  mean-pooled unit vectors; `ArticleVectors` ranks an article's passages for
+  a question. Tests use the real model and llama.cpp's own reference vector.
+- `wiki-search::retrieval::fuse_rankings` (reciprocal-rank fusion, k = 60)
+  and `wiki_ai::rag::ArticleQuestion::semantic_ranking`: fused only when the
+  lexical retriever found evidence, so off-topic behaviour is unchanged.
+- `wiki-ffi`: `set_embedding_model` and `prepare_article_vectors` (blocking,
+  for a background thread). Vectors are kept **in memory only** for the
+  last 8 articles, so no record of reading is written to disk; a question
+  about a prepared article is embedded at preview time and the same
+  ranking is reused at send, so the passages sent are those disclosed.
+- Android: the model is an uncompressed APK asset (the build fails if it is
+  missing or different), copied once to app storage and loaded in the
+  background; an opened offline article is prepared in the background.
+- Desktop: the model is a Tauri resource, loaded on first use; opening a
+  pack article (by page, title or citation) prepares it in the background.
+- Both About screens credit all-MiniLM-L6-v2 (Apache-2.0) and llama.cpp
+  (MIT).
+- CI fetches the model by digest (`scripts/fetch_embedding_model.py`,
+  cached) wherever the apps or tests build, and gates hybrid retrieval on
+  the RAG-003 suite: recall 0.677, all relevant 0.604, precision 0.144, at
+  most 1 off-topic answer (lexical alone: 0.545, 0.483, 0.110, 1).
+
 ## Validation
 
 - Simulation matches the Rust evaluator on all 100 questions (lexical).
