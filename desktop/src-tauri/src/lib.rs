@@ -6,6 +6,7 @@ mod hosted_ai_keys;
 mod local_ai;
 mod local_ai_profiles;
 mod offline_packs;
+mod pack_builder;
 mod pack_chat;
 mod saved_offline;
 
@@ -1744,6 +1745,7 @@ pub fn run() {
         .manage(offline_packs::OfflineLibraryState::default())
         .manage(offline_packs::ReviewedPack::default())
         .manage(saved_offline::OfflineSaveState::default())
+        .manage(pack_builder::OfficialDownloadState::default())
         .manage(pack_chat::PackChatState::default())
         .manage(DesktopOnlineCache::default())
         .manage(DesktopPersonalDataGate::default())
@@ -1770,6 +1772,14 @@ pub fn run() {
             saved_offline::cancel_offline_save,
             saved_offline::remove_saved_offline_article,
             saved_offline::list_saved_offline_articles,
+            pack_builder::builder_overview,
+            pack_builder::builder_add_definition,
+            pack_builder::builder_import_source,
+            pack_builder::builder_verify_source,
+            pack_builder::builder_job_pack,
+            pack_builder::builder_official_catalog,
+            pack_builder::builder_install_official,
+            pack_builder::builder_cancel_download,
             pack_chat::prepare_pack_chat,
             pack_chat::send_pack_chat,
             pack_chat::cancel_pack_chat,

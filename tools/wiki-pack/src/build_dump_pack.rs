@@ -453,3 +453,119 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
         other => Err(format!("unknown job command {other}\n{JOB_USAGE}")),
     }
 }
+
+pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> verify-source <source-id>";
+
+/// `wiki-pack workspace …` (PUI-001): the same sources, definitions and
+/// jobs the desktop Pack Builder shows.
+pub fn workspace(args: &[OsString]) -> Result<String, String> {
+    use wiki_pack_builder::workspace::Workspace;
+    let fields = utf8(args)?;
+    let [root, command, rest @ ..] = fields.as_slice() else {
+        return Err(format!(
+            "expected a workspace and a command\n{WORKSPACE_USAGE}"
+        ));
+    };
+    let workspace = Workspace::open(Path::new(root)).map_err(|e| e.to_string())?;
+    match (*command, rest) {
+        ("list", flags @ ([] | ["--json"])) => {
+            let sources = workspace.sources().map_err(|e| e.to_string())?;
+            let definitions = workspace.definitions().map_err(|e| e.to_string())?;
+            let jobs = workspace.jobs().map_err(|e| e.to_string())?;
+            let storage = workspace.storage();
+            if !flags.is_empty() {
+                return serde_json::to_string_pretty(&serde_json::json!({
+                    "sources": sources,
+                    "definitions": definitions,
+                    "jobs": jobs,
+                    "storage": storage,
+                }))
+                .map_err(|e| e.to_string());
+            }
+            let mut out = format!("Sources ({}):\n", sources.len());
+            for source in &sources {
+                out.push_str(&format!(
+                    "  {} {} ({} bytes){}\n",
+                    source.id,
+                    source.record.member,
+                    source.record.bytes,
+                    if source.present {
+                        ""
+                    } else {
+                        " MISSING OR CHANGED"
+                    }
+                ));
+            }
+            out.push_str(&format!("Definitions ({}):\n", definitions.len()));
+            for info in &definitions {
+                match (&info.definition, &info.problem) {
+                    (Some(definition), _) => out.push_str(&format!(
+                        "  {} \"{}\" {} titles, source {}\n",
+                        definition.definition_id,
+                        definition.name,
+                        info.titles,
+                        if info.source_imported {
+                            "imported"
+                        } else {
+                            "not imported"
+                        }
+                    )),
+                    (None, problem) => out.push_str(&format!(
+                        "  {} INVALID: {}\n",
+                        info.file,
+                        problem.as_deref().unwrap_or("unreadable")
+                    )),
+                }
+            }
+            out.push_str(&format!("Jobs ({}):\n", jobs.len()));
+            for job in &jobs {
+                let state = job.state.map_or("damaged".to_owned(), |state| {
+                    format!("{state:?}").to_lowercase()
+                });
+                out.push_str(&format!(
+                    "  {} {}{}{}\n",
+                    job.job_id,
+                    state,
+                    if job.interrupted {
+                        " (interrupted)"
+                    } else {
+                        ""
+                    },
+                    job.artifact
+                        .as_ref()
+                        .map(|path| format!(" -> {}", path.display()))
+                        .unwrap_or_default()
+                ));
+            }
+            out.push_str(&format!(
+                "Storage: sources {} bytes, jobs {} bytes",
+                storage.sources_bytes, storage.jobs_bytes
+            ));
+            Ok(out)
+        }
+        ("import", [definition, downloaded]) => {
+            let definition = PackDefinition::read(Path::new(definition))?;
+            let source = workspace
+                .import_source(&definition, Path::new(downloaded), &mut |_| {})
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "Imported {} as {} ({} bytes, SHA-256 checked).",
+                source.record.member, source.id, source.record.bytes
+            ))
+        }
+        ("add-definition", [file]) => {
+            let definition = workspace
+                .add_definition_file(Path::new(file))
+                .map_err(|e| e.to_string())?;
+            Ok(format!("Saved definition {}.", definition.definition_id))
+        }
+        ("verify-source", [id]) => {
+            if workspace.verify_source(id).map_err(|e| e.to_string())? {
+                Ok(format!("{id} matches its SHA-256."))
+            } else {
+                Err(format!("{id} is missing or does not match its SHA-256."))
+            }
+        }
+        _ => Err(format!("unknown workspace command\n{WORKSPACE_USAGE}")),
+    }
+}

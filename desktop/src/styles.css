@@ -167,3 +167,18 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 @keyframes offline-article-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 :root[data-theme="dark"] .offline-article .offline-error { color: #fd7865; }
 @media (prefers-color-scheme: dark) { :root[data-theme="system"] .offline-article .offline-error { color: #fd7865; } }
+
+/* PUI-001: the Pack Builder area. */
+.builder-entry { min-height: 48px; padding: 0 18px; border-radius: 24px; border: 1px solid var(--reader-muted); background: var(--reader-surface); color: inherit; cursor: pointer; }
+.builder-view { max-width: 960px; margin: 0 auto; padding: 16px 24px 96px; }
+.pack-builder-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pack-builder-header button, .pack-builder-view button { min-height: 44px; padding: 0 16px; margin: 4px 8px 4px 0; border-radius: 22px; cursor: pointer; }
+.pack-builder-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; border-bottom: 1px solid var(--reader-border); }
+.pack-builder-tabs button { min-height: 48px; padding: 0 18px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: inherit; cursor: pointer; font-size: 1rem; }
+.pack-builder-tabs button[aria-selected="true"] { border-bottom-color: var(--reader-link); font-weight: 700; }
+.pack-builder-tabs button:focus-visible, .builder-entry:focus-visible { outline: 3px solid var(--reader-link); outline-offset: 2px; }
+.pack-builder-view .installed-packs { list-style: none; padding: 0; }
+.pack-builder-view .installed-packs li { padding: 10px 0; border-bottom: 1px solid var(--reader-border); }
+.pack-builder-view .pack-trust { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; padding: 6px 10px; border-left: 4px solid var(--reader-link); background: var(--reader-surface); }
+.pack-builder-view .pack-trust span, .pack-builder-storage small { color: var(--reader-muted); }
+.pack-builder-notice { padding: 10px 14px; border-radius: 12px; background: var(--reader-surface); }

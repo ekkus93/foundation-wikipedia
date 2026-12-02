@@ -63,6 +63,7 @@ fn usage() {
     println!("{}", build_dump_pack::IMPORT_USAGE);
     println!("{}", build_dump_pack::BUILD_USAGE);
     println!("{}", build_dump_pack::JOB_USAGE);
+    println!("{}", build_dump_pack::WORKSPACE_USAGE);
     println!("{}", build_dump_pack::USAGE);
     println!("       wiki-pack export-custom [--json] <object-dir> <pack-id> <project> <snapshot> <definition-id> <metadata.json> <output.wpack>");
     println!(
@@ -1501,6 +1502,16 @@ fn main() {
             ) {
                 eprintln!("{error}");
                 std::process::exit(1);
+            }
+        }
+        Some("workspace") => {
+            let supplied: Vec<OsString> = args.collect();
+            match build_dump_pack::workspace(&supplied) {
+                Ok(summary) => println!("{summary}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
             }
         }
         Some("job") => {

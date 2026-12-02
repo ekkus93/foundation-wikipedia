@@ -4,6 +4,7 @@ import HostedAiSettings from "./HostedAiSettings";
 import { AboutSettings, AdvancedSettings, GeneralSettings, PrivacySettings, StorageSettings } from "./SettingsPages";
 import OfflinePacksSettings from "./OfflinePacksSettings";
 import OfflineArticlePanel from "./OfflineArticlePanel";
+import PackBuilder from "./PackBuilder";
 import ReaderChatHistory from "./ReaderChatHistory";
 import ArticleChat from "./ArticleChat";
 import type { ChatExchange } from "./packChat";
@@ -53,7 +54,7 @@ export default function App() {
   const [readingWidth, setReadingWidth] = useState<ReaderWidth>("standard");
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [layoutBusy, setLayoutBusy] = useState(false);
-  const [destination, setDestination] = useState<"article" | "settings">("article");
+  const [destination, setDestination] = useState<"article" | "settings" | "builder">("article");
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [theme, setTheme] = useState<Theme>(() => {
     try {
@@ -502,7 +503,23 @@ export default function App() {
         </span></div>
         <span className="search-hint">Search Wikipedia in the reader below</span>
         <span className="status">Development preview</span>
+        {/* PUI-001: Pack Builder is a top-level area, not part of Settings. */}
+        <button type="button" className="builder-entry" aria-pressed={destination === "builder"}
+          onClick={() => {
+            if (destination === "builder") {
+              returnFocusRef.current = true;
+              setDestination("article");
+            } else {
+              if (destination === "article") rememberTabScroll();
+              setOfflinePanelOpen(false);
+              setExpanded(false);
+              setDestination("builder");
+            }
+          }}>{destination === "builder" ? "← Reader" : "Pack Builder"}</button>
       </header>
+      {destination === "builder" && <main className="builder-view" aria-label="Pack Builder">
+        <PackBuilder onClose={() => { returnFocusRef.current = true; setDestination("article"); }} />
+      </main>}
       <div className="columns" hidden={destination !== "article"}>
         <nav className="contents" aria-label="Contents">
           <strong>Contents</strong>

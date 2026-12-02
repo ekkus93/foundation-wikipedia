@@ -92,7 +92,7 @@ function TrustStatus({ label, description }: { label: string; description: strin
  * and reviewed before installing), and activate or remove installed packs.
  * With Work offline on, the reader searches and reads the active pack.
  */
-export default function OfflinePacksSettings() {
+export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath?: string | null } = {}) {
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [review, setReview] = useState<PackReview | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -111,6 +111,16 @@ export default function OfflinePacksSettings() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  // PUI-001: a pack built in the Pack Builder, reviewed here like an import.
+  useEffect(() => {
+    if (reviewPath === null) return;
+    void run(async () => {
+      setMessage("Verifying pack…");
+      setReview(parsePackReview(await invoke<unknown>("review_offline_pack", { path: reviewPath }), reviewPath));
+      return null;
+    });
+  }, [reviewPath]);
 
   async function run(action: () => Promise<string | null>) {
     setBusy(true);

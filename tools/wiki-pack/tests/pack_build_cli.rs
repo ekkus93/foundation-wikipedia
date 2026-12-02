@@ -203,3 +203,63 @@ fn job_status_tells_an_interrupted_job_from_a_finished_one() {
     assert!(!ok);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// PUI-001: the CLI sees the workspace the desktop Pack Builder shows.
+#[test]
+fn the_workspace_lists_what_was_imported_and_saved() {
+    let dir = scratch("workspace");
+    let member = b"stand-in member for the workspace".to_vec();
+    let sha = format!("{:x}", Sha256::digest(&member));
+    let definition = definition(&dir, &sha);
+    let downloaded = dir.join("downloaded.xml.bz2");
+    fs::write(&downloaded, &member).unwrap();
+    let root = dir.join("workspace");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_wiki-pack"))
+            .arg("workspace")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let added = run(&["add-definition", definition.to_str().unwrap()]);
+    assert!(added.status.success(), "{added:?}");
+    let imported = run(&[
+        "import",
+        definition.to_str().unwrap(),
+        downloaded.to_str().unwrap(),
+    ]);
+    assert!(imported.status.success(), "{imported:?}");
+    let verified = run(&["verify-source", "simplewiki-2026-11-01"]);
+    assert!(verified.status.success(), "{verified:?}");
+
+    let listed = run(&["list", "--json"]);
+    assert!(listed.status.success(), "{listed:?}");
+    let json: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(json["sources"][0]["id"], "simplewiki-2026-11-01");
+    assert_eq!(json["sources"][0]["present"], true);
+    assert_eq!(
+        json["definitions"][0]["definition"]["definition_id"],
+        "physics-start"
+    );
+    assert_eq!(json["definitions"][0]["source_imported"], true);
+    assert_eq!(json["jobs"].as_array().unwrap().len(), 0);
+    let text = run(&["list"]);
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.contains("physics-start \"Physics, a start\""),
+        "{text}"
+    );
+
+    // A changed member fails verification.
+    fs::write(
+        root.join("sources/simplewiki-2026-11-01").join(MEMBER),
+        b"tampered!",
+    )
+    .unwrap();
+    assert!(!run(&["verify-source", "simplewiki-2026-11-01"])
+        .status
+        .success());
+    assert!(!run(&["frobnicate"]).status.success());
+    let _ = fs::remove_dir_all(&dir);
+}

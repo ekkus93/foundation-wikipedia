@@ -1371,6 +1371,7 @@ version = "0.1.0"
 dependencies = [
  "keyring",
  "open",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "tauri",
@@ -1380,6 +1381,7 @@ dependencies = [
  "wiki-core",
  "wiki-ffi",
  "wiki-model",
+ "wiki-pack-builder",
  "wiki-source",
  "wiki-store",
 ]

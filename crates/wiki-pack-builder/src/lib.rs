@@ -30,6 +30,7 @@ pub mod rendered_objects;
 pub mod selection;
 pub mod visual_discovery;
 pub mod webp_preflight;
+pub mod workspace;
 
 /// Shared provisional pack envelope contract for CLI and future desktop UI.
 pub use wiki_pack_format;
