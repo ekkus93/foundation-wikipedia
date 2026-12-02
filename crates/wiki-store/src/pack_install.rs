@@ -32,6 +32,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use wiki_pack_format::filesystem::sync_path;
 use wiki_pack_format::filesystem::untrusted_symlink;
 
 use wiki_pack_format::container::ContainerError;
@@ -237,7 +238,7 @@ pub(crate) fn prepare_root(root: &Path) -> Result<(PathBuf, PathBuf), PackInstal
 }
 
 pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+    sync_path(path)
 }
 
 /// Remove staging residue an interrupted install or removal left behind:

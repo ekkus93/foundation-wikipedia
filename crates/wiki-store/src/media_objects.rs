@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use wiki_pack_format::filesystem::safe_ancestor_dir;
+use wiki_pack_format::filesystem::sync_path;
 
 use sha2::{Digest, Sha256};
 
@@ -279,7 +280,7 @@ impl MediaObjectStore {
                 }
                 Err(error) => return Err(MediaObjectError::Io(error)),
             }
-            File::open(parent)?.sync_all()?;
+            sync_path(parent)?;
             Ok(())
         })();
         match result {
@@ -289,7 +290,7 @@ impl MediaObjectStore {
                 // reporting success, or a crash could leave an apparently
                 // permanently hardlinked (and therefore unreadable) object.
                 fs::remove_file(&temp)?;
-                File::open(parent)?.sync_all()?;
+                sync_path(parent)?;
                 Ok(digest)
             }
             Err(error) => {
@@ -385,7 +386,7 @@ impl MediaObjectStore {
         let path = self.object_path(digest)?;
         let parent = path.parent().ok_or(MediaObjectError::UnsafeDirectory)?;
         fs::remove_file(&path)?;
-        File::open(parent)?.sync_all()?;
+        sync_path(parent)?;
         Ok(bytes)
     }
 

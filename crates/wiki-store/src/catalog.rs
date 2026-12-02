@@ -1661,6 +1661,23 @@ mod tests {
         let mut second = Vec::new();
         append_record_frame(&mut second, &second_record).unwrap();
         fs::write(root.join("articles.shard"), &second).unwrap();
+        if fs::read_dir(&root).unwrap().count() == 1 {
+            // A case-insensitive filesystem (macOS, Windows): both names are
+            // one file. Listing it under both names must still be refused.
+            let mut catalog = SnapshotCatalog::in_memory().unwrap();
+            let first_name =
+                catalog.insert_verified(&root, "Articles.shard", 0, second.len() as u64);
+            let second_name =
+                catalog.insert_verified(&root, "articles.shard", 0, second.len() as u64);
+            assert!(
+                first_name.is_err()
+                    || second_name.is_err()
+                    || catalog.verify_shard_coverage(&root).is_err(),
+                "one shard listed under two spellings"
+            );
+            fs::remove_dir_all(root).unwrap();
+            return;
+        }
 
         let mut catalog = SnapshotCatalog::in_memory().unwrap();
         catalog

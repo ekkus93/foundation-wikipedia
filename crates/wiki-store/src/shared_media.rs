@@ -25,6 +25,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use wiki_pack_format::filesystem::sync_path;
 
 use sha2::{Digest, Sha256};
 use wiki_pack_format::manifest::Object;
@@ -213,7 +214,7 @@ pub(crate) fn collect_unlisted_media_leased(root: &Path) -> io::Result<usize> {
         }
     }
     if removed > 0 {
-        File::open(&shared)?.sync_all()?;
+        sync_path(&shared)?;
     }
     Ok(removed)
 }

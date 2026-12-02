@@ -52,6 +52,17 @@ pub fn shared_with_others(mode: u32, path: &Path) -> bool {
     mode & 0o077 != 0 && !permissions_unenforced(path)
 }
 
+/// Make a file's contents, or a directory's entries, durable. On Windows a
+/// directory cannot be opened to flush it (`Access is denied`) and NTFS
+/// journals directory entries itself, so a directory is not flushed there.
+pub fn sync_path(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if std::fs::metadata(path)?.is_dir() {
+        return Ok(());
+    }
+    std::fs::File::open(path)?.sync_all()
+}
+
 /// TRUST-003: whether a symlink found among a path's ancestors redirects it
 /// somewhere the user did not choose. Only symlinks that the system itself
 /// owns are allowed: on Unix, one owned by root that resolves to a directory,

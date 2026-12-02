@@ -1,6 +1,7 @@
 //! Two-pass, fail-closed staging for an unsigned verified envelope.
 //! Not a publisher signature check, installer or snapshot activation.
 
+use crate::filesystem::sync_path;
 use crate::filesystem::untrusted_symlink;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -221,15 +222,15 @@ fn stage_container_impl<R: Read + Seek>(
         }
         verify_manifest_directory(&manifest, &root)
             .map_err(|_| ContainerError::UnsafeStagingPath)?;
-        File::open(&root)?.sync_all()?;
+        sync_path(&root)?;
         Ok(())
     })();
     if let Err(error) = result {
         return Err(rollback_incomplete_stage(parent, &root, error, |path| {
-            File::open(path)?.sync_all()
+            sync_path(path)
         }));
     }
-    finalize_staged_tree(parent, &root, |path| File::open(path)?.sync_all())?;
+    finalize_staged_tree(parent, &root, sync_path)?;
     Ok((manifest, root))
 }
 
@@ -333,7 +334,7 @@ pub fn stage_container_stream_with_budget<R: Read>(
                 parent,
                 root,
                 ContainerError::Io(error),
-                |path| File::open(path)?.sync_all(),
+                sync_path,
             ));
         }
         return Err(ContainerError::Io(error));

@@ -4,12 +4,13 @@
 use crate::catalog::{CatalogError, SnapshotCatalog};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use wiki_model::{Article, ArticleKey, Block, BlockContent, ModelError, PageRecord, Section};
 use wiki_pack_format::filesystem::safe_ancestor_dir;
+use wiki_pack_format::filesystem::sync_path;
 
 static NEXT_REBUILD_TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -352,7 +353,7 @@ impl OfflineSearchIndex {
         root: &Path,
     ) -> Result<(), SearchError> {
         Self::replace_persisted_from_catalog_with_sync(path, catalog, root, |target| {
-            File::open(target)?.sync_all()
+            sync_path(target)
         })
     }
 
@@ -1511,7 +1512,7 @@ mod identity_tests {
                 })
                 .count()
         };
-        let real = |target: &Path| File::open(target)?.sync_all();
+        let real = |target: &Path| sync_path(target);
 
         // Staged file, then directory before the rename: prior bytes survive.
         for fail_at in 1..=2 {

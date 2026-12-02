@@ -10,6 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use wiki_pack_format::filesystem::sync_path;
 use wiki_pack_format::filesystem::untrusted_symlink;
 
 use crate::media_install::{verify_required_owner_media_unlocked, MediaInstallError};
@@ -388,7 +389,7 @@ impl ActiveSnapshotStore {
         id: &str,
         precommit: impl FnOnce() -> Result<(), ActivationError>,
     ) -> Result<(), ActivationError> {
-        self.switch_with_precommit_and_sync(id, precommit, |root| File::open(root)?.sync_all())
+        self.switch_with_precommit_and_sync(id, precommit, sync_path)
     }
 
     // Injectable durability boundary for deterministic post-rename failure tests.
@@ -398,9 +399,7 @@ impl ActiveSnapshotStore {
         precommit: impl FnOnce() -> Result<(), ActivationError>,
         sync_parent: impl FnMut(&Path) -> io::Result<()>,
     ) -> Result<(), ActivationError> {
-        self.switch_with_precommit_and_syncs(id, precommit, sync_parent, |path| {
-            File::open(path)?.sync_all()
-        })
+        self.switch_with_precommit_and_syncs(id, precommit, sync_parent, sync_path)
     }
 
     // `sync_parent` covers the selector directory; `sync_candidate` covers
@@ -530,7 +529,7 @@ impl ActiveSnapshotStore {
     /// A corrupt selector is refused rather than cleaned around, so the
     /// leftovers remain available for inspection and manual recovery.
     pub fn reclaim_orphaned_selector_files(&self) -> Result<(usize, usize), ActivationError> {
-        self.reclaim_orphaned_selector_files_with_sync(|path| File::open(path)?.sync_all())
+        self.reclaim_orphaned_selector_files_with_sync(sync_path)
     }
 
     fn reclaim_orphaned_selector_files_with_sync(
@@ -1674,7 +1673,7 @@ mod interruption_tests {
                     if calls == fail_at {
                         Err(io::Error::other("injected post-rename fsync failure"))
                     } else {
-                        File::open(path)?.sync_all()
+                        sync_path(path)
                     }
                 },
             );
@@ -1824,7 +1823,7 @@ mod interruption_tests {
                 if calls >= 2 {
                     Err(io::Error::other("injected directory durability failure"))
                 } else {
-                    File::open(path)?.sync_all()
+                    sync_path(path)
                 }
             },
         );
@@ -2097,7 +2096,7 @@ mod interruption_tests {
     }
 
     fn real_sync(path: &Path) -> io::Result<()> {
-        File::open(path)?.sync_all()
+        sync_path(path)
     }
 
     #[test]
@@ -2324,7 +2323,7 @@ mod reclaim_tests {
         let (removed, retained) = store
             .reclaim_orphaned_selector_files_with_sync(|path| {
                 syncs += 1;
-                File::open(path)?.sync_all()
+                sync_path(path)
             })
             .unwrap();
         assert_eq!(removed, 3);
