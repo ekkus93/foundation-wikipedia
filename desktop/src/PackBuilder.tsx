@@ -14,7 +14,7 @@ import {
   type BuilderDestination,
   type BuilderOverview,
   type OfficialCatalog,
-} from "./packBuilder";
+} from "./packBuilderData";
 
 function problemText(problem: unknown, fallback: string): string {
   return typeof problem === "string" ? problem : fallback;

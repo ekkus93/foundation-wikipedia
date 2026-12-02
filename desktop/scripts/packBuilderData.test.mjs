@@ -8,7 +8,7 @@ import {
   parseOfficialCatalog,
   snapshotDate,
   sourceStatus,
-} from "../src/packBuilder.ts";
+} from "../src/packBuilderData.ts";
 
 const sourceRecord = (over = {}) => ({
   id: "simplewiki-2026-11-01",
@@ -102,4 +102,16 @@ test("official packs show the space they need", () => {
   assert.equal(officialSpace(catalog.packs[0], null).note, "Needs 20 KB free.");
   assert.equal(parseOfficialCatalog(null), null);
   assert.throws(() => parseOfficialCatalog({ publisher: "x", sequence: -1, generated: "x", packs: [], freeBytes: null }));
+});
+
+test("no two source files differ only in letter case (macOS and Windows would see one)", async () => {
+  const { readdirSync } = await import("node:fs");
+  for (const dir of ["src", "scripts", "src-tauri/src"]) {
+    const seen = new Map();
+    for (const name of readdirSync(new URL(`../${dir}`, import.meta.url))) {
+      const key = name.toLowerCase();
+      assert.equal(seen.get(key), undefined, `${dir}/${name} collides with ${dir}/${seen.get(key)}`);
+      seen.set(key, name);
+    }
+  }
 });
