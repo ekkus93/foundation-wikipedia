@@ -5,6 +5,7 @@
 //! a safe archive installer, or an atomic output publisher.
 
 use crate::container::{write_container, ContainerError};
+use crate::filesystem::safe_ancestor_dir;
 use crate::manifest::{
     Manifest, ManifestError, Object, Origin, PackMetadata, FORMAT_VERSION, MAX_DECLARED_BYTES,
     MAX_OBJECT_BYTES, MAX_PACK_OBJECTS,
@@ -50,7 +51,7 @@ fn private_root(root: &Path) -> Result<(), ExportError> {
             continue;
         }
         let meta = fs::symlink_metadata(ancestor)?;
-        if !meta.is_dir() || meta.file_type().is_symlink() {
+        if !safe_ancestor_dir(ancestor, &meta) {
             return Err(ExportError::InvalidTree);
         }
     }

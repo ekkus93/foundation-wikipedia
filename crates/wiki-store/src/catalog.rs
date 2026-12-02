@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use wiki_pack_format::filesystem::untrusted_symlink;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
@@ -162,7 +163,7 @@ fn validate_snapshot_root(root: &Path) -> Result<(), CatalogError> {
             continue;
         }
         let meta = fs::symlink_metadata(ancestor)?;
-        if meta.file_type().is_symlink() {
+        if untrusted_symlink(ancestor, &meta) {
             return Err(CatalogError::InvalidFrame);
         }
     }

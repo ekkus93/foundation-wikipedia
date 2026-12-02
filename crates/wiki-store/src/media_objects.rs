@@ -8,6 +8,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use wiki_pack_format::filesystem::safe_ancestor_dir;
 
 use sha2::{Digest, Sha256};
 
@@ -88,7 +89,7 @@ impl MediaObjectStore {
                 continue;
             }
             let metadata = fs::symlink_metadata(ancestor)?;
-            if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
+            if !safe_ancestor_dir(ancestor, &metadata) {
                 return Err(MediaObjectError::UnsafeDirectory);
             }
         }

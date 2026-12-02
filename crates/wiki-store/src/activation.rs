@@ -10,6 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use wiki_pack_format::filesystem::untrusted_symlink;
 
 use crate::media_install::{verify_required_owner_media_unlocked, MediaInstallError};
 use crate::media_inventory::RequiredMedia;
@@ -144,7 +145,7 @@ impl ActiveSnapshotStore {
             if ancestor.as_os_str().is_empty() {
                 continue;
             }
-            if fs::symlink_metadata(ancestor)?.file_type().is_symlink() {
+            if untrusted_symlink(ancestor, &fs::symlink_metadata(ancestor)?) {
                 return Err(ActivationError::UnsafeRoot);
             }
         }

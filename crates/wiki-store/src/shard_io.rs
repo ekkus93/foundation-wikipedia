@@ -6,6 +6,7 @@ use crate::record_codec::{
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
+use wiki_pack_format::filesystem::untrusted_symlink;
 
 const PREFIX: u64 = 8;
 const HEADER: u64 = 32;
@@ -72,7 +73,7 @@ pub fn read_path(path: &Path, offset: u64, frame_bytes: u64) -> Result<DecodedRe
         if ancestor.as_os_str().is_empty() {
             continue;
         }
-        if fs::symlink_metadata(ancestor)?.file_type().is_symlink() {
+        if untrusted_symlink(ancestor, &fs::symlink_metadata(ancestor)?) {
             return Err(ShardError::UnsafePath);
         }
     }

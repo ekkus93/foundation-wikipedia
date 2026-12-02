@@ -32,6 +32,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use wiki_pack_format::filesystem::untrusted_symlink;
 
 use wiki_pack_format::container::ContainerError;
 use wiki_pack_format::manifest::{
@@ -217,7 +218,7 @@ pub(crate) fn prepare_root(root: &Path) -> Result<(PathBuf, PathBuf), PackInstal
         if ancestor.as_os_str().is_empty() {
             continue;
         }
-        if fs::symlink_metadata(ancestor)?.file_type().is_symlink() {
+        if untrusted_symlink(ancestor, &fs::symlink_metadata(ancestor)?) {
             return Err(PackInstallError::UnsafeRoot);
         }
     }

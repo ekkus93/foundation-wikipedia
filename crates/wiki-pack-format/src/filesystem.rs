@@ -52,9 +52,76 @@ pub fn shared_with_others(mode: u32, path: &Path) -> bool {
     mode & 0o077 != 0 && !permissions_unenforced(path)
 }
 
+/// TRUST-003: whether a symlink found among a path's ancestors redirects it
+/// somewhere the user did not choose. Only symlinks that the system itself
+/// owns are allowed: on Unix, one owned by root that resolves to a directory,
+/// such as macOS's `/tmp` and `/var` (to `/private/...`). Another user, or
+/// a hostile pack, cannot create a root-owned symlink. On other platforms
+/// every symlink, junction included, is refused.
+pub fn untrusted_symlink(path: &Path, meta: &std::fs::Metadata) -> bool {
+    if !meta.file_type().is_symlink() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        !(meta.uid() == 0 && std::fs::metadata(path).is_ok_and(|target| target.is_dir()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+/// Whether `path`, with its `symlink_metadata` `meta`, may stand as an
+/// ancestor directory: a real directory, or a system-owned symlink to one
+/// ([`untrusted_symlink`]).
+pub fn safe_ancestor_dir(path: &Path, meta: &std::fs::Metadata) -> bool {
+    meta.is_dir() || (meta.file_type().is_symlink() && !untrusted_symlink(path, meta))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_system_owned_symlinks_to_directories_are_trusted_ancestors() {
+        let base = std::env::temp_dir().join(format!("fs-ancestor-{}", std::process::id()));
+        let real = base.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let meta = std::fs::symlink_metadata(&real).unwrap();
+        assert!(safe_ancestor_dir(&real, &meta));
+        assert!(!untrusted_symlink(&real, &meta));
+        #[cfg(unix)]
+        {
+            // A symlink the user made is never trusted, even to a directory.
+            let alias = base.join("alias");
+            std::os::unix::fs::symlink(&real, &alias).unwrap();
+            let meta = std::fs::symlink_metadata(&alias).unwrap();
+            let by_root = {
+                use std::os::unix::fs::MetadataExt;
+                meta.uid() == 0
+            };
+            assert_eq!(untrusted_symlink(&alias, &meta), !by_root);
+            assert_eq!(safe_ancestor_dir(&alias, &meta), by_root);
+            // macOS's /tmp is a root-owned symlink to /private/tmp.
+            if cfg!(target_os = "macos") {
+                let tmp = Path::new("/tmp");
+                assert!(safe_ancestor_dir(
+                    tmp,
+                    &std::fs::symlink_metadata(tmp).unwrap()
+                ));
+            }
+        }
+        let file = base.join("file");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(!safe_ancestor_dir(
+            &file,
+            &std::fs::symlink_metadata(&file).unwrap()
+        ));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn ordinary_temporary_storage_enforces_permissions() {

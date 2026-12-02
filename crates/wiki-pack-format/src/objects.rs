@@ -3,6 +3,7 @@
 //! This does not parse a .wpack archive or authenticate a publisher. Callers
 //! must hold a private immutable staging tree during verification and install.
 
+use crate::filesystem::safe_ancestor_dir;
 use crate::manifest::{Manifest, ManifestError, MAX_DECLARED_BYTES};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -66,7 +67,7 @@ pub fn verify_manifest_directory(
             continue;
         }
         let metadata = fs::symlink_metadata(ancestor).map_err(ObjectVerifyError::Io)?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        if !safe_ancestor_dir(ancestor, &metadata) {
             return Err(ObjectVerifyError::UnsafePath);
         }
     }

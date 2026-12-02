@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::path::Path;
+use wiki_pack_format::filesystem::safe_ancestor_dir;
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
@@ -289,7 +290,7 @@ pub(crate) fn prepare_registry_path(path: &Path) -> Result<(), MediaRegistryErro
             continue;
         }
         let metadata = fs::symlink_metadata(ancestor)?;
-        if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
+        if !safe_ancestor_dir(ancestor, &metadata) {
             return Err(MediaRegistryError::UnsafePath);
         }
     }
@@ -1520,6 +1521,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn disk_registry_rejects_symlink_hardlink_and_traversal_aliases() {
         use std::os::unix::fs::{symlink, MetadataExt};

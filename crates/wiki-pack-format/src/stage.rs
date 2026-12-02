@@ -1,6 +1,7 @@
 //! Two-pass, fail-closed staging for an unsigned verified envelope.
 //! Not a publisher signature check, installer or snapshot activation.
 
+use crate::filesystem::untrusted_symlink;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ fn validate_stage_destination(parent: &Path, name: &str) -> Result<(), Container
         return Err(ContainerError::UnsafeStagingPath);
     }
     for ancestor in parent.ancestors() {
-        if fs::symlink_metadata(ancestor)?.file_type().is_symlink() {
+        if untrusted_symlink(ancestor, &fs::symlink_metadata(ancestor)?) {
             return Err(ContainerError::UnsafeStagingPath);
         }
     }

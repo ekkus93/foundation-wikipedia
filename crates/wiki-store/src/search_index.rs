@@ -9,6 +9,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use wiki_model::{Article, ArticleKey, Block, BlockContent, ModelError, PageRecord, Section};
+use wiki_pack_format::filesystem::safe_ancestor_dir;
 
 static NEXT_REBUILD_TEMP: AtomicU64 = AtomicU64::new(0);
 
@@ -194,7 +195,7 @@ fn validate_index_path(path: &Path) -> Result<(), SearchError> {
             continue;
         }
         let meta = fs::symlink_metadata(ancestor)?;
-        if !meta.is_dir() || meta.file_type().is_symlink() {
+        if !safe_ancestor_dir(ancestor, &meta) {
             return Err(SearchError::UnsafePath);
         }
     }
