@@ -701,7 +701,8 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
 ## Phase 10 — Desktop Pack Builder screens and CLI parity
 
 - [ ] **PUI-001** Wikipedia Packs library and Source Data screens. **Depends:** DUI-001, PACK-006, TRUST-002.  
-  - [ ] Installed/Official/My/Create/Source destinations; source import/update status, trust labels, storage display.
+  - **Progress (2026-12-02):** Pack Builder is a top-level desktop area with Installed, Official Packs, My Packs, Create Pack and Source Data, on a workspace (`wiki_pack_builder::workspace`) that `wiki-pack workspace` also reads. It shows imported dumps (size, import and last-verified dates, Verify, import of a pinned file with SHA-256 check), saved definitions, build jobs with measured results and Inspect and install (Custom — integrity verified), the verified official catalog with download/install, and storage plus free disk space. Seen in the running app with the real simplewiki dump and science build; the source and the built pack were inspected without a terminal. Exact-head CI on `6706d4bb` passed all four workflows it ran, incl. Desktop Windows and macOS (`f34f4ba1` had failed there on a file-name case collision). Not yet: newer-dump detection, starting builds from the app (PUI-002/004). [Evidence](PUI_001_PACK_BUILDER_LIBRARY_2026-12-02.md) **PUI-001 remains unchecked (depends on PACK-006).**
+  - [x] Installed/Official/My/Create/Source destinations; source import/update status, trust labels, storage display.
   - **Accept:** user can inspect source and existing packs without terminal.
 - [ ] **PUI-002** Wizard Basics/Content/Advanced. **Depends:** PUI-001, PACK-002.  
   - [ ] Named persistent pack definition; expressive curated topic tiles, categories, page additions/exclusions, recursion warnings.
