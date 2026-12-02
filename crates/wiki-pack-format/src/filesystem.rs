@@ -67,7 +67,10 @@ pub fn sync_path(path: &Path) -> std::io::Result<()> {
         if meta.is_dir() || meta.permissions().readonly() {
             return Ok(());
         }
-        std::fs::OpenOptions::new().write(true).open(path)?.sync_all()
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)?
+            .sync_all()
     }
     #[cfg(not(windows))]
     {
