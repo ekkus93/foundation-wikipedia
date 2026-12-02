@@ -601,11 +601,11 @@ pub fn resolve_dump_topic(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod fixtures {
     use super::*;
     use std::io::Write;
 
-    fn gz(path: &Path, table: &SqlTable, rows: &[String]) {
+    pub(crate) fn gz(path: &Path, table: &SqlTable, rows: &[String]) {
         let mut sql = String::from("-- MySQL dump\n");
         sql.push_str(&format!("DROP TABLE IF EXISTS `{}`;\n", table.name));
         sql.push_str(&format!("CREATE TABLE `{}` (\n", table.name));
@@ -627,16 +627,22 @@ mod tests {
         std::fs::write(path, encoder.finish().unwrap()).unwrap();
     }
 
-    fn page(id: u32, ns: i64, title: &str, redirect: bool) -> String {
+    pub(crate) fn page(id: u32, ns: i64, title: &str, redirect: bool) -> String {
         format!(
             "({id},{ns},'{title}',{},0,0.5,'20261101000000',NULL,{id}0,100,'wikitext',NULL)",
             u8::from(redirect)
         )
     }
 
-    fn link(from: u32, kind: &str, target: u64) -> String {
+    pub(crate) fn link(from: u32, kind: &str, target: u64) -> String {
         format!("({from},'KEY','2026-01-01 00:00:00','','{kind}',1,{target})")
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::{gz, link, page};
+    use super::*;
 
     /// A small wiki:
     /// Physics (lt 1) ← Mechanics (cat page 100, lt 2) ← Physics (cycle)

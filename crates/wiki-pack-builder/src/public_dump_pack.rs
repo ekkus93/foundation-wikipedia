@@ -1021,6 +1021,7 @@ mod tests {
             },
             include: vec!["Hypotenuse".into()],
             exclude: Vec::new(),
+            categories: None,
         }
     }
 
@@ -1269,6 +1270,141 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// PACK-002: a definition can choose its articles by category from the
+    /// same dump generation's SQL tables; the tables are pinned by SHA-256
+    /// and nothing is fetched until the selection is final.
+    #[test]
+    fn a_definition_builds_the_articles_its_categories_select() {
+        use crate::dump_categories::fixtures::{gz, link, page};
+        use crate::dump_categories::{
+            CATEGORYLINKS, LINKTARGET, PAGE, PAGE_PROPS, REDIRECT, TABLE_NAMES,
+        };
+        use crate::pack_build::{
+            build_pack, BuildProgress, CategoryTopic, DumpSource, MapSources, PackDefinition,
+        };
+        let (bytes, member) = dump(1383416967);
+        let dir = std::env::temp_dir().join(format!(
+            "pack-topic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let tables = CategoryTopic::tables_in(&dir, "enwiki", "2026-11-01");
+        gz(
+            &tables.page,
+            &PAGE,
+            &[
+                page(251366, 0, "Hypotenuse", false),
+                page(99, 0, "Hypotenuses", true),
+                page(1000, 14, "Triangle_geometry", false),
+            ],
+        );
+        gz(
+            &tables.linktarget,
+            &LINKTARGET,
+            &["(1,14,'Triangle_geometry')".into()],
+        );
+        gz(
+            &tables.categorylinks,
+            &CATEGORYLINKS,
+            &[link(251366, "page", 1), link(99, "page", 1)],
+        );
+        gz(
+            &tables.redirect,
+            &REDIRECT,
+            &["(99,0,'Hypotenuse','','')".into()],
+        );
+        gz(&tables.page_props, &PAGE_PROPS, &[]);
+        let digest = |path: &Path| format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+        let files = [
+            &tables.page,
+            &tables.linktarget,
+            &tables.categorylinks,
+            &tables.redirect,
+            &tables.page_props,
+        ];
+        let pinned: std::collections::BTreeMap<String, String> = TABLE_NAMES
+            .iter()
+            .zip(files)
+            .map(|(name, path)| ((*name).to_owned(), digest(path)))
+            .collect();
+        let mut definition = PackDefinition {
+            schema: 1,
+            definition_id: "triangles".into(),
+            pack_id: "triangles".into(),
+            name: "Triangles".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            include: Vec::new(),
+            exclude: Vec::new(),
+            categories: Some(CategoryTopic {
+                roots: vec!["Category:Triangle geometry".into()],
+                depth: 0,
+                page_limit: 10,
+                include_page_ids: Vec::new(),
+                exclude_page_ids: Vec::new(),
+                tables: pinned.clone(),
+            }),
+        };
+        let mut steps = Vec::new();
+        let report = build_pack(
+            &definition,
+            &member_path,
+            &dir.join("tree"),
+            &dir.join("triangles.wpack"),
+            &mut replay(),
+            &MapSources::default(),
+            &mut |step| steps.push(step),
+        )
+        .unwrap();
+        assert!(matches!(
+            steps.first(),
+            Some(BuildProgress::ResolvingTopic {
+                table: "page",
+                pass: 1
+            })
+        ));
+        // The member and its redirect are one article.
+        assert_eq!(report.articles, 1);
+        assert_eq!(report.topic_pages, Some(1));
+        assert_eq!(
+            report.topic_manifest_sha256.as_ref().map(String::len),
+            Some(64)
+        );
+
+        // A table that is not the pinned one stops the build before any
+        // request is made or anything is written.
+        let mut changed = pinned;
+        changed.insert("categorylinks".into(), "0".repeat(64));
+        definition.categories.as_mut().unwrap().tables = changed;
+        let mut transport = replay();
+        let error = build_pack(
+            &definition,
+            &member_path,
+            &dir.join("tree-2"),
+            &dir.join("triangles-2.wpack"),
+            &mut transport,
+            &MapSources::default(),
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(format!("{error:?}").contains("categorylinks"), "{error:?}");
+        assert!(transport.requests.is_empty());
+        assert!(!dir.join("triangles-2.wpack").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// PACK-004 accept: a definition builds through the library pipeline
     /// into a `.wpack` that installs, is found by offline search, renders
     /// with every image local, and whose report is measured.
@@ -1306,6 +1442,7 @@ mod tests {
             // title the dump lacks is never asked for.
             include: vec!["Hypotenuses".into(), "hypotenuse".into(), "Cathetus".into()],
             exclude: vec!["Cathetus".into()],
+            categories: None,
         };
         let mut steps = Vec::new();
         let output = dir.join("geometry.wpack");

@@ -362,6 +362,9 @@ impl BuildJob {
             maps,
             &mut |step| {
                 match &step {
+                    BuildProgress::ResolvingTopic { table, pass } => {
+                        record.stage = format!("choosing articles: reading {table} (pass {pass})");
+                    }
                     BuildProgress::ReadingSource { .. } => record.stage = "reading the dump".into(),
                     BuildProgress::Article { done, total, title } => {
                         record.stage = format!("article {done} of {total}: {title}");

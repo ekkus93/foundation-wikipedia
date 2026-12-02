@@ -263,3 +263,87 @@ fn the_workspace_lists_what_was_imported_and_saved() {
     assert!(!run(&["frobnicate"]).status.success());
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// PACK-002: a definition that chooses articles by category imports the
+/// generation's five category tables with its member, all or nothing.
+#[test]
+fn import_of_a_category_definition_checks_its_tables_too() {
+    let dir = scratch("import-tables");
+    let downloaded = dir.join("download.bin");
+    fs::write(&downloaded, b"pretend dump member").unwrap();
+    let tables_dir = dir.join("tables");
+    fs::create_dir(&tables_dir).unwrap();
+    let names = [
+        "page",
+        "linktarget",
+        "categorylinks",
+        "redirect",
+        "page_props",
+    ];
+    let mut pinned = serde_json::Map::new();
+    for name in names {
+        let bytes = format!("pretend {name} table");
+        fs::write(
+            tables_dir.join(format!("simplewiki-20261101-{name}.sql.gz")),
+            &bytes,
+        )
+        .unwrap();
+        pinned.insert(
+            name.into(),
+            format!("{:x}", Sha256::digest(bytes.as_bytes())).into(),
+        );
+    }
+    let write = |pinned: &serde_json::Map<String, serde_json::Value>| {
+        let path = definition(
+            &dir,
+            &format!("{:x}", Sha256::digest(b"pretend dump member")),
+        );
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        json["categories"] = serde_json::json!({
+            "roots": ["Category:Physics"], "depth": 1, "page_limit": 100, "tables": pinned,
+        });
+        fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+        path
+    };
+    let sources = dir.join("sources");
+
+    // Without the tables directory, nothing is imported.
+    let right = write(&pinned);
+    let (ok, _, err) = wiki_pack(&[
+        "import".as_ref(),
+        right.as_os_str(),
+        downloaded.as_os_str(),
+        sources.as_os_str(),
+    ]);
+    assert!(!ok);
+    assert!(err.contains("five .sql.gz tables"), "{err}");
+
+    // One table that is not the pinned one: nothing is left behind.
+    let mut wrong = pinned.clone();
+    wrong.insert("redirect".into(), "0".repeat(64).into());
+    let wrong = write(&wrong);
+    let (ok, _, err) = wiki_pack(&[
+        "import".as_ref(),
+        wrong.as_os_str(),
+        downloaded.as_os_str(),
+        sources.as_os_str(),
+        tables_dir.as_os_str(),
+    ]);
+    assert!(!ok);
+    assert!(err.contains("redirect.sql.gz: SHA-256"), "{err}");
+    assert_eq!(fs::read_dir(&sources).unwrap().count(), 0);
+
+    let right = write(&pinned);
+    let (ok, out, err) = wiki_pack(&[
+        "import".as_ref(),
+        right.as_os_str(),
+        downloaded.as_os_str(),
+        sources.as_os_str(),
+        tables_dir.as_os_str(),
+    ]);
+    assert!(ok, "{err}");
+    assert!(out.contains("and its 5 category tables"), "{out}");
+    assert_eq!(fs::read_dir(&sources).unwrap().count(), 6);
+    fs::remove_dir_all(dir).unwrap();
+}

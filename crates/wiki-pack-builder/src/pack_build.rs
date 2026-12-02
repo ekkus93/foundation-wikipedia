@@ -14,7 +14,7 @@
 //! Sources are public dumps only; Enterprise is never used (SRC-002 holds
 //! that path).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -22,12 +22,14 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::dump_categories::{resolve_dump_topic, DumpCategoryTables, TopicProgress, TABLE_NAMES};
 use crate::map_render::NaturalEarth;
 use crate::osm_extract::OsmSource;
 use crate::public_dump_pack::{
     attach_maps, render_dump_article, select_dump_pages, write_dump_pack, DumpMediaStore,
     DumpPackError, DumpPackIdentity, MapPlanner, MAX_DUMP_PACK_ARTICLES,
 };
+use crate::selection::Rules;
 use wiki_source::media_download::MediaFileTransport;
 use wiki_source::online_fetch::MediaWikiTransport;
 use wiki_source::public_dump::DumpChecksum;
@@ -58,10 +60,58 @@ pub struct PackDefinition {
     pub language: String,
     pub source: DumpSource,
     /// Article titles to include (redirects resolve to their target).
+    #[serde(default)]
     pub include: Vec<String>,
     /// Titles to leave out even if included.
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// PACK-002: articles selected from category roots in the dump's
+    /// category tables, in addition to `include`. Absent from definitions
+    /// that do not use it, so their hash is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categories: Option<CategoryTopic>,
+}
+
+/// Category roots resolved against the same dump generation's SQL tables
+/// (`page`, `linktarget`, `categorylinks`, `redirect`, `page_props`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CategoryTopic {
+    /// `Category:Title` roots.
+    pub roots: Vec<String>,
+    /// Subcategory levels followed below each root (0: the roots only).
+    pub depth: usize,
+    /// Most articles the categories may select.
+    pub page_limit: usize,
+    /// Page IDs added whatever their categories.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include_page_ids: Vec<u64>,
+    /// Page IDs left out even when their categories select them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_page_ids: Vec<u64>,
+    /// SHA-256 of each table file, by table name.
+    pub tables: BTreeMap<String, String>,
+}
+
+/// Most subcategory levels a definition may follow.
+pub const MAX_TOPIC_DEPTH: usize = 10;
+
+impl CategoryTopic {
+    /// The resolver rules this topic stands for.
+    pub fn rules(&self) -> Rules {
+        Rules {
+            roots: self.roots.clone(),
+            include: self.include_page_ids.clone(),
+            exclude: self.exclude_page_ids.clone(),
+            depth_limit: self.depth,
+            page_limit: self.page_limit,
+        }
+    }
+
+    /// The table files, beside the dump member in `dir`.
+    pub fn tables_in(dir: &Path, project: &str, generation: &str) -> DumpCategoryTables {
+        DumpCategoryTables::in_dir(dir, project, &generation.replace('-', ""))
+    }
 }
 
 /// One checksum-pinned public dump member.
@@ -215,8 +265,49 @@ impl PackDefinition {
                 "source.member must be the project's .xml.bz2 dump file name",
             ));
         }
+        if let Some(topic) = &self.categories {
+            if topic.roots.is_empty() || topic.roots.len() > 64 {
+                return Err(Invalid("categories.roots must name 1 to 64 categories"));
+            }
+            if topic
+                .roots
+                .iter()
+                .any(|root| root.trim().is_empty() || root.len() > 255 || root.contains('\n'))
+            {
+                return Err(Invalid(
+                    "category roots must be non-empty single lines of at most 255 bytes",
+                ));
+            }
+            if topic.depth > MAX_TOPIC_DEPTH {
+                return Err(Invalid("categories.depth must be at most 10"));
+            }
+            if topic.page_limit == 0 || topic.page_limit > MAX_DUMP_PACK_ARTICLES {
+                return Err(Invalid("categories.page_limit must be 1 to 500"));
+            }
+            if topic.include_page_ids.len() + topic.exclude_page_ids.len() > 10_000
+                || topic
+                    .include_page_ids
+                    .iter()
+                    .chain(&topic.exclude_page_ids)
+                    .any(|id| *id == 0 || *id > u64::from(u32::MAX))
+            {
+                return Err(Invalid("category page IDs must be 1 to 4294967295"));
+            }
+            if topic.tables.len() != TABLE_NAMES.len()
+                || TABLE_NAMES.iter().any(|name| {
+                    !topic
+                        .tables
+                        .get(*name)
+                        .is_some_and(|digest| sha256_hex(digest))
+                })
+            {
+                return Err(Invalid(
+                    "categories.tables must give the SHA-256 of page, linktarget, categorylinks, redirect and page_props",
+                ));
+            }
+        }
         let titles = self.titles();
-        if titles.is_empty() {
+        if titles.is_empty() && self.categories.is_none() {
             return Err(Invalid(
                 "include must name at least one article that is not excluded",
             ));
@@ -264,6 +355,8 @@ impl PackDefinition {
 /// What the build is doing now, for progress display.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuildProgress {
+    /// Resolving the definition's categories: reading one table.
+    ResolvingTopic { table: &'static str, pass: usize },
     /// Reading and checking the dump member.
     ReadingSource { compressed_bytes: u64 },
     /// Rendering one article and fetching its images (1-based).
@@ -285,6 +378,12 @@ pub struct BuildReport {
     pub pack_id: String,
     pub definition_id: String,
     pub definition_sha256: String,
+    /// Articles the definition's categories selected (PACK-002).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_pages: Option<usize>,
+    /// SHA-256 of the categories' page-ID manifest (PACK-002).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_manifest_sha256: Option<String>,
     pub project: String,
     pub generation: String,
     pub articles: usize,
@@ -472,6 +571,49 @@ where
         )));
     }
 
+    // PACK-002: the categories' articles join the included titles before
+    // the dump is read; nothing is fetched until the selection is final.
+    let mut titles = definition.titles();
+    let mut topic_pages = None;
+    let mut topic_manifest_sha256 = None;
+    if let Some(topic) = &definition.categories {
+        let dir = member.parent().unwrap_or(Path::new("."));
+        let tables =
+            CategoryTopic::tables_in(dir, &definition.project, &definition.source.generation);
+        let resolved = resolve_dump_topic(&tables, &topic.rules(), &mut |step| {
+            let TopicProgress::Reading { table, pass } = step;
+            progress(BuildProgress::ResolvingTopic { table, pass });
+        })
+        .map_err(|e| DumpPackError::Dump(format!("categories: {e}")))?;
+        for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
+            if topic.tables.get(*name) != Some(found) {
+                return Err(DumpPackError::Dump(format!(
+                    "the {name} table has SHA-256 {found}, not the definition's"
+                )));
+            }
+        }
+        let excluded: BTreeSet<String> = definition.exclude.iter().map(|t| title_key(t)).collect();
+        let mut all: BTreeSet<String> = titles.into_iter().collect();
+        all.extend(
+            resolved
+                .titles
+                .values()
+                .map(|t| title_key(t))
+                .filter(|key| !excluded.contains(key)),
+        );
+        if all.len() > MAX_DUMP_PACK_ARTICLES {
+            return Err(DumpPackError::InvalidRequest(format!(
+                "the definition selects {} articles; one pack holds at most {MAX_DUMP_PACK_ARTICLES}. \
+                 Follow fewer subcategory levels or leave some out.",
+                all.len()
+            )));
+        }
+        titles = all.into_iter().collect();
+        topic_pages = Some(resolved.page_ids.len());
+        topic_manifest_sha256 = Some(resolved.manifest_sha256());
+    }
+    stop()?;
+
     let file = File::open(member).map_err(|e| DumpPackError::Dump(e.to_string()))?;
     let source_bytes = file
         .metadata()
@@ -487,7 +629,7 @@ where
             sha256: definition.source.member_sha256.clone(),
         },
         &definition.project,
-        &definition.titles(),
+        &titles,
         source_bytes.max(1),
         MAX_DECODED_BYTES,
     )?;
@@ -572,6 +714,8 @@ where
             pack_id: definition.pack_id.clone(),
             definition_id: definition.definition_id.clone(),
             definition_sha256,
+            topic_pages,
+            topic_manifest_sha256,
             project: definition.project.clone(),
             generation: definition.source.generation.clone(),
             articles: articles.len(),
@@ -657,7 +801,78 @@ mod tests {
                 "Photon".into(),
             ],
             exclude: vec!["photon".into()],
+            categories: None,
         }
+    }
+
+    fn topic() -> CategoryTopic {
+        CategoryTopic {
+            roots: vec!["Category:Physics".into()],
+            depth: 1,
+            page_limit: 400,
+            include_page_ids: vec![7],
+            exclude_page_ids: Vec::new(),
+            tables: TABLE_NAMES
+                .iter()
+                .map(|name| ((*name).to_owned(), "ef".repeat(32)))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_definition_without_categories_keeps_its_hash() {
+        // Adding the optional field must not change existing definitions.
+        let json = serde_json::to_string(&definition()).unwrap();
+        assert!(!json.contains("categories"));
+        let mut with = definition();
+        with.categories = Some(topic());
+        assert_ne!(with.sha256(), definition().sha256());
+        assert_eq!(
+            PackDefinition::parse(&with.canonical_bytes()).unwrap(),
+            with
+        );
+    }
+
+    #[test]
+    fn a_category_definition_needs_no_titles_but_valid_rules() {
+        let mut d = definition();
+        d.include.clear();
+        d.exclude.clear();
+        assert!(d.validate().is_err(), "no titles and no categories");
+        d.categories = Some(topic());
+        assert_eq!(d.validate(), Ok(()));
+        let bytes = br#"{"schema":1,"definition_id":"p","pack_id":"p","name":"P","project":"simplewiki","language":"en","source":{"generation":"2026-11-01","inventory_sha256":"abababababababababababababababababababababababababababababababab","member":"simplewiki-x.xml.bz2","member_sha256":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},"categories":{"roots":["Category:Physics"],"depth":0,"page_limit":5,"tables":{"page":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef","linktarget":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef","categorylinks":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef","redirect":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef","page_props":"efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"}}}"#;
+        assert!(
+            PackDefinition::parse(bytes).is_ok(),
+            "include may be left out"
+        );
+        for edit in [
+            &(|t: &mut CategoryTopic| t.roots.clear()) as &dyn Fn(&mut CategoryTopic),
+            &|t| t.roots = vec![" ".into()],
+            &|t| t.roots = vec!["Category:A\nB".into()],
+            &|t| t.depth = MAX_TOPIC_DEPTH + 1,
+            &|t| t.page_limit = 0,
+            &|t| t.page_limit = MAX_DUMP_PACK_ARTICLES + 1,
+            &|t| t.include_page_ids = vec![0],
+            &|t| t.exclude_page_ids = vec![u64::from(u32::MAX) + 1],
+            &|t| {
+                t.tables.remove("redirect");
+            },
+            &|t| {
+                t.tables.insert("extra".into(), "ef".repeat(32));
+            },
+            &|t| {
+                t.tables.insert("page".into(), "EF".repeat(32));
+            },
+        ] {
+            let mut t = topic();
+            edit(&mut t);
+            d.categories = Some(t.clone());
+            assert!(d.validate().is_err(), "accepted {t:?}");
+        }
+        let mut unknown = serde_json::to_value(&d).unwrap();
+        unknown["categories"]["recursive"] = serde_json::json!(true);
+        assert!(PackDefinition::parse(unknown.to_string().as_bytes()).is_err());
     }
 
     #[test]

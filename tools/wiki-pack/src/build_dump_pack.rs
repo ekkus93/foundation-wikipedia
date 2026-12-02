@@ -13,10 +13,11 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
+use wiki_pack_builder::dump_categories::TABLE_NAMES;
 use wiki_pack_builder::map_render::NaturalEarth;
 use wiki_pack_builder::osm_extract::{OsmSource, PbfFile};
 use wiki_pack_builder::pack_build::{
-    build_pack, BuildProgress, BuildReport, DumpSource, MapSources, PackDefinition,
+    build_pack, BuildProgress, BuildReport, CategoryTopic, DumpSource, MapSources, PackDefinition,
     DEFINITION_SCHEMA,
 };
 use wiki_source::online_curl::CurlTransport;
@@ -25,7 +26,7 @@ const MAX_TITLES_FILE_BYTES: u64 = 64 * 1024;
 
 pub const USAGE: &str = "       wiki-pack build-public-dump-pack [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <project> <language> <generation> <SHA256SUMS-sha256> <member.xml.bz2> <member-sha256> <titles.txt> <pack-id> <definition-id> <new-work-dir> <new-output.wpack>";
 pub const IMPORT_USAGE: &str =
-    "       wiki-pack import <definition.json> <downloaded-member.xml.bz2> <source-dir>";
+    "       wiki-pack import <definition.json> <downloaded-member.xml.bz2> <source-dir> [<downloaded-tables-dir>]";
 pub const BUILD_USAGE: &str = "       wiki-pack build [--json] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition.json> <source-dir> <new-work-dir> <new-output.wpack>";
 
 fn digest(value: &str, name: &str) -> Result<String, String> {
@@ -105,6 +106,9 @@ fn map_options(
 
 fn show_progress(step: BuildProgress) {
     match step {
+        BuildProgress::ResolvingTopic { table, pass } => {
+            eprintln!("Choosing articles from categories: reading {table} (pass {pass})…");
+        }
         BuildProgress::ReadingSource { compressed_bytes } => {
             eprintln!(
                 "Reading the dump member ({compressed_bytes} bytes) and checking its SHA-256…"
@@ -192,27 +196,23 @@ fn describe(report: &BuildReport, output: &Path, free: Option<u64>) -> String {
     if let Some(free) = free {
         text.push_str(&format!(" {} free on that disk.", mb(free)));
     }
+    if let (Some(pages), Some(digest)) = (report.topic_pages, &report.topic_manifest_sha256) {
+        text.push_str(&format!(
+            "\nIts categories selected {pages} articles (page-ID manifest SHA-256 {digest})."
+        ));
+    }
     text
 }
 
-/// `wiki-pack import`: check a downloaded dump member against the
-/// definition (name and SHA-256) and copy it into the source directory the
-/// build reads. Nothing is fetched.
-pub fn import(args: &[OsString]) -> Result<String, String> {
-    let fields = utf8(args)?;
-    let [definition, downloaded, source_dir] = fields.as_slice() else {
-        return Err(format!("expected three arguments\n{IMPORT_USAGE}"));
-    };
-    let definition = PackDefinition::read(Path::new(definition))?;
-    let source_dir = PathBuf::from(source_dir);
-    fs::create_dir_all(&source_dir).map_err(|e| format!("source directory: {e}"))?;
-    let target = source_dir.join(&definition.source.member);
+/// Copy `from` to `<dir>/<name>`, hashing as it goes; the file appears
+/// under its name only when its SHA-256 is `sha256`. Returns its size.
+fn copy_checked(from: &Path, dir: &Path, name: &str, sha256: &str) -> Result<u64, String> {
+    let target = dir.join(name);
     if target.exists() {
         return Err(format!("{} already exists", target.display()));
     }
-    // Copy and hash in one pass into a temporary name; publish only a match.
-    let partial = source_dir.join(format!(".{}.part", definition.source.member));
-    let mut input = File::open(downloaded).map_err(|e| format!("dump member: {e}"))?;
+    let partial = dir.join(format!(".{name}.part"));
+    let mut input = File::open(from).map_err(|e| format!("{}: {e}", from.display()))?;
     let mut out = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -233,10 +233,9 @@ pub fn import(args: &[OsString]) -> Result<String, String> {
         }
         out.sync_all().map_err(|e| e.to_string())?;
         let found = format!("{:x}", hasher.finalize_reset());
-        if found != definition.source.member_sha256 {
+        if found != sha256 {
             return Err(format!(
-                "SHA-256 {found} does not match the definition's {}",
-                definition.source.member_sha256
+                "{name}: SHA-256 {found} does not match the definition's {sha256}"
             ));
         }
         fs::rename(&partial, &target).map_err(|e| e.to_string())
@@ -245,11 +244,97 @@ pub fn import(args: &[OsString]) -> Result<String, String> {
         let _ = fs::remove_file(&partial);
         return Err(error);
     }
-    Ok(format!(
-        "Imported {} ({copied} bytes, SHA-256 checked) into {}.",
-        definition.source.member,
-        source_dir.display()
-    ))
+    Ok(copied)
+}
+
+/// `wiki-pack import`: check a downloaded dump member against the
+/// definition (name and SHA-256) and copy it into the source directory the
+/// build reads. A definition that chooses articles by category also needs
+/// the generation's five category tables, each checked the same way.
+/// Nothing is fetched.
+pub fn import(args: &[OsString]) -> Result<String, String> {
+    let fields = utf8(args)?;
+    let (definition, downloaded, source_dir, tables_dir) = match fields.as_slice() {
+        [definition, downloaded, source_dir] => (definition, downloaded, source_dir, None),
+        [definition, downloaded, source_dir, tables] => {
+            (definition, downloaded, source_dir, Some(Path::new(*tables)))
+        }
+        _ => return Err(format!("expected three or four arguments\n{IMPORT_USAGE}")),
+    };
+    let definition = PackDefinition::read(Path::new(definition))?;
+    let source_dir = PathBuf::from(source_dir);
+    // Check every input exists before copying any.
+    let tables = match (&definition.categories, tables_dir) {
+        (Some(topic), Some(dir)) => {
+            let from = CategoryTopic::tables_in(dir, &definition.project, &definition.source.generation);
+            let into = CategoryTopic::tables_in(
+                &source_dir,
+                &definition.project,
+                &definition.source.generation,
+            );
+            let pairs = [
+                (from.page, into.page),
+                (from.linktarget, into.linktarget),
+                (from.categorylinks, into.categorylinks),
+                (from.redirect, into.redirect),
+                (from.page_props, into.page_props),
+            ];
+            let mut planned = Vec::new();
+            for (name, (from, into)) in TABLE_NAMES.iter().zip(pairs) {
+                if !from.is_file() {
+                    return Err(format!("{} is missing", from.display()));
+                }
+                let file = into.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
+                planned.push((from, file, topic.tables[*name].clone()));
+            }
+            planned
+        }
+        (Some(_), None) => {
+            return Err(format!(
+                "this definition chooses articles by category: name the directory holding its five .sql.gz tables\n{IMPORT_USAGE}"
+            ))
+        }
+        (None, Some(_)) => {
+            return Err("this definition has no categories; give only the dump member".into())
+        }
+        (None, None) => Vec::new(),
+    };
+    fs::create_dir_all(&source_dir).map_err(|e| format!("source directory: {e}"))?;
+    // All or nothing: a table that does not match removes what was copied.
+    let copied = copy_checked(
+        Path::new(downloaded),
+        &source_dir,
+        &definition.source.member,
+        &definition.source.member_sha256,
+    )?;
+    let mut done = vec![source_dir.join(&definition.source.member)];
+    let mut table_bytes = 0;
+    for (from, name, sha256) in &tables {
+        match copy_checked(from, &source_dir, name, sha256) {
+            Ok(bytes) => {
+                table_bytes += bytes;
+                done.push(source_dir.join(name));
+            }
+            Err(error) => {
+                for path in done {
+                    let _ = fs::remove_file(path);
+                }
+                return Err(error);
+            }
+        }
+    }
+    let mut text = format!(
+        "Imported {} ({copied} bytes, SHA-256 checked)",
+        definition.source.member
+    );
+    if !tables.is_empty() {
+        text.push_str(&format!(
+            " and its {} category tables ({table_bytes} bytes, SHA-256 checked)",
+            tables.len()
+        ));
+    }
+    text.push_str(&format!(" into {}.", source_dir.display()));
+    Ok(text)
 }
 
 /// `wiki-pack build`: build a definition from its imported dump member.
@@ -321,6 +406,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         },
         include: read_titles(&PathBuf::from(titles_path))?,
         exclude: Vec::new(),
+        categories: None,
     };
     definition.validate().map_err(|e| e.to_string())?;
     let output = PathBuf::from(output);
