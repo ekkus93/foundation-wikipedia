@@ -341,3 +341,176 @@ mod tests {
         }
     }
 }
+
+/// PUI-002: a curated topic tile (a ready Simple English definition).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CuratedTileDto {
+    topic_id: String,
+    label: String,
+    articles: usize,
+    definition: wiki_pack_builder::pack_build::PackDefinition,
+}
+
+/// The curated topics the wizard offers as starting points.
+#[tauri::command]
+pub fn builder_curated_tiles() -> Vec<CuratedTileDto> {
+    wiki_pack_builder::curated::simple_english_tiles()
+        .into_iter()
+        .map(|tile| CuratedTileDto {
+            topic_id: tile.topic.id.to_owned(),
+            label: tile.topic.label.to_owned(),
+            articles: tile.articles,
+            definition: tile.definition,
+        })
+        .collect()
+}
+
+/// Save (or replace, by its ID) a definition the wizard built. It is
+/// checked exactly as a definition file is.
+#[tauri::command]
+pub async fn builder_save_definition(
+    app: tauri::AppHandle,
+    definition: serde_json::Value,
+) -> Result<String, String> {
+    blocking(move || {
+        let bytes = serde_json::to_vec(&definition).map_err(|e| e.to_string())?;
+        let definition = wiki_pack_builder::pack_build::PackDefinition::parse(&bytes)
+            .map_err(|e| e.to_string())?;
+        workspace(&app)?
+            .save_definition(&definition)
+            .map_err(|e| e.to_string())?;
+        Ok(definition.definition_id)
+    })
+    .await
+}
+
+fn saved_definition(
+    workspace: &Workspace,
+    definition_id: &str,
+) -> Result<wiki_pack_builder::pack_build::PackDefinition, String> {
+    workspace
+        .definitions()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find_map(|info| info.definition.filter(|d| d.definition_id == definition_id))
+        .ok_or_else(|| "No saved definition has this ID.".to_owned())
+}
+
+/// Choose the folder holding a category definition's five downloaded
+/// `.sql.gz` tables and import them, each checked against its pinned
+/// SHA-256. Progress: `builder-import-progress` (bytes). `None` if the user
+/// cancelled.
+#[tauri::command]
+pub async fn builder_import_tables(
+    app: tauri::AppHandle,
+    definition_id: String,
+) -> Result<Option<u64>, String> {
+    blocking(move || {
+        let workspace = workspace(&app)?;
+        let definition = saved_definition(&workspace, &definition_id)?;
+        let Some(folder) = app
+            .dialog()
+            .file()
+            .set_title("Choose the folder with the downloaded category tables")
+            .blocking_pick_folder()
+            .and_then(|folder| folder.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        let emitter = app.clone();
+        workspace
+            .import_tables(&definition, &folder, &mut |done| {
+                let _ = emitter.emit("builder-import-progress", done);
+            })
+            .map(Some)
+            .map_err(|e| format!("Not imported: {e}"))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewCategoryDto {
+    name: String,
+    depth: usize,
+    articles: usize,
+    subcategories: usize,
+    hidden: bool,
+}
+
+/// What a category definition selects, before anything is downloaded.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefinitionPreviewDto {
+    pages: usize,
+    /// The definition's own limit; a build stops above it.
+    page_limit: usize,
+    manifest_sha256: String,
+    categories: Vec<PreviewCategoryDto>,
+    warnings: Vec<String>,
+    disambiguations: Vec<String>,
+    redirects_resolved: usize,
+    redirects_dropped: Vec<String>,
+    titles: Vec<String>,
+}
+
+/// PUI-002/003: resolve a saved category definition against its imported
+/// tables: counts, categories reached and warnings. Progress:
+/// `builder-preview-progress` (the table being read).
+#[tauri::command]
+pub async fn builder_preview_definition(
+    app: tauri::AppHandle,
+    definition_id: String,
+) -> Result<DefinitionPreviewDto, String> {
+    blocking(move || {
+        let workspace = workspace(&app)?;
+        let definition = saved_definition(&workspace, &definition_id)?;
+        let emitter = app.clone();
+        let topic = workspace
+            .preview(&definition, &mut |step| {
+                let wiki_pack_builder::dump_categories::TopicProgress::Reading { table, pass } =
+                    step;
+                let _ = emitter.emit("builder-preview-progress", format!("{table} ({pass})"));
+            })
+            .map_err(|e| e.to_string())?;
+        let title = |id: &u64| topic.titles.get(id).cloned().unwrap_or_else(|| id.to_string());
+        let page_limit = definition
+            .categories
+            .as_ref()
+            .map_or(0, |topic| topic.page_limit);
+        Ok(DefinitionPreviewDto {
+            pages: topic.page_ids.len(),
+            page_limit,
+            manifest_sha256: topic.manifest_sha256(),
+            categories: topic
+                .categories
+                .iter()
+                .map(|c| PreviewCategoryDto {
+                    name: c.name.clone(),
+                    depth: c.depth,
+                    articles: c.articles,
+                    subcategories: c.subcategories,
+                    hidden: c.hidden,
+                })
+                .collect(),
+            // Page IDs in warnings read better with their titles.
+            warnings: topic
+                .warnings
+                .iter()
+                .map(|warning| {
+                    warning
+                        .rsplit_once(": ")
+                        .and_then(|(_, id)| id.parse::<u64>().ok())
+                        .and_then(|id| topic.titles.get(&id))
+                        .map_or_else(|| warning.clone(), |t| format!("{warning} ({t})"))
+                })
+                .collect(),
+            disambiguations: topic.disambiguations.iter().map(title).collect(),
+            redirects_resolved: topic.redirects_resolved,
+            redirects_dropped: topic.redirects_dropped.clone(),
+            titles: topic.page_ids.iter().map(title).collect(),
+        })
+    })
+    .await
+}

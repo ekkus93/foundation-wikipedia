@@ -140,7 +140,27 @@ impl fmt::Display for DumpTopicError {
             }
             Self::BadTitle(id) => write!(f, "page {id} has a title that is not UTF-8"),
             Self::TooLarge(what) => write!(f, "the topic reaches too many {what}"),
-            Self::Resolve(error) => write!(f, "resolving the topic: {error:?}"),
+            Self::Resolve(error) => f.write_str(match error {
+                ResolveError::TooManyPages => {
+                    "the categories select more articles than the page limit allows; \
+                     follow fewer subcategory levels, choose narrower categories or leave some out"
+                }
+                ResolveError::TooManyCategories => {
+                    "the categories reach too many subcategories; follow fewer levels"
+                }
+                ResolveError::TooManyCandidates => {
+                    "the categories list too many pages to consider; follow fewer levels"
+                }
+                ResolveError::BadLimit => "the depth or page limit is out of range",
+                ResolveError::Missing(_) => "a category the topic reaches is missing from the dump",
+                ResolveError::InvalidCategory(_) => "a category name in the dump is not valid",
+                ResolveError::InvalidPage | ResolveError::InvalidSnapshot => {
+                    "a page ID in the definition or the dump is not valid"
+                }
+                ResolveError::RedirectCycle(_)
+                | ResolveError::RedirectTooDeep
+                | ResolveError::TooManyRedirects => "the dump's redirects could not be followed",
+            }),
             Self::ChangedDuringRead(table) => {
                 write!(f, "the {table} table changed while it was being read")
             }

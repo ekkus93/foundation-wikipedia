@@ -62,6 +62,48 @@ pub const INITIAL_TOPICS: [CuratedTopic; 3] = [
     },
 ];
 
+/// PACK-005/PUI-002: a curated topic as a ready Simple English pack
+/// definition (the committed `tools/wiki-pack/definitions/simplewiki-<id>`
+/// files) and the number of articles it resolves to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CuratedTile {
+    pub topic: CuratedTopic,
+    pub definition: crate::pack_build::PackDefinition,
+    /// Lines of the committed page-ID manifest.
+    pub articles: usize,
+}
+
+const SIMPLE_ENGLISH: [(&str, &str, &str); 3] = [
+    (
+        "mathematics",
+        include_str!("../../../tools/wiki-pack/definitions/simplewiki-mathematics.json"),
+        include_str!("../../../tools/wiki-pack/definitions/simplewiki-mathematics.pages.tsv"),
+    ),
+    (
+        "physics",
+        include_str!("../../../tools/wiki-pack/definitions/simplewiki-physics.json"),
+        include_str!("../../../tools/wiki-pack/definitions/simplewiki-physics.pages.tsv"),
+    ),
+    (
+        "computer-science",
+        include_str!("../../../tools/wiki-pack/definitions/simplewiki-computer-science.json"),
+        include_str!("../../../tools/wiki-pack/definitions/simplewiki-computer-science.pages.tsv"),
+    ),
+];
+
+/// The curated topics as Simple English definitions, in catalog order.
+pub fn simple_english_tiles() -> Vec<CuratedTile> {
+    SIMPLE_ENGLISH
+        .iter()
+        .map(|(id, json, pages)| CuratedTile {
+            topic: curated_topic(id).expect("a curated topic"),
+            definition: crate::pack_build::PackDefinition::parse(json.as_bytes())
+                .expect("the committed definition is valid"),
+            articles: pages.lines().count(),
+        })
+        .collect()
+}
+
 pub fn curated_topic(id: &str) -> Option<CuratedTopic> {
     INITIAL_TOPICS.iter().copied().find(|topic| topic.id == id)
 }
@@ -71,6 +113,25 @@ mod tests {
     use super::*;
     use crate::selection::{resolve_with_redirects, Category, ResolveError};
     use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn every_curated_topic_has_a_simple_english_tile() {
+        let tiles = simple_english_tiles();
+        assert_eq!(tiles.len(), INITIAL_TOPICS.len());
+        for (tile, topic) in tiles.iter().zip(INITIAL_TOPICS) {
+            assert_eq!(tile.topic, topic);
+            assert_eq!(
+                tile.definition.definition_id,
+                format!("simplewiki-{}", topic.id)
+            );
+            let categories = tile.definition.categories.as_ref().unwrap();
+            assert!(topic
+                .roots
+                .iter()
+                .all(|r| categories.roots.iter().any(|c| c == r)));
+            assert!(tile.articles > 0 && tile.articles <= categories.page_limit);
+        }
+    }
 
     #[test]
     fn initial_topic_identities_and_limits_are_stable() {

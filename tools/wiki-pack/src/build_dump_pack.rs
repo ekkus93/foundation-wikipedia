@@ -540,7 +540,7 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
     }
 }
 
-pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> verify-source <source-id>";
+pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> import-tables <definition-id> <tables-dir>\n       wiki-pack workspace <root> verify-source <source-id>";
 
 /// `wiki-pack workspace …` (PUI-001): the same sources, definitions and
 /// jobs the desktop Pack Builder shows.
@@ -644,6 +644,23 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
                 .add_definition_file(Path::new(file))
                 .map_err(|e| e.to_string())?;
             Ok(format!("Saved definition {}.", definition.definition_id))
+        }
+        ("import-tables", [definition_id, tables_dir]) => {
+            let definition = workspace
+                .definitions()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find_map(|info| {
+                    info.definition
+                        .filter(|d| d.definition_id == *definition_id)
+                })
+                .ok_or_else(|| format!("no saved definition {definition_id}"))?;
+            let bytes = workspace
+                .import_tables(&definition, Path::new(tables_dir), &mut |_| {})
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "Imported the category tables of {definition_id} ({bytes} bytes copied, SHA-256 checked)."
+            ))
         }
         ("verify-source", [id]) => {
             if workspace.verify_source(id).map_err(|e| e.to_string())? {

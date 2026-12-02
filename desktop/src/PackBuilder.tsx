@@ -15,6 +15,27 @@ import {
   type BuilderOverview,
   type OfficialCatalog,
 } from "./packBuilderData";
+import {
+  MAX_DEPTH,
+  MAX_PAGE_LIMIT,
+  TABLE_NAMES,
+  categoryRoot,
+  definitionFromDraft,
+  draftFromDefinition,
+  draftProblems,
+  groupedWarnings,
+  largestCategories,
+  newDraftFrom,
+  overLimit,
+  parseCuratedTiles,
+  parseDefinitionPreview,
+  parsePageIds,
+  recursionWarnings,
+  type CuratedTile,
+  type DefinitionDraft,
+  type DefinitionPreview,
+  type DraftCategories,
+} from "./packDefinitionDraft";
 
 function problemText(problem: unknown, fallback: string): string {
   return typeof problem === "string" ? problem : fallback;
@@ -197,10 +218,74 @@ function MyPacks({ overview, busy, run, onInspect }: ViewProps & { onInspect: (p
 }
 
 function CreatePack({ overview, busy, run }: ViewProps) {
+  const [tiles, setTiles] = useState<CuratedTile[]>([]);
+  const [draft, setDraft] = useState<DefinitionDraft | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ id: string; result: DefinitionPreview | null; reading: string | null } | null>(null);
+  const [copied, setCopied] = useState<number | null>(null);
+
+  useEffect(() => {
+    void invoke("builder_curated_tiles").then((value) => setTiles(parseCuratedTiles(value))).catch(() => setTiles([]));
+  }, []);
+
   if (!overview) return <p>Loading…</p>;
+  if (draft) {
+    return (
+      <DefinitionWizard
+        draft={draft}
+        editing={editing}
+        busy={busy}
+        taken={overview.definitions.flatMap((d) => (d.definitionId && d.definitionId !== editing ? [d.definitionId] : []))}
+        onChange={setDraft}
+        onCancel={() => { setDraft(null); setEditing(null); }}
+        onSave={() => void run(async () => {
+          const id = await invoke<string>("builder_save_definition", { definition: definitionFromDraft(draft) });
+          setDraft(null);
+          setEditing(null);
+          // A preview belongs to the rules it was made from.
+          setPreview((shown) => (shown?.id === id ? null : shown));
+          return `Saved definition ${id}.`;
+        })}
+      />
+    );
+  }
+
+  async function showPreview(id: string) {
+    setPreview({ id, result: null, reading: "starting" });
+    const stop = await listen<string>("builder-preview-progress", (event) => setPreview({ id, result: null, reading: event.payload }));
+    try {
+      const result = parseDefinitionPreview(await invoke("builder_preview_definition", { definitionId: id }));
+      setPreview({ id, result, reading: null });
+    } catch (problem) {
+      setPreview(null);
+      throw problem;
+    } finally {
+      stop();
+    }
+  }
+
   return (
     <div className="pack-builder-view">
-      <p>A pack starts from a definition: a name, a wiki edition, a pinned Wikimedia dump and the articles to include. Definitions are kept separately from the packs built from them.</p>
+      <p>A pack starts from a definition: a name, a wiki edition, a pinned Wikimedia dump and the articles to include — chosen by category, by title, or both. Definitions are kept separately from the packs built from them.</p>
+      <h3>Start from a topic</h3>
+      <ul className="builder-tiles">
+        {tiles.map((tile) => (
+          <li key={tile.topicId}>
+            <button type="button" className="builder-tile" disabled={busy}
+              onClick={() => { setEditing(null); setDraft(tile.draft); }}>
+              <strong>{tile.label}</strong>
+              <span>Simple English · {tile.articles} articles</span>
+              <small>{tile.draft.categories ? summariseRoots(tile.draft.categories.roots) : ""}</small>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {tiles.length > 0 && (
+        <button type="button" disabled={busy} onClick={() => {
+          setEditing(null);
+          setDraft(newDraftFrom(tiles[0].draft, "my-pack", "My pack"));
+        }}>Start a blank definition</button>
+      )}
       <button type="button" disabled={busy} onClick={() => void run(async () => {
         const added = await invoke<string | null>("builder_add_definition");
         return added ? `Saved definition ${added}.` : null;
@@ -215,15 +300,201 @@ function CreatePack({ overview, busy, run }: ViewProps) {
                 <div role="note">Not a valid definition: {definition.problem}</div>
               </> : <>
                 <strong>{definition.name}</strong> <span>({definition.definitionId})</span>
-                <div><span>{definition.project} · dump {definition.generation} · {definition.titles} articles</span></div>
+                <div><span>{definition.project} · dump {definition.generation} · {definitionContent(definition)}</span></div>
                 <div><span>{definition.sourceImported ? "Source imported." : "Source not imported yet: import it under Source Data."}</span></div>
+                {definition.categoryRoots !== null && <div><span>{definition.tablesImported ? "Category tables imported." : "Category tables not imported yet."}</span></div>}
+                <button type="button" disabled={busy} onClick={() => {
+                  setEditing(definition.definitionId);
+                  setDraft(draftFromDefinition(definition.saved));
+                }}>Edit</button>
+                {definition.categoryRoots !== null && !definition.tablesImported && (
+                  <button type="button" disabled={busy} onClick={() => void run(async () => {
+                    setCopied(0);
+                    const stop = await listen<number>("builder-import-progress", (event) => setCopied(event.payload));
+                    try {
+                      const bytes = await invoke<number | null>("builder_import_tables", { definitionId: definition.definitionId });
+                      return bytes === null ? null : `Imported the category tables (${formatBytes(bytes)}); every SHA-256 matched.`;
+                    } finally {
+                      stop();
+                      setCopied(null);
+                    }
+                  })}>Import category tables…</button>
+                )}
+                {definition.categoryRoots !== null && definition.tablesImported && definition.definitionId && (
+                  <button type="button" disabled={busy || preview?.reading != null}
+                    onClick={() => void run(async () => { await showPreview(definition.definitionId!); return null; })}>
+                    Preview selection
+                  </button>
+                )}
+                {preview?.id === definition.definitionId && <SelectionPreview preview={preview.result} reading={preview.reading} />}
               </>}
             </li>
           ))}
         </ul>
       )}
-      <p><small>The guided wizard (topics, review and estimate) is the next part of the Pack Builder.</small></p>
+      {copied !== null && <p role="status">Copying and checking… {formatBytes(copied)}</p>}
+      <p><small>Category tables are five files from the same dump: <code>page</code>, <code>linktarget</code>, <code>categorylinks</code>, <code>redirect</code> and <code>page_props</code> (<code>.sql.gz</code>). Download them from dumps.wikimedia.org into one folder; nothing here downloads them.</small></p>
     </div>
+  );
+}
+
+function summariseRoots(roots: string[]): string {
+  const names = roots.map((root) => root.replace(/^Category:/, ""));
+  return names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+}
+
+function definitionContent(definition: BuilderOverview["definitions"][number]): string {
+  const parts: string[] = [];
+  if (definition.categoryRoots !== null) parts.push(`${definition.categoryRoots} ${definition.categoryRoots === 1 ? "category" : "categories"}`);
+  if (definition.titles > 0 || definition.categoryRoots === null) parts.push(`${definition.titles} named articles`);
+  return parts.join(" + ");
+}
+
+function SelectionPreview({ preview, reading }: { preview: DefinitionPreview | null; reading: string | null }) {
+  if (!preview) return <p role="status">Reading the category tables… {reading ?? ""}</p>;
+  const categories = largestCategories(preview);
+  return (
+    <div className="builder-preview" role="region" aria-label="Selection preview">
+      {overLimit(preview) && <p role="alert" className="builder-problems">{overLimit(preview)}</p>}
+      <p><strong>{preview.pages} articles</strong> from {preview.categories.length} categories
+        {preview.redirectsResolved > 0 && <> · {preview.redirectsResolved} redirects resolved</>}
+        {preview.disambiguations.length > 0 && <> · {preview.disambiguations.length} disambiguation pages</>}.
+        Nothing has been downloaded.</p>
+      {preview.warnings.length > 0 && <>
+        <h4>Warnings</h4>
+        <ul>{groupedWarnings(preview.warnings).map((warning) => <li key={warning}>{warning}</li>)}</ul>
+      </>}
+      <h4>Categories, largest first</h4>
+      <ul>
+        {categories.slice(0, 30).map((category) => (
+          <li key={category.name}>
+            {category.name.replace(/^Category:/, "")} — {category.hidden ? "hidden maintenance category, skipped" : `${category.articles} articles, ${category.subcategories} subcategories`} (level {category.depth})
+          </li>
+        ))}
+      </ul>
+      {categories.length > 30 && <p><small>and {categories.length - 30} more categories.</small></p>}
+      <details>
+        <summary>All {preview.titles.length} articles</summary>
+        <p className="builder-titles">{preview.titles.join(" · ")}</p>
+      </details>
+    </div>
+  );
+}
+
+const WIZARD_STEPS = ["Basics", "Content", "Advanced"] as const;
+
+function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onSave }: {
+  draft: DefinitionDraft;
+  editing: string | null;
+  busy: boolean;
+  taken: string[];
+  onChange: (draft: DefinitionDraft) => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  const [step, setStep] = useState<(typeof WIZARD_STEPS)[number]>("Basics");
+  const [newRoot, setNewRoot] = useState("");
+  const problems = draftProblems(draft);
+  if (taken.includes(draft.definitionId.trim())) problems.unshift("Definition ID: another saved definition already uses it; choose another, or edit that one.");
+  const warnings = recursionWarnings(draft);
+  const topic = draft.categories;
+  const set = (change: Partial<DefinitionDraft>) => onChange({ ...draft, ...change });
+  const setTopic = (change: Partial<DraftCategories>) => topic && onChange({ ...draft, categories: { ...topic, ...change } });
+  const lines = (value: string) => value.split("\n");
+
+  return (
+    <div className="pack-builder-view builder-wizard">
+      <h3>{editing ? `Edit ${editing}` : "New pack definition"}</h3>
+      <nav className="pack-builder-tabs" role="tablist" aria-label="Definition steps">
+        {WIZARD_STEPS.map((name) => (
+          <button key={name} type="button" role="tab" aria-selected={step === name} onClick={() => setStep(name)}>{name}</button>
+        ))}
+      </nav>
+      {step === "Basics" && (
+        <div role="tabpanel" aria-label="Basics" className="builder-form">
+          <label>Name<input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></label>
+          <label>Definition ID<input value={draft.definitionId} readOnly={editing !== null}
+            onChange={(e) => set({ definitionId: e.target.value, packId: draft.packId === draft.definitionId ? e.target.value : draft.packId })} /></label>
+          <label>Pack ID<input value={draft.packId} onChange={(e) => set({ packId: e.target.value })} /></label>
+          <p><small>{draft.project} · dump {draft.source.generation}. The wiki and dump are under Advanced.</small></p>
+        </div>
+      )}
+      {step === "Content" && (
+        <div role="tabpanel" aria-label="Content" className="builder-form">
+          <fieldset>
+            <legend>Categories</legend>
+            {topic === null ? (
+              <p>This definition names its articles only. <small>Choosing by category needs the dump's category tables (Advanced).</small></p>
+            ) : <>
+              <ul className="builder-roots">
+                {topic.roots.map((root) => (
+                  <li key={root}>{root.replace(/^Category:/, "")}
+                    <button type="button" aria-label={`Remove ${root}`} onClick={() => setTopic({ roots: topic.roots.filter((r) => r !== root) })}>Remove</button>
+                  </li>
+                ))}
+              </ul>
+              <form onSubmit={(e) => {
+                e.preventDefault();
+                const root = categoryRoot(newRoot);
+                if (root && !topic.roots.includes(root)) setTopic({ roots: [...topic.roots, root] });
+                setNewRoot("");
+              }}>
+                <label>Add a category<input value={newRoot} placeholder="e.g. Optics" onChange={(e) => setNewRoot(e.target.value)} /></label>
+                <button type="submit" disabled={categoryRoot(newRoot) === ""}>Add</button>
+              </form>
+              <label>Subcategory levels to follow
+                <input type="number" min={0} max={MAX_DEPTH} value={topic.depth}
+                  onChange={(e) => setTopic({ depth: Number(e.target.value) })} /></label>
+              <label>Most articles
+                <input type="number" min={1} max={MAX_PAGE_LIMIT} value={topic.pageLimit}
+                  onChange={(e) => setTopic({ pageLimit: Number(e.target.value) })} /></label>
+            </>}
+          </fieldset>
+          {warnings.length > 0 && <ul className="builder-warnings" aria-label="Recursion warnings">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
+          <label>Articles to add (one title per line)
+            <textarea rows={4} value={draft.include.join("\n")} onChange={(e) => set({ include: lines(e.target.value) })} /></label>
+          <label>Articles to leave out (one title per line)
+            <textarea rows={3} value={draft.exclude.join("\n")} onChange={(e) => set({ exclude: lines(e.target.value) })} /></label>
+          {topic !== null && <PageIdField label="Page IDs to add" ids={topic.includePageIds} onChange={(ids) => setTopic({ includePageIds: ids })} />}
+          {topic !== null && <PageIdField label="Page IDs to leave out" ids={topic.excludePageIds} onChange={(ids) => setTopic({ excludePageIds: ids })} />}
+        </div>
+      )}
+      {step === "Advanced" && (
+        <div role="tabpanel" aria-label="Advanced" className="builder-form">
+          <label>Wiki<input value={draft.project} onChange={(e) => set({ project: e.target.value })} /></label>
+          <label>Language<input value={draft.language} onChange={(e) => set({ language: e.target.value })} /></label>
+          <label>Dump date<input value={draft.source.generation} onChange={(e) => set({ source: { ...draft.source, generation: e.target.value } })} /></label>
+          <label>Dump file<input value={draft.source.member} onChange={(e) => set({ source: { ...draft.source, member: e.target.value } })} /></label>
+          <label>Dump file SHA-256<input value={draft.source.memberSha256} onChange={(e) => set({ source: { ...draft.source, memberSha256: e.target.value } })} /></label>
+          <label>SHA256SUMS SHA-256<input value={draft.source.inventorySha256} onChange={(e) => set({ source: { ...draft.source, inventorySha256: e.target.value } })} /></label>
+          <label><input type="checkbox" checked={topic !== null}
+            onChange={(e) => set({ categories: e.target.checked ? { roots: [], depth: 0, pageLimit: MAX_PAGE_LIMIT, includePageIds: [], excludePageIds: [], tables: {} } : null })} />
+            Choose articles by category</label>
+          {topic !== null && TABLE_NAMES.map((name) => (
+            <label key={name}>{name}.sql.gz SHA-256
+              <input value={topic.tables[name] ?? ""} onChange={(e) => setTopic({ tables: { ...topic.tables, [name]: e.target.value.trim() } })} /></label>
+          ))}
+        </div>
+      )}
+      {problems.length > 0 && <ul className="builder-problems" aria-label="Before saving">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+      <div>
+        <button type="button" disabled={busy || problems.length > 0} onClick={onSave}>Save definition</button>
+        <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+      <p><small>After saving, import the category tables and preview the selection to see its size and warnings before anything is downloaded.</small></p>
+    </div>
+  );
+}
+
+function PageIdField({ label, ids, onChange }: { label: string; ids: number[]; onChange: (ids: number[]) => void }) {
+  const [value, setValue] = useState(ids.join(", "));
+  const parsed = parsePageIds(value);
+  return (
+    <label>{label}
+      <input value={value} aria-invalid={parsed === null}
+        onChange={(e) => { setValue(e.target.value); const next = parsePageIds(e.target.value); if (next) onChange(next); }} />
+      {parsed === null && <small role="alert">Page IDs are whole numbers, separated by commas or spaces.</small>}
+    </label>
   );
 }
 

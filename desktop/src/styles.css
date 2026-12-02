@@ -182,3 +182,23 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .pack-builder-view .pack-trust { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; padding: 6px 10px; border-left: 4px solid var(--reader-link); background: var(--reader-surface); }
 .pack-builder-view .pack-trust span, .pack-builder-storage small { color: var(--reader-muted); }
 .pack-builder-notice { padding: 10px 14px; border-radius: 12px; background: var(--reader-surface); }
+
+/* PUI-002: the Create Pack wizard. */
+.builder-tiles { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.pack-builder-view .builder-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; min-height: 112px; margin: 0; padding: 14px 16px; border: 1px solid var(--reader-border); border-radius: 20px; background: var(--reader-surface); color: inherit; text-align: left; }
+.pack-builder-view .builder-tile strong { font-size: 1.15rem; }
+.pack-builder-view .builder-tile span, .pack-builder-view .builder-tile small { color: var(--reader-muted); }
+.pack-builder-view .builder-tile:hover { border-color: var(--reader-link); }
+.pack-builder-view .builder-tile:focus-visible { outline: 3px solid var(--reader-link); outline-offset: 2px; }
+.builder-form { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
+.builder-form label { display: flex; flex-direction: column; gap: 4px; }
+.builder-form input, .builder-form textarea { min-height: 40px; padding: 6px 10px; border: 1px solid var(--reader-border); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+.builder-form fieldset { border: 1px solid var(--reader-border); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
+.builder-roots { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.builder-roots li { display: flex; align-items: center; gap: 4px; padding-left: 12px; border-radius: 18px; background: var(--reader-surface); }
+.builder-warnings, .builder-problems { margin: 0; padding: 8px 12px 8px 28px; border-left: 4px solid var(--reader-link); background: var(--reader-surface); }
+.builder-problems { border-left-color: #b3261e; }
+.builder-preview { margin-top: 8px; padding: 8px 14px; border-radius: 14px; background: var(--reader-surface); }
+.builder-titles { max-height: 240px; overflow: auto; }
+.builder-wizard .pack-builder-tabs button { margin: 0; border-radius: 0; }
+.pack-builder-view .builder-preview li { padding: 2px 0; border-bottom: 0; }

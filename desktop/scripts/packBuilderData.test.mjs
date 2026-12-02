@@ -27,7 +27,7 @@ const definitionInfo = (over = {}) => ({
     language: "en", source: { generation: "2026-11-01", inventory_sha256: "1".repeat(64), member: "m.xml.bz2", member_sha256: "4".repeat(64) },
     include: ["Moon"], exclude: [],
   },
-  sha256: "a".repeat(64), titles: 10, source_imported: true, problem: null,
+  sha256: "a".repeat(64), titles: 10, source_imported: true, tables_imported: false, problem: null,
   ...over,
 });
 const jobInfo = (over = {}) => ({

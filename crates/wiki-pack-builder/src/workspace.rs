@@ -5,6 +5,8 @@
 //! ```text
 //! <root>/sources/<project>-<generation>/<member>.xml.bz2
 //! <root>/sources/<project>-<generation>/source.json
+//! <root>/sources/<project>-<generation>/<project>-<date>-<table>.sql.gz
+//! <root>/sources/<project>-<generation>/tables.json   (PACK-002 tables)
 //! <root>/definitions/<definition-id>.json
 //! <root>/jobs/<job-id>/            (PACK-006 build jobs)
 //! ```
@@ -13,6 +15,7 @@
 //! only if it matches the SHA-256 a definition pins; `source.json` records
 //! what was checked and when. Nothing here downloads anything.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,12 +24,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::build_job::{BuildJob, JobRecord, JobState};
-use crate::pack_build::{BuildReport, PackDefinition};
+use crate::dump_categories::{resolve_dump_topic, DumpTopic, TopicProgress, TABLE_NAMES};
+use crate::pack_build::{BuildReport, CategoryTopic, PackDefinition};
 
 const SOURCES: &str = "sources";
 const DEFINITIONS: &str = "definitions";
 const JOBS: &str = "jobs";
 const SOURCE_FILE: &str = "source.json";
+const TABLES_FILE: &str = "tables.json";
+/// Most articles a preview counts (a definition may allow far fewer).
+pub const PREVIEW_PAGE_LIMIT: usize = 50_000;
 const SOURCE_SCHEMA: u32 = 1;
 /// Most entries listed in each part of the workspace.
 pub const MAX_LISTED: usize = 1000;
@@ -70,6 +77,9 @@ pub struct DefinitionInfo {
     pub titles: usize,
     /// The source it pins is imported (present at its size).
     pub source_imported: bool,
+    /// For a definition that chooses by category: its five tables are
+    /// imported with the SHA-256s it pins (present at their sizes).
+    pub tables_imported: bool,
     pub problem: Option<String>,
 }
 
@@ -204,6 +214,14 @@ fn hash_file(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     io::copy(&mut File::open(path)?, &mut hasher)?;
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// One imported category table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportedTable {
+    sha256: String,
+    bytes: u64,
 }
 
 pub struct Workspace {
@@ -394,6 +412,185 @@ impl Workspace {
         Ok(matches)
     }
 
+    /// One table file, as `tables.json` records it.
+    fn tables_record(&self, definition: &PackDefinition) -> BTreeMap<String, ImportedTable> {
+        let dir = self.source_dir(definition);
+        fs::read(dir.join(TABLES_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn source_dir(&self, definition: &PackDefinition) -> PathBuf {
+        self.root.join(SOURCES).join(Self::source_id(
+            &definition.project,
+            &definition.source.generation,
+        ))
+    }
+
+    /// The five category tables `definition` pins, where the workspace keeps
+    /// them (beside the dump member, where a build reads them).
+    pub fn table_paths(&self, definition: &PackDefinition) -> Vec<(&'static str, PathBuf)> {
+        let tables = CategoryTopic::tables_in(
+            &self.source_dir(definition),
+            &definition.project,
+            &definition.source.generation,
+        );
+        TABLE_NAMES
+            .iter()
+            .copied()
+            .zip([
+                tables.page,
+                tables.linktarget,
+                tables.categorylinks,
+                tables.redirect,
+                tables.page_props,
+            ])
+            .collect()
+    }
+
+    /// Whether a category definition's tables are imported with the
+    /// digests it pins and still at their recorded sizes.
+    pub fn tables_imported(&self, definition: &PackDefinition) -> bool {
+        let Some(topic) = &definition.categories else {
+            return false;
+        };
+        let record = self.tables_record(definition);
+        self.table_paths(definition).iter().all(|(name, path)| {
+            record.get(*name).is_some_and(|table| {
+                Some(&table.sha256) == topic.tables.get(*name)
+                    && fs::symlink_metadata(path)
+                        .is_ok_and(|meta| meta.is_file() && meta.len() == table.bytes)
+            })
+        })
+    }
+
+    /// Copy the five category tables a definition pins from `from` (the
+    /// folder they were downloaded to, under the dump's own file names),
+    /// checking each SHA-256. All or nothing: a table that does not match
+    /// removes the ones this call copied. Tables already imported with the
+    /// right digest are kept.
+    pub fn import_tables(
+        &self,
+        definition: &PackDefinition,
+        from: &Path,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<u64, WorkspaceError> {
+        definition
+            .validate()
+            .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
+        let Some(topic) = &definition.categories else {
+            return Err(WorkspaceError::Invalid(
+                "this definition does not choose articles by category".into(),
+            ));
+        };
+        let dir = self.source_dir(definition);
+        private_dir(&dir)?;
+        let mut record = self.tables_record(definition);
+        let mut copied: Vec<PathBuf> = Vec::new();
+        let mut total = 0u64;
+        let result = (|| {
+            for (name, target) in self.table_paths(definition) {
+                let pinned = &topic.tables[name];
+                let file_name = target.file_name().expect("a table file name").to_owned();
+                if record.get(name).is_some_and(|t| &t.sha256 == pinned)
+                    && fs::symlink_metadata(&target).is_ok_and(|m| {
+                        m.is_file() && Some(m.len()) == record.get(name).map(|t| t.bytes)
+                    })
+                {
+                    continue;
+                }
+                let partial = dir.join(format!(".{}.part", file_name.to_string_lossy()));
+                let mut input = File::open(from.join(&file_name)).map_err(|e| {
+                    WorkspaceError::Invalid(format!("{}: {e}", file_name.to_string_lossy()))
+                })?;
+                let mut out = fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .open(&partial)?;
+                let base = total;
+                let outcome = copy_hashing(&mut input, &mut out, &mut |done| progress(base + done));
+                let (found, bytes) = match outcome {
+                    Ok(done) => done,
+                    Err(error) => {
+                        let _ = fs::remove_file(&partial);
+                        return Err(error.into());
+                    }
+                };
+                if &found != pinned {
+                    let _ = fs::remove_file(&partial);
+                    return Err(WorkspaceError::Invalid(format!(
+                        "{}: SHA-256 {found} does not match the definition's {pinned}",
+                        file_name.to_string_lossy()
+                    )));
+                }
+                fs::rename(&partial, &target)?;
+                copied.push(target.clone());
+                total += bytes;
+                record.insert(
+                    name.to_owned(),
+                    ImportedTable {
+                        sha256: found,
+                        bytes,
+                    },
+                );
+            }
+            let json = serde_json::to_vec_pretty(&record)
+                .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
+            write_atomic(&dir.join(TABLES_FILE), &json)?;
+            Ok(total)
+        })();
+        if result.is_err() {
+            for path in copied {
+                let _ = fs::remove_file(path);
+            }
+        }
+        result
+    }
+
+    /// PUI-002/003: what a category definition selects, before anything is
+    /// downloaded: counts, the categories reached and the resolver's
+    /// warnings (depth, fan-out, hidden categories, redirects,
+    /// disambiguation pages). Needs the tables imported. The selection is
+    /// counted up to [`PREVIEW_PAGE_LIMIT`], so it may hold more pages than
+    /// the definition's own limit: the caller compares the two.
+    pub fn preview(
+        &self,
+        definition: &PackDefinition,
+        progress: &mut dyn FnMut(TopicProgress),
+    ) -> Result<DumpTopic, WorkspaceError> {
+        let Some(topic) = &definition.categories else {
+            return Err(WorkspaceError::Invalid(
+                "this definition does not choose articles by category".into(),
+            ));
+        };
+        if !self.tables_imported(definition) {
+            return Err(WorkspaceError::Invalid(
+                "import the definition's category tables first".into(),
+            ));
+        }
+        let tables = CategoryTopic::tables_in(
+            &self.source_dir(definition),
+            &definition.project,
+            &definition.source.generation,
+        );
+        // Count past the definition's own limit, so a preview can say how
+        // far over it a selection is instead of only that it is.
+        let mut rules = topic.rules();
+        rules.page_limit = rules.page_limit.max(PREVIEW_PAGE_LIMIT);
+        let resolved = resolve_dump_topic(&tables, &rules, progress)
+            .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
+        for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
+            if topic.tables.get(*name) != Some(found) {
+                return Err(WorkspaceError::Invalid(format!(
+                    "the {name} table changed since it was imported"
+                )));
+            }
+        }
+        Ok(resolved)
+    }
+
     /// Save a definition as `definitions/<definition-id>.json`, replacing
     /// an earlier save of the same ID.
     pub fn save_definition(&self, definition: &PackDefinition) -> Result<PathBuf, WorkspaceError> {
@@ -463,6 +660,7 @@ impl Workspace {
                         sha256: Some(definition.sha256()),
                         titles: definition.titles().len(),
                         source_imported,
+                        tables_imported: self.tables_imported(&definition),
                         problem: None,
                         definition: Some(definition),
                     }
@@ -473,6 +671,7 @@ impl Workspace {
                     sha256: None,
                     titles: 0,
                     source_imported: false,
+                    tables_imported: false,
                     problem: Some(problem),
                 },
             });
@@ -750,5 +949,168 @@ mod tests {
         assert_eq!(jobs[0].pack_id.as_deref(), Some("science"));
         assert_eq!((jobs[0].articles_done, jobs[0].articles_total), (0, 2));
         assert!(jobs[0].artifact.is_none() && !jobs[0].interrupted);
+    }
+
+    /// PUI-002: a category definition with its tables in `from` (the
+    /// PACK-002 synthetic wiki).
+    fn category_definition(from: &Path) -> PackDefinition {
+        use crate::dump_categories::fixtures::{gz, link, page};
+        use crate::dump_categories::{CATEGORYLINKS, LINKTARGET, PAGE, PAGE_PROPS, REDIRECT};
+        let tables = CategoryTopic::tables_in(from, "simplewiki", "2026-11-01");
+        gz(
+            &tables.page,
+            &PAGE,
+            &[
+                page(1, 0, "Force", false),
+                page(2, 0, "Lever", false),
+                page(100, 14, "Mechanics", false),
+                page(101, 14, "Physics_stubs", false),
+            ],
+        );
+        gz(
+            &tables.linktarget,
+            &LINKTARGET,
+            &[
+                "(1,14,'Physics')".into(),
+                "(2,14,'Mechanics')".into(),
+                "(3,14,'Physics_stubs')".into(),
+            ],
+        );
+        gz(
+            &tables.categorylinks,
+            &CATEGORYLINKS,
+            &[
+                link(1, "page", 1),
+                link(100, "subcat", 1),
+                link(101, "subcat", 1),
+                link(2, "page", 2),
+                link(100, "subcat", 2),
+            ],
+        );
+        gz(&tables.redirect, &REDIRECT, &[]);
+        gz(
+            &tables.page_props,
+            &PAGE_PROPS,
+            &["(101,'hiddencat','',NULL)".into()],
+        );
+        let digest = |path: &Path| format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+        let pinned = TABLE_NAMES
+            .iter()
+            .zip([
+                &tables.page,
+                &tables.linktarget,
+                &tables.categorylinks,
+                &tables.redirect,
+                &tables.page_props,
+            ])
+            .map(|(name, path)| ((*name).to_owned(), digest(path)))
+            .collect();
+        let mut definition = definition("physics", b"member");
+        definition.include.clear();
+        definition.exclude.clear();
+        definition.categories = Some(CategoryTopic {
+            roots: vec!["Category:Physics".into()],
+            depth: 1,
+            page_limit: 100,
+            include_page_ids: Vec::new(),
+            exclude_page_ids: Vec::new(),
+            tables: pinned,
+        });
+        definition
+    }
+
+    #[test]
+    fn a_saved_category_definition_reopens_and_edits_without_losing_rules() {
+        let tmp = dir("rules");
+        let workspace = Workspace::open(&tmp.0.join("ws")).unwrap();
+        let mut definition = category_definition(&tmp.0);
+        definition.include = vec!["Moon".into()];
+        definition.exclude = vec!["Tide".into()];
+        let topic = definition.categories.as_mut().unwrap();
+        topic.roots.push("Category:Optics".into());
+        topic.include_page_ids = vec![7];
+        topic.exclude_page_ids = vec![9];
+        workspace.save_definition(&definition).unwrap();
+        let reopened = |workspace: &Workspace| {
+            workspace.definitions().unwrap()[0]
+                .definition
+                .clone()
+                .unwrap()
+        };
+        assert_eq!(reopened(&workspace), definition);
+        // Edit and save again under the same ID: one file, the new rules.
+        definition.categories.as_mut().unwrap().depth = 0;
+        definition.name = "Physics, shallow".into();
+        workspace.save_definition(&definition).unwrap();
+        let listed = workspace.definitions().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].definition.as_ref(), Some(&definition));
+        assert!(!listed[0].tables_imported);
+    }
+
+    #[test]
+    fn category_tables_import_checked_and_the_definition_previews() {
+        let tmp = dir("tables");
+        let downloads = tmp.0.join("downloads");
+        fs::create_dir(&downloads).unwrap();
+        let definition = category_definition(&downloads);
+        let workspace = Workspace::open(&tmp.0.join("ws")).unwrap();
+        workspace.save_definition(&definition).unwrap();
+        assert!(workspace.preview(&definition, &mut |_| {}).is_err());
+
+        // One table not the pinned one: nothing is kept.
+        let mut wrong = definition.clone();
+        wrong
+            .categories
+            .as_mut()
+            .unwrap()
+            .tables
+            .insert("redirect".into(), "0".repeat(64));
+        let error = workspace
+            .import_tables(&wrong, &downloads, &mut |_| {})
+            .unwrap_err();
+        assert!(error.to_string().contains("redirect.sql.gz"), "{error}");
+        assert!(workspace
+            .table_paths(&definition)
+            .iter()
+            .all(|(_, path)| !path.exists()));
+
+        let mut seen = 0;
+        let bytes = workspace
+            .import_tables(&definition, &downloads, &mut |done| seen = done)
+            .unwrap();
+        assert!(bytes > 0 && seen == bytes);
+        assert!(workspace.definitions().unwrap()[0].tables_imported);
+        // Importing again copies nothing.
+        assert_eq!(
+            workspace
+                .import_tables(&definition, &downloads, &mut |_| {})
+                .unwrap(),
+            0
+        );
+
+        let topic = workspace.preview(&definition, &mut |_| {}).unwrap();
+        assert_eq!(topic.page_ids, [1, 2]);
+        // A preview counts past the definition's own limit, so it can say
+        // by how much a selection is too big (a build would stop).
+        let mut small = definition.clone();
+        small.categories.as_mut().unwrap().page_limit = 1;
+        assert_eq!(
+            workspace
+                .preview(&small, &mut |_| {})
+                .unwrap()
+                .page_ids
+                .len(),
+            2
+        );
+        assert!(topic
+            .warnings
+            .iter()
+            .any(|w| w.contains("Skipped administrative category: Category:Physics stubs")));
+
+        // A table replaced after import is noticed.
+        let (_, page) = &workspace.table_paths(&definition)[0];
+        fs::write(page, b"changed").unwrap();
+        assert!(!workspace.tables_imported(&definition));
     }
 }

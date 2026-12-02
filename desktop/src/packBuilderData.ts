@@ -27,6 +27,11 @@ export interface BuilderDefinition {
   titles: number;
   sha256: string | null;
   sourceImported: boolean;
+  /** PUI-002: category roots, when the definition chooses by category. */
+  categoryRoots: number | null;
+  tablesImported: boolean;
+  /** The definition as saved, for the wizard to edit. */
+  saved: unknown;
   problem: string | null;
 }
 
@@ -145,6 +150,11 @@ function definition(value: unknown): BuilderDefinition {
     titles: count(info.titles),
     sha256: optionalText(info.sha256),
     sourceImported: flag(info.source_imported),
+    categoryRoots: parsed && parsed.categories !== undefined && parsed.categories !== null
+      ? list(record(parsed.categories).roots, text).length
+      : null,
+    tablesImported: flag(info.tables_imported),
+    saved: parsed,
     problem: optionalText(info.problem),
   };
 }

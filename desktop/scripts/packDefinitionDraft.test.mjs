@@ -1,0 +1,140 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  TABLE_NAMES,
+  categoryRoot,
+  cleanTitles,
+  definitionFromDraft,
+  draftFromDefinition,
+  draftProblems,
+  groupedWarnings,
+  largestCategories,
+  newDraftFrom,
+  overLimit,
+  parseCuratedTiles,
+  parseDefinitionPreview,
+  parsePageIds,
+  recursionWarnings,
+} from "../src/packDefinitionDraft.ts";
+
+// The committed curated definitions, in the form the native side writes
+// (serde: every field, `exclude` included, and table names sorted).
+const native = (definition) => {
+  const copy = { ...definition, exclude: definition.exclude ?? [] };
+  const { categories, ...rest } = copy;
+  if (!categories) return { ...rest };
+  const tables = Object.fromEntries(Object.entries(categories.tables).sort(([a], [b]) => (a < b ? -1 : 1)));
+  return { ...rest, categories: { ...categories, tables } };
+};
+const committed = (id) =>
+  native(JSON.parse(readFileSync(new URL(`../../tools/wiki-pack/definitions/simplewiki-${id}.json`, import.meta.url), "utf8")));
+
+test("a saved definition reopens and saves back with every rule (PUI-002 accept)", () => {
+  for (const id of ["mathematics", "physics", "computer-science"]) {
+    const saved = committed(id);
+    assert.deepEqual(definitionFromDraft(draftFromDefinition(saved)), saved);
+    // Same field order too, so the definition's SHA-256 is unchanged.
+    assert.equal(JSON.stringify(definitionFromDraft(draftFromDefinition(saved))), JSON.stringify(saved));
+  }
+  const science = native(JSON.parse(readFileSync(new URL("../../tools/wiki-pack/definitions/simplewiki-science-sample.json", import.meta.url), "utf8")));
+  assert.equal(JSON.stringify(definitionFromDraft(draftFromDefinition(science))), JSON.stringify(science));
+});
+
+test("edits to categories, depth, limits, titles and page IDs survive a save and reopen", () => {
+  const draft = draftFromDefinition(committed("physics"));
+  draft.name = "Physics and optics";
+  draft.categories.roots.push(categoryRoot("optics"));
+  draft.categories.depth = 0;
+  draft.categories.pageLimit = 300;
+  draft.categories.includePageIds = [42];
+  draft.categories.excludePageIds = [7, 9];
+  draft.include = ["Moon", " Moon ", "", "Tide"];
+  draft.exclude = ["Calendar"];
+  const saved = JSON.parse(JSON.stringify(definitionFromDraft(draft)));
+  assert.deepEqual(saved.include, ["Moon", "Tide"]);
+  assert.deepEqual(saved.categories.roots, ["Category:Physics", "Category:Optics"]);
+  assert.deepEqual(saved.categories.include_page_ids, [42]);
+  const reopened = draftFromDefinition(saved);
+  assert.equal(reopened.name, "Physics and optics");
+  assert.deepEqual(reopened.categories, { ...draft.categories });
+  assert.deepEqual(reopened.include, ["Moon", "Tide"]);
+  assert.deepEqual(draftProblems(reopened), []);
+});
+
+test("problems are named before saving, as the native side would refuse them", () => {
+  const good = draftFromDefinition(committed("mathematics"));
+  assert.deepEqual(draftProblems(good), []);
+  const bad = (change) => draftProblems({ ...good, ...change(structuredClone(good)) });
+  assert.ok(bad(() => ({ definitionId: "Bad ID" })).some((p) => p.startsWith("Definition ID")));
+  assert.ok(bad((d) => ({ categories: { ...d.categories, roots: [] } })).some((p) => p.startsWith("Categories")));
+  assert.ok(bad((d) => ({ categories: { ...d.categories, depth: 11 } })).some((p) => p.startsWith("Subcategory levels")));
+  assert.ok(bad((d) => ({ categories: { ...d.categories, pageLimit: 501 } })).some((p) => p.startsWith("Most articles")));
+  assert.ok(bad((d) => ({ categories: { ...d.categories, tables: { ...d.categories.tables, redirect: "x" } } }))
+    .some((p) => p.startsWith("Category tables")));
+  assert.ok(bad(() => ({ categories: null, include: [] })).some((p) => p.startsWith("Choose categories")));
+  assert.ok(bad(() => ({ source: { ...good.source, member: "enwiki-x.xml.bz2" } })).some((p) => p.startsWith("Dump file")));
+});
+
+test("recursion warnings grow with depth", () => {
+  const draft = draftFromDefinition(committed("physics"));
+  assert.equal(recursionWarnings({ ...draft, categories: { ...draft.categories, depth: 0 } }).length, 0);
+  assert.match(recursionWarnings(draft)[0], /One level of subcategories/);
+  const deep = recursionWarnings({ ...draft, categories: { ...draft.categories, depth: 3, roots: ["Category:A", "Category:B"] } });
+  assert.match(deep[0], /Following 3 levels/);
+  assert.match(deep[1], /overlap/);
+  assert.deepEqual(recursionWarnings({ ...draft, categories: null }), []);
+});
+
+test("category names, titles and page IDs are read as people type them", () => {
+  assert.equal(categoryRoot("  category:computer_science "), "Category:Computer science");
+  assert.equal(categoryRoot("Optics"), "Category:Optics");
+  assert.equal(categoryRoot("  "), "");
+  assert.deepEqual(cleanTitles([" A", "A", "", "B "]), ["A", "B"]);
+  assert.deepEqual(parsePageIds("1, 2\n3 2"), [1, 2, 3]);
+  assert.deepEqual(parsePageIds(""), []);
+  assert.equal(parsePageIds("1, x"), null);
+  assert.equal(parsePageIds("0"), null);
+  assert.equal(parsePageIds("4294967296"), null);
+});
+
+test("a new definition from a tile keeps its dump and tables but not its rules", () => {
+  const base = draftFromDefinition(committed("physics"));
+  const fresh = newDraftFrom(base, "my-topic", "My topic");
+  assert.equal(fresh.definitionId, "my-topic");
+  assert.deepEqual(fresh.categories.roots, []);
+  assert.deepEqual(fresh.categories.tables, base.categories.tables);
+  assert.deepEqual(Object.keys(fresh.categories.tables).sort(), [...TABLE_NAMES].sort());
+});
+
+test("tiles and previews from the native side are read strictly", () => {
+  const tiles = parseCuratedTiles([{ topicId: "physics", label: "Physics", articles: 447, definition: committed("physics") }]);
+  assert.equal(tiles[0].draft.categories.depth, 1);
+  assert.throws(() => parseCuratedTiles([{ topicId: "physics", label: "Physics", articles: -1, definition: committed("physics") }]));
+  const preview = parseDefinitionPreview({
+    pages: 3, pageLimit: 500, manifestSha256: "a".repeat(64), warnings: ["Depth limit reached: Category:Physics"], disambiguations: [],
+    redirectsResolved: 1, redirectsDropped: [], titles: ["Force", "Lever", "Tide"],
+    categories: [
+      { name: "Category:Physics stubs", depth: 1, articles: 9, subcategories: 0, hidden: true },
+      { name: "Category:Mechanics", depth: 1, articles: 2, subcategories: 0, hidden: false },
+      { name: "Category:Physics", depth: 0, articles: 5, subcategories: 2, hidden: false },
+    ],
+  });
+  assert.deepEqual(largestCategories(preview).map((c) => c.name), ["Category:Physics", "Category:Mechanics", "Category:Physics stubs"]);
+  assert.throws(() => parseDefinitionPreview({ pages: 1 }));
+});
+
+test("a preview over the definition's limit says so and how far", () => {
+  const base = { manifestSha256: "a".repeat(64), categories: [], warnings: [], disambiguations: [], redirectsResolved: 0, redirectsDropped: [], titles: [] };
+  assert.equal(overLimit(parseDefinitionPreview({ ...base, pages: 500, pageLimit: 500 })), null);
+  assert.match(overLimit(parseDefinitionPreview({ ...base, pages: 1662, pageLimit: 500 })), /1662 articles, more than the 500/);
+});
+
+test("depth-limit warnings are folded into one line", () => {
+  const many = Array.from({ length: 10 }, (_, i) => `Depth limit reached: Category:C${i}`);
+  const grouped = groupedWarnings([...many, "Disambiguation article: 4 (Energy)"]);
+  assert.equal(grouped.length, 2);
+  assert.match(grouped[0], /in 10 categories: C0, C1, .*C7 and 2 more\./);
+  assert.equal(grouped[1], "Disambiguation article: 4 (Energy)");
+  assert.deepEqual(groupedWarnings(["Depth limit reached: Category:Physics"]), ["Subcategories not followed (depth limit) in 1 category: Physics."]);
+});
