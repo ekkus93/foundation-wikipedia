@@ -5818,6 +5818,7 @@ dependencies = [
 name = "wiki-pack-builder"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "html5ever 0.40.1",
  "image",
  "osmpbf",
