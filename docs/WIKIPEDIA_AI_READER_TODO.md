@@ -851,6 +851,12 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [x] A/V preview/metadata local; disconnected tap shows Internet requirement; connected tap streams per policy. Ticked by the owner 2026-11-28: stills from the pack and 0 network bytes reading offline on the A54; the offline message on tap (emulator, CI); after the one-time notice, streaming in the app on the A54 (`AvPlayerLiveTest`, opt-in, and by hand) and on desktop. Exact head `4010c32e` passed all seven workflows, incl. [Android FFI bridge 46075002669](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46075002669) (`OK (48 tests)`) and [Desktop launch smoke 46075002830](https://github.com/ekkus93/foundation-wikipedia/actions/runs/46075002830). [Evidence](MOBPACK_003_AV_PREVIEWS_2026-11-26.md)
   - **Accept:** representative math/science packs fully readable offline, on-device search works.
 
+- [ ] **MOBPACK-004** Choose where Android keeps offline data (internal storage or a microSD card). **Depends:** MOBPACK-001, UX-004. Added 2026-12-02 at the owner's request.  
+  - [ ] Settings › Storage lists internal storage and each mounted removable volume (the app's private folder from `getExternalFilesDirs`, no storage permission) with free space; packs, saved articles, shared images, downloads and on-device models all follow the choice.
+  - [ ] Moving copies and verifies the whole library before switching, then deletes the old copy; an interrupted or failed move leaves the old location in use. Free-space checks use the chosen volume.
+  - [ ] A removed or unmounted card shows its data as unavailable (never damaged) with a way back to internal storage; the library works on the card's filesystem (FAT/exFAT: case-insensitive names, no POSIX permissions).
+  - **Accept:** on an emulator with an SD card (and later the owner's A54), packs and saved articles moved to the card install, open offline and survive a restart; removing the card is handled cleanly.
+
 ## Phase 14 — Optional local Android LLM, quality gate
 
 - [x] **LOCAL-001** Select Android inference engine/model through benchmarks. **Depends:** MOB-001, RAG-003.  
