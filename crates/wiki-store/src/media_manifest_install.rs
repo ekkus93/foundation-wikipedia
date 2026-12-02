@@ -369,7 +369,8 @@ mod tests {
             b"leased figure".len() as u64
         );
         drop(registry);
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
         fs::remove_file(db).unwrap();
     }
 
@@ -587,7 +588,8 @@ mod tests {
             vec![installed[1].clone()]
         );
         assert_eq!(store.read_verified(&installed[0]).unwrap(), b"diagram");
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -855,6 +857,7 @@ mod tests {
             .unwrap(),
             owned[0].1
         );
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
     }
 }

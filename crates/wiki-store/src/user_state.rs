@@ -4976,7 +4976,8 @@ mod tests {
         assert_eq!(listed[0].saved_at, None);
         assert_eq!(listed[0].revision_id, 71);
         assert_eq!(listed[2].saved_at, Some(1_700_000_500));
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -4999,7 +5000,8 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, 3);
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
     }
 
     /// MOB-004: schema v5 keeps the title of a page read live; v4 rows
@@ -5116,7 +5118,8 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION + 1);
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

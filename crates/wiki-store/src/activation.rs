@@ -1371,7 +1371,8 @@ mod interruption_tests {
             .unwrap();
         assert_eq!(snapshot_store.current().unwrap(), Some("new".into()));
         drop(registry);
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]

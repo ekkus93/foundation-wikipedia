@@ -937,7 +937,8 @@ mod tests {
             SnapshotCatalog::open_read_only(&unrelated),
             Err(CatalogError::UnexpectedSchema)
         ));
-        fs::remove_dir_all(root).unwrap();
+        // Best-effort: Windows cannot delete files this test still has open.
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
