@@ -1,0 +1,634 @@
+//! UX-004: the reader's Offline action. Save the article being read, with
+//! every image it needs, so it opens with no connection; show whether an
+//! article is in the active pack, saved, cached or online only; remove a
+//! saved article without touching images a pack owns.
+//!
+//! A save fetches the current revision over the app's own HTTPS client
+//! (rustls, no redirects, Wikimedia hosts only), renders it and downloads
+//! its images with the pack builder's pipeline (sanitised SVG, verified
+//! rasters), then stores it with [`wiki_store::saved_articles`]. Nothing is
+//! saved unless all of it arrived and verified. Interactive maps stay
+//! online only (packs draw them at build time from OpenStreetMap extracts).
+
+use std::path::Path;
+use std::sync::Arc;
+
+use wiki_model::ArticleKey;
+use wiki_pack_builder::public_dump_pack::{render_dump_article, DumpMediaStore, DumpSelection};
+use wiki_source::media_download::MediaFileTransport;
+use wiki_source::online_fetch::MediaWikiTransport;
+use wiki_source::online_fetch::{fetch_page_id, FetchOutcome};
+use wiki_source::online_selection::NetworkState;
+use wiki_source::public_dump_page_meta::PublicDumpPage;
+use wiki_store::saved_articles::{self, SaveReport, SavedArticle, SavedArticleError};
+
+use crate::android::{DownloadObserver, LibraryError, OfflineLibrary};
+use crate::online_https::WikipediaHttps;
+use crate::pack_download::{Connector, DownloadError, TlsConnector};
+
+/// Where an article is available offline, most durable first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OfflineAvailability {
+    /// In the active installed pack; managed with the pack.
+    PackOwned,
+    /// Saved on its own with the Offline action.
+    Saved,
+    /// Only in the app's temporary cache, which may be cleared at any time.
+    CachedOnly,
+    /// Needs a connection.
+    OnlineOnly,
+}
+
+/// One saved article.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SavedArticleInfo {
+    pub project: String,
+    pub page_id: u64,
+    pub revision_id: u64,
+    pub title: String,
+    /// Seconds since the Unix epoch.
+    pub saved_at: u64,
+    pub images: u64,
+    /// Measured bytes: the article record plus every image it lists.
+    pub total_bytes: u64,
+}
+
+impl From<SavedArticle> for SavedArticleInfo {
+    fn from(saved: SavedArticle) -> Self {
+        Self {
+            total_bytes: saved.total_bytes(),
+            project: saved.project,
+            page_id: saved.page_id,
+            revision_id: saved.revision_id,
+            title: saved.title,
+            saved_at: saved.saved_at,
+            images: saved.images,
+        }
+    }
+}
+
+/// The result of saving an article.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SaveOutcome {
+    pub saved: SavedArticleInfo,
+    /// Bytes downloaded for this save.
+    pub downloaded_bytes: u64,
+    /// Image bytes not stored again because a pack or another saved
+    /// article already had them.
+    pub shared_image_bytes: u64,
+    /// The older saved revision this replaced, if any.
+    pub replaced_revision: Option<u64>,
+}
+
+/// An article's offline status for the Offline action.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ArticleOfflineStatus {
+    pub availability: OfflineAvailability,
+    pub label: String,
+    pub description: String,
+    /// The revision the active pack holds, if it holds this page.
+    pub pack_revision: Option<u64>,
+    /// The saved copy, if there is one (also when the pack holds the page).
+    pub saved: Option<SavedArticleInfo>,
+}
+
+/// Short label for an availability.
+#[uniffi::export]
+pub fn offline_availability_label(availability: OfflineAvailability) -> String {
+    match availability {
+        OfflineAvailability::PackOwned => "In an installed pack",
+        OfflineAvailability::Saved => "Saved offline",
+        OfflineAvailability::CachedOnly => "Cached only",
+        OfflineAvailability::OnlineOnly => "Online only",
+    }
+    .to_owned()
+}
+
+/// A sentence explaining an availability.
+#[uniffi::export]
+pub fn offline_availability_description(availability: OfflineAvailability) -> String {
+    match availability {
+        OfflineAvailability::PackOwned => {
+            "This article and its images are part of the active pack and work offline. \
+             Manage it with the pack in Wikipedia & Offline Data."
+        }
+        OfflineAvailability::Saved => {
+            "You saved this article with its images; it works offline until you remove it."
+        }
+        OfflineAvailability::CachedOnly => {
+            "A temporary copy is open, but it may be cleared at any time and its images \
+             are not stored. Save it to keep it offline."
+        }
+        OfflineAvailability::OnlineOnly => {
+            "This article needs a connection. Save it to read it offline."
+        }
+    }
+    .to_owned()
+}
+
+impl From<SavedArticleError> for LibraryError {
+    fn from(error: SavedArticleError) -> Self {
+        match error {
+            SavedArticleError::Io(_)
+            | SavedArticleError::UnsafeRoot
+            | SavedArticleError::TooMany => Self::Storage,
+            SavedArticleError::InvalidArticle | SavedArticleError::Damaged => {
+                Self::VerificationFailed
+            }
+            SavedArticleError::ArticleTooComplex => Self::ArticleTooComplex,
+            SavedArticleError::Media(_) => Self::MediaInvalid,
+        }
+    }
+}
+
+/// The app's transport for a save: counts bytes for progress and notes
+/// whether any request failed on the network (as opposed to bad content).
+struct Saving<'a> {
+    inner: WikipediaHttps,
+    downloaded: u64,
+    progress: &'a dyn Fn(u64, u64),
+    network_failed: bool,
+}
+
+impl Saving<'_> {
+    fn count(&mut self, result: Result<Vec<u8>, DownloadError>) -> Result<Vec<u8>, DownloadError> {
+        match &result {
+            Ok(body) => {
+                self.downloaded += body.len() as u64;
+                (self.progress)(self.downloaded, 0);
+            }
+            Err(DownloadError::NotAllowed | DownloadError::InvalidUrl) => {}
+            Err(_) => self.network_failed = true,
+        }
+        result
+    }
+}
+
+impl MediaWikiTransport for Saving<'_> {
+    type Error = DownloadError;
+    fn get(&mut self, url: &str, max_bytes: usize) -> Result<Vec<u8>, Self::Error> {
+        let result = self.inner.get(url, max_bytes);
+        self.count(result)
+    }
+}
+
+impl MediaFileTransport for Saving<'_> {
+    type Error = DownloadError;
+    fn get_media(
+        &mut self,
+        url: &str,
+        accept: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, Self::Error> {
+        let result = self.inner.get_media(url, accept, max_bytes);
+        self.count(result)
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_secs())
+}
+
+/// Fetch the current revision of `key` with its images and save it.
+/// `None` if the page does not exist.
+pub(crate) fn save_online_article(
+    root: &Path,
+    connector: Arc<dyn Connector>,
+    key: &ArticleKey,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    progress: &dyn Fn(u64, u64),
+    saved_at: u64,
+) -> Result<Option<(SaveReport, u64)>, LibraryError> {
+    key.validate().map_err(|_| LibraryError::InvalidInput)?;
+    let language = key
+        .project
+        .strip_suffix("wiki")
+        .filter(|language| !language.is_empty())
+        .ok_or(LibraryError::InvalidInput)?
+        .to_owned();
+    let mut transport = Saving {
+        inner: WikipediaHttps::with_cancel(connector, cancelled.clone()),
+        downloaded: 0,
+        progress,
+        network_failed: false,
+    };
+    let failed = |transport: &Saving<'_>| {
+        if cancelled() {
+            LibraryError::Cancelled
+        } else if transport.network_failed {
+            LibraryError::Network
+        } else {
+            LibraryError::VerificationFailed
+        }
+    };
+    let current = match fetch_page_id(
+        &mut transport,
+        &key.project,
+        key.page_id,
+        NetworkState::Online,
+    ) {
+        Ok(FetchOutcome::Rendered(article) | FetchOutcome::CachedOnline(article)) => {
+            article.revision
+        }
+        Ok(_) => return Err(failed(&transport)),
+        Err(failure) if crate::online_https::is_missing_page(&failure) => return Ok(None),
+        Err(_) => return Err(failed(&transport)),
+    };
+    if current.key != *key {
+        return Err(LibraryError::VerificationFailed);
+    }
+    let selection = DumpSelection {
+        page: PublicDumpPage {
+            page_id: current.key.page_id,
+            title: current.title.clone(),
+            namespace: current.namespace,
+            revision_id: current.revision_id,
+            timestamp: current.timestamp.clone(),
+            redirect_target: None,
+        },
+        aliases: Vec::new(),
+    };
+    // Downloads wait in staging (reclaimed after a crash, like an install).
+    let staging = root.join("staging");
+    std::fs::create_dir_all(&staging).map_err(|_| LibraryError::Storage)?;
+    let downloads = staging.join(format!(
+        "install-download-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos())
+    ));
+    let mut media = DumpMediaStore::create(&downloads).map_err(|_| LibraryError::Storage)?;
+    let result = (|| {
+        let article = render_dump_article(
+            &mut transport,
+            &key.project,
+            &language,
+            &selection,
+            &mut media,
+            None,
+        )
+        .map_err(|_| failed(&transport))?;
+        if cancelled() {
+            return Err(LibraryError::Cancelled);
+        }
+        let report = saved_articles::save_article(root, &article, media.path(), saved_at)?;
+        Ok(Some((report, transport.downloaded)))
+    })();
+    let _ = std::fs::remove_dir_all(&downloads);
+    result
+}
+
+#[uniffi::export]
+impl OfflineLibrary {
+    /// Whether an article is in the active pack, saved, cached or online
+    /// only. `cached_online` is the app's own knowledge that it holds a
+    /// temporary copy (the desktop's in-memory cache).
+    pub fn article_offline_status(
+        &self,
+        project: String,
+        page_id: u64,
+        cached_online: bool,
+    ) -> Result<ArticleOfflineStatus, LibraryError> {
+        let key = ArticleKey { project, page_id };
+        key.validate().map_err(|_| LibraryError::InvalidInput)?;
+        let pack_revision = match self.with_active(|reader| {
+            reader
+                .reader()
+                .open_page(&key)
+                .map_err(|_| LibraryError::VerificationFailed)
+        }) {
+            Ok(article) => article.map(|article| article.revision.revision_id),
+            Err(LibraryError::NotInstalled) => None,
+            Err(error) => return Err(error),
+        };
+        let saved = saved_articles::saved_article(&self.root, &key)?.map(SavedArticleInfo::from);
+        let availability = if pack_revision.is_some() {
+            OfflineAvailability::PackOwned
+        } else if saved.is_some() {
+            OfflineAvailability::Saved
+        } else if cached_online {
+            OfflineAvailability::CachedOnly
+        } else {
+            OfflineAvailability::OnlineOnly
+        };
+        Ok(ArticleOfflineStatus {
+            availability,
+            label: offline_availability_label(availability),
+            description: offline_availability_description(availability),
+            pack_revision,
+            saved,
+        })
+    }
+
+    /// Save the current revision of an article with all its images. Needs
+    /// a connection; the app must not call it in Work offline mode.
+    /// `observer.progress(done, 0)` reports bytes downloaded so far (the
+    /// total is not known until the article is rendered); cancelling
+    /// leaves any earlier saved copy as it was. `None` if the page does
+    /// not exist.
+    pub fn save_article_offline(
+        &self,
+        project: String,
+        page_id: u64,
+        observer: Arc<dyn DownloadObserver>,
+    ) -> Result<Option<SaveOutcome>, LibraryError> {
+        let connector = TlsConnector::platform().map_err(|_| LibraryError::Network)?;
+        self.save_article_offline_with(Arc::new(connector), project, page_id, observer)
+    }
+
+    /// Remove a saved article. Images an installed pack or another saved
+    /// article lists are kept. Returns whether it was saved.
+    pub fn remove_saved_article(
+        &self,
+        project: String,
+        page_id: u64,
+    ) -> Result<bool, LibraryError> {
+        let key = ArticleKey { project, page_id };
+        key.validate().map_err(|_| LibraryError::InvalidInput)?;
+        Ok(saved_articles::remove_saved_article(&self.root, &key)?)
+    }
+
+    /// Every saved article.
+    pub fn list_saved_articles(&self) -> Result<Vec<SavedArticleInfo>, LibraryError> {
+        Ok(saved_articles::list_saved_articles(&self.root)?
+            .into_iter()
+            .map(SavedArticleInfo::from)
+            .collect())
+    }
+}
+
+impl OfflineLibrary {
+    pub fn save_article_offline_with(
+        &self,
+        connector: Arc<dyn Connector>,
+        project: String,
+        page_id: u64,
+        observer: Arc<dyn DownloadObserver>,
+    ) -> Result<Option<SaveOutcome>, LibraryError> {
+        let key = ArticleKey { project, page_id };
+        let watcher = observer.clone();
+        let outcome = save_online_article(
+            &self.root,
+            connector,
+            &key,
+            Arc::new(move || watcher.is_cancelled()),
+            &|done, total| observer.progress(done, total),
+            now(),
+        )?;
+        Ok(outcome.map(|(report, downloaded_bytes)| SaveOutcome {
+            saved: report.saved.into(),
+            downloaded_bytes,
+            shared_image_bytes: report.shared_image_bytes,
+            replaced_revision: report.replaced_revision,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pack_download::tests::{fake_server, ok};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    const PARSE: &str =
+        include_str!("../../../fixtures/wikimedia/enwiki/hypotenuse-1383416967.parse.json");
+    const IMAGES: &str =
+        include_str!("../../../fixtures/wikimedia/enwiki/hypotenuse-1383416967.images.json");
+    const METADATA: &str = r#"{"batchcomplete":true,"query":{"pages":[{"pageid":251366,"ns":0,"title":"Hypotenuse","revisions":[{"revid":1383416967,"parentid":1,"timestamp":"2026-11-02T15:48:37Z"}]}]}}"#;
+    const PAGE: u64 = 251366;
+
+    #[derive(Default)]
+    struct Observer {
+        cancel: AtomicBool,
+        last: AtomicU64,
+    }
+    impl DownloadObserver for Observer {
+        fn progress(&self, done: u64, _total: u64) {
+            assert!(done >= self.last.swap(done, Ordering::SeqCst));
+        }
+        fn is_cancelled(&self) -> bool {
+            self.cancel.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Wikipedia and its media hosts, replaying the recorded Hypotenuse
+    /// replies. SVG originals are the committed files; renderings are
+    /// 1×1 PNG headers made unique by their URL. `media_status` other
+    /// than 200 answers every media request with that status.
+    fn wikipedia(media_status: u16) -> Arc<dyn Connector> {
+        let server = fake_server(
+            vec![
+                "en.wikipedia.org".into(),
+                "upload.wikimedia.org".into(),
+                "thumb.wikimedia.org".into(),
+            ],
+            move |sni, head| {
+                let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
+                if sni == "en.wikipedia.org" {
+                    return ok(if path.contains("prop=revisions") {
+                        METADATA.as_bytes()
+                    } else if path.contains("action=parse") {
+                        PARSE.as_bytes()
+                    } else if path.contains("prop=imageinfo") {
+                        IMAGES.as_bytes()
+                    } else {
+                        panic!("unexpected request {path}")
+                    });
+                }
+                if media_status != 200 {
+                    return format!("HTTP/1.1 {media_status} No\r\nContent-Length: 0\r\n\r\n")
+                        .into_bytes();
+                }
+                if head.contains("\r\nAccept: image/svg+xml\r\n") {
+                    let name = path.rsplit('/').next().unwrap();
+                    return ok(&std::fs::read(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("../../fixtures/wikimedia/commonswiki")
+                            .join(name),
+                    )
+                    .unwrap());
+                }
+                let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x01\0\0\0\x01".to_vec();
+                png.extend_from_slice(path.as_bytes());
+                ok(&png)
+            },
+        );
+        Arc::new(server.connector)
+    }
+
+    fn library(label: &str) -> (std::path::PathBuf, Arc<OfflineLibrary>) {
+        let dir = std::env::temp_dir().join(format!(
+            "wiki-ffi-saved-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        (dir, library)
+    }
+
+    fn status(library: &OfflineLibrary, cached: bool) -> ArticleOfflineStatus {
+        library
+            .article_offline_status("enwiki".into(), PAGE, cached)
+            .unwrap()
+    }
+
+    fn residue(dir: &Path) -> usize {
+        std::fs::read_dir(dir.join("staging")).unwrap().count()
+    }
+
+    #[test]
+    fn a_saved_article_opens_offline_with_its_images_until_it_is_removed() {
+        let (dir, library) = library("roundtrip");
+        assert_eq!(
+            status(&library, false).availability,
+            OfflineAvailability::OnlineOnly
+        );
+        assert_eq!(
+            status(&library, true).availability,
+            OfflineAvailability::CachedOnly
+        );
+        assert_eq!(status(&library, true).label, "Cached only");
+
+        let observer = Arc::new(Observer::default());
+        let outcome = library
+            .save_article_offline_with(wikipedia(200), "enwiki".into(), PAGE, observer.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(outcome.saved.revision_id, 1383416967);
+        assert_eq!(outcome.saved.title, "Hypotenuse");
+        assert!(outcome.saved.images >= 3, "{outcome:?}");
+        assert!(outcome.saved.total_bytes > 0);
+        assert!(outcome.downloaded_bytes >= outcome.saved.total_bytes / 2);
+        assert_eq!(
+            observer.last.load(Ordering::SeqCst),
+            outcome.downloaded_bytes
+        );
+        assert_eq!(outcome.replaced_revision, None);
+        assert_eq!(residue(&dir), 0);
+
+        let saved = status(&library, false);
+        assert_eq!(saved.availability, OfflineAvailability::Saved);
+        assert_eq!(saved.saved.as_ref(), Some(&outcome.saved));
+        assert_eq!(saved.pack_revision, None);
+        assert_eq!(
+            library.list_saved_articles().unwrap(),
+            vec![outcome.saved.clone()]
+        );
+
+        // A restart with no network: everything comes from disk.
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        let page = library
+            .open_reader_page("enwiki".into(), PAGE, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(page.revision_id, 1383416967);
+        assert!(page.document.contains("hypotenuse"));
+        let display = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert!(display.attribution_html.contains("CC BY-SA 4.0"));
+        assert!(!display.html.to_lowercase().contains("<script"));
+        assert_eq!(display.images.len() as u64, outcome.saved.images);
+        for sha256 in display.images.values() {
+            let image = library.read_image(sha256.clone()).unwrap().unwrap();
+            assert!(image.mime.starts_with("image/"));
+        }
+
+        assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        assert!(!library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        assert_eq!(
+            status(&library, false).availability,
+            OfflineAvailability::OnlineOnly
+        );
+        assert_eq!(
+            library
+                .open_reader_page("enwiki".into(), PAGE, false)
+                .unwrap(),
+            None
+        );
+        for sha256 in display.images.values() {
+            assert_eq!(library.read_image(sha256.clone()).unwrap(), None);
+        }
+        assert_eq!(std::fs::read_dir(dir.join("media")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cancelled_or_failed_save_keeps_nothing_and_leaves_an_earlier_save() {
+        let (dir, library) = library("failures");
+        let cancelled = Arc::new(Observer::default());
+        cancelled.cancel.store(true, Ordering::SeqCst);
+        assert_eq!(
+            library.save_article_offline_with(wikipedia(200), "enwiki".into(), PAGE, cancelled),
+            Err(LibraryError::Cancelled)
+        );
+        assert_eq!(
+            library.save_article_offline_with(
+                wikipedia(503),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default())
+            ),
+            Err(LibraryError::Network)
+        );
+        assert!(library.list_saved_articles().unwrap().is_empty());
+        assert_eq!(residue(&dir), 0);
+
+        let first = library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            library.save_article_offline_with(
+                wikipedia(503),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default())
+            ),
+            Err(LibraryError::Network)
+        );
+        assert_eq!(
+            library.list_saved_articles().unwrap(),
+            vec![first.saved.clone()]
+        );
+        // Saving again replaces it in place.
+        let again = library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(again.replaced_revision, Some(1383416967));
+        // The same revision's images were already stored: none twice.
+        assert!(again.shared_image_bytes > 0);
+        assert_eq!(
+            again.saved.total_bytes, first.saved.total_bytes,
+            "same revision, same measured size"
+        );
+        assert_eq!(residue(&dir), 0);
+        assert_eq!(
+            library.save_article_offline_with(
+                wikipedia(200),
+                "bad project".into(),
+                PAGE,
+                Arc::new(Observer::default())
+            ),
+            Err(LibraryError::InvalidInput)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

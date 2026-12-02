@@ -147,6 +147,8 @@ private fun FoundationApp() {
     var lastVisit by remember { mutableStateOf<ShownPage?>(null) }
     // The page shown, from a pack or live, for bookmarks and history.
     var shownPage by remember { mutableStateOf<ShownPage?>(null) }
+    // UX-004: the Offline action's sheet for the shown page.
+    var offlineSheet by remember { mutableStateOf(false) }
     var openEntry by remember { mutableStateOf<ReaderEntry?>(null) }
     // MOBPACK-003: the audio or video being streamed, and the one waiting
     // for the one-time notice about contacting Wikimedia.
@@ -256,7 +258,19 @@ private fun FoundationApp() {
                                     onClick = {
                                         when (label) {
                                             "Settings" -> shell = shell.showSettings()
-                                            "Offline" -> setOfflineChoice(!shell.offline)
+                                            "Offline" -> {
+                                                // UX-004: status, save and remove for the shown article.
+                                                shell = shell.dismissActions()
+                                                if (shownPage == null) {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            "Open an article to save it offline. Work offline is in Settings."
+                                                        )
+                                                    }
+                                                } else {
+                                                    offlineSheet = true
+                                                }
+                                            }
                                             "Chat" -> shell = shell.showChat()
                                             else -> {
                                                 shell = shell.copy(actionsOpen = false)
@@ -291,7 +305,6 @@ private fun FoundationApp() {
                                 ) {
                                     Text(
                                         when {
-                                            label == "Offline" && shell.offline -> "Go online"
                                             label == "Bookmark" && bookmarked -> "Remove bookmark"
                                             else -> label
                                         },
@@ -396,6 +409,20 @@ private fun FoundationApp() {
                         }
                     },
                 )
+                val offlinePage = shownPage
+                if (offlineSheet && offlinePage != null && !shell.settingsOpen) {
+                    OfflineArticleSheet(
+                        page = offlinePage,
+                        workOffline = shell.offline,
+                        onWorkOffline = setOfflineChoice,
+                        onManagePacks = {
+                            offlineSheet = false
+                            shell = shell.showSettings()
+                                .openSettingsCategory(ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA)
+                        },
+                        onDismiss = { offlineSheet = false },
+                    )
+                }
                 askToStream?.let { media ->
                     AlertDialog(
                         onDismissRequest = { askToStream = null },

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
 import PackNoticesView from "./PackNoticesView";
 
 /** A verified pack awaiting the user's confirmation. */
@@ -212,6 +213,57 @@ export default function OfflinePacksSettings() {
           ))}
         </ul>
       )}
+      <SavedArticlesList />
     </section>
+  );
+}
+
+/** UX-004: articles saved one at a time with the Offline action. */
+function SavedArticlesList() {
+  const [saved, setSaved] = useState<SavedOfflineArticle[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    try {
+      setSaved(parseSavedArticles(await invoke("list_saved_offline_articles")));
+      setError(null);
+    } catch (problem) {
+      setError(typeof problem === "string" ? problem : "Saved articles are unavailable.");
+    }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  async function remove(article: SavedOfflineArticle) {
+    setBusy(true);
+    try {
+      await invoke("remove_saved_offline_article", { project: article.project, pageId: article.pageId });
+    } catch (problem) {
+      setError(typeof problem === "string" ? problem : "The saved article could not be removed.");
+    } finally {
+      setBusy(false);
+      await load();
+    }
+  }
+
+  return (
+    <>
+      <h3>Saved articles</h3>
+      <p>Articles you saved with the reader's Offline action, with their images. Removing one keeps any image an installed pack uses.</p>
+      {error && <p role="alert">{error}</p>}
+      {saved === null ? (error ? null : <p>Loading…</p>) : saved.length === 0 ? <p>No articles are saved.</p> : (
+        <ul className="installed-packs">
+          {saved.map((article) => (
+            <li key={`${article.project}:${article.pageId}`}>
+              <strong>{article.title}</strong> <span>({article.project})</span>
+              <div><span>{savedSummary(article)}</span></div>
+              <button type="button" disabled={busy} onClick={() => void remove(article)}
+                aria-label={`Remove saved article ${article.title}`}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

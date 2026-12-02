@@ -19,7 +19,9 @@ use wiki_source::online_title::TitleResolutionError;
 use wiki_source::reader_document::{online_reader_document, ReaderTheme};
 
 use crate::android::LibraryError;
-use crate::pack_download::{fetch_api_json, Connector, DownloadError, HttpsUrl, TlsConnector};
+use crate::pack_download::{
+    fetch_api_json, fetch_body, Connector, DownloadError, HttpsUrl, TlsConnector,
+};
 
 /// Longest search query accepted.
 const MAX_QUERY_BYTES: usize = 1024;
@@ -28,11 +30,23 @@ const MAX_RESULTS: u32 = 50;
 
 pub struct WikipediaHttps {
     connector: Arc<dyn Connector>,
+    cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl WikipediaHttps {
     pub fn new(connector: Arc<dyn Connector>) -> Self {
-        Self { connector }
+        Self::with_cancel(connector, Arc::new(|| false))
+    }
+
+    /// A transport whose requests stop once `cancelled` returns true.
+    pub fn with_cancel(
+        connector: Arc<dyn Connector>,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Self {
+        Self {
+            connector,
+            cancelled,
+        }
     }
 
     /// Whether `url` is a canonical read-only request this app makes.
@@ -56,7 +70,38 @@ impl MediaWikiTransport for WikipediaHttps {
             return Err(DownloadError::NotAllowed);
         }
         let parsed = HttpsUrl::parse(url)?;
-        fetch_api_json(&*self.connector, &parsed, max_bytes, &|| false)
+        fetch_api_json(&*self.connector, &parsed, max_bytes, &*self.cancelled)
+    }
+}
+
+/// Image bytes from Wikimedia's media hosts only (UX-004 saves), with the
+/// same URL and `Accept` rules as the curl transport.
+impl wiki_source::media_download::MediaFileTransport for WikipediaHttps {
+    type Error = DownloadError;
+
+    fn get_media(
+        &mut self,
+        url: &str,
+        accept: &str,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, Self::Error> {
+        let safe_accept = !accept.is_empty()
+            && accept.len() <= 128
+            && accept.starts_with("image/")
+            && accept
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b" /,;=.+-".contains(&b));
+        if !wiki_source::media_download::media_url_allowed(url) || !safe_accept {
+            return Err(DownloadError::NotAllowed);
+        }
+        let parsed = HttpsUrl::parse(url)?;
+        fetch_body(
+            &*self.connector,
+            &parsed,
+            accept,
+            max_bytes,
+            &*self.cancelled,
+        )
     }
 }
 
@@ -99,7 +144,8 @@ impl WikipediaOnline {
     }
 }
 
-fn missing<E>(failure: &FetchFailure<E>) -> bool {
+/// Whether a fetch failed only because the page does not exist.
+pub(crate) fn is_missing_page<E>(failure: &FetchFailure<E>) -> bool {
     matches!(
         failure.cause,
         FetchCause::Flow(
@@ -123,7 +169,7 @@ fn page(
     let article = match outcome {
         Ok(FetchOutcome::Rendered(article) | FetchOutcome::CachedOnline(article)) => article,
         Ok(_) => return Err(LibraryError::VerificationFailed),
-        Err(failure) if missing(&failure) => return Ok(None),
+        Err(failure) if is_missing_page(&failure) => return Ok(None),
         Err(failure) => return Err(failure_error(&failure)),
     };
     let theme = if dark {

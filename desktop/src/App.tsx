@@ -3,6 +3,7 @@ import AiAssistantSettings from "./AiAssistantSettings";
 import HostedAiSettings from "./HostedAiSettings";
 import { AboutSettings, AdvancedSettings, GeneralSettings, PrivacySettings, StorageSettings } from "./SettingsPages";
 import OfflinePacksSettings from "./OfflinePacksSettings";
+import OfflineArticlePanel from "./OfflineArticlePanel";
 import ReaderChatHistory from "./ReaderChatHistory";
 import ArticleChat from "./ArticleChat";
 import type { ChatExchange } from "./packChat";
@@ -25,6 +26,7 @@ import { readWithLegacy } from "./legacyStorage";
 export default function App() {
   const [expanded, setExpanded] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [offlinePanelOpen, setOfflinePanelOpen] = useState(false);
   // UX-002: each article's conversation is kept while the chat is closed.
   const [conversations, setConversations] = useState<Map<string, { exchanges: ChatExchange[]; threadId: number | null }>>(() => new Map());
   const [chatHistoryVersion, setChatHistoryVersion] = useState(0);
@@ -480,6 +482,13 @@ export default function App() {
           })
           .finally(() => { bookmarkInFlightRef.current.finish(operation); });
       }
+    } else if (action === "Offline") {
+      if (!tabArticleRef.current.has(readerTabs.activeId)) {
+        setMessage("Open a Wikipedia article to save it offline. Work offline is in the reader below.");
+      } else {
+        setMessage(null);
+        setOfflinePanelOpen(true);
+      }
     } else {
       setMessage(`${action} is not implemented yet. This screen is a development shell.`);
     }
@@ -688,6 +697,17 @@ export default function App() {
                 }))} />;
             })()} />
         </div> : null;
+      })()}
+      {offlinePanelOpen && destination === "article" && (() => {
+        const article = tabArticleRef.current.get(readerTabs.activeId);
+        return article ? <OfflineArticlePanel article={article} offlineMode={offlineMode}
+          onClose={() => { setOfflinePanelOpen(false); mainActionRef.current?.focus(); }}
+          onManagePacks={() => {
+            setOfflinePanelOpen(false);
+            rememberTabScroll();
+            setSettingsSection("Wikipedia & Offline Data");
+            setDestination("settings");
+          }} /> : null;
       })()}
       {destination === "article" && message && <div className="notice" role="status">
         {message}<button aria-label="Dismiss notice" onClick={() => setMessage(null)}>×</button>

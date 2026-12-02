@@ -17,5 +17,6 @@ pub mod online_https;
 pub mod online_reader;
 pub mod pack_download;
 pub mod reader_state;
+pub mod saved_offline;
 
 uniffi::setup_scaffolding!();

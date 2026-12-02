@@ -9,7 +9,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import uniffi.wiki_ffi.ArticleOfflineStatus
 import uniffi.wiki_ffi.ArticlePage
+import uniffi.wiki_ffi.SaveOutcome
+import uniffi.wiki_ffi.SavedArticleInfo
 import uniffi.wiki_ffi.HostedChatRequest
 import uniffi.wiki_ffi.ArticleChat
 import uniffi.wiki_ffi.InstallReviewer
@@ -142,6 +145,35 @@ class RustOfflineLibrary private constructor(
             it.downloadOfficialPack(packId, observer, reviewer)
         }
     }
+
+    /** UX-004: whether an article is in the active pack, saved, or online only. */
+    suspend fun offlineStatus(project: String, pageId: Long): ArticleOfflineStatus =
+        call { it.articleOfflineStatus(project, pageId.toULong(), false) }
+
+    /**
+     * UX-004: save the current revision with all its images (needs a
+     * connection). [onProgress] gets bytes downloaded so far; cancelling the
+     * coroutine stops it and keeps any earlier saved copy. `null` if the page
+     * no longer exists.
+     */
+    suspend fun saveArticleOffline(
+        app: android.content.Context,
+        project: String,
+        pageId: Long,
+        onProgress: (done: Long) -> Unit,
+    ): SaveOutcome? {
+        val observer = observer(currentCoroutineContext()) { done, _ -> onProgress(done) }
+        return call {
+            RustTls.init(app)
+            it.saveArticleOffline(project, pageId.toULong(), observer)
+        }
+    }
+
+    /** UX-004: remove a saved article; images a pack uses are kept. */
+    suspend fun removeSavedArticle(project: String, pageId: Long): Boolean =
+        call { it.removeSavedArticle(project, pageId.toULong()) }
+
+    suspend fun savedArticles(): List<SavedArticleInfo> = call { it.listSavedArticles() }
 
     private fun observer(
         context: kotlin.coroutines.CoroutineContext,

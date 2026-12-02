@@ -1373,3 +1373,40 @@ fn page_bookmarks_reopen_the_newest_installed_revision_after_a_snapshot_update()
     let reopened = ReaderState::new(dir.0.join("state").to_string_lossy().into_owned()).unwrap();
     assert!(reopened.is_bookmarked("enwiki".into(), 1).unwrap());
 }
+
+/// UX-004: the Offline action tells a pack article from one that needs a
+/// connection; pack articles are managed with their pack.
+#[test]
+fn the_offline_status_names_pack_articles_and_online_only_ones() {
+    use wiki_ffi::saved_offline::OfflineAvailability;
+    let dir = test_dir("offline-status");
+    let pack = build_pack(&dir.0, "moon-pack");
+    let library = library(&dir.0);
+    library
+        .install_pack(pack.to_string_lossy().into_owned(), true)
+        .unwrap();
+    library.activate("moon-pack".into()).unwrap();
+    let in_pack = library
+        .article_offline_status("enwiki".into(), 1, true)
+        .unwrap();
+    assert_eq!(in_pack.availability, OfflineAvailability::PackOwned);
+    assert_eq!(in_pack.pack_revision, Some(7001));
+    assert_eq!(in_pack.label, "In an installed pack");
+    assert!(in_pack.description.contains("Wikipedia & Offline Data"));
+    assert_eq!(in_pack.saved, None);
+    let elsewhere = library
+        .article_offline_status("enwiki".into(), 99, false)
+        .unwrap();
+    assert_eq!(elsewhere.availability, OfflineAvailability::OnlineOnly);
+    assert_eq!(elsewhere.pack_revision, None);
+    assert_eq!(
+        library.article_offline_status("bad project".into(), 1, false),
+        Err(LibraryError::InvalidInput)
+    );
+    // Nothing saved: removing is a no-op and the pack is untouched.
+    assert!(!library.remove_saved_article("enwiki".into(), 1).unwrap());
+    assert!(library
+        .open_reader_page("enwiki".into(), 1, false)
+        .unwrap()
+        .is_some());
+}

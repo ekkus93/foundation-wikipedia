@@ -7,6 +7,7 @@ mod local_ai;
 mod local_ai_profiles;
 mod offline_packs;
 mod pack_chat;
+mod saved_offline;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1742,6 +1743,7 @@ pub fn run() {
         })
         .manage(offline_packs::OfflineLibraryState::default())
         .manage(offline_packs::ReviewedPack::default())
+        .manage(saved_offline::OfflineSaveState::default())
         .manage(pack_chat::PackChatState::default())
         .manage(DesktopOnlineCache::default())
         .manage(DesktopPersonalDataGate::default())
@@ -1763,6 +1765,11 @@ pub fn run() {
             offline_packs::open_offline_title,
             offline_packs::offline_storage_usage,
             offline_packs::app_data_location,
+            saved_offline::offline_article_status,
+            saved_offline::save_offline_article,
+            saved_offline::cancel_offline_save,
+            saved_offline::remove_saved_offline_article,
+            saved_offline::list_saved_offline_articles,
             pack_chat::prepare_pack_chat,
             pack_chat::send_pack_chat,
             pack_chat::cancel_pack_chat,

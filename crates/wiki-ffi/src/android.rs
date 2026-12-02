@@ -343,7 +343,7 @@ struct OpenSnapshot {
 /// directory per process: it assumes exclusive ownership of that directory.
 #[derive(uniffi::Object)]
 pub struct OfflineLibrary {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     open: Mutex<Option<OpenSnapshot>>,
     /// ADR 0010: the bundled embedding model and recent articles' vectors.
     embeddings: crate::article_vectors::ArticleEmbeddings,
@@ -376,6 +376,9 @@ fn open_snapshot(root: &Path, id: &str) -> Result<VerifiedOfflineCatalogReader, 
     repair_installed_search_index(root, id).map_err(|_| LibraryError::VerificationFailed)?;
     open().map_err(|_| LibraryError::VerificationFailed)
 }
+
+/// The text licence of articles saved from Wikipedia (UX-004).
+pub const SAVED_TEXT_LICENSE: &str = "CC-BY-SA-4.0";
 
 #[uniffi::export]
 impl OfflineLibrary {
@@ -586,13 +589,29 @@ impl OfflineLibrary {
         })
     }
 
-    /// One image of the active pack by SHA-256, re-hashed on every read;
-    /// `None` if the pack holds no such image (PACK-003).
+    /// One image of the active pack, or else of a saved article (UX-004), by
+    /// SHA-256, re-hashed on every read; `None` if neither holds it.
     pub fn read_image(&self, sha256: String) -> Result<Option<PackImageFile>, LibraryError> {
-        let active = self.active_snapshot()?.ok_or(LibraryError::NotInstalled)?;
-        wiki_store::pack_media::read_pack_image(&self.root.join("snapshots").join(active), &sha256)
-            .map(|found| found.map(|(mime, bytes)| PackImageFile { mime, bytes }))
-            .map_err(|_| LibraryError::VerificationFailed)
+        if let Some(active) = self.active_snapshot()? {
+            let found = wiki_store::pack_media::read_pack_image(
+                &self.root.join("snapshots").join(active),
+                &sha256,
+            )
+            .map_err(|_| LibraryError::VerificationFailed)?;
+            if let Some((mime, bytes)) = found {
+                return Ok(Some(PackImageFile { mime, bytes }));
+            }
+        }
+        // UX-004: an image of a saved article.
+        for saved in wiki_store::saved_articles::list_saved_articles(&self.root)? {
+            if let Some((mime, bytes)) =
+                wiki_store::saved_articles::read_saved_image(&self.root, &saved.key(), &sha256)
+                    .map_err(|_| LibraryError::VerificationFailed)?
+            {
+                return Ok(Some(PackImageFile { mime, bytes }));
+            }
+        }
+        Ok(None)
     }
 
     /// Open one article of the active snapshot, sanitized for display with
@@ -613,7 +632,8 @@ impl OfflineLibrary {
 
 impl OfflineLibrary {
     /// [`Self::open_page`] with pack images served under `image_base`. The
-    /// stored HTML is never returned unsanitized (TRUST-003).
+    /// stored HTML is never returned unsanitized (TRUST-003). An article the
+    /// active pack does not hold is opened from the saved articles (UX-004).
     pub fn open_page_for_display(
         &self,
         project: String,
@@ -622,42 +642,60 @@ impl OfflineLibrary {
     ) -> Result<Option<ArticlePage>, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
-        self.with_active_snapshot(|snapshot| {
+        let Some((article, text_license)) = self.open_article_with_license(&key)? else {
+            return Ok(None);
+        };
+        let sources =
+            wiki_source::reader_document::PackImageSources::for_article(&article, image_base);
+        let html = wiki_source::reader_document::sanitize_pack_article_html(
+            &article.rendered_html,
+            &sources,
+        );
+        let mut still_images: Vec<String> = sources.stills.into_iter().collect();
+        still_images.sort();
+        Ok(Some(ArticlePage {
+            attribution_html: wiki_source::attribution::attribution_section_for_license(
+                &article,
+                text_license.as_deref(),
+            ),
+            images: sources.by_file,
+            still_images,
+            project: article.key.project,
+            page_id: article.key.page_id,
+            revision_id: article.revision.revision_id,
+            title: article.title,
+            display_title: article.display_title,
+            html,
+        }))
+    }
+
+    /// The article from the active pack (with the pack's text licence), or
+    /// else the saved copy (Wikipedia's CC BY-SA 4.0); `None` if neither
+    /// holds it.
+    pub(crate) fn open_article_with_license(
+        &self,
+        key: &ArticleKey,
+    ) -> Result<Option<(Article, Option<String>)>, LibraryError> {
+        match self.with_active_snapshot(|snapshot| {
             let article = snapshot
                 .reader
                 .reader()
-                .open_page(&key)
+                .open_page(key)
                 .map_err(|_| LibraryError::VerificationFailed)?;
-            Ok(article.map(|article| {
-                let sources = wiki_source::reader_document::PackImageSources::for_article(
-                    &article, image_base,
-                );
-                let html = wiki_source::reader_document::sanitize_pack_article_html(
-                    &article.rendered_html,
-                    &sources,
-                );
-                let mut still_images: Vec<String> = sources.stills.into_iter().collect();
-                still_images.sort();
-                ArticlePage {
-                    attribution_html: wiki_source::attribution::attribution_section_for_license(
-                        &article,
-                        snapshot.text_license.as_deref(),
-                    ),
-                    images: sources.by_file,
-                    still_images,
-                    project: article.key.project,
-                    page_id: article.key.page_id,
-                    revision_id: article.revision.revision_id,
-                    title: article.title,
-                    display_title: article.display_title,
-                    html,
-                }
-            }))
-        })
+            Ok(article.map(|article| (article, snapshot.text_license.clone())))
+        }) {
+            Ok(Some(found)) => return Ok(Some(found)),
+            Ok(None) | Err(LibraryError::NotInstalled) => {}
+            Err(error) => return Err(error),
+        }
+        Ok(
+            wiki_store::saved_articles::open_saved_article(&self.root, key)?
+                .map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()))),
+        )
     }
 
     /// Run against the active snapshot, (re)opening it if the selector moved.
-    fn with_active<T>(
+    pub(crate) fn with_active<T>(
         &self,
         run: impl FnOnce(&VerifiedOfflineCatalogReader) -> Result<T, LibraryError>,
     ) -> Result<T, LibraryError> {
@@ -2257,7 +2295,8 @@ impl OfflineLibrary {
         }))
     }
 
-    /// Open an article of the active pack by page ID as a reader document.
+    /// Open an article of the active pack, or else a saved article (UX-004),
+    /// by page ID as a reader document.
     pub fn open_reader_page(
         &self,
         project: String,
@@ -2266,13 +2305,9 @@ impl OfflineLibrary {
     ) -> Result<Option<ReaderPage>, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
-        self.with_active(|reader| {
-            reader
-                .reader()
-                .open_page(&key)
-                .map_err(|_| LibraryError::VerificationFailed)
-        })
-        .map(|article| article.map(|article| reader_page(article, dark)))
+        Ok(self
+            .open_article_with_license(&key)?
+            .map(|(article, _)| reader_page(article, dark)))
     }
 
     /// Resolve an in-app article link (a title or installed redirect) within

@@ -26,6 +26,9 @@ wiki-ai = { path = "../wiki-ai" }
 wiki-embed = { path = "../wiki-embed" }
 wiki-local-model = { path = "../wiki-local-model" }
 wiki-pack-format = { path = "../wiki-pack-format" }
+# UX-004: saving an article renders it and fetches its images with the
+# pack builder's verified pipeline.
+wiki-pack-builder = { path = "../wiki-pack-builder" }
 uniffi = { version = "0.31", default-features = false }
 # MOBPACK-001 pack downloads: the same rustls stack as wiki-ai's hosted
 # transport (OS certificate verifier, ring provider).

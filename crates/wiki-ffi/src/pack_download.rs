@@ -485,7 +485,19 @@ pub fn fetch_api_json(
     max_bytes: usize,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, DownloadError> {
-    let mut response = request(connector, url, None, "application/json", cancelled)?;
+    fetch_body(connector, url, "application/json", max_bytes, cancelled)
+}
+
+/// One response body of at most `max_bytes`, with `accept` as its `Accept`
+/// value; the caller has checked the URL. No redirect is followed.
+pub fn fetch_body(
+    connector: &dyn Connector,
+    url: &HttpsUrl,
+    accept: &str,
+    max_bytes: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, DownloadError> {
+    let mut response = request(connector, url, None, accept, cancelled)?;
     if response.status != 200 {
         return Err(DownloadError::Http(response.status));
     }

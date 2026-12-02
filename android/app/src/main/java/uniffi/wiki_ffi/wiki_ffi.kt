@@ -770,6 +770,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_func_pack_trust_label(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_func_offline_availability_description(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_func_offline_availability_label(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_articlechat_article_title(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_articlechat_cancel(
@@ -857,6 +861,14 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_search(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_list_saved_articles(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_saved_article(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_save_article_offline(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_packsource_read(
     ): Int
@@ -1061,6 +1073,14 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search(`ptr`: Long,`query`
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_article_offline_status(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`cachedOnline`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_saved_articles(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_saved_article(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_save_article_offline(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_clone_packsource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_wiki_ffi_fn_free_packsource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1146,6 +1166,10 @@ external fun uniffi_wiki_ffi_fn_func_hosted_ai_ready(uniffi_out_err: UniffiRustC
 external fun uniffi_wiki_ffi_fn_func_pack_trust_description(`trust`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_func_pack_trust_label(`trust`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_func_offline_availability_description(`availability`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_func_offline_availability_label(`availability`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun ffi_wiki_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1284,6 +1308,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_func_pack_trust_label() != 31977) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_func_offline_availability_description() != 44499) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_func_offline_availability_label() != 48514) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_articlechat_article_title() != 63286) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1380,7 +1410,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_citation() != 8145) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_page() != 51704) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_page() != 13272) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 57589) {
@@ -1401,7 +1431,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat() != 52625) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 20598) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 65119) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog() != 19433) {
@@ -1414,6 +1444,18 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status() != 17250) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_list_saved_articles() != 8092) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_saved_article() != 36205) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_save_article_offline() != 15015) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_packsource_read() != 38010) {
@@ -4398,7 +4440,8 @@ public interface OfflineLibraryInterface {
     fun `openReaderCitation`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong, `blockId`: kotlin.String, `dark`: kotlin.Boolean): CitedReaderPage?
     
     /**
-     * Open an article of the active pack by page ID as a reader document.
+     * Open an article of the active pack, or else a saved article (UX-004),
+     * by page ID as a reader document.
      */
     fun `openReaderPage`(`project`: kotlin.String, `pageId`: kotlin.ULong, `dark`: kotlin.Boolean): ReaderPage?
     
@@ -4448,8 +4491,8 @@ public interface OfflineLibraryInterface {
     fun `prepareOnDeviceChat`(`request`: OnDeviceChatRequest, `models`: OnDeviceModels, `measurements`: DeviceMeasurements, `history`: ChatHistory?): ArticleChat
     
     /**
-     * One image of the active pack by SHA-256, re-hashed on every read;
-     * `None` if the pack holds no such image (PACK-003).
+     * One image of the active pack, or else of a saved article (UX-004), by
+     * SHA-256, re-hashed on every read; `None` if neither holds it.
      */
     fun `readImage`(`sha256`: kotlin.String): PackImageFile?
     
@@ -4475,6 +4518,34 @@ public interface OfflineLibraryInterface {
      * lexical retrieval alone.
      */
     fun `setEmbeddingModel`(`path`: kotlin.String)
+    
+    /**
+     * Whether an article is in the active pack, saved, cached or online
+     * only. `cached_online` is the app's own knowledge that it holds a
+     * temporary copy (the desktop's in-memory cache).
+     */
+    fun `articleOfflineStatus`(`project`: kotlin.String, `pageId`: kotlin.ULong, `cachedOnline`: kotlin.Boolean): ArticleOfflineStatus
+    
+    /**
+     * Every saved article.
+     */
+    fun `listSavedArticles`(): List<SavedArticleInfo>
+    
+    /**
+     * Remove a saved article. Images an installed pack or another saved
+     * article lists are kept. Returns whether it was saved.
+     */
+    fun `removeSavedArticle`(`project`: kotlin.String, `pageId`: kotlin.ULong): kotlin.Boolean
+    
+    /**
+     * Save the current revision of an article with all its images. Needs
+     * a connection; the app must not call it in Work offline mode.
+     * `observer.progress(done, 0)` reports bytes downloaded so far (the
+     * total is not known until the article is rendered); cancelling
+     * leaves any earlier saved copy as it was. `None` if the page does
+     * not exist.
+     */
+    fun `saveArticleOffline`(`project`: kotlin.String, `pageId`: kotlin.ULong, `observer`: DownloadObserver): SaveOutcome?
     
     companion object
 }
@@ -4753,7 +4824,8 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Open an article of the active pack by page ID as a reader document.
+     * Open an article of the active pack, or else a saved article (UX-004),
+     * by page ID as a reader document.
      */
     @Throws(LibraryException::class)override fun `openReaderPage`(`project`: kotlin.String, `pageId`: kotlin.ULong, `dark`: kotlin.Boolean): ReaderPage? {
             return FfiConverterOptionalTypeReaderPage.lift(
@@ -4887,8 +4959,8 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * One image of the active pack by SHA-256, re-hashed on every read;
-     * `None` if the pack holds no such image (PACK-003).
+     * One image of the active pack, or else of a saved article (UX-004), by
+     * SHA-256, re-hashed on every read; `None` if neither holds it.
      */
     @Throws(LibraryException::class)override fun `readImage`(`sha256`: kotlin.String): PackImageFile? {
             return FfiConverterOptionalTypePackImageFile.lift(
@@ -4970,6 +5042,82 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 }
     }
     
+    
+
+    
+    /**
+     * Whether an article is in the active pack, saved, cached or online
+     * only. `cached_online` is the app's own knowledge that it holds a
+     * temporary copy (the desktop's in-memory cache).
+     */
+    @Throws(LibraryException::class)override fun `articleOfflineStatus`(`project`: kotlin.String, `pageId`: kotlin.ULong, `cachedOnline`: kotlin.Boolean): ArticleOfflineStatus {
+            return FfiConverterTypeArticleOfflineStatus.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_article_offline_status(
+        it,
+        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),FfiConverterBoolean.lower(`cachedOnline`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Every saved article.
+     */
+    @Throws(LibraryException::class)override fun `listSavedArticles`(): List<SavedArticleInfo> {
+            return FfiConverterSequenceTypeSavedArticleInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_list_saved_articles(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Remove a saved article. Images an installed pack or another saved
+     * article lists are kept. Returns whether it was saved.
+     */
+    @Throws(LibraryException::class)override fun `removeSavedArticle`(`project`: kotlin.String, `pageId`: kotlin.ULong): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_remove_saved_article(
+        it,
+        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Save the current revision of an article with all its images. Needs
+     * a connection; the app must not call it in Work offline mode.
+     * `observer.progress(done, 0)` reports bytes downloaded so far (the
+     * total is not known until the article is rendered); cancelling
+     * leaves any earlier saved copy as it was. `None` if the page does
+     * not exist.
+     */
+    @Throws(LibraryException::class)override fun `saveArticleOffline`(`project`: kotlin.String, `pageId`: kotlin.ULong, `observer`: DownloadObserver): SaveOutcome? {
+            return FfiConverterOptionalTypeSaveOutcome.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_save_article_offline(
+        it,
+        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),FfiConverterTypeDownloadObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -6516,6 +6664,68 @@ public object FfiConverterTypeWikipediaOnline: FfiConverter<WikipediaOnline, Lon
 
 
 
+/**
+ * An article's offline status for the Offline action.
+ */
+data class ArticleOfflineStatus (
+    var `availability`: OfflineAvailability
+    , 
+    var `label`: kotlin.String
+    , 
+    var `description`: kotlin.String
+    , 
+    /**
+     * The revision the active pack holds, if it holds this page.
+     */
+    var `packRevision`: kotlin.ULong?
+    , 
+    /**
+     * The saved copy, if there is one (also when the pack holds the page).
+     */
+    var `saved`: SavedArticleInfo?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeArticleOfflineStatus: FfiConverterRustBuffer<ArticleOfflineStatus> {
+    override fun read(buf: ByteBuffer): ArticleOfflineStatus {
+        return ArticleOfflineStatus(
+            FfiConverterTypeOfflineAvailability.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalTypeSavedArticleInfo.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ArticleOfflineStatus) = (
+            FfiConverterTypeOfflineAvailability.allocationSize(value.`availability`) +
+            FfiConverterString.allocationSize(value.`label`) +
+            FfiConverterString.allocationSize(value.`description`) +
+            FfiConverterOptionalULong.allocationSize(value.`packRevision`) +
+            FfiConverterOptionalTypeSavedArticleInfo.allocationSize(value.`saved`)
+    )
+
+    override fun write(value: ArticleOfflineStatus, buf: ByteBuffer) {
+            FfiConverterTypeOfflineAvailability.write(value.`availability`, buf)
+            FfiConverterString.write(value.`label`, buf)
+            FfiConverterString.write(value.`description`, buf)
+            FfiConverterOptionalULong.write(value.`packRevision`, buf)
+            FfiConverterOptionalTypeSavedArticleInfo.write(value.`saved`, buf)
+    }
+}
+
+
+
 data class ArticlePage (
     var `project`: kotlin.String
     , 
@@ -8000,6 +8210,139 @@ public object FfiConverterTypeReaderPage: FfiConverterRustBuffer<ReaderPage> {
             FfiConverterString.write(value.`displayTitle`, buf)
             FfiConverterString.write(value.`document`, buf)
             FfiConverterString.write(value.`baseUrl`, buf)
+    }
+}
+
+
+
+/**
+ * The result of saving an article.
+ */
+data class SaveOutcome (
+    var `saved`: SavedArticleInfo
+    , 
+    /**
+     * Bytes downloaded for this save.
+     */
+    var `downloadedBytes`: kotlin.ULong
+    , 
+    /**
+     * Image bytes not stored again because a pack or another saved
+     * article already had them.
+     */
+    var `sharedImageBytes`: kotlin.ULong
+    , 
+    /**
+     * The older saved revision this replaced, if any.
+     */
+    var `replacedRevision`: kotlin.ULong?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSaveOutcome: FfiConverterRustBuffer<SaveOutcome> {
+    override fun read(buf: ByteBuffer): SaveOutcome {
+        return SaveOutcome(
+            FfiConverterTypeSavedArticleInfo.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterOptionalULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SaveOutcome) = (
+            FfiConverterTypeSavedArticleInfo.allocationSize(value.`saved`) +
+            FfiConverterULong.allocationSize(value.`downloadedBytes`) +
+            FfiConverterULong.allocationSize(value.`sharedImageBytes`) +
+            FfiConverterOptionalULong.allocationSize(value.`replacedRevision`)
+    )
+
+    override fun write(value: SaveOutcome, buf: ByteBuffer) {
+            FfiConverterTypeSavedArticleInfo.write(value.`saved`, buf)
+            FfiConverterULong.write(value.`downloadedBytes`, buf)
+            FfiConverterULong.write(value.`sharedImageBytes`, buf)
+            FfiConverterOptionalULong.write(value.`replacedRevision`, buf)
+    }
+}
+
+
+
+/**
+ * One saved article.
+ */
+data class SavedArticleInfo (
+    var `project`: kotlin.String
+    , 
+    var `pageId`: kotlin.ULong
+    , 
+    var `revisionId`: kotlin.ULong
+    , 
+    var `title`: kotlin.String
+    , 
+    /**
+     * Seconds since the Unix epoch.
+     */
+    var `savedAt`: kotlin.ULong
+    , 
+    var `images`: kotlin.ULong
+    , 
+    /**
+     * Measured bytes: the article record plus every image it lists.
+     */
+    var `totalBytes`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSavedArticleInfo: FfiConverterRustBuffer<SavedArticleInfo> {
+    override fun read(buf: ByteBuffer): SavedArticleInfo {
+        return SavedArticleInfo(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SavedArticleInfo) = (
+            FfiConverterString.allocationSize(value.`project`) +
+            FfiConverterULong.allocationSize(value.`pageId`) +
+            FfiConverterULong.allocationSize(value.`revisionId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterULong.allocationSize(value.`savedAt`) +
+            FfiConverterULong.allocationSize(value.`images`) +
+            FfiConverterULong.allocationSize(value.`totalBytes`)
+    )
+
+    override fun write(value: SavedArticleInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`project`, buf)
+            FfiConverterULong.write(value.`pageId`, buf)
+            FfiConverterULong.write(value.`revisionId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterULong.write(value.`savedAt`, buf)
+            FfiConverterULong.write(value.`images`, buf)
+            FfiConverterULong.write(value.`totalBytes`, buf)
     }
 }
 
@@ -9540,6 +9883,57 @@ public object FfiConverterTypeModelTaskPhase: FfiConverterRustBuffer<ModelTaskPh
 
 
 /**
+ * Where an article is available offline, most durable first.
+ */
+
+enum class OfflineAvailability {
+    
+    /**
+     * In the active installed pack; managed with the pack.
+     */
+    PACK_OWNED,
+    /**
+     * Saved on its own with the Offline action.
+     */
+    SAVED,
+    /**
+     * Only in the app's temporary cache, which may be cleared at any time.
+     */
+    CACHED_ONLY,
+    /**
+     * Needs a connection.
+     */
+    ONLINE_ONLY;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOfflineAvailability: FfiConverterRustBuffer<OfflineAvailability> {
+    override fun read(buf: ByteBuffer) = try {
+        OfflineAvailability.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: OfflineAvailability) = 4UL
+
+    override fun write(value: OfflineAvailability, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * Why the on-device model cannot answer now.
  */
 
@@ -10768,6 +11162,70 @@ public object FfiConverterOptionalTypeReaderPage: FfiConverterRustBuffer<ReaderP
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSaveOutcome: FfiConverterRustBuffer<SaveOutcome?> {
+    override fun read(buf: ByteBuffer): SaveOutcome? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSaveOutcome.read(buf)
+    }
+
+    override fun allocationSize(value: SaveOutcome?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSaveOutcome.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SaveOutcome?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSaveOutcome.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSavedArticleInfo: FfiConverterRustBuffer<SavedArticleInfo?> {
+    override fun read(buf: ByteBuffer): SavedArticleInfo? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSavedArticleInfo.read(buf)
+    }
+
+    override fun allocationSize(value: SavedArticleInfo?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSavedArticleInfo.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SavedArticleInfo?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSavedArticleInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceLong: FfiConverterRustBuffer<List<kotlin.Long>> {
     override fun read(buf: ByteBuffer): List<kotlin.Long> {
         val len = buf.getInt()
@@ -11010,6 +11468,34 @@ public object FfiConverterSequenceTypePackCredit: FfiConverterRustBuffer<List<Pa
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypePackCredit.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSavedArticleInfo: FfiConverterRustBuffer<List<SavedArticleInfo>> {
+    override fun read(buf: ByteBuffer): List<SavedArticleInfo> {
+        val len = buf.getInt()
+        return List<SavedArticleInfo>(len) {
+            FfiConverterTypeSavedArticleInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SavedArticleInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSavedArticleInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SavedArticleInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSavedArticleInfo.write(it, buf)
         }
     }
 }
@@ -11297,6 +11783,32 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
     UniffiLib.uniffi_wiki_ffi_fn_func_pack_trust_label(
     
         FfiConverterTypePackTrust.lower(`trust`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A sentence explaining an availability.
+         */ fun `offlineAvailabilityDescription`(`availability`: OfflineAvailability): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_func_offline_availability_description(
+    
+        FfiConverterTypeOfflineAvailability.lower(`availability`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Short label for an availability.
+         */ fun `offlineAvailabilityLabel`(`availability`: OfflineAvailability): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_func_offline_availability_label(
+    
+        FfiConverterTypeOfflineAvailability.lower(`availability`),_status)
 }
     )
     }
