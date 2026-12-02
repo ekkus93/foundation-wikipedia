@@ -2154,6 +2154,35 @@ fn the_attribution_states_the_licence_the_active_pack_declares() {
     assert!(attribution("licence-30").contains(">CC BY-SA 3.0</a>"));
 }
 
+/// Nothing from a hostile article that could run or leave the page.
+const HOSTILE_NEEDLES: &[&str] = &[
+    "alert(",
+    "onclick",
+    "onmouseover",
+    "onerror",
+    "ontoggle",
+    "javascript:",
+    "vbscript:",
+    "data:text/html",
+    "file:///",
+    "intent:",
+    "<iframe",
+    "<object",
+    "<embed",
+    "<form",
+    "<input",
+    "<base",
+    "http-equiv=\"refresh\"",
+    "<link",
+    "evil.example",
+    "tracker.example",
+    "<foreignobject",
+    "<annotation-xml",
+    "<video",
+    "<audio",
+    "srcset",
+];
+
 #[test]
 fn hostile_article_html_with_valid_hashes_is_sanitised_at_display() {
     let lab = Lab::new("hostile-html");
@@ -2178,34 +2207,20 @@ fn hostile_article_html_with_valid_hashes_is_sanitised_at_display() {
         .open_reader_page("enwiki".into(), 5, false)
         .unwrap()
         .unwrap();
+    // `open_page` hands out the same sanitized body, never the stored HTML.
+    let page = lab.library.open_page("enwiki".into(), 5).unwrap().unwrap();
+    let body = page.html.to_lowercase();
+    for needle in HOSTILE_NEEDLES {
+        assert!(
+            !body.contains(needle),
+            "open_page html still contains {needle:?}:\n{}",
+            page.html
+        );
+    }
+    assert!(!body.contains("script-element") && !body.contains("svg-script"));
+    assert!(page.html.contains("Harmless sentence."));
     let document = reader.document.to_lowercase();
-    for needle in [
-        "alert(",
-        "onclick",
-        "onmouseover",
-        "onerror",
-        "ontoggle",
-        "javascript:",
-        "vbscript:",
-        "data:text/html",
-        "file:///",
-        "intent:",
-        "<iframe",
-        "<object",
-        "<embed",
-        "<form",
-        "<input",
-        "<base",
-        "http-equiv=\"refresh\"",
-        "<link",
-        "evil.example",
-        "tracker.example",
-        "<foreignobject",
-        "<annotation-xml",
-        "<video",
-        "<audio",
-        "srcset",
-    ] {
+    for needle in HOSTILE_NEEDLES {
         assert!(
             !document.contains(needle),
             "reader document still contains {needle:?}:\n{}",

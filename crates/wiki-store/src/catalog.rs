@@ -34,6 +34,9 @@ pub enum CatalogError {
     DanglingRedirect,
     RedirectCycle,
     RedirectTooDeep,
+    /// The catalog's tables, indexes or their SQL are not exactly what
+    /// [`SnapshotCatalog::open`] creates (TRUST-003).
+    UnexpectedSchema,
 }
 
 impl From<rusqlite::Error> for CatalogError {
@@ -274,6 +277,24 @@ fn validate_catalog_path(path: &Path) -> Result<(), CatalogError> {
     }
 }
 
+/// One schema object: type, name, table and SQL.
+type SchemaObject = (String, String, String, Option<String>);
+
+/// Every schema object, in a stable order.
+fn schema_of(conn: &Connection) -> Result<Vec<SchemaObject>, CatalogError> {
+    let mut stmt =
+        conn.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    // The real schema has eight objects; never read an unbounded list.
+    let mut objects = Vec::new();
+    for row in rows.take(64) {
+        objects.push(row?);
+    }
+    Ok(objects)
+}
+
 impl SnapshotCatalog {
     pub fn open(path: &Path) -> Result<Self, CatalogError> {
         validate_catalog_path(path)?;
@@ -285,16 +306,15 @@ impl SnapshotCatalog {
     pub fn open_read_only(path: &Path) -> Result<Self, CatalogError> {
         validate_catalog_path(path)?;
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        conn.execute_batch("PRAGMA foreign_keys=ON; PRAGMA query_only=ON;")?;
-        for table in ["records", "title_index"] {
-            let count: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
-                params![table],
-                |row| row.get(0),
-            )?;
-            if count != 1 {
-                return Err(CatalogError::InvalidCatalogEntry);
-            }
+        conn.execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;",
+        )?;
+        // A pack's catalog is untrusted input. Anything but the exact schema
+        // this code writes could make reads slow or misleading: a missing
+        // primary key lets one row repeat, a generated column runs on every
+        // read, a missing index turns lookups into scans (TRUST-003).
+        if schema_of(&conn)? != schema_of(&Self::in_memory()?.conn)? {
+            return Err(CatalogError::UnexpectedSchema);
         }
         Ok(Self { conn })
     }
@@ -914,7 +934,7 @@ mod tests {
         drop(Connection::open(&unrelated).unwrap());
         assert!(matches!(
             SnapshotCatalog::open_read_only(&unrelated),
-            Err(CatalogError::InvalidCatalogEntry)
+            Err(CatalogError::UnexpectedSchema)
         ));
         fs::remove_dir_all(root).unwrap();
     }

@@ -414,19 +414,12 @@ pub const PACK_IMAGE_BASE: &str = if cfg!(windows) {
 };
 
 fn sanitized(page: wiki_ffi::android::ArticlePage) -> (u64, u64, String, String) {
-    let images = wiki_source::reader_document::PackImageSources {
-        base: PACK_IMAGE_BASE.to_owned(),
-        by_file: page.images,
-        stills: page.still_images.into_iter().collect(),
-    };
+    // `open_page_for_display` has already sanitized the body (TRUST-003).
     (
         page.page_id,
         page.revision_id,
         page.display_title,
-        with_attribution(
-            wiki_source::reader_document::sanitize_pack_article_html(&page.html, &images),
-            &page.attribution_html,
-        ),
+        with_attribution(page.html, &page.attribution_html),
     )
 }
 
@@ -490,7 +483,7 @@ pub async fn open_offline_page(
 ) -> Result<OfflineArticle, String> {
     blocking(move || {
         let page = library(&app)?
-            .open_page(project.clone(), page_id)
+            .open_page_for_display(project.clone(), page_id, PACK_IMAGE_BASE)
             .map_err(message)?
             .map(sanitized);
         if page.is_some() {
@@ -517,7 +510,7 @@ pub async fn open_offline_title(
             return Ok(None);
         };
         let opened = library
-            .open_page(project.clone(), page.page_id)
+            .open_page_for_display(project.clone(), page.page_id, PACK_IMAGE_BASE)
             .map_err(message)?
             .map(sanitized);
         if opened.is_some() {

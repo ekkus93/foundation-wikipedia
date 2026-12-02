@@ -306,7 +306,9 @@ pub struct ArticlePage {
     pub revision_id: u64,
     pub title: String,
     pub display_title: String,
-    /// Canonical rendered article HTML from the installed snapshot.
+    /// The article's HTML from the installed snapshot, already sanitized for
+    /// display (no script, handler, frame, form or unsafe link; TRUST-003),
+    /// with each pack image pointing at its local URL.
     pub html: String,
     /// Images the pack holds for this article: Wikimedia file name (as in
     /// image URLs, e.g. `Hypotenuse.svg`) → SHA-256 for [`OfflineLibrary::read_image`].
@@ -593,11 +595,30 @@ impl OfflineLibrary {
             .map_err(|_| LibraryError::VerificationFailed)
     }
 
-    /// Open one article of the active snapshot; `None` if not installed.
+    /// Open one article of the active snapshot, sanitized for display with
+    /// images under [`wiki_source::reader_document::READER_IMAGE_BASE`];
+    /// `None` if not installed.
     pub fn open_page(
         &self,
         project: String,
         page_id: u64,
+    ) -> Result<Option<ArticlePage>, LibraryError> {
+        self.open_page_for_display(
+            project,
+            page_id,
+            wiki_source::reader_document::READER_IMAGE_BASE,
+        )
+    }
+}
+
+impl OfflineLibrary {
+    /// [`Self::open_page`] with pack images served under `image_base`. The
+    /// stored HTML is never returned unsanitized (TRUST-003).
+    pub fn open_page_for_display(
+        &self,
+        project: String,
+        page_id: u64,
+        image_base: &str,
     ) -> Result<Option<ArticlePage>, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
@@ -608,8 +629,13 @@ impl OfflineLibrary {
                 .open_page(&key)
                 .map_err(|_| LibraryError::VerificationFailed)?;
             Ok(article.map(|article| {
-                let sources =
-                    wiki_source::reader_document::PackImageSources::for_article(&article, "");
+                let sources = wiki_source::reader_document::PackImageSources::for_article(
+                    &article, image_base,
+                );
+                let html = wiki_source::reader_document::sanitize_pack_article_html(
+                    &article.rendered_html,
+                    &sources,
+                );
                 let mut still_images: Vec<String> = sources.stills.into_iter().collect();
                 still_images.sort();
                 ArticlePage {
@@ -624,14 +650,12 @@ impl OfflineLibrary {
                     revision_id: article.revision.revision_id,
                     title: article.title,
                     display_title: article.display_title,
-                    html: article.rendered_html,
+                    html,
                 }
             }))
         })
     }
-}
 
-impl OfflineLibrary {
     /// Run against the active snapshot, (re)opening it if the selector moved.
     fn with_active<T>(
         &self,

@@ -964,6 +964,55 @@ pub(crate) mod tests {
                 b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
                 DownloadError::Http(404),
             ),
+            // Hostile servers (TRUST-003): headers are capped at 16 KiB and
+            // must be unambiguous; a body is never read past the catalog size.
+            (
+                [
+                    b"HTTP/1.1 200 OK\r\n".to_vec(),
+                    b"X-Flood: y\r\n".repeat(100_000),
+                    b"\r\nx".to_vec(),
+                ]
+                .concat(),
+                DownloadError::Transport,
+            ),
+            (
+                [
+                    b"HTTP/1.1 200 OK\r\nX-Endless: ".to_vec(),
+                    vec![b'a'; 1 << 20],
+                ]
+                .concat(),
+                DownloadError::Transport,
+            ),
+            (
+                b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\nx".to_vec(),
+                DownloadError::Transport,
+            ),
+            (
+                b"HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nx".to_vec(),
+                DownloadError::Transport,
+            ),
+            (
+                b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\nx"
+                    .to_vec(),
+                DownloadError::Transport,
+            ),
+            (
+                [
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 1099511627776\r\n\r\n".to_vec(),
+                    vec![b'x'; 1 << 20],
+                ]
+                .concat(),
+                DownloadError::SizeMismatch,
+            ),
+            // A small download needs an exact length up front.
+            (
+                [b"HTTP/1.1 200 OK\r\n\r\n".to_vec(), vec![b'x'; 1 << 20]].concat(),
+                DownloadError::Transport,
+            ),
+            (
+                b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\xff\xfe: x\r\n\r\nx".to_vec(),
+                DownloadError::Transport,
+            ),
         ];
         for (response, expected) in cases {
             let server = fake_github(move |_, _| response.clone());
