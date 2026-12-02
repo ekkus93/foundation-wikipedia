@@ -657,6 +657,67 @@ fn cli_resolves_a_topic_from_public_dump_category_tables() {
     );
     assert_eq!(value["tables"].as_object().unwrap().len(), 5);
 
+    // PACK-005: a definition pinning these tables resolves to the same
+    // pages; a table it does not pin is refused.
+    let digest = |name: &str| {
+        use sha2::Digest;
+        format!(
+            "{:x}",
+            sha2::Sha256::digest(
+                fs::read(dir.join(format!("testwiki-20261101-{name}.sql.gz"))).unwrap()
+            )
+        )
+    };
+    let names = [
+        "page",
+        "linktarget",
+        "categorylinks",
+        "redirect",
+        "page_props",
+    ];
+    let mut pinned: serde_json::Map<String, serde_json::Value> = names
+        .iter()
+        .map(|n| ((*n).to_owned(), digest(n).into()))
+        .collect();
+    let write = |pinned: &serde_json::Map<String, serde_json::Value>| {
+        let path = dir.join("topic.json");
+        let json = serde_json::json!({
+            "schema": 1, "definition_id": "physics", "pack_id": "physics", "name": "Physics",
+            "project": "testwiki", "language": "en",
+            "source": {"generation": "2026-11-01", "inventory_sha256": "ab".repeat(32),
+                       "member": "testwiki-2026-11-01-p1p2.xml.bz2", "member_sha256": "cd".repeat(32)},
+            "categories": {"roots": ["Category:Physics"], "depth": 1, "page_limit": 10, "tables": pinned},
+        });
+        fs::write(&path, json.to_string()).unwrap();
+        path
+    };
+    let definition = write(&pinned);
+    let manifest = invoke(
+        "resolve-definition",
+        &[
+            "--manifest".as_ref(),
+            definition.as_os_str(),
+            dir.as_os_str(),
+        ],
+    );
+    assert!(
+        manifest.status.success(),
+        "{}",
+        String::from_utf8_lossy(&manifest.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(manifest.stdout).unwrap(),
+        "1\tForce\n2\tLever\n"
+    );
+    pinned.insert("page".into(), "0".repeat(64).into());
+    let changed = write(&pinned);
+    let refused = invoke(
+        "resolve-definition",
+        &[changed.as_os_str(), dir.as_os_str()],
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("page table has SHA-256"));
+
     let missing = invoke(
         "resolve-dump-topic",
         &[

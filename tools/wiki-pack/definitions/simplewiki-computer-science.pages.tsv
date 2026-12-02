@@ -1,0 +1,470 @@
+110	Computer science
+112	Computer
+1987	Software
+3609	Information
+3741	Data compression
+3742	Compiler
+3925	Machine code
+4076	Turing test
+5777	Cryptography
+6333	Computer graphics
+6360	Artificial intelligence
+6361	Programmer
+6501	Collision detection
+7432	Software engineering
+8460	Variable
+10873	Constant
+13473	Bioinformatics
+13974	Multiprocessing
+13975	Computer multitasking
+13976	Multithreading
+14471	Byte
+14998	Read-only memory
+19980	Fuzzy logic
+20625	Template
+21987	Euclidean algorithm
+22078	Computability theory
+24266	Computer number format
+24970	Computer engineering
+25627	Message passing
+26748	Expert system
+28669	Pattern language
+29010	Turing machine
+29060	RSA algorithm
+29437	Fermat's primality test
+29438	Hash function
+31531	Computer programming
+33955	Computational complexity theory
+34549	Automaton
+38561	Logical volume management
+38952	Travelling salesman problem
+39367	Recursion
+39557	Decidability theory
+39657	Database
+40613	Natural language processing
+45444	Binary
+46847	Theory of computation
+47105	Pixel
+47122	Array data structure
+47617	Data migration
+49697	Data mining
+50081	Exponentiation by squaring
+51852	Formal language
+51853	Alphabet (computer science)
+51855	Empty string
+51859	Concatenation
+51868	Computable function
+51975	Data structure
+52081	Theoretical computer science
+55614	Scalable Vector Graphics
+56051	MySQL
+60362	Heuristic
+60470	Pattern
+60523	Emulator
+61691	Virtual memory
+64846	Unicode
+65388	Filter
+65753	Cache (computing)
+66390	Distributed computing
+68291	Church–Turing thesis
+68344	Conway's Game of Life
+71502	Interpreter (computing)
+78287	Vector graphics
+78316	Raster graphics
+82042	Peripheral equipment
+82737	Tagged Image File Format
+83427	Fortran
+90462	Computer architecture
+97341	Class (programming)
+98808	Home computer
+98817	Sinclair Research Ltd
+99038	Character (computing)
+99040	Optical disc drive
+101838	Relational database
+101931	Relation (mathematics)
+109208	Pattern matching
+112634	Swarm intelligence
+120498	Object-oriented design
+123270	Bitwise operation
+124584	Cyclic redundancy check
+128007	Metadata
+128010	Copy-on-write
+128045	Atomicity
+129363	Predictive Failure Analysis
+129377	Tagged Command Queuing
+129380	Fibre Channel
+137610	Evolutionary algorithm
+137614	Genetic algorithm
+137617	Evolution strategy
+138079	Space-time tradeoff
+138160	Lookup table
+138334	Data integrity
+138530	Parallel computing
+138550	Optimization (computer science)
+138568	Embedded system
+138586	Real-time computing
+138714	Reduced instruction set computer
+138720	Complex instruction set computer
+138725	Debugger
+138732	Firmware
+139136	Bit-level parallelism
+139139	Instruction level parallelism
+139142	Data parallelism
+139145	Task parallelism
+139149	Interrupt latency
+139155	Thread switching latency
+139156	Process switching latency
+139161	Context switch
+139172	Thread (computer science)
+139183	Task (computers)
+139186	Process (computing)
+139203	Multi-user
+139299	Instruction pipelining
+139330	Superscalar
+139433	Simultaneous multithreading
+139435	Out-of-order execution
+139437	Speculative execution
+139571	Runtime
+140085	Microarchitecture
+140469	Digital Signal Controller
+140609	Input/output
+140612	Instruction set
+140621	Very long instruction word
+140646	Minimal instruction set computer
+140651	One instruction set computer
+140658	Zero instruction set computer
+140682	Micro-operation
+140763	Computer performance
+140932	Synchronization (computer science)
+141074	Bandwidth (computing)
+142930	Closure (computer programming)
+143327	Image processing
+146704	Locality of reference
+146708	Cache algorithm
+152487	Page replacement algorithm
+152496	Page cache
+152574	Cache coherence
+161484	Graphics processing unit
+163201	Sobig
+164418	Return statement
+164454	Method (computer programming)
+166531	EJB QL
+167161	Data Base Task Group
+168110	Newton's method
+168125	Stack (data structure)
+168256	Deterministic algorithm
+170677	Algorithm
+177689	Mojibake
+181108	Program specification
+181110	Debugging
+181453	P versus NP problem
+183620	Turing complete
+187116	System requirements
+188903	Big O notation
+189161	Signed number representations
+189192	Floating point
+192167	Algorithmic information theory
+196959	Mathematical Reviews
+200702	Deadlock
+206567	Set partitioning in hierarchical trees
+229910	Opcode
+232496	Pseudocode
+237106	Bayesian network
+238590	Anonymous function
+241464	Stack machine
+242455	Game Maker
+244304	Subset sum problem
+244592	Boolean satisfiability problem
+244606	NP-complete
+244617	Cook–Levin theorem
+245008	Context (computing)
+245242	Data validation
+247462	Parser
+247471	Quine (computing)
+247801	Goto
+247909	Ambient occlusion
+261486	Database administrator
+265097	Pigeonhole principle
+269516	Regular expression
+271497	Variable-width encoding
+272095	Iteration
+273035	Data loss
+275495	Web application
+275532	Dither
+276731	Exit (command)
+285395	Binary image
+294756	Vim
+304878	JIT
+305037	Structured program theorem
+307090	Yabasic
+307320	Output device
+312786	Functional programming
+314361	Tacit programming
+320486	Digital Visual Interface
+321659	Graphics Interchange Format
+326799	GPGPU
+332239	Machinima
+334165	Numerical analysis
+335327	32-bit computing
+336795	Trait (computer programming)
+338276	MD5
+346458	Gaussian elimination
+348971	Hash table
+350665	Chemical database
+355411	Computer-generated imagery
+358084	Backpropagation
+359323	MobyGames
+364189	Siri
+364272	Input
+364273	Output
+366534	Flow chart
+368829	Programming paradigm
+369562	Open Database License
+370787	Semantic resolution tree
+372990	Australian Plant Name Index
+375027	Dynamic programming
+378545	Ambient intelligence
+380458	Adaptive replacement cache
+384351	Non-deterministic turing machine
+384399	Hamiltonian path
+385144	Automata theory
+385368	Idempotence
+387486	Diseases Database
+387487	EMedicine
+389534	Virtual International Authority File
+390698	Fitts's law
+392431	Horn clause
+392913	Data type
+394028	Quantum teleportation
+397239	Color depth
+401038	Off-by-one error
+401044	Logic error
+401515	Cellular automaton
+401853	Computer animation
+404481	Watson (computer)
+410061	International Music Score Library Project
+410183	Header file
+413657	Computer assisted language learning
+422672	Coding theory
+426295	Assembler
+427309	Passenger name record
+432550	Numerical integration
+434184	Cyclomatic complexity
+435095	Computation
+441859	Vyond
+445066	Dijkstra's algorithm
+445095	Host (network)
+449535	Lossy compression
+449975	Von Neumann architecture
+450040	Modulation (mathematics)
+451230	Virtual method table
+452204	Microsoft Visual Studio
+454413	Thrashing (computer science)
+459289	Integrated Authority File
+459746	Service oriented architecture
+462879	Pointer (computer programming)
+466673	Bloom filter
+472248	Nested Paging
+479126	Modular programming
+482488	MariaDB
+484848	Information retrieval
+506030	Human–computer interaction
+525858	Database of Molecular Motions
+528602	Batch file
+542584	Perlin noise
+545907	Data corruption
+547580	Comma-separated values
+561512	NP-hardness
+564218	Robot lawyer
+564597	Big data
+565362	Arity
+565642	64-bit computing
+572345	Pointer aliasing (computer programming)
+572503	Unreachable code
+575838	Dunn index
+586875	Hacker koan
+602003	Garbage collection (computer science)
+604340	Queue (abstract data type)
+608625	Microservices
+621689	International Standard Name Identifier
+621694	Union List of Artist Names
+621800	Système universitaire de documentation
+621989	Institute for Advanced Technology in the Humanities
+622007	LIBRIS
+625485	Amazon Alexa
+626454	Qubit
+637055	SOLID (object-oriented design)
+640037	Google Assistant
+645324	Blockchain
+645697	Computer cooling
+647736	Test data
+648077	Software architecture
+655560	Subroutine
+670414	Divide and conquer algorithm
+670417	While loop
+670418	For loop
+670586	Boolean data type
+670784	Pygame
+671751	Classic Shell
+672968	Generative model
+673023	Transclusion
+676491	Memoization
+682564	Holographic algorithm
+683921	Repository (data)
+695562	CiNii
+696173	Referential transparency
+696185	Side effect (computer science)
+696293	Value (computer science)
+704996	Holland's schema theorem
+705495	Kalman filter
+706027	E-book reader
+709313	Concurrency (computer science)
+718469	Shor's algorithm
+720434	WorldCat Identities
+725068	User experience
+727260	Glide (API)
+733088	DirectX Raytracing
+733674	SHA-1
+739694	Long division
+747499	Goodreads
+749191	Validated numerics
+749248	International Symposium on Scientific Computing, Computer Arithmetic, and Validated Numerics
+750153	Numerical linear algebra
+750449	Kantorovich theorem
+750688	Mathematics Genealogy Project
+751960	System software
+759637	Pofatu Database
+761155	Interval arithmetic
+761375	Numerical methods for partial differential equations
+761578	Numerical methods for ordinary differential equations
+761656	Affine arithmetic
+762704	Wolfram Mathematica
+762933	INTLAB
+763103	Series acceleration
+772741	GNU Octave
+773040	Scilab
+773109	Session (computer science)
+773236	Wolfram Research
+773802	MathWorks
+774002	AlphaGo
+774895	Coraline Ada Ehmke
+783313	Ray tracing
+785532	Pseudorandom number generator
+789405	Pseudorandomness
+795387	Linked list
+795395	Tree (data structure)
+795410	Binary tree
+795433	Heap (data structure)
+796327	Lexicographic order
+797155	Bytecode
+797867	C dynamic memory allocation
+798460	Trie
+802593	Nondeterminism
+804744	Bisection method
+804796	DeepMind
+814446	Video game programmer
+826892	Financial technology
+832261	Backtracking
+836915	Formal grammar
+837663	GISAID
+838907	Bellman–Ford algorithm
+838938	AI Song Contest
+839800	Operational transformation
+840278	Compression artifact
+840596	AI Song Contest 2020
+858429	Amphibian Species of the World
+860296	Encyclopedia of Life
+869125	Trove
+871163	L-functions and modular forms database
+873376	Distributed ledger
+875940	Java application
+882614	AlphaZero
+883924	Docker (software)
+887182	Beilstein database
+887853	Hough transform
+894558	Library Network of Western Switzerland
+920208	Data annotation
+933532	The Singularity Is Near
+935547	Minimax
+938260	Glottolog
+943534	Kinopoisk
+944780	Component-based software engineering
+956476	Perceptron
+959908	Natural language generation
+963837	Extrasolar Planets Encyclopaedia
+971032	Akinator
+971693	Variable (computer science)
+978516	Roko's basilisk
+983817	Hungarian algorithm
+990882	Space complexity
+993117	Domain-driven design
+996005	Hyper-threading
+997448	Bootstrapping (compilers)
+999837	File archiver
+1002313	Index (database)
+1014873	Java bytecode
+1017228	Virtual assistant
+1026656	Just-in-time compilation
+1032461	Recommender system
+1037921	FishBase
+1040639	Ronnabyte
+1040640	Quettabyte
+1041042	Artificial intelligence in healthcare
+1042104	Assignment (computer science)
+1065846	CAP theorem
+1066693	Buffer overflow
+1072716	Deepfake
+1078813	Code golf
+1086850	Memory safety
+1090267	Processing
+1107434	Google AI
+1137542	Pipelining
+1138895	Googlebot
+1142247	Struct
+1147490	Ruby on Rails
+1151730	Artificial general intelligence
+1160618	Parameter (computer programming)
+1164620	Rasterisation
+1165649	DeepSeek
+1167232	Routing
+1170843	Hungarian notation
+1176924	Xcode
+1180247	Web (programming system)
+1180268	Software rendering
+1185907	Intelligent agent
+1185908	Recursive self-improvement
+1186936	Catalogue of Life
+1193419	Glorb
+1197621	Type inference
+1197637	Built-in
+1197653	Immutable (computer programming)
+1197851	Algebraic data type
+1197884	Standard library
+1197938	Conditional (computer programming)
+1199044	Table (database)
+1199628	Associative array
+1199652	Range (computer programming)
+1200294	Filter (functional programming)
+1202260	Cowsay
+1205872	Screenshot
+1207800	Append
+1220921	Development of Windows 95
+1224235	Tilly Norwood
+1231418	XAI
+1235243	SAS Viya
+1243324	AI boom
+1243327	Artificial intelligence visual art
+1246251	Gemini Notebook
+1246265	Graph drawing
+1248481	AI-generated erotic art
+1249649	Map (functional programming)
+1258746	Interface (object-oriented programming)
+1261009	Vector Symbolic Architecture
+1264235	Word embedding
+1266767	Code.org
+1269323	Magnifica humanitas
+1269326	Anthropic
+1275083	No-AI label
+1278391	ElevenLabs
+1280062	Voiceverse NFT plagiarism scandal
+1285333	ChemSpider

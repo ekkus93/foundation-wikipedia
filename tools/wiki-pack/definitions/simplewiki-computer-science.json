@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "definition_id": "simplewiki-computer-science",
+  "pack_id": "simplewiki-computer-science",
+  "name": "Computer Science (Simple English)",
+  "project": "simplewiki",
+  "language": "en",
+  "source": {
+    "generation": "2026-11-01",
+    "inventory_sha256": "1023faa9b883aea03274a9644edaaedb66567b951e8fbf7a07d8b05d228dfd99",
+    "member": "simplewiki-2026-11-01-p1p1289025.xml.bz2",
+    "member_sha256": "4176326bf5951d458844694ff7fa8a0da496f97e041f22790f9b48ed6c015ad2"
+  },
+  "include": [],
+  "categories": {
+    "roots": [
+      "Category:Computer science",
+      "Category:Theoretical computer science",
+      "Category:Computer programming",
+      "Category:Data structures",
+      "Category:Artificial intelligence",
+      "Category:Databases",
+      "Category:Computer architecture",
+      "Category:Computer graphics",
+      "Category:Numerical analysis",
+      "Category:Algorithms"
+    ],
+    "depth": 0,
+    "page_limit": 500,
+    "tables": {
+      "page": "06cadd7b6ea8e86e50c4f2f78ff6b12dc204a84a708a879e387cd445f09df7a1",
+      "linktarget": "95e8372f5c538c1c8561d1aa45f94c5d3baf8159a1febff7c0ebe380f7fa8894",
+      "categorylinks": "4e79398e5713ec5e728321ac79a803b909abdce5a003baeea97c2af3fdf82178",
+      "redirect": "3df9ea9b64ce90901a7415e8663d311a13ccb02ce0ecac869fd2bdef33cefedd",
+      "page_props": "bb98c08656ceacb99b94e992b0610e405624033b2300494aba31340789bd6045"
+    }
+  }
+}

@@ -48,6 +48,7 @@ fn usage() {
     println!("       wiki-pack media-owner-release <--dry-run|--confirm-release> <media-root> <existing-registry.sqlite> <pack|cache|pin> <owner-id> <max-candidates>");
     println!("       wiki-pack preview-topic [--json] <local-category-graph.json>");
     println!("{}", resolve_topic::USAGE);
+    println!("{}", resolve_topic::DEFINITION_USAGE);
     println!("       wiki-pack list-curated [--json]");
     println!("       wiki-pack inventory-visuals <rendered.html> <document-url>");
     println!("       wiki-pack inventory-css-graph <supplied-css-graph.json>");
@@ -1504,6 +1505,16 @@ fn main() {
             ) {
                 eprintln!("{error}");
                 std::process::exit(1);
+            }
+        }
+        Some("resolve-definition") => {
+            let supplied: Vec<OsString> = args.collect();
+            match resolve_topic::run_definition(&supplied) {
+                Ok(summary) => println!("{summary}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
             }
         }
         Some("resolve-dump-topic") => {

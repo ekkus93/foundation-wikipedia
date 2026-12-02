@@ -7,8 +7,9 @@ use std::path::Path;
 
 use serde_json::json;
 use wiki_pack_builder::dump_categories::{
-    resolve_dump_topic, DumpCategoryTables, TopicProgress, TABLE_NAMES,
+    resolve_dump_topic, DumpCategoryTables, DumpTopic, TopicProgress, TABLE_NAMES,
 };
+use wiki_pack_builder::pack_build::{CategoryTopic, PackDefinition};
 use wiki_pack_builder::selection::Rules;
 
 pub const USAGE: &str = "       wiki-pack resolve-dump-topic [--json] [--depth <n>] [--limit <pages>] [--include <page-id>]... [--exclude <page-id>]... <tables-dir> <project> <YYYYMMDD> <Category:Root>...";
@@ -69,7 +70,74 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         eprintln!("Reading {table} (pass {pass})…");
     })
     .map_err(|error| error.to_string())?;
+    report(&topic, &rules, project, date, json_output)
+}
 
+pub const DEFINITION_USAGE: &str =
+    "       wiki-pack resolve-definition [--json | --manifest] <definition.json> <tables-dir>";
+
+/// `wiki-pack resolve-definition` (PACK-005): resolve a pack definition's
+/// categories against its pinned tables. `--manifest` prints only the
+/// page-ID manifest (`page_id<TAB>title` lines), the reproducible result a
+/// definition is kept with.
+pub fn run_definition(args: &[OsString]) -> Result<String, String> {
+    let fields: Vec<&str> = args
+        .iter()
+        .map(|value| value.to_str())
+        .collect::<Option<_>>()
+        .ok_or("arguments must be UTF-8")?;
+    let (mode, definition, dir) = match fields.as_slice() {
+        [definition, dir] => ("", definition, dir),
+        [mode @ ("--json" | "--manifest"), definition, dir] => (*mode, definition, dir),
+        _ => {
+            return Err(format!(
+                "expected a definition and a tables directory\n{DEFINITION_USAGE}"
+            ))
+        }
+    };
+    let definition = PackDefinition::read(Path::new(definition))?;
+    let topic = definition
+        .categories
+        .as_ref()
+        .ok_or("this definition does not choose articles by category")?;
+    let rules = topic.rules();
+    let tables = CategoryTopic::tables_in(
+        Path::new(dir),
+        &definition.project,
+        &definition.source.generation,
+    );
+    let resolved = resolve_dump_topic(&tables, &rules, &mut |step| {
+        let TopicProgress::Reading { table, pass } = step;
+        eprintln!("Reading {table} (pass {pass})…");
+    })
+    .map_err(|error| error.to_string())?;
+    for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
+        if topic.tables.get(*name) != Some(found) {
+            return Err(format!(
+                "the {name} table has SHA-256 {found}, not the definition's"
+            ));
+        }
+    }
+    if mode == "--manifest" {
+        return Ok(resolved.manifest().trim_end().to_owned());
+    }
+    let date = definition.source.generation.replace('-', "");
+    report(
+        &resolved,
+        &rules,
+        &definition.project,
+        &date,
+        mode == "--json",
+    )
+}
+
+fn report(
+    topic: &DumpTopic,
+    rules: &Rules,
+    project: &str,
+    date: &str,
+    json_output: bool,
+) -> Result<String, String> {
     let hidden = topic.categories.iter().filter(|c| c.hidden).count();
     if json_output {
         let tables: serde_json::Map<_, _> = TABLE_NAMES
