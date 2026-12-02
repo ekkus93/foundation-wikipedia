@@ -52,15 +52,27 @@ pub fn shared_with_others(mode: u32, path: &Path) -> bool {
     mode & 0o077 != 0 && !permissions_unenforced(path)
 }
 
-/// Make a file's contents, or a directory's entries, durable. On Windows a
-/// directory cannot be opened to flush it (`Access is denied`) and NTFS
-/// journals directory entries itself, so a directory is not flushed there.
+/// Make a file's contents, or a directory's entries, durable.
+///
+/// On Windows a directory cannot be opened to flush it and NTFS journals
+/// directory entries itself, so a directory is not flushed there; and
+/// flushing a file needs a handle with write access (a read-only handle is
+/// refused with `Access is denied`), so the file is opened for writing,
+/// never truncated. A file Windows marks read-only cannot be opened that
+/// way; its bytes were flushed when it was written, so it is skipped.
 pub fn sync_path(path: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
-    if std::fs::metadata(path)?.is_dir() {
-        return Ok(());
+    {
+        let meta = std::fs::metadata(path)?;
+        if meta.is_dir() || meta.permissions().readonly() {
+            return Ok(());
+        }
+        std::fs::OpenOptions::new().write(true).open(path)?.sync_all()
     }
-    std::fs::File::open(path)?.sync_all()
+    #[cfg(not(windows))]
+    {
+        std::fs::File::open(path)?.sync_all()
+    }
 }
 
 /// TRUST-003: whether a symlink found among a path's ancestors redirects it
