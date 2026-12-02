@@ -181,6 +181,8 @@ fun ArticleReader(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<RustOfflineLibrary?>(null) }
+    // MOBPACK-004: why the offline library could not be opened (card out).
+    var libraryProblem by remember { mutableStateOf<String?>(null) }
     var navigation by rememberSaveable(
         stateSaver = androidx.compose.runtime.saveable.listSaver<ReaderNavigation, String>(
             save = { it.save() },
@@ -270,6 +272,7 @@ fun ArticleReader(
             onMessage("The offline reader is not available in this build.", null)
             null
         } catch (error: Exception) {
+            if (error is LibraryUnavailableException) libraryProblem = packErrorMessage(error)
             onMessage(packErrorMessage(error), null)
             null
         }
@@ -469,10 +472,21 @@ fun ArticleReader(
             }
             return
         }
-        val lib = library ?: return
         scope.launch {
             busy = true
             results = try {
+                // MOBPACK-004: the library may have been unavailable (card
+                // out) when the reader started; try again and say why if not.
+                val lib = library ?: try {
+                    OfflineLibraryHolder.get(context).also {
+                        imageLibrary.set(it)
+                        library = it
+                        libraryProblem = null
+                    }
+                } catch (error: LibraryUnavailableException) {
+                    libraryProblem = packErrorMessage(error)
+                    throw error
+                }
                 lib.search(text).map { ReaderEntry(it.project, it.pageId.toLong(), it.title) }
             } catch (error: Exception) {
                 onMessage(packErrorMessage(error), null)
@@ -488,6 +502,13 @@ fun ArticleReader(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        if (!hidden && libraryProblem != null) {
+            Text(
+                libraryProblem!!,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
         if (!hidden) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),

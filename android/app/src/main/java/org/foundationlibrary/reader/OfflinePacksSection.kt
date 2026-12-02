@@ -48,16 +48,33 @@ object OfflineLibraryHolder {
     private val embeddingModel = CompletableDeferred<Boolean>()
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * The library at the chosen location (MOBPACK-004). Throws
+     * [LibraryUnavailableException] while the chosen card is out.
+     */
     suspend fun get(context: Context): RustOfflineLibrary = lock.withLock {
-        library ?: RustOfflineLibrary.open(
-            File(context.applicationContext.filesDir, "offline-library"),
-        ).also { opened ->
+        library ?: RustOfflineLibrary.open(LibraryLocation.libraryDir(context)).also { opened ->
             library = opened
             // ADR 0010: load the bundled embedding model without delaying
             // the reader; chat uses keyword search until it is ready.
             val app = context.applicationContext
-            background.launch { embeddingModel.complete(EmbeddingModel.install(app, opened)) }
+            background.launch {
+                val loaded = EmbeddingModel.install(app, opened)
+                if (!embeddingModel.isCompleted) embeddingModel.complete(loaded)
+            }
         }
+    }
+
+    /**
+     * Close the library (and the on-device models beside it), run [work]
+     * with nothing open, then let the next [get] reopen it wherever the
+     * choice now points. Used to move the library (MOBPACK-004).
+     */
+    suspend fun <T> whileClosed(work: suspend () -> T): T = lock.withLock {
+        library?.close()
+        library = null
+        OnDeviceModelsHolder.forget()
+        work()
     }
 
     /** Wait for the embedding model; false if this build has none. */
@@ -74,6 +91,10 @@ fun packErrorMessage(
     error: Throwable,
     report: (Throwable) -> Unit = ::logUnexpectedPackError,
 ): String = when (error) {
+    // MOBPACK-004: before the IOException case below, which it extends.
+    is LibraryUnavailableException ->
+        "Your offline data is on ${error.volumeName}, which is not available. Insert it, or " +
+            "choose phone storage in Settings › Storage."
     is LibraryException.VerificationFailed ->
         "This pack failed verification: it is damaged or was modified. Nothing was installed."
     is LibraryException.UnsignedOfficialPack ->

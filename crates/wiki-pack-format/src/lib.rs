@@ -5,6 +5,7 @@
 
 pub mod container;
 pub mod export;
+pub mod filesystem;
 pub mod manifest;
 pub mod media_coverage;
 pub mod objects;

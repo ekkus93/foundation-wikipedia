@@ -208,7 +208,9 @@ fn validate_index_path(path: &Path) -> Result<(), SearchError> {
                 use std::os::unix::fs::MetadataExt;
                 // Never read/write a multiply-linked database or accept an
                 // existing DB accessible to other local users.
-                if meta.nlink() != 1 || meta.mode() & 0o077 != 0 {
+                if meta.nlink() != 1
+                    || wiki_pack_format::filesystem::shared_with_others(meta.mode(), path)
+                {
                     return Err(SearchError::UnsafePath);
                 }
             }

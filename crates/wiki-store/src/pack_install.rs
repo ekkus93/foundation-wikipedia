@@ -1787,8 +1787,10 @@ mod tests {
         fs::write(staging.join("install-1-2-3/nested/articles.shard"), b"x").unwrap();
         fs::write(staging.join(".wpack-spool-1-2-3"), b"partial").unwrap();
         fs::write(staging.join("operator-note"), b"not ours").unwrap();
+        // A FAT card (MOBPACK-004) cannot hold a symbolic link at all.
+        let links = cfg!(unix) && !wiki_pack_format::filesystem::permissions_unenforced(&staging);
         #[cfg(unix)]
-        {
+        if links {
             let outside = dir.0.join("outside");
             fs::create_dir_all(&outside).unwrap();
             fs::write(outside.join("keep"), b"keep").unwrap();
@@ -1797,12 +1799,13 @@ mod tests {
 
         let (removed, retained) = reclaim_abandoned_staging(&root).unwrap();
         assert_eq!(removed, 2);
-        assert_eq!(retained, if cfg!(unix) { 2 } else { 1 });
+        assert_eq!(retained, if links { 2 } else { 1 });
         assert!(!staging.join("install-1-2-3").exists());
         assert!(!staging.join(".wpack-spool-1-2-3").exists());
         assert!(staging.join("operator-note").exists());
-        #[cfg(unix)]
-        assert_eq!(fs::read(dir.0.join("outside/keep")).unwrap(), b"keep");
+        if links {
+            assert_eq!(fs::read(dir.0.join("outside/keep")).unwrap(), b"keep");
+        }
         // Published snapshots are never touched.
         assert_eq!(open_revision(&installed), 3015);
         assert_eq!(reclaim_abandoned_staging(&root).unwrap().0, 0);
@@ -2203,7 +2206,7 @@ mod tests {
             catalog_before
         );
         #[cfg(unix)]
-        {
+        if !wiki_pack_format::filesystem::permissions_unenforced(&search) {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
                 fs::metadata(&search).unwrap().permissions().mode() & 0o077,

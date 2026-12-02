@@ -40,7 +40,8 @@ class RustOnDeviceModels private constructor(
         ): RustOnDeviceModels = withContext(dispatcher) {
             requireOffMainThread()
             val app = context.applicationContext
-            val dir = File(app.filesDir, "offline-library")
+            // Beside the offline library, wherever it is kept (MOBPACK-004).
+            val dir = org.foundationlibrary.reader.LibraryLocation.libraryDir(app)
             RustOnDeviceModels(app, OnDeviceModels(dir.absolutePath), dispatcher)
         }
     }

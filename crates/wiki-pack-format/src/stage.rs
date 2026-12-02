@@ -45,7 +45,7 @@ fn validate_stage_destination(parent: &Path, name: &str) -> Result<(), Container
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o077 != 0 {
+        if crate::filesystem::shared_with_others(meta.permissions().mode(), parent) {
             return Err(ContainerError::UnsafeStagingPath);
         }
     }

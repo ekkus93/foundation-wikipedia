@@ -612,6 +612,8 @@ private fun FoundationApp() {
                             LocalAiSection()
                             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                             HostedAiSection()
+                        } else if (category == ReaderSettingsCategory.STORAGE) {
+                            StorageSection()
                         } else if (category == ReaderSettingsCategory.PRIVACY_NETWORK) {
                             PrivacyNetworkSection()
                         } else if (category == ReaderSettingsCategory.ABOUT) {

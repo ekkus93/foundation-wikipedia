@@ -52,13 +52,11 @@ fun currentDownloadNetwork(context: Context): DownloadNetwork {
     return if (manager.isActiveNetworkMetered) DownloadNetwork.METERED else DownloadNetwork.UNMETERED
 }
 
-/** Bytes the app could allocate for downloads, counting clearable cache. */
-fun allocatableBytes(context: Context): Long = try {
-    val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
-    storage.getAllocatableBytes(storage.getUuidForPath(context.filesDir))
-} catch (_: Exception) {
-    context.filesDir.usableSpace
-}
+/**
+ * Bytes the app could allocate for downloads on the volume holding the
+ * offline library (internal storage or the chosen card, MOBPACK-004).
+ */
+fun allocatableBytes(context: Context): Long = LibraryLocation.freeBytes(context)
 
 private data class DownloadProgress(val packId: String, val done: Long, val total: Long)
 

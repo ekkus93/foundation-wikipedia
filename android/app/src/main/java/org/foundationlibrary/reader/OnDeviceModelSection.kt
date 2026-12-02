@@ -50,6 +50,9 @@ object OnDeviceModelsHolder {
     suspend fun get(context: Context): RustOnDeviceModels = lock.withLock {
         models ?: RustOnDeviceModels.open(context).also { models = it }
     }
+
+    /** Drop the handle so the next [get] opens at the library's new place. */
+    suspend fun forget() = lock.withLock { models = null }
 }
 
 /** Persisted acceptance of the model download disclosure (off until accepted). */

@@ -305,7 +305,13 @@ pub(crate) fn prepare_registry_path(path: &Path) -> Result<(), MediaRegistryErro
                 // uncooperative local writer forge ownership or root binding
                 // despite the media lease. Fail closed before opening SQLite.
                 // Read-only access by others is a separate privacy concern.
-                if metadata.nlink() != 1 || metadata.permissions().mode() & 0o022 != 0 {
+                // A card without permission bits (MOBPACK-004) cannot say.
+                if metadata.nlink() != 1
+                    || wiki_pack_format::filesystem::writable_by_others(
+                        metadata.permissions().mode(),
+                        path,
+                    )
+                {
                     return Err(MediaRegistryError::UnsafePath);
                 }
             }

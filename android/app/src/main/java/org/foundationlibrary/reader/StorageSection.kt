@@ -1,0 +1,192 @@
+package org.foundationlibrary.reader
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.foundationlibrary.reader.rust.RustOfflineLibrary
+
+/** MOBPACK-004: the words the Storage screen uses, kept apart for unit tests. */
+object StorageText {
+    fun choiceLine(choice: StorageChoice): String = when {
+        !choice.available -> "${choice.name} · not available (inserted? mounted?)"
+        else -> "${choice.name} · ${OfflineArticleText.bytes(choice.freeBytes)} free"
+    }
+
+    const val CARD_NOTE =
+        "On a card, offline data is private to this app but is deleted if the app is uninstalled, " +
+            "and is unavailable while the card is out."
+
+    fun unavailable(name: String): String =
+        "Your offline data is on $name, which is not available. Insert it to use your packs and " +
+            "saved articles again, or start over on phone storage (the data on $name is kept)."
+
+    fun moved(to: String, bytes: Long): String =
+        "Moved ${OfflineArticleText.bytes(bytes)} of offline data to $to. Every file was checked."
+}
+
+/** Settings › Storage: where packs, saved articles and on-device models live. */
+@Composable
+fun StorageSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var choices by remember { mutableStateOf<List<StorageChoice>>(emptyList()) }
+    var chosen by remember { mutableStateOf(LibraryLocation.chosenId(context)) }
+    var used by remember { mutableStateOf<Long?>(null) }
+    var progress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<StorageChoice?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+
+    LaunchedEffect(refresh) {
+        withContext(Dispatchers.IO) {
+            val listed = LibraryLocation.choices(context)
+            val current = listed.firstOrNull { it.id == LibraryLocation.chosenId(context) }
+            val bytes = current?.libraryDir?.takeIf { it.exists() }?.let(LibraryLocation::treeBytes)
+            withContext(Dispatchers.Main) {
+                choices = listed
+                chosen = LibraryLocation.chosenId(context)
+                used = bytes
+            }
+        }
+    }
+
+    fun move(target: StorageChoice) {
+        val from = choices.firstOrNull { it.id == chosen } ?: return
+        message = null
+        progress = 0L to 0L
+        scope.launch {
+            message = try {
+                withContext(Dispatchers.IO) {
+                    OfflineLibraryHolder.whileClosed {
+                        LibraryLocation.move(
+                            context, from, target,
+                            onProgress = { done, total -> progress = done to total },
+                            verifyOpens = { dir ->
+                                // The copy must open and list every pack undamaged.
+                                kotlinx.coroutines.runBlocking {
+                                    RustOfflineLibrary.open(dir).use { library ->
+                                        check(library.listPacks().none { it.damaged }) {
+                                            "A pack did not verify after copying; nothing was moved."
+                                        }
+                                        library.savedArticles()
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+                StorageText.moved(target.name, progress?.second ?: 0)
+            } catch (error: Exception) {
+                error.message ?: "The move failed; nothing was moved."
+            } finally {
+                progress = null
+                refresh += 1
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Storage", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        Text("Where offline data is kept", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Installed packs, saved articles, their images and on-device AI models are kept together. " +
+                "Moving copies everything, checks every file, and only then removes the old copy.",
+        )
+        val current = choices.firstOrNull { it.id == chosen }
+        if (current != null && !current.available) {
+            Text(StorageText.unavailable(current.name), color = MaterialTheme.colorScheme.error)
+            OutlinedButton(
+                modifier = Modifier.heightIn(min = 48.dp),
+                onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            OfflineLibraryHolder.whileClosed { LibraryLocation.useInternalWithoutMoving(context) }
+                        }
+                        message = "Using phone storage. Your data on ${current.name} was not changed."
+                        refresh += 1
+                    }
+                },
+            ) { Text("Start over on phone storage") }
+        }
+        for (choice in choices) {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        (if (choice.id == chosen) "✓ " else "") + StorageText.choiceLine(choice),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (choice.id != chosen && choice.available && current?.available == true &&
+                        progress == null
+                    ) {
+                        Button(modifier = Modifier.heightIn(min = 48.dp), onClick = { confirm = choice }) {
+                            Text("Move here")
+                        }
+                    }
+                }
+                if (choice.id == chosen && used != null) {
+                    Text("Offline data here: ${OfflineArticleText.bytes(used!!)}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (choices.any { it.removable }) {
+            Text(StorageText.CARD_NOTE, style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text("No memory card is available. Insert one formatted as portable storage to keep offline data on it.")
+        }
+        progress?.let { (done, total) ->
+            LinearProgressIndicator(
+                progress = { if (total > 0) done.toFloat() / total else 0f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Copying and checking… ${OfflineArticleText.bytes(done)} of ${OfflineArticleText.bytes(total)}",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    }
+
+    confirm?.let { target ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Move offline data to ${target.name}?") },
+            text = {
+                Text(
+                    "${used?.let { OfflineArticleText.bytes(it) } ?: "Your offline data"} will be copied " +
+                        "and checked, then removed from its current place. Keep the app open until it " +
+                        "finishes." + if (target.removable) " ${StorageText.CARD_NOTE}" else "",
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirm = null; move(target) }) { Text("Move") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+    }
+}
