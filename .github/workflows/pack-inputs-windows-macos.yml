@@ -1,0 +1,53 @@
+name: Pack inputs on Windows and macOS
+# TRUST-003: hostile and ordinary packs had only been installed on Linux
+# filesystems. This runs the pack format and store tests and the hostile-pack
+# suite on Windows (NTFS: case-insensitive names, reserved device names, no
+# Unix permission bits) and macOS (APFS: case-insensitive by default).
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'crates/wiki-pack-format/**'
+      - 'crates/wiki-store/**'
+      - 'crates/wiki-ffi/**'
+      - 'Cargo.lock'
+      - '.github/workflows/pack-inputs-windows-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack-inputs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust toolchain (rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85.1"
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: models/all-minilm.gguf
+          key: embedding-model-797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662
+      - name: Fetch and verify embedding model (ADR 0010)
+        run: |
+          if command -v python3 >/dev/null; then python3 scripts/fetch_embedding_model.py; else python scripts/fetch_embedding_model.py; fi
+      - name: Pack format and store library tests
+        run: cargo test --locked -p wiki-pack-format -p wiki-store --lib
+      - name: Pack install and catalog tests
+        run: cargo test --locked -p wiki-store --test offline_search --test catalog_persistence --test shard_io
+      - name: Hostile packs through the shared library
+        run: cargo test --locked -p wiki-ffi --test hostile_packs --test pack_images
+      - name: Confirm exact head
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
