@@ -684,6 +684,7 @@ fn reserved_installer_object_names_are_refused_even_when_declared() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlinked_staging_or_snapshots_directory_is_refused_and_nothing_follows_it() {
     let lab = Lab::new("hostile-symlinks");
@@ -721,6 +722,7 @@ fn a_symlinked_staging_or_snapshots_directory_is_refused_and_nothing_follows_it(
     lab.assert_good_pack_usable();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlink_planted_at_the_target_snapshot_name_is_never_written_through() {
     let lab = Lab::new("hostile-snapshot-link");
