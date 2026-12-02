@@ -540,7 +540,21 @@ mod tests {
             assert!(image.mime.starts_with("image/"));
         }
 
+        // Found by offline search with no pack installed.
+        let hits = library.search("hypot".into(), 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].page_id, hits[0].revision_id), (PAGE, 1383416967));
+        assert!(library
+            .search("hypotenuse side".into(), 10)
+            .unwrap()
+            .is_empty());
+        assert!(library.search("unrelated".into(), 10).unwrap().is_empty());
+
         assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        assert_eq!(
+            library.search("hypot".into(), 10),
+            Err(LibraryError::NotInstalled)
+        );
         assert!(!library.remove_saved_article("enwiki".into(), PAGE).unwrap());
         assert_eq!(
             status(&library, false).availability,

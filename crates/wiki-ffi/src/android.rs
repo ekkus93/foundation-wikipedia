@@ -506,18 +506,47 @@ impl OfflineLibrary {
             .map_err(|_| LibraryError::Storage)
     }
 
-    /// Full-text search of the active snapshot, best match first.
+    /// Full-text search of the active snapshot, best match first, then saved
+    /// articles whose title contains every word of the query (UX-004).
     pub fn search(&self, query: String, limit: u32) -> Result<Vec<SearchHit>, LibraryError> {
         if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES || limit == 0 {
             return Err(LibraryError::InvalidInput);
         }
-        self.with_active(|reader| {
+        let limit = limit.min(MAX_RESULTS) as usize;
+        let in_pack = self.with_active(|reader| {
             reader
                 .reader()
-                .search_articles(&query, limit.min(MAX_RESULTS) as usize)
-                .map(|articles| articles.iter().map(SearchHit::from).collect())
+                .search_articles(&query, limit)
+                .map(|articles| articles.iter().map(SearchHit::from).collect::<Vec<_>>())
                 .map_err(|_| LibraryError::VerificationFailed)
-        })
+        });
+        let saved = wiki_store::saved_articles::list_saved_articles(&self.root)?;
+        let mut hits = match in_pack {
+            Ok(hits) => hits,
+            // No active pack: saved articles can still be found (UX-004).
+            Err(LibraryError::NotInstalled) if !saved.is_empty() => Vec::new(),
+            Err(error) => return Err(error),
+        };
+        // UX-004: saved articles whose title contains every word of the query.
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        for article in saved {
+            if hits.len() >= limit {
+                break;
+            }
+            let title = article.title.to_lowercase();
+            let listed = hits
+                .iter()
+                .any(|hit| hit.project == article.project && hit.page_id == article.page_id);
+            if !listed && words.iter().all(|word| title.contains(word.as_str())) {
+                hits.push(SearchHit {
+                    project: article.project,
+                    page_id: article.page_id,
+                    revision_id: article.revision_id,
+                    title: article.title,
+                });
+            }
+        }
+        Ok(hits)
     }
 
     /// The licence and image credits of an installed pack, active or not,

@@ -1440,7 +1440,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack() != 9570) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 59778) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 28840) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
@@ -4508,7 +4508,8 @@ public interface OfflineLibraryInterface {
     fun `removePack`(`snapshotId`: kotlin.String)
     
     /**
-     * Full-text search of the active snapshot, best match first.
+     * Full-text search of the active snapshot, best match first, then saved
+     * articles whose title contains every word of the query (UX-004).
      */
     fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit>
     
@@ -5011,7 +5012,8 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Full-text search of the active snapshot, best match first.
+     * Full-text search of the active snapshot, best match first, then saved
+     * articles whose title contains every word of the query (UX-004).
      */
     @Throws(LibraryException::class)override fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit> {
             return FfiConverterSequenceTypeSearchHit.lift(
