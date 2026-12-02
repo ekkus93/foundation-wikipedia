@@ -1374,7 +1374,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog() != 56598) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page() != 10136) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page() != 27356) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_citation() != 8145) {
@@ -4383,7 +4383,9 @@ public interface OfflineLibraryInterface {
     fun `officialCatalog`(): OfficialCatalogInfo?
     
     /**
-     * Open one article of the active snapshot; `None` if not installed.
+     * Open one article of the active snapshot, sanitized for display with
+     * images under [`wiki_source::reader_document::READER_IMAGE_BASE`];
+     * `None` if not installed.
      */
     fun `openPage`(`project`: kotlin.String, `pageId`: kotlin.ULong): ArticlePage?
     
@@ -4712,7 +4714,9 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Open one article of the active snapshot; `None` if not installed.
+     * Open one article of the active snapshot, sanitized for display with
+     * images under [`wiki_source::reader_document::READER_IMAGE_BASE`];
+     * `None` if not installed.
      */
     @Throws(LibraryException::class)override fun `openPage`(`project`: kotlin.String, `pageId`: kotlin.ULong): ArticlePage? {
             return FfiConverterOptionalTypeArticlePage.lift(
@@ -6524,7 +6528,9 @@ data class ArticlePage (
     var `displayTitle`: kotlin.String
     , 
     /**
-     * Canonical rendered article HTML from the installed snapshot.
+     * The article's HTML from the installed snapshot, already sanitized for
+     * display (no script, handler, frame, form or unsafe link; TRUST-003),
+     * with each pack image pointing at its local URL.
      */
     var `html`: kotlin.String
     , 
