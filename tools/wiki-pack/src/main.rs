@@ -62,6 +62,7 @@ fn usage() {
     println!("       wiki-pack audit-diagnostic <revision-content.jsonl> <expected-ids.txt> <project> <generation> <namespace> <expected-sha256> [revision-sha256]");
     println!("{}", build_dump_pack::IMPORT_USAGE);
     println!("{}", build_dump_pack::BUILD_USAGE);
+    println!("{}", build_dump_pack::JOB_USAGE);
     println!("{}", build_dump_pack::USAGE);
     println!("       wiki-pack export-custom [--json] <object-dir> <pack-id> <project> <snapshot> <definition-id> <metadata.json> <output.wpack>");
     println!(
@@ -1500,6 +1501,16 @@ fn main() {
             ) {
                 eprintln!("{error}");
                 std::process::exit(1);
+            }
+        }
+        Some("job") => {
+            let supplied: Vec<OsString> = args.collect();
+            match build_dump_pack::job(&supplied) {
+                Ok(summary) => println!("{summary}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
             }
         }
         Some(command @ ("import" | "build")) => {

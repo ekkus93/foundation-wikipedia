@@ -280,7 +280,7 @@ pub enum BuildProgress {
 
 /// Sizes and counts measured from the build (spec §17 "Estimate"; nothing
 /// here is a guess).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildReport {
     pub pack_id: String,
     pub definition_id: String,
@@ -367,6 +367,26 @@ fn tree_bytes(path: &Path) -> u64 {
     })
 }
 
+/// How a long build can be stopped and resumed (PACK-006).
+pub struct BuildControl<'a> {
+    /// A persistent image directory: downloads verified by an earlier
+    /// attempt are reused, and it is kept afterwards. Without one, images
+    /// wait in `<work_dir>-images`, which must not exist, and are removed.
+    pub image_cache: Option<&'a Path>,
+    /// Asked between steps; `true` stops the build with
+    /// [`DumpPackError::Cancelled`].
+    pub cancelled: &'a dyn Fn() -> bool,
+}
+
+impl Default for BuildControl<'_> {
+    fn default() -> Self {
+        Self {
+            image_cache: None,
+            cancelled: &|| false,
+        }
+    }
+}
+
 /// Build `definition` from the dump member at `member` into `output`.
 ///
 /// `work_dir` (the pack tree) and `output` must not exist; images wait in
@@ -381,6 +401,35 @@ pub fn build_pack<T>(
     transport: &mut T,
     maps: &MapSources<'_>,
     progress: &mut dyn FnMut(BuildProgress),
+) -> Result<BuildReport, DumpPackError>
+where
+    T: MediaWikiTransport + MediaFileTransport,
+    <T as MediaWikiTransport>::Error: std::fmt::Debug,
+    <T as MediaFileTransport>::Error: std::fmt::Debug,
+{
+    build_pack_with(
+        definition,
+        member,
+        work_dir,
+        output,
+        transport,
+        maps,
+        progress,
+        &BuildControl::default(),
+    )
+}
+
+/// [`build_pack`] with a persistent image cache and cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn build_pack_with<T>(
+    definition: &PackDefinition,
+    member: &Path,
+    work_dir: &Path,
+    output: &Path,
+    transport: &mut T,
+    maps: &MapSources<'_>,
+    progress: &mut dyn FnMut(BuildProgress),
+    control: &BuildControl<'_>,
 ) -> Result<BuildReport, DumpPackError>
 where
     T: MediaWikiTransport + MediaFileTransport,
@@ -402,8 +451,19 @@ where
             "OpenStreetMap extracts need the Natural Earth base map".into(),
         ));
     }
-    let image_dir = PathBuf::from(format!("{}-images", work_dir.display()));
-    if work_dir.exists() || output.exists() || image_dir.exists() {
+    let image_dir = control.image_cache.map_or_else(
+        || PathBuf::from(format!("{}-images", work_dir.display())),
+        Path::to_owned,
+    );
+    let stop = || {
+        if (control.cancelled)() {
+            Err(DumpPackError::Cancelled)
+        } else {
+            Ok(())
+        }
+    };
+    if work_dir.exists() || output.exists() || (control.image_cache.is_none() && image_dir.exists())
+    {
         return Err(DumpPackError::InvalidRequest(format!(
             "{}, {} and {} must not exist yet",
             work_dir.display(),
@@ -432,7 +492,11 @@ where
         MAX_DECODED_BYTES,
     )?;
 
-    let mut media = DumpMediaStore::create(&image_dir)?;
+    stop()?;
+    let mut media = match control.image_cache {
+        Some(dir) => DumpMediaStore::open_cache(dir)?,
+        None => DumpMediaStore::create(&image_dir)?,
+    };
     let result = (|| {
         let mut counting = Counting {
             inner: transport,
@@ -441,6 +505,7 @@ where
         let mut planner = maps.base.map(|_| MapPlanner::default());
         let mut articles = Vec::with_capacity(selected.len());
         for (index, selection) in selected.iter().enumerate() {
+            stop()?;
             progress(BuildProgress::Article {
                 done: index + 1,
                 total: selected.len(),
@@ -467,6 +532,7 @@ where
             }
         }
 
+        stop()?;
         progress(BuildProgress::Writing);
         let definition_sha256 = definition.sha256();
         let identity = DumpPackIdentity {
@@ -523,7 +589,9 @@ where
             notices,
         })
     })();
-    let _ = fs::remove_dir_all(media.path());
+    if control.image_cache.is_none() {
+        let _ = fs::remove_dir_all(media.path());
+    }
     if result.is_err() {
         let _ = fs::remove_file(output);
     }

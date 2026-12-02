@@ -78,6 +78,8 @@ pub enum DumpPackError {
         reason: String,
     },
     Write(String),
+    /// The build was asked to stop (PACK-006).
+    Cancelled,
 }
 
 impl std::fmt::Display for DumpPackError {
@@ -90,6 +92,7 @@ impl std::fmt::Display for DumpPackError {
             }
             Self::Render { title, reason } => write!(f, "could not build \"{title}\": {reason}"),
             Self::Write(reason) => write!(f, "could not write the pack: {reason}"),
+            Self::Cancelled => write!(f, "the build was cancelled"),
         }
     }
 }
@@ -206,6 +209,33 @@ pub struct DumpMediaStore {
     map_notices: Vec<(String, String)>,
     maps_drawn: usize,
     maps_with_openstreetmap: usize,
+    /// Keep `fetched` in [`DOWNLOADS_FILE`] so a resumed build reuses what
+    /// an earlier attempt downloaded and verified (PACK-006).
+    persistent: bool,
+}
+
+/// The download cache's index in a persistent image directory.
+const DOWNLOADS_FILE: &str = "downloads.json";
+
+/// The image types a pack stores, as the static strings the store uses.
+fn pack_mime(mime: &str) -> Option<&'static str> {
+    [
+        "image/svg+xml",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+    ]
+    .into_iter()
+    .find(|known| *known == mime)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedDownload {
+    url: String,
+    sha256: String,
+    mime: String,
+    derivation: Option<MediaDerivation>,
 }
 
 impl DumpMediaStore {
@@ -219,7 +249,79 @@ impl DumpMediaStore {
             map_notices: Vec::new(),
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
+            persistent: false,
         })
+    }
+
+    /// A persistent image directory, created if missing. Downloads an
+    /// earlier build recorded are reused only if their file is still there
+    /// with exactly the recorded SHA-256; anything else is fetched again.
+    pub fn open_cache(dir: &Path) -> Result<Self, DumpPackError> {
+        let write = |e: String| DumpPackError::Write(format!("image cache: {e}"));
+        fs::create_dir_all(dir).map_err(|e| write(e.to_string()))?;
+        let mut store = Self {
+            dir: dir.to_owned(),
+            fetched: HashMap::new(),
+            svg_fallbacks: Vec::new(),
+            map_notices: Vec::new(),
+            maps_drawn: 0,
+            maps_with_openstreetmap: 0,
+            persistent: true,
+        };
+        let index = dir.join(DOWNLOADS_FILE);
+        if index.exists() {
+            let bytes = fs::read(&index).map_err(|e| write(e.to_string()))?;
+            // A damaged index only costs downloads, never correctness.
+            let cached: Vec<CachedDownload> = serde_json::from_slice(&bytes).unwrap_or_default();
+            for entry in cached {
+                let Some(mime) = pack_mime(&entry.mime) else {
+                    continue;
+                };
+                let intact = entry.sha256.len() == 64
+                    && entry.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                    && fs::read(dir.join(&entry.sha256))
+                        .is_ok_and(|bytes| hex_sha256(&bytes) == entry.sha256);
+                if intact {
+                    store.fetched.insert(
+                        entry.url,
+                        StoredImage {
+                            sha256: entry.sha256,
+                            mime,
+                            derivation: entry.derivation,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(store)
+    }
+
+    /// Downloads this store can reuse without fetching.
+    pub fn cached_downloads(&self) -> usize {
+        self.fetched.len()
+    }
+
+    fn remember(&mut self, url: &str, found: &StoredImage) -> Result<(), String> {
+        self.fetched.insert(url.to_owned(), found.clone());
+        if !self.persistent {
+            return Ok(());
+        }
+        let mut entries: Vec<CachedDownload> = self
+            .fetched
+            .iter()
+            .map(|(url, image)| CachedDownload {
+                url: url.clone(),
+                sha256: image.sha256.clone(),
+                mime: image.mime.to_owned(),
+                derivation: image.derivation,
+            })
+            .collect();
+        entries.sort_by(|a, b| a.url.cmp(&b.url));
+        let bytes = serde_json::to_vec(&entries).map_err(|e| e.to_string())?;
+        // Replace atomically: a crash leaves the old index or the new one.
+        let partial = self.dir.join(format!("{DOWNLOADS_FILE}.part"));
+        fs::write(&partial, bytes).map_err(|e| format!("image cache: {e}"))?;
+        fs::rename(&partial, self.dir.join(DOWNLOADS_FILE)).map_err(|e| format!("image cache: {e}"))
     }
 
     pub fn path(&self) -> &Path {
@@ -248,16 +350,13 @@ impl DumpMediaStore {
         // Only verified bytes are re-encoded; see `image_reencode`.
         let packed = pack_image(bytes, mime);
         let digest = hex_sha256(&packed.bytes);
-        let path = self.dir.join(&digest);
-        if !path.exists() {
-            fs::write(&path, &packed.bytes).map_err(|e| format!("image write: {e}"))?;
-        }
+        store_object(&self.dir, &digest, &packed.bytes)?;
         let found = StoredImage {
             sha256: digest,
             mime: packed.mime,
             derivation: packed.derivation,
         };
-        self.fetched.insert(download.url.clone(), found.clone());
+        self.remember(&download.url, &found)?;
         Ok(found)
     }
 
@@ -279,10 +378,7 @@ impl DumpMediaStore {
         let found = match sanitize_svg(&bytes) {
             Ok(clean) => {
                 let digest = hex_sha256(&clean);
-                let path = self.dir.join(&digest);
-                if !path.exists() {
-                    fs::write(&path, &clean).map_err(|e| format!("image write: {e}"))?;
-                }
+                store_object(&self.dir, &digest, &clean)?;
                 StoredImage {
                     sha256: digest,
                     mime: "image/svg+xml",
@@ -298,7 +394,7 @@ impl DumpMediaStore {
                 self.fetch(transport, &rendering)?
             }
         };
-        self.fetched.insert(download.url.clone(), found.clone());
+        self.remember(&download.url, &found)?;
         Ok(found)
     }
 
@@ -331,6 +427,19 @@ struct StoredImage {
     sha256: String,
     mime: &'static str,
     derivation: Option<MediaDerivation>,
+}
+
+/// Store `bytes` as `dir/digest`, unless an intact copy is already there.
+/// Written under another name and renamed, so a crash never leaves a
+/// partial file under the digest's name.
+fn store_object(dir: &Path, digest: &str, bytes: &[u8]) -> Result<(), String> {
+    let path = dir.join(digest);
+    if fs::read(&path).is_ok_and(|existing| hex_sha256(&existing) == digest) {
+        return Ok(());
+    }
+    let partial = dir.join(format!("{digest}.part"));
+    fs::write(&partial, bytes).map_err(|e| format!("image write: {e}"))?;
+    fs::rename(&partial, &path).map_err(|e| format!("image write: {e}"))
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {
@@ -603,10 +712,8 @@ impl MapPlanner {
                     ));
                 }
                 let digest = hex_sha256(&map.svg);
-                let path = media.dir.join(&digest);
-                if !path.exists() {
-                    fs::write(&path, &map.svg).map_err(|e| write(format!("map write: {e}")))?;
-                }
+                store_object(&media.dir, &digest, &map.svg)
+                    .map_err(|e| write(format!("map write: {e}")))?;
                 let (lat, lon) = map.centre;
                 let (license, creator) = if map.uses_openstreetmap {
                     (MAP_LICENSE_OSM, MAP_CREATOR_OSM)
@@ -896,6 +1003,270 @@ mod tests {
             1 << 20,
             1 << 20,
         )
+    }
+
+    fn geometry_definition(member: &DumpChecksum) -> crate::pack_build::PackDefinition {
+        crate::pack_build::PackDefinition {
+            schema: 1,
+            definition_id: "geometry-basics".into(),
+            pack_id: "geometry-basics".into(),
+            name: "Geometry basics".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: crate::pack_build::DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            include: vec!["Hypotenuse".into()],
+            exclude: Vec::new(),
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Replays like [`Replay`] but "crashes" (panics, as a killed process
+    /// would stop) at media request number `crash_at`.
+    struct Crashing {
+        inner: Replay,
+        media: usize,
+        crash_at: Option<usize>,
+    }
+
+    impl MediaWikiTransport for Crashing {
+        type Error = String;
+        fn get(&mut self, url: &str, max: usize) -> Result<Vec<u8>, String> {
+            self.inner.get(url, max)
+        }
+    }
+
+    impl MediaFileTransport for Crashing {
+        type Error = String;
+        fn get_media(&mut self, url: &str, accept: &str, max: usize) -> Result<Vec<u8>, String> {
+            self.media += 1;
+            if Some(self.media) == self.crash_at {
+                panic!("simulated process interruption");
+            }
+            self.inner.get_media(url, accept, max)
+        }
+    }
+
+    /// PACK-006 accept: a build interrupted mid-way leaves a recoverable job
+    /// and no pack; resuming reuses verified downloads and produces a pack
+    /// that verifies and installs.
+    #[test]
+    fn an_interrupted_build_job_resumes_and_never_offers_a_partial_pack() {
+        use crate::build_job::{BuildJob, JobError, JobState, Takeover};
+        use crate::pack_build::MapSources;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("build-job");
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let job = BuildJob::create(
+            &dir.join("jobs"),
+            "geometry-1",
+            &geometry_definition(&member),
+            &member_path,
+        )
+        .unwrap();
+        assert_eq!(job.record().unwrap().state, JobState::Queued);
+
+        // The process "dies" while downloading the third image.
+        let mut crashing = Crashing {
+            inner: replay(),
+            media: 0,
+            crash_at: Some(3),
+        };
+        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            job.run(
+                &mut crashing,
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+        }));
+        assert!(crashed.is_err());
+        let after_crash = job.record().unwrap();
+        assert_eq!(
+            after_crash.state,
+            JobState::Running,
+            "as a killed process leaves it"
+        );
+        assert_eq!(job.artifact().unwrap(), None, "no pack is offered");
+        assert!(!job.dir().join("pack.wpack").exists());
+
+        // A fresh "running" job is not taken over by accident.
+        let reopened = BuildJob::open(job.dir()).unwrap();
+        assert!(matches!(
+            reopened.run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {}
+            ),
+            Err(JobError::Busy { .. })
+        ));
+        // Resuming: the two images verified before the crash are reused.
+        let mut resumed = Crashing {
+            inner: replay(),
+            media: 0,
+            crash_at: None,
+        };
+        let report = reopened
+            .run(
+                &mut resumed,
+                &MapSources::default(),
+                Takeover::Force,
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(
+            resumed.media, 1,
+            "only the image that never arrived is fetched"
+        );
+        assert_eq!(report.images, 3);
+        let record = reopened.record().unwrap();
+        assert_eq!(record.state, JobState::Succeeded);
+        assert_eq!(record.attempts, 2);
+        assert_eq!(record.report.as_ref(), Some(&report));
+        assert!(!reopened.dir().join("pack.wpack.part").exists());
+        assert!(!reopened.dir().join("work").exists());
+
+        // The artifact verifies and installs.
+        let artifact = reopened.artifact().unwrap().unwrap();
+        let pack = fs::read(&artifact).unwrap();
+        let root = dir.join("library");
+        fs::create_dir(&root).unwrap();
+        wiki_store::pack_install::install_custom_pack(
+            &root,
+            &mut Cursor::new(&pack),
+            pack.len() as u64,
+            |_| true,
+        )
+        .unwrap();
+        // The log tells the story.
+        let events: Vec<String> = reopened
+            .log_lines()
+            .iter()
+            .map(|line| line["event"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            events,
+            [
+                "created",
+                "run started",
+                "resuming an interrupted run",
+                "run started",
+                "succeeded"
+            ]
+        );
+        assert_eq!(
+            reopened.run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::Force,
+                &mut |_| {}
+            ),
+            Err(JobError::AlreadySucceeded)
+        );
+
+        // A damaged final pack is not offered either.
+        fs::write(&artifact, b"not a pack").unwrap();
+        assert_eq!(reopened.artifact().unwrap(), None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_build_job_keeps_nothing_half_written_and_can_run_again() {
+        use crate::build_job::{BuildJob, JobError, JobState, Takeover};
+        use crate::pack_build::{BuildProgress, MapSources};
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("build-job-cancel");
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let job = BuildJob::create(
+            &dir.join("jobs"),
+            "geometry-2",
+            &geometry_definition(&member),
+            &member_path,
+        )
+        .unwrap();
+        // Cancelled from "another process" while the article is rendered.
+        let other = BuildJob::open(job.dir()).unwrap();
+        let result = job.run(
+            &mut replay(),
+            &MapSources::default(),
+            Takeover::IfStale,
+            &mut |step| {
+                if matches!(step, BuildProgress::Article { .. }) {
+                    other.cancel().unwrap();
+                }
+            },
+        );
+        assert_eq!(result, Err(JobError::Cancelled));
+        let record = job.record().unwrap();
+        assert_eq!(record.state, JobState::Cancelled);
+        assert_eq!(job.artifact().unwrap(), None);
+        assert!(!job.dir().join("pack.wpack.part").exists());
+        // Run again: what the cancelled run downloaded is reused.
+        let mut counted = Crashing {
+            inner: replay(),
+            media: 0,
+            crash_at: None,
+        };
+        job.run(
+            &mut counted,
+            &MapSources::default(),
+            Takeover::IfStale,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(counted.media, 0, "the cancelled run's downloads were kept");
+        assert!(job.artifact().unwrap().is_some());
+
+        // A failed run records why, offers nothing, and can run again.
+        let failing = BuildJob::create(
+            &dir.join("jobs"),
+            "geometry-3",
+            &geometry_definition(&member),
+            &member_path,
+        )
+        .unwrap();
+        let mut broken = replay();
+        broken.broken = Some("Pythagorean.svg");
+        let failed = failing.run(
+            &mut broken,
+            &MapSources::default(),
+            Takeover::IfStale,
+            &mut |_| {},
+        );
+        assert!(matches!(failed, Err(JobError::Build(_))), "{failed:?}");
+        let record = failing.record().unwrap();
+        assert_eq!(record.state, JobState::Failed);
+        assert!(record.error.as_deref().unwrap().contains("Pythagorean.svg"));
+        assert_eq!(failing.artifact().unwrap(), None);
+        failing
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap();
+        assert!(failing.artifact().unwrap().is_some());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// PACK-004 accept: a definition builds through the library pipeline

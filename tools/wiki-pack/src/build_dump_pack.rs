@@ -334,3 +334,122 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     )?;
     Ok(describe(&report, &output, free_bytes(&output)))
 }
+
+pub const JOB_USAGE: &str = "       wiki-pack job create <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>";
+
+/// `wiki-pack job …` (PACK-006): durable builds that survive cancellation,
+/// failures and a killed process.
+pub fn job(args: &[OsString]) -> Result<String, String> {
+    use wiki_pack_builder::build_job::{BuildJob, JobState, Takeover};
+    let mut fields = utf8(args)?;
+    if fields.is_empty() {
+        return Err(format!("expected a job command\n{JOB_USAGE}"));
+    }
+    let command = fields.remove(0);
+    match command {
+        "create" => {
+            let [root, id, definition, source_dir] = fields.as_slice() else {
+                return Err(format!("expected four arguments\n{JOB_USAGE}"));
+            };
+            let definition = PackDefinition::read(Path::new(definition))?;
+            let member = Path::new(source_dir).join(&definition.source.member);
+            let job = BuildJob::create(Path::new(root), id, &definition, &member)
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "Created job {}. Run it with: wiki-pack job run {}",
+                job.dir().display(),
+                job.dir().display()
+            ))
+        }
+        "run" => {
+            let takeover = if fields.first() == Some(&"--takeover") {
+                fields.remove(0);
+                Takeover::Force
+            } else {
+                Takeover::IfStale
+            };
+            let (base_map, extracts) = map_options(&mut fields, JOB_USAGE)?;
+            let [dir] = fields.as_slice() else {
+                return Err(format!("expected the job directory\n{JOB_USAGE}"));
+            };
+            let job = BuildJob::open(Path::new(dir)).map_err(|e| e.to_string())?;
+            let maps = MapSources {
+                base: base_map.as_ref(),
+                extracts: extracts.iter().map(|e| e as &dyn OsmSource).collect(),
+            };
+            let report = job
+                .run(
+                    &mut CurlTransport::new(),
+                    &maps,
+                    takeover,
+                    &mut show_progress,
+                )
+                .map_err(|e| {
+                    format!("{e}\nThe job is kept; run it again to resume: wiki-pack job run {dir}")
+                })?;
+            for notice in &report.notices {
+                eprintln!("{notice}");
+            }
+            let artifact = job
+                .artifact()
+                .map_err(|e| e.to_string())?
+                .ok_or("the pack did not verify after it was written")?;
+            Ok(describe(&report, &artifact, free_bytes(&artifact)))
+        }
+        "status" => {
+            let json = fields.first() == Some(&"--json");
+            if json {
+                fields.remove(0);
+            }
+            let [dir] = fields.as_slice() else {
+                return Err(format!("expected the job directory\n{JOB_USAGE}"));
+            };
+            let job = BuildJob::open(Path::new(dir)).map_err(|e| e.to_string())?;
+            let record = job.record().map_err(|e| e.to_string())?;
+            let interrupted = BuildJob::interrupted(&record);
+            // Only a finished, verified pack is ever named as the artifact.
+            let artifact = job.artifact().map_err(|e| e.to_string())?;
+            if json {
+                let mut value = serde_json::to_value(&record).map_err(|e| e.to_string())?;
+                value["interrupted"] = interrupted.into();
+                value["artifact"] = artifact.map(|p| p.display().to_string()).into();
+                return serde_json::to_string_pretty(&value).map_err(|e| e.to_string());
+            }
+            let state = match record.state {
+                JobState::Running if interrupted => "interrupted (run it again to resume)",
+                JobState::Running => "running",
+                JobState::Queued => "queued",
+                JobState::Cancelled => "cancelled (run it again to resume)",
+                JobState::Failed => "failed (run it again to retry)",
+                JobState::Succeeded => "succeeded",
+            };
+            let mut text = format!(
+                "Job {} ({}): {state}\nStage: {} · articles {}/{} · attempts {}",
+                record.job_id,
+                record.definition.pack_id,
+                record.stage,
+                record.articles_done,
+                record.articles_total,
+                record.attempts
+            );
+            if let Some(error) = &record.error {
+                text.push_str(&format!("\nLast error: {error}"));
+            }
+            match artifact {
+                Some(path) => text.push_str(&format!("\nPack: {} (verified)", path.display())),
+                None => text.push_str("\nNo pack yet: nothing here is installable."),
+            }
+            Ok(text)
+        }
+        "cancel" => {
+            let [dir] = fields.as_slice() else {
+                return Err(format!("expected the job directory\n{JOB_USAGE}"));
+            };
+            BuildJob::open(Path::new(dir))
+                .and_then(|job| job.cancel())
+                .map_err(|e| e.to_string())?;
+            Ok("Cancel requested; a running build stops at its next step.".into())
+        }
+        other => Err(format!("unknown job command {other}\n{JOB_USAGE}")),
+    }
+}

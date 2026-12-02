@@ -130,3 +130,76 @@ fn build_needs_a_valid_definition_and_its_imported_member() {
     assert!(err.contains("not valid JSON"), "{err}");
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// PACK-006: a job's status never names an unfinished pack as installable,
+/// and a job whose process died shows as interrupted and resumable.
+#[test]
+fn job_status_tells_an_interrupted_job_from_a_finished_one() {
+    let dir = scratch("job");
+    let sources = dir.join("sources");
+    fs::create_dir_all(&sources).unwrap();
+    fs::write(sources.join(MEMBER), b"pretend dump member").unwrap();
+    let def = definition(
+        &dir,
+        &format!("{:x}", Sha256::digest(b"pretend dump member")),
+    );
+    let jobs = dir.join("jobs");
+    let (ok, out, err) = wiki_pack(&[
+        "job".as_ref(),
+        "create".as_ref(),
+        jobs.as_os_str(),
+        "physics-1".as_ref(),
+        def.as_os_str(),
+        sources.as_os_str(),
+    ]);
+    assert!(ok, "{err}");
+    assert!(out.contains("wiki-pack job run"), "{out}");
+    let job = jobs.join("physics-1");
+
+    let status = |json: bool| {
+        let mut args: Vec<&std::ffi::OsStr> = vec!["job".as_ref(), "status".as_ref()];
+        if json {
+            args.push("--json".as_ref());
+        }
+        args.push(job.as_os_str());
+        let (ok, out, err) = wiki_pack(&args);
+        assert!(ok, "{err}");
+        out
+    };
+    let text = status(false);
+    assert!(text.contains(": queued"), "{text}");
+    assert!(text.contains("nothing here is installable"), "{text}");
+
+    // A process that died mid-build: state running, no progress for long,
+    // and a half-written pack on disk under the final name.
+    let record_path = job.join("job.json");
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    record["state"] = "running".into();
+    record["updated_at"] = 0.into();
+    fs::write(&record_path, serde_json::to_vec(&record).unwrap()).unwrap();
+    fs::write(job.join("pack.wpack"), b"half written").unwrap();
+    let text = status(false);
+    assert!(
+        text.contains("interrupted (run it again to resume)"),
+        "{text}"
+    );
+    assert!(text.contains("nothing here is installable"), "{text}");
+    let json: serde_json::Value = serde_json::from_str(&status(true)).unwrap();
+    assert_eq!(json["interrupted"], true);
+    assert_eq!(json["artifact"], serde_json::Value::Null);
+    assert_eq!(json["definition"]["pack_id"], "physics-start");
+
+    let (ok, _, err) = wiki_pack(&["job".as_ref(), "cancel".as_ref(), job.as_os_str()]);
+    assert!(ok, "{err}");
+    assert!(job.join("cancel").exists());
+
+    // An unknown job directory is an error, not an empty status.
+    let (ok, _, _) = wiki_pack(&[
+        "job".as_ref(),
+        "status".as_ref(),
+        dir.join("nope").as_os_str(),
+    ]);
+    assert!(!ok);
+    fs::remove_dir_all(dir).unwrap();
+}
