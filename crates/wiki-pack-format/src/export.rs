@@ -178,6 +178,10 @@ pub fn custom_manifest_from_tree(
             }
         }
     }
+    // The container lists objects by path; inventory in the same order so a
+    // pack read back equals the manifest written, whatever order the
+    // filesystem returned directory entries in.
+    objects.sort_by(|a, b| a.path.cmp(&b.path));
     let manifest = Manifest {
         version: FORMAT_VERSION,
         pack_id: pack_id.to_owned(),
@@ -374,6 +378,35 @@ mod tests {
             .objects
             .iter()
             .for_each(|object| assert_eq!(object.sha256.len(), 64));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Directory order is filesystem-specific (a real build tree listed
+    /// `catalog.sqlite` before `articles.shard`); a pack must read back
+    /// equal to its manifest regardless.
+    #[test]
+    fn exported_packs_read_back_equal_whatever_the_directory_order() {
+        let root = root();
+        fs::create_dir(root.join("media")).unwrap();
+        for n in 0..60 {
+            fs::write(root.join(format!("z{n:02}.bin")), [n]).unwrap();
+            fs::write(root.join("media").join(format!("{n:02}.png")), [n, 1]).unwrap();
+        }
+        fs::write(root.join("catalog.sqlite"), b"catalog").unwrap();
+        fs::write(root.join("articles.shard"), b"shard").unwrap();
+        let manifest = custom_manifest_from_tree(
+            &root,
+            "order",
+            "simplewiki",
+            "20261101",
+            "order",
+            crate::manifest::PackMetadata::synthetic_fixture(),
+        )
+        .unwrap();
+        assert!(manifest.objects.windows(2).all(|w| w[0].path < w[1].path));
+        let mut output = Vec::new();
+        write_custom_tree(&root, &manifest, &mut output).unwrap();
+        assert_eq!(verify_container(&mut output.as_slice()).unwrap(), manifest);
         fs::remove_dir_all(root).unwrap();
     }
 
