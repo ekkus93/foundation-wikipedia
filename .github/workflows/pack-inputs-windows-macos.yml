@@ -44,10 +44,10 @@ jobs:
         run: |
           if command -v python3 >/dev/null; then python3 scripts/fetch_embedding_model.py; else python scripts/fetch_embedding_model.py; fi
       - name: Pack format and store library tests
-        run: cargo test --locked -p wiki-pack-format -p wiki-store --lib
+        run: cargo test --locked --no-fail-fast -p wiki-pack-format -p wiki-store --lib
       - name: Pack install and catalog tests
-        run: cargo test --locked -p wiki-store --test offline_search --test catalog_persistence --test shard_io
+        run: cargo test --locked --no-fail-fast -p wiki-store --test offline_search --test catalog_persistence --test shard_io
       - name: Hostile packs through the shared library
-        run: cargo test --locked -p wiki-ffi --test hostile_packs --test pack_images
+        run: cargo test --locked --no-fail-fast -p wiki-ffi --test hostile_packs --test pack_images
       - name: Confirm exact head
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

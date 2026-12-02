@@ -540,7 +540,8 @@ fn corrupt_persisted_fts_is_rebuilt_without_touching_source_or_media() {
             .count(),
         0
     );
-    fs::remove_dir_all(root).unwrap();
+    // Best-effort: Windows cannot delete files this test still has open.
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
