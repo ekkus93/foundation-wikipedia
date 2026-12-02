@@ -1383,6 +1383,38 @@ mod tests {
             Some(64)
         );
 
+        // PACK-004 accept with category selection: the pack verifies,
+        // installs, is found offline and renders every image from itself.
+        let pack = fs::read(dir.join("triangles.wpack")).unwrap();
+        let manifest =
+            wiki_pack_format::container::verify_container(&mut Cursor::new(&pack)).unwrap();
+        assert_eq!(manifest.pack_id, "triangles");
+        let root = dir.join("library");
+        fs::create_dir(&root).unwrap();
+        let installed = wiki_store::pack_install::install_custom_pack(
+            &root,
+            &mut Cursor::new(&pack),
+            pack.len() as u64,
+            |_| true,
+        )
+        .unwrap();
+        let catalog =
+            SnapshotCatalog::open_read_only(&installed.path.join("catalog.sqlite")).unwrap();
+        let found = catalog
+            .search_title_prefix(&installed.path, "enwiki", "Hypot", 10)
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].key.page_id, 251366);
+        assert!(!found[0].media.is_empty());
+        for asset in &found[0].media {
+            let digest = asset.sha256.as_deref().unwrap();
+            assert!(
+                wiki_store::pack_media::read_pack_image(&installed.path, digest)
+                    .unwrap()
+                    .is_some()
+            );
+        }
+
         // A table that is not the pinned one stops the build before any
         // request is made or anything is written.
         let mut changed = pinned;
