@@ -501,3 +501,172 @@ fn cli_json_preview_is_deterministic_and_explicitly_untrusted() {
     assert_eq!(usage.status.code(), Some(2));
     fs::remove_dir_all(parent).unwrap();
 }
+
+/// PACK-002: one table of a public SQL dump, gzipped, as Wikimedia names it.
+fn sql_table(dir: &std::path::Path, table: &str, columns: &[&str], rows: &[&str]) {
+    use std::io::Write;
+    let mut sql = format!(
+        "/*M!999999\\- enable the sandbox mode */ \n-- MariaDB dump 10.19\nDROP TABLE IF EXISTS `{table}`;\nCREATE TABLE `{table}` (\n"
+    );
+    for column in columns {
+        sql.push_str(&format!("  `{column}` int NOT NULL,\n"));
+    }
+    sql.push_str(&format!(
+        "  PRIMARY KEY (`{}`)\n) ENGINE=InnoDB;\n",
+        columns[0]
+    ));
+    sql.push_str(&format!(
+        "INSERT INTO `{table}` VALUES\n{};\n",
+        rows.join(",\n")
+    ));
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(sql.as_bytes()).unwrap();
+    fs::write(
+        dir.join(format!("testwiki-20261101-{table}.sql.gz")),
+        encoder.finish().unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn cli_resolves_a_topic_from_public_dump_category_tables() {
+    let (dir, _) = fixture(false);
+    let page = [
+        "page_id",
+        "page_namespace",
+        "page_title",
+        "page_is_redirect",
+        "page_is_new",
+        "page_random",
+        "page_touched",
+        "page_links_updated",
+        "page_latest",
+        "page_len",
+        "page_content_model",
+        "page_lang",
+    ];
+    sql_table(
+        &dir,
+        "page",
+        &page,
+        &[
+            "(1,0,'Force',0,0,0.5,'20261101000000',NULL,10,5,'wikitext',NULL)",
+            "(2,0,'Lever',0,0,0.5,'20261101000000',NULL,20,5,'wikitext',NULL)",
+            "(3,0,'Kept_out',0,0,0.5,'20261101000000',NULL,30,5,'wikitext',NULL)",
+            "(100,14,'Mechanics',0,0,0.5,'20261101000000',NULL,40,5,'wikitext',NULL)",
+            "(101,14,'Physics_stubs',0,0,0.5,'20261101000000',NULL,50,5,'wikitext',NULL)",
+        ],
+    );
+    sql_table(
+        &dir,
+        "linktarget",
+        &["lt_id", "lt_namespace", "lt_title"],
+        &[
+            "(1,14,'Physics')",
+            "(2,14,'Mechanics')",
+            "(3,14,'Physics_stubs')",
+        ],
+    );
+    let link = [
+        "cl_from",
+        "cl_sortkey",
+        "cl_timestamp",
+        "cl_sortkey_prefix",
+        "cl_type",
+        "cl_collation_id",
+        "cl_target_id",
+    ];
+    sql_table(
+        &dir,
+        "categorylinks",
+        &link,
+        &[
+            "(1,'F','2026-01-01 00:00:00','','page',1,1)",
+            "(100,'M','2026-01-01 00:00:00','','subcat',1,1)",
+            "(101,'S','2026-01-01 00:00:00','','subcat',1,1)",
+            "(2,'L','2026-01-01 00:00:00','','page',1,2)",
+            "(3,'K','2026-01-01 00:00:00','','page',1,3)",
+        ],
+    );
+    sql_table(
+        &dir,
+        "redirect",
+        &[
+            "rd_from",
+            "rd_namespace",
+            "rd_title",
+            "rd_interwiki",
+            "rd_fragment",
+        ],
+        &["(9,0,'Force','','')"],
+    );
+    sql_table(
+        &dir,
+        "page_props",
+        &["pp_page", "pp_propname", "pp_value", "pp_sortkey"],
+        &["(101,'hiddencat','',NULL)"],
+    );
+    let args = |json: bool| {
+        let mut args: Vec<std::ffi::OsString> = Vec::new();
+        if json {
+            args.push("--json".into());
+        }
+        for value in [
+            "--depth",
+            "1",
+            dir.to_str().unwrap(),
+            "testwiki",
+            "20261101",
+            "physics",
+        ] {
+            args.push(value.into());
+        }
+        args
+    };
+    let run = |json: bool| {
+        let args = args(json);
+        let refs: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+        invoke("resolve-dump-topic", &refs)
+    };
+    let text = run(false);
+    assert!(
+        text.status.success(),
+        "{}",
+        String::from_utf8_lossy(&text.stderr)
+    );
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        stdout.starts_with(
+            "2 articles from 3 categories (depth 1, limit 50000); 1 hidden categories skipped."
+        ),
+        "{stdout}"
+    );
+    assert!(stdout.contains("Skipped administrative category: Category:Physics stubs"));
+    let first = run(true);
+    let second = run(true);
+    assert!(first.status.success());
+    assert_eq!(
+        first.stdout, second.stdout,
+        "the same tables and rules must resolve identically"
+    );
+    let value: serde_json::Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(value["roots"], serde_json::json!(["Category:Physics"]));
+    assert_eq!(
+        value["selection"],
+        serde_json::json!([{"page_id": 1, "title": "Force"}, {"page_id": 2, "title": "Lever"}])
+    );
+    assert_eq!(value["tables"].as_object().unwrap().len(), 5);
+
+    let missing = invoke(
+        "resolve-dump-topic",
+        &[
+            dir.as_os_str(),
+            "testwiki".as_ref(),
+            "20261101".as_ref(),
+            "Category:Nope".as_ref(),
+        ],
+    );
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("does not exist"));
+    fs::remove_dir_all(&dir).unwrap();
+}

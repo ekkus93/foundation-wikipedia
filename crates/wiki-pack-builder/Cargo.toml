@@ -20,6 +20,8 @@ url = "2"
 sha2 = "0.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+# PACK-002: read public SQL dump tables (`*.sql.gz`) for the category graph.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # PACK-003 maps: read OpenStreetMap PBF extracts (pure-Rust zlib).
 # Pinned: 0.3.8 needs Rust 1.88; its build-time `home` is pinned to 0.5.11
 # in Cargo.lock for the same reason.
@@ -32,3 +34,4 @@ image = { version = "=0.25.6", default-features = false, features = ["png", "gif
 bzip2 = "0.6.1"
 crc32fast = "1"
 sha1 = "0.10"
+tempfile = "3"

@@ -8,6 +8,7 @@ mod curated_catalog;
 mod fetch_public_dump;
 mod media_maintenance;
 mod preview_topic;
+mod resolve_topic;
 mod signing;
 mod visual_diagnostic;
 
@@ -46,6 +47,7 @@ fn usage() {
     println!("       wiki-pack media-maintenance --run-if-due <media-root> <existing-registry.sqlite> <max-registered> <max-scanned> <interval-seconds>");
     println!("       wiki-pack media-owner-release <--dry-run|--confirm-release> <media-root> <existing-registry.sqlite> <pack|cache|pin> <owner-id> <max-candidates>");
     println!("       wiki-pack preview-topic [--json] <local-category-graph.json>");
+    println!("{}", resolve_topic::USAGE);
     println!("       wiki-pack list-curated [--json]");
     println!("       wiki-pack inventory-visuals <rendered.html> <document-url>");
     println!("       wiki-pack inventory-css-graph <supplied-css-graph.json>");
@@ -1502,6 +1504,16 @@ fn main() {
             ) {
                 eprintln!("{error}");
                 std::process::exit(1);
+            }
+        }
+        Some("resolve-dump-topic") => {
+            let supplied: Vec<OsString> = args.collect();
+            match resolve_topic::run(&supplied) {
+                Ok(summary) => println!("{summary}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
             }
         }
         Some("workspace") => {

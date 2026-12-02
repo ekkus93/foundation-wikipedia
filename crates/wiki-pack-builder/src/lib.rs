@@ -6,6 +6,8 @@
 pub mod build_job;
 pub mod curated;
 pub mod curated_preview;
+pub mod dump_categories;
+pub mod dump_sql;
 pub mod enterprise_graph;
 pub mod gif_preflight;
 pub mod graph_digest;
