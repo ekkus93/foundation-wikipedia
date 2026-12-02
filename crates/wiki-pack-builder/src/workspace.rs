@@ -15,7 +15,7 @@
 //! only if it matches the SHA-256 a definition pins; `source.json` records
 //! what was checked and when. Nothing here downloads anything.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,8 +24,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::build_job::{BuildJob, JobRecord, JobState};
-use crate::dump_categories::{resolve_dump_topic, DumpTopic, TopicProgress, TABLE_NAMES};
-use crate::pack_build::{BuildReport, CategoryTopic, PackDefinition};
+use crate::dump_categories::{
+    resolve_dump_topic_leaving_out, DumpTopic, TopicProgress, TABLE_NAMES,
+};
+use crate::pack_build::{title_key, BuildReport, CategoryTopic, PackDefinition};
 
 const SOURCES: &str = "sources";
 const DEFINITIONS: &str = "definitions";
@@ -214,6 +216,24 @@ fn hash_file(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     io::copy(&mut File::open(path)?, &mut hasher)?;
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// PUI-003: what a definition selects, as a build would select it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectionPreview {
+    /// The categories' selection, after titles left out by name.
+    pub topic: DumpTopic,
+    /// Titles the categories selected that the definition leaves out.
+    pub left_out_by_title: Vec<String>,
+    /// Titles the definition names that the categories did not select.
+    pub named_additions: Vec<String>,
+}
+
+impl SelectionPreview {
+    /// Articles a build would select.
+    pub fn articles(&self) -> usize {
+        self.topic.page_ids.len() + self.named_additions.len()
+    }
 }
 
 /// One imported category table.
@@ -559,7 +579,7 @@ impl Workspace {
         &self,
         definition: &PackDefinition,
         progress: &mut dyn FnMut(TopicProgress),
-    ) -> Result<DumpTopic, WorkspaceError> {
+    ) -> Result<SelectionPreview, WorkspaceError> {
         let Some(topic) = &definition.categories else {
             return Err(WorkspaceError::Invalid(
                 "this definition does not choose articles by category".into(),
@@ -579,8 +599,9 @@ impl Workspace {
         // far over it a selection is instead of only that it is.
         let mut rules = topic.rules();
         rules.page_limit = rules.page_limit.max(PREVIEW_PAGE_LIMIT);
-        let resolved = resolve_dump_topic(&tables, &rules, progress)
-            .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
+        let mut resolved =
+            resolve_dump_topic_leaving_out(&tables, &rules, &topic.exclude_categories, progress)
+                .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
         for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
             if topic.tables.get(*name) != Some(found) {
                 return Err(WorkspaceError::Invalid(format!(
@@ -588,7 +609,35 @@ impl Workspace {
                 )));
             }
         }
-        Ok(resolved)
+        // The definition's title rules, as a build applies them: titles left
+        // out are removed; named titles are added (matched against the dump
+        // when building).
+        let excluded: BTreeSet<String> = definition.exclude.iter().map(|t| title_key(t)).collect();
+        let mut left_out_by_title = Vec::new();
+        let titles = resolved.titles.clone();
+        resolved.page_ids.retain(|id| {
+            let title = &titles[id];
+            if excluded.contains(&title_key(title)) {
+                left_out_by_title.push(title.clone());
+                false
+            } else {
+                true
+            }
+        });
+        let kept: BTreeSet<u64> = resolved.page_ids.iter().copied().collect();
+        resolved.titles.retain(|id, _| kept.contains(id));
+        resolved.disambiguations.retain(|id| kept.contains(id));
+        let selected: BTreeSet<String> = resolved.titles.values().map(|t| title_key(t)).collect();
+        let named_additions = definition
+            .titles()
+            .into_iter()
+            .filter(|title| !selected.contains(title))
+            .collect();
+        Ok(SelectionPreview {
+            topic: resolved,
+            left_out_by_title,
+            named_additions,
+        })
     }
 
     /// Save a definition as `definitions/<definition-id>.json`, replacing
@@ -1014,6 +1063,7 @@ mod tests {
             page_limit: 100,
             include_page_ids: Vec::new(),
             exclude_page_ids: Vec::new(),
+            exclude_categories: Vec::new(),
             tables: pinned,
         });
         definition
@@ -1089,7 +1139,8 @@ mod tests {
             0
         );
 
-        let topic = workspace.preview(&definition, &mut |_| {}).unwrap();
+        let preview = workspace.preview(&definition, &mut |_| {}).unwrap();
+        let topic = &preview.topic;
         assert_eq!(topic.page_ids, [1, 2]);
         // A preview counts past the definition's own limit, so it can say
         // by how much a selection is too big (a build would stop).
@@ -1099,10 +1150,25 @@ mod tests {
             workspace
                 .preview(&small, &mut |_| {})
                 .unwrap()
+                .topic
                 .page_ids
                 .len(),
             2
         );
+        // Title rules and left-out categories apply as in a build.
+        let mut ruled = definition.clone();
+        ruled.exclude = vec!["lever".into()];
+        ruled.include = vec!["Moon".into(), "Force".into()];
+        let ruled_preview = workspace.preview(&ruled, &mut |_| {}).unwrap();
+        assert_eq!(ruled_preview.topic.page_ids, [1]);
+        assert_eq!(ruled_preview.left_out_by_title, ["Lever"]);
+        assert_eq!(ruled_preview.named_additions, ["Moon"]);
+        assert_eq!(ruled_preview.articles(), 2);
+        let mut without = definition.clone();
+        without.categories.as_mut().unwrap().exclude_categories = vec!["Category:Mechanics".into()];
+        let without_preview = workspace.preview(&without, &mut |_| {}).unwrap();
+        assert_eq!(without_preview.topic.page_ids, [1]);
+        assert!(without_preview.topic.categories.iter().any(|c| c.left_out));
         assert!(topic
             .warnings
             .iter()

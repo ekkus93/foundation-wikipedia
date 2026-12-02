@@ -1354,6 +1354,7 @@ mod tests {
                 page_limit: 10,
                 include_page_ids: Vec::new(),
                 exclude_page_ids: Vec::new(),
+                exclude_categories: Vec::new(),
                 tables: pinned.clone(),
             }),
         };

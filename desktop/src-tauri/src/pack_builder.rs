@@ -437,13 +437,20 @@ pub struct PreviewCategoryDto {
     articles: usize,
     subcategories: usize,
     hidden: bool,
+    left_out: bool,
+    possible_leak: Option<String>,
 }
 
 /// What a category definition selects, before anything is downloaded.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DefinitionPreviewDto {
+    /// Articles a build would select: the categories' plus named titles.
     pages: usize,
+    /// Of those, selected by the categories.
+    category_pages: usize,
+    left_out_by_title: Vec<String>,
+    named_additions: Vec<String>,
     /// The definition's own limit; a build stops above it.
     page_limit: usize,
     manifest_sha256: String,
@@ -467,20 +474,24 @@ pub async fn builder_preview_definition(
         let workspace = workspace(&app)?;
         let definition = saved_definition(&workspace, &definition_id)?;
         let emitter = app.clone();
-        let topic = workspace
+        let preview = workspace
             .preview(&definition, &mut |step| {
                 let wiki_pack_builder::dump_categories::TopicProgress::Reading { table, pass } =
                     step;
                 let _ = emitter.emit("builder-preview-progress", format!("{table} ({pass})"));
             })
             .map_err(|e| e.to_string())?;
+        let topic = &preview.topic;
         let title = |id: &u64| topic.titles.get(id).cloned().unwrap_or_else(|| id.to_string());
         let page_limit = definition
             .categories
             .as_ref()
             .map_or(0, |topic| topic.page_limit);
         Ok(DefinitionPreviewDto {
-            pages: topic.page_ids.len(),
+            pages: preview.articles(),
+            category_pages: topic.page_ids.len(),
+            left_out_by_title: preview.left_out_by_title.clone(),
+            named_additions: preview.named_additions.clone(),
             page_limit,
             manifest_sha256: topic.manifest_sha256(),
             categories: topic
@@ -492,6 +503,8 @@ pub async fn builder_preview_definition(
                     articles: c.articles,
                     subcategories: c.subcategories,
                     hidden: c.hidden,
+                    left_out: c.left_out,
+                    possible_leak: c.possible_leak.map(str::to_owned),
                 })
                 .collect(),
             // Page IDs in warnings read better with their titles.

@@ -182,6 +182,73 @@ pub struct ReachedCategory {
     pub subcategories: usize,
     /// Hidden (maintenance/tracking) categories are never expanded.
     pub hidden: bool,
+    /// Left out by the definition: not expanded, its articles not taken.
+    pub left_out: bool,
+    /// PUI-003: why this category may be off the topic, if it looks so.
+    pub possible_leak: Option<&'static str>,
+}
+
+/// Words in a category name that usually mean people, media, places or
+/// organisations connected with a subject rather than the subject itself.
+const LEAK_WORDS: [&str; 24] = [
+    "people",
+    "births",
+    "deaths",
+    "winners",
+    "recipients",
+    "players",
+    "companies",
+    "organizations",
+    "organisations",
+    "television",
+    "films",
+    "albums",
+    "songs",
+    "video games",
+    "books",
+    "magazines",
+    "museums",
+    "by country",
+    "by nationality",
+    "in fiction",
+    "lists",
+    "templates",
+    "navigational boxes",
+    "stubs",
+];
+
+/// PUI-003: a heuristic for categories that drift off a topic. It never
+/// changes the selection; it only points the reviewer at likely leaks.
+pub fn possible_leak(name: &str, depth: usize) -> Option<&'static str> {
+    if depth == 0 {
+        return None;
+    }
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower
+        .trim_start_matches("category:")
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    // Physicists, Mathematicians, Computer scientists: biographies.
+    if words
+        .iter()
+        .any(|w| w.len() > 5 && (w.ends_with("ists") || w.ends_with("ians")))
+    {
+        return Some("about people (biographies) rather than the subject");
+    }
+    if LEAK_WORDS.iter().any(|word| {
+        lower
+            .split(|c: char| !c.is_alphanumeric())
+            .collect::<Vec<_>>()
+            .windows(word.split(' ').count())
+            .any(|w| w.join(" ") == *word)
+    }) {
+        return Some("about people, media, places or organisations rather than the subject");
+    }
+    if depth >= 2 {
+        return Some("two or more levels below a chosen category");
+    }
+    None
 }
 
 /// The resolved topic.
@@ -288,6 +355,22 @@ pub fn resolve_dump_topic(
     rules: &Rules,
     progress: &mut dyn FnMut(TopicProgress),
 ) -> Result<DumpTopic, DumpTopicError> {
+    resolve_dump_topic_leaving_out(tables, rules, &[], progress)
+}
+
+/// [`resolve_dump_topic`], leaving out the named categories (`Category:Title`
+/// or `Title`): they are listed as reached but never expanded, and their
+/// articles are not taken (unless another category also lists them).
+pub fn resolve_dump_topic_leaving_out(
+    tables: &DumpCategoryTables,
+    rules: &Rules,
+    left_out: &[String],
+    progress: &mut dyn FnMut(TopicProgress),
+) -> Result<DumpTopic, DumpTopicError> {
+    let left_out: HashSet<Vec<u8>> = left_out
+        .iter()
+        .map(|name| title_key(name, true).into_bytes())
+        .collect();
     let mut digests = BTreeMap::new();
 
     // Pass 1, page: which IDs are articles (and redirects), and the title of
@@ -388,10 +471,11 @@ pub fn resolve_dump_topic(
     while !frontier.is_empty() {
         for (key, name) in &frontier {
             let hidden = is_hidden(key);
+            let leave = left_out.contains(key);
             graph.insert(
                 name.clone(),
                 Category {
-                    administrative: hidden,
+                    administrative: hidden || leave,
                     ..Category::default()
                 },
             );
@@ -403,6 +487,8 @@ pub fn resolve_dump_topic(
                     articles: 0,
                     subcategories: 0,
                     hidden,
+                    left_out: leave,
+                    possible_leak: possible_leak(name, depth),
                 },
             );
         }
@@ -412,7 +498,7 @@ pub fn resolve_dump_topic(
         // Hidden categories are not expanded, so their members are not read.
         let wanted: HashMap<u64, &String> = frontier
             .iter()
-            .filter(|(key, _)| !is_hidden(key))
+            .filter(|(key, _)| !is_hidden(key) && !left_out.contains(key.as_slice()))
             .filter_map(|(key, name)| targets.get(key.as_slice()).map(|id| (*id, name)))
             .collect();
         let mut next: BTreeMap<Vec<u8>, String> = BTreeMap::new();
@@ -590,8 +676,16 @@ pub fn resolve_dump_topic(
         .copied()
         .filter(|id| u32::try_from(*id).is_ok_and(|id| disambiguation.contains(&id)))
         .collect();
-    let resolution = resolve_with_redirects(&graph, &rules, &redirects, &disambiguations)
+    let mut resolution = resolve_with_redirects(&graph, &rules, &redirects, &disambiguations)
         .map_err(DumpTopicError::Resolve)?;
+    // The resolver calls a left-out category administrative; say what it is.
+    for warning in &mut resolution.warnings {
+        if let Some(name) = warning.strip_prefix("Skipped administrative category: ") {
+            if reached.get(name).is_some_and(|c| c.left_out) {
+                *warning = format!("Left out category: {name}");
+            }
+        }
+    }
 
     let mut selected_titles = BTreeMap::new();
     for id in &resolution.page_ids {
@@ -858,6 +952,61 @@ mod tests {
                 SqlDumpError::SchemaMismatch { .. }
             ))
         ));
+    }
+
+    #[test]
+    fn a_left_out_category_is_not_expanded_and_its_articles_are_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let tables = fixture(dir.path());
+        // Mechanics alone lists Lever (7); Force (1) is also in Physics.
+        let topic = resolve_dump_topic_leaving_out(
+            &tables,
+            &rules(&["Physics"], 2),
+            &["mechanics".into()],
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(topic.page_ids, [1, 3, 4]);
+        assert!(topic
+            .warnings
+            .contains(&"Left out category: Category:Mechanics".to_owned()));
+        let mechanics = topic
+            .categories
+            .iter()
+            .find(|c| c.name == "Category:Mechanics")
+            .unwrap();
+        assert!(mechanics.left_out && mechanics.articles == 0);
+        // Leaving out nothing is the plain resolve.
+        assert_eq!(
+            resolve_dump_topic_leaving_out(&tables, &rules(&["Physics"], 2), &[], &mut |_| {})
+                .unwrap(),
+            resolve(&tables, &rules(&["Physics"], 2)).unwrap()
+        );
+    }
+
+    #[test]
+    fn likely_topic_leaks_are_pointed_out_without_changing_the_selection() {
+        assert_eq!(possible_leak("Category:Physics", 0), None);
+        assert_eq!(possible_leak("Category:Mechanics", 1), None);
+        assert!(possible_leak("Category:Nobel Prize in Physics winners", 1).is_some());
+        assert!(possible_leak("Category:Physicists by nationality", 1).is_some());
+        assert!(possible_leak("Category:Mathematics television series", 1).is_some());
+        assert!(possible_leak("Category:Calendars", 2).is_some());
+        assert!(possible_leak("Category:Physicists", 1).is_some());
+        assert!(possible_leak("Category:Mathematicians", 1).is_some());
+        assert!(possible_leak("Category:Computer scientists", 1).is_some());
+        assert_eq!(possible_leak("Category:Lasers", 1), None);
+        // Whole words only: "Peoplehood" is not "people".
+        assert_eq!(possible_leak("Category:Peoplehood", 1), None);
+        let dir = tempfile::tempdir().unwrap();
+        let tables = fixture(dir.path());
+        let topic = resolve(&tables, &rules(&["Physics"], 2)).unwrap();
+        let stubs = topic
+            .categories
+            .iter()
+            .find(|c| c.name == "Category:Physics stubs")
+            .unwrap();
+        assert!(stubs.possible_leak.is_some());
     }
 
     #[test]

@@ -24,6 +24,8 @@ export interface DraftCategories {
   pageLimit: number;
   includePageIds: number[];
   excludePageIds: number[];
+  /** PUI-003: categories left out (`Category:Title`). */
+  excludeCategories: string[];
   tables: Record<string, string>;
 }
 
@@ -52,10 +54,17 @@ export interface PreviewCategory {
   articles: number;
   subcategories: number;
   hidden: boolean;
+  leftOut: boolean;
+  /** Why the category may be off the topic, if it looks so. */
+  possibleLeak: string | null;
 }
 
 export interface DefinitionPreview {
+  /** Articles a build would select: the categories' plus named titles. */
   pages: number;
+  categoryPages: number;
+  leftOutByTitle: string[];
+  namedAdditions: string[];
   /** The definition's own limit; a build stops above it. */
   pageLimit: number;
   manifestSha256: string;
@@ -114,6 +123,7 @@ export function draftFromDefinition(value: unknown): DefinitionDraft {
       pageLimit: count(topic.page_limit),
       includePageIds: counts(topic.include_page_ids),
       excludePageIds: counts(topic.exclude_page_ids),
+      excludeCategories: texts(topic.exclude_categories),
       tables: Object.fromEntries(Object.entries(tables).map(([name, digest]) => [name, text(digest)])),
     };
   }
@@ -166,6 +176,8 @@ export function definitionFromDraft(draft: DefinitionDraft): Record<string, unkn
     };
     if (topic.includePageIds.length > 0) categories.include_page_ids = [...topic.includePageIds];
     if (topic.excludePageIds.length > 0) categories.exclude_page_ids = [...topic.excludePageIds];
+    const leftOut = cleanTitles(topic.excludeCategories);
+    if (leftOut.length > 0) categories.exclude_categories = leftOut;
     // Sorted by name, as the native side keeps them.
     categories.tables = Object.fromEntries(Object.entries(topic.tables).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
     definition.categories = categories;
@@ -275,7 +287,7 @@ export function newDraftFrom(base: DefinitionDraft, id: string, name: string): D
     name,
     include: [],
     exclude: [],
-    categories: base.categories === null ? null : { ...base.categories, roots: [], includePageIds: [], excludePageIds: [] },
+    categories: base.categories === null ? null : { ...base.categories, roots: [], includePageIds: [], excludePageIds: [], excludeCategories: [] },
   };
 }
 
@@ -297,6 +309,9 @@ export function parseDefinitionPreview(value: unknown): DefinitionPreview {
   if (!Array.isArray(preview.categories) || preview.categories.length > MAX_LIST) invalid();
   return {
     pages: count(preview.pages),
+    categoryPages: count(preview.categoryPages),
+    leftOutByTitle: texts(preview.leftOutByTitle),
+    namedAdditions: texts(preview.namedAdditions),
     pageLimit: count(preview.pageLimit),
     manifestSha256: text(preview.manifestSha256),
     categories: preview.categories.map((entry) => {
@@ -307,6 +322,8 @@ export function parseDefinitionPreview(value: unknown): DefinitionPreview {
         articles: count(category.articles),
         subcategories: count(category.subcategories),
         hidden: flag(category.hidden),
+        leftOut: flag(category.leftOut),
+        possibleLeak: category.possibleLeak === null || category.possibleLeak === undefined ? null : text(category.possibleLeak),
       };
     }),
     warnings: texts(preview.warnings),
@@ -344,3 +361,26 @@ export function groupedWarnings(warnings: string[]): string[] {
   const named = stopped.length <= 8 ? stopped.join(", ") : `${stopped.slice(0, 8).join(", ")} and ${stopped.length - 8} more`;
   return [`Subcategories not followed (depth limit) in ${stopped.length} ${stopped.length === 1 ? "category" : "categories"}: ${named}.`, ...rest];
 }
+
+/** PUI-003: categories that may be off the topic, those adding most first. */
+export function possibleLeaks(preview: DefinitionPreview): PreviewCategory[] {
+  return preview.categories
+    .filter((c) => c.possibleLeak !== null && !c.leftOut && !c.hidden && c.articles > 0)
+    .sort((a, b) => b.articles - a.articles || a.name.localeCompare(b.name));
+}
+
+/** The draft with `name` left out (once). */
+export function leaveOutCategory(draft: DefinitionDraft, name: string): DefinitionDraft {
+  const topic = draft.categories;
+  if (topic === null || topic.excludeCategories.includes(name)) return draft;
+  return { ...draft, categories: { ...topic, excludeCategories: [...topic.excludeCategories, name] } };
+}
+
+/** PUI-003: what every pack includes and leaves out, whatever its rules. */
+export const PACK_POLICY = [
+  "Every image, map, diagram and equation the selected articles show is downloaded, checked and packed, " +
+    "so they read the same offline. This cannot be turned off; an article whose images cannot all be fetched stops the build.",
+  "Audio and video are not packed. They play online, on demand, when you choose to; nothing is downloaded for them in advance.",
+  "Search inside the pack uses its title index. The optional semantic index for chat is built on your device " +
+    "from the articles when you use it; it is not part of the pack and is never required.",
+] as const;

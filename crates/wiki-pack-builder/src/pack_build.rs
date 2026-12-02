@@ -22,7 +22,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::dump_categories::{resolve_dump_topic, DumpCategoryTables, TopicProgress, TABLE_NAMES};
+use crate::dump_categories::{
+    resolve_dump_topic_leaving_out, DumpCategoryTables, TopicProgress, TABLE_NAMES,
+};
 use crate::map_render::NaturalEarth;
 use crate::osm_extract::OsmSource;
 use crate::public_dump_pack::{
@@ -89,6 +91,10 @@ pub struct CategoryTopic {
     /// Page IDs left out even when their categories select them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude_page_ids: Vec<u64>,
+    /// PUI-003: categories left out: never expanded, their articles not
+    /// taken unless another category lists them too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_categories: Vec<String>,
     /// SHA-256 of each table file, by table name.
     pub tables: BTreeMap<String, String>,
 }
@@ -181,7 +187,7 @@ fn generation_date(value: &str) -> bool {
 
 /// Wikipedia's title normalisation for matching: spaces for underscores and
 /// a capital first letter.
-fn title_key(title: &str) -> String {
+pub(crate) fn title_key(title: &str) -> String {
     let title = title.trim().replace('_', " ");
     let mut chars = title.chars();
     match chars.next() {
@@ -276,6 +282,16 @@ impl PackDefinition {
             {
                 return Err(Invalid(
                     "category roots must be non-empty single lines of at most 255 bytes",
+                ));
+            }
+            if topic.exclude_categories.len() > 256
+                || topic
+                    .exclude_categories
+                    .iter()
+                    .any(|name| name.trim().is_empty() || name.len() > 255 || name.contains('\n'))
+            {
+                return Err(Invalid(
+                    "categories to leave out must be at most 256 single lines of at most 255 bytes",
                 ));
             }
             if topic.depth > MAX_TOPIC_DEPTH {
@@ -580,10 +596,15 @@ where
         let dir = member.parent().unwrap_or(Path::new("."));
         let tables =
             CategoryTopic::tables_in(dir, &definition.project, &definition.source.generation);
-        let resolved = resolve_dump_topic(&tables, &topic.rules(), &mut |step| {
-            let TopicProgress::Reading { table, pass } = step;
-            progress(BuildProgress::ResolvingTopic { table, pass });
-        })
+        let resolved = resolve_dump_topic_leaving_out(
+            &tables,
+            &topic.rules(),
+            &topic.exclude_categories,
+            &mut |step| {
+                let TopicProgress::Reading { table, pass } = step;
+                progress(BuildProgress::ResolvingTopic { table, pass });
+            },
+        )
         .map_err(|e| DumpPackError::Dump(format!("categories: {e}")))?;
         for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
             if topic.tables.get(*name) != Some(found) {
@@ -812,6 +833,7 @@ mod tests {
             page_limit: 400,
             include_page_ids: vec![7],
             exclude_page_ids: Vec::new(),
+            exclude_categories: Vec::new(),
             tables: TABLE_NAMES
                 .iter()
                 .map(|name| ((*name).to_owned(), "ef".repeat(32)))

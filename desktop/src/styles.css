@@ -202,3 +202,5 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .builder-titles { max-height: 240px; overflow: auto; }
 .builder-wizard .pack-builder-tabs button { margin: 0; border-radius: 0; }
 .pack-builder-view .builder-preview li { padding: 2px 0; border-bottom: 0; }
+.builder-leaks { list-style: none; padding: 0; }
+.pack-builder-view .builder-leaks li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--reader-border); }

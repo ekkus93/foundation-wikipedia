@@ -25,11 +25,14 @@ import {
   draftProblems,
   groupedWarnings,
   largestCategories,
+  leaveOutCategory,
   newDraftFrom,
   overLimit,
   parseCuratedTiles,
   parseDefinitionPreview,
   parsePageIds,
+  possibleLeaks,
+  PACK_POLICY,
   recursionWarnings,
   type CuratedTile,
   type DefinitionDraft,
@@ -326,7 +329,15 @@ function CreatePack({ overview, busy, run }: ViewProps) {
                     Preview selection
                   </button>
                 )}
-                {preview?.id === definition.definitionId && <SelectionPreview preview={preview.result} reading={preview.reading} />}
+                {preview?.id === definition.definitionId && (
+                  <SelectionPreview preview={preview.result} reading={preview.reading} busy={busy}
+                    onLeaveOut={(name) => void run(async () => {
+                      const changed = leaveOutCategory(draftFromDefinition(definition.saved), name);
+                      await invoke<string>("builder_save_definition", { definition: definitionFromDraft(changed) });
+                      await showPreview(definition.definitionId!);
+                      return `Left out ${name.replace(/^Category:/, "")}; the preview below is updated.`;
+                    })} />
+                )}
               </>}
             </li>
           ))}
@@ -350,32 +361,60 @@ function definitionContent(definition: BuilderOverview["definitions"][number]): 
   return parts.join(" + ");
 }
 
-function SelectionPreview({ preview, reading }: { preview: DefinitionPreview | null; reading: string | null }) {
+function SelectionPreview({ preview, reading, busy, onLeaveOut }: {
+  preview: DefinitionPreview | null;
+  reading: string | null;
+  busy: boolean;
+  onLeaveOut: (category: string) => void;
+}) {
   if (!preview) return <p role="status">Reading the category tables… {reading ?? ""}</p>;
   const categories = largestCategories(preview);
+  const leaks = possibleLeaks(preview);
+  const leftOut = preview.categories.filter((c) => c.leftOut);
   return (
-    <div className="builder-preview" role="region" aria-label="Selection preview">
+    <div className="builder-preview" role="region" aria-label="Review before building">
+      <h4>Review before building</h4>
       {overLimit(preview) && <p role="alert" className="builder-problems">{overLimit(preview)}</p>}
-      <p><strong>{preview.pages} articles</strong> from {preview.categories.length} categories
+      <p><strong>{preview.pages} articles</strong>: {preview.categoryPages} from {preview.categories.length} categories
+        {preview.namedAdditions.length > 0 && <> + {preview.namedAdditions.length} named</>}
+        {preview.leftOutByTitle.length > 0 && <> ({preview.leftOutByTitle.length} left out by title)</>}
         {preview.redirectsResolved > 0 && <> · {preview.redirectsResolved} redirects resolved</>}
-        {preview.disambiguations.length > 0 && <> · {preview.disambiguations.length} disambiguation pages</>}.
+        {preview.disambiguations.length > 0 && <> · {preview.disambiguations.length} disambiguation {preview.disambiguations.length === 1 ? "page" : "pages"}</>}.
         Nothing has been downloaded.</p>
+      <h4>Possible topic leaks</h4>
+      {leaks.length === 0 ? <p>No category looks off the topic.</p> : <>
+        <p>These categories may be about people, media or places connected with the topic, or sit far below it. Leaving one out also leaves out its subcategories; articles another category lists stay.</p>
+        <ul className="builder-leaks">
+          {leaks.slice(0, 20).map((category) => (
+            <li key={category.name}>
+              <span><strong>{category.name.replace(/^Category:/, "")}</strong> — {category.articles} articles, level {category.depth}: {category.possibleLeak}</span>
+              <button type="button" disabled={busy} onClick={() => onLeaveOut(category.name)}>Leave out</button>
+            </li>
+          ))}
+        </ul>
+        {leaks.length > 20 && <p><small>and {leaks.length - 20} more; see all categories below.</small></p>}
+      </>}
+      {leftOut.length > 0 && <p>Left out: {leftOut.map((c) => c.name.replace(/^Category:/, "")).join(", ")}. Include them again with Edit.</p>}
       {preview.warnings.length > 0 && <>
         <h4>Warnings</h4>
         <ul>{groupedWarnings(preview.warnings).map((warning) => <li key={warning}>{warning}</li>)}</ul>
       </>}
+      <h4>Images, audio and video, search</h4>
+      <ul>{PACK_POLICY.map((line) => <li key={line}>{line}</li>)}</ul>
       <h4>Categories, largest first</h4>
       <ul>
         {categories.slice(0, 30).map((category) => (
           <li key={category.name}>
-            {category.name.replace(/^Category:/, "")} — {category.hidden ? "hidden maintenance category, skipped" : `${category.articles} articles, ${category.subcategories} subcategories`} (level {category.depth})
+            {category.name.replace(/^Category:/, "")} — {category.hidden ? "hidden maintenance category, skipped"
+              : category.leftOut ? "left out"
+              : `${category.articles} articles, ${category.subcategories} subcategories`} (level {category.depth})
           </li>
         ))}
       </ul>
       {categories.length > 30 && <p><small>and {categories.length - 30} more categories.</small></p>}
       <details>
-        <summary>All {preview.titles.length} articles</summary>
-        <p className="builder-titles">{preview.titles.join(" · ")}</p>
+        <summary>All {preview.titles.length + preview.namedAdditions.length} articles</summary>
+        <p className="builder-titles">{[...preview.titles, ...preview.namedAdditions].join(" · ")}</p>
       </details>
     </div>
   );
@@ -442,6 +481,17 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
                 <label>Add a category<input value={newRoot} placeholder="e.g. Optics" onChange={(e) => setNewRoot(e.target.value)} /></label>
                 <button type="submit" disabled={categoryRoot(newRoot) === ""}>Add</button>
               </form>
+              {topic.excludeCategories.length > 0 && <>
+                <p>Left out (with their subcategories):</p>
+                <ul className="builder-roots" aria-label="Categories left out">
+                  {topic.excludeCategories.map((name) => (
+                    <li key={name}>{name.replace(/^Category:/, "")}
+                      <button type="button" aria-label={`Include ${name} again`}
+                        onClick={() => setTopic({ excludeCategories: topic.excludeCategories.filter((n) => n !== name) })}>Include again</button>
+                    </li>
+                  ))}
+                </ul>
+              </>}
               <label>Subcategory levels to follow
                 <input type="number" min={0} max={MAX_DEPTH} value={topic.depth}
                   onChange={(e) => setTopic({ depth: Number(e.target.value) })} /></label>
@@ -468,7 +518,7 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
           <label>Dump file SHA-256<input value={draft.source.memberSha256} onChange={(e) => set({ source: { ...draft.source, memberSha256: e.target.value } })} /></label>
           <label>SHA256SUMS SHA-256<input value={draft.source.inventorySha256} onChange={(e) => set({ source: { ...draft.source, inventorySha256: e.target.value } })} /></label>
           <label><input type="checkbox" checked={topic !== null}
-            onChange={(e) => set({ categories: e.target.checked ? { roots: [], depth: 0, pageLimit: MAX_PAGE_LIMIT, includePageIds: [], excludePageIds: [], tables: {} } : null })} />
+            onChange={(e) => set({ categories: e.target.checked ? { roots: [], depth: 0, pageLimit: MAX_PAGE_LIMIT, includePageIds: [], excludePageIds: [], excludeCategories: [], tables: {} } : null })} />
             Choose articles by category</label>
           {topic !== null && TABLE_NAMES.map((name) => (
             <label key={name}>{name}.sql.gz SHA-256

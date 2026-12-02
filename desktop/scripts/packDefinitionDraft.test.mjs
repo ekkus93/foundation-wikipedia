@@ -10,7 +10,10 @@ import {
   draftProblems,
   groupedWarnings,
   largestCategories,
+  leaveOutCategory,
   newDraftFrom,
+  PACK_POLICY,
+  possibleLeaks,
   overLimit,
   parseCuratedTiles,
   parseDefinitionPreview,
@@ -112,12 +115,12 @@ test("tiles and previews from the native side are read strictly", () => {
   assert.equal(tiles[0].draft.categories.depth, 1);
   assert.throws(() => parseCuratedTiles([{ topicId: "physics", label: "Physics", articles: -1, definition: committed("physics") }]));
   const preview = parseDefinitionPreview({
-    pages: 3, pageLimit: 500, manifestSha256: "a".repeat(64), warnings: ["Depth limit reached: Category:Physics"], disambiguations: [],
+    pages: 3, categoryPages: 3, leftOutByTitle: [], namedAdditions: [], pageLimit: 500, manifestSha256: "a".repeat(64), warnings: ["Depth limit reached: Category:Physics"], disambiguations: [],
     redirectsResolved: 1, redirectsDropped: [], titles: ["Force", "Lever", "Tide"],
     categories: [
-      { name: "Category:Physics stubs", depth: 1, articles: 9, subcategories: 0, hidden: true },
-      { name: "Category:Mechanics", depth: 1, articles: 2, subcategories: 0, hidden: false },
-      { name: "Category:Physics", depth: 0, articles: 5, subcategories: 2, hidden: false },
+      { name: "Category:Physics stubs", depth: 1, articles: 9, subcategories: 0, hidden: true, leftOut: false, possibleLeak: "x" },
+      { name: "Category:Mechanics", depth: 1, articles: 2, subcategories: 0, hidden: false, leftOut: false, possibleLeak: null },
+      { name: "Category:Physics", depth: 0, articles: 5, subcategories: 2, hidden: false, leftOut: false, possibleLeak: null },
     ],
   });
   assert.deepEqual(largestCategories(preview).map((c) => c.name), ["Category:Physics", "Category:Mechanics", "Category:Physics stubs"]);
@@ -125,7 +128,7 @@ test("tiles and previews from the native side are read strictly", () => {
 });
 
 test("a preview over the definition's limit says so and how far", () => {
-  const base = { manifestSha256: "a".repeat(64), categories: [], warnings: [], disambiguations: [], redirectsResolved: 0, redirectsDropped: [], titles: [] };
+  const base = { manifestSha256: "a".repeat(64), categories: [], warnings: [], disambiguations: [], redirectsResolved: 0, redirectsDropped: [], titles: [], categoryPages: 0, leftOutByTitle: [], namedAdditions: [] };
   assert.equal(overLimit(parseDefinitionPreview({ ...base, pages: 500, pageLimit: 500 })), null);
   assert.match(overLimit(parseDefinitionPreview({ ...base, pages: 1662, pageLimit: 500 })), /1662 articles, more than the 500/);
 });
@@ -137,4 +140,38 @@ test("depth-limit warnings are folded into one line", () => {
   assert.match(grouped[0], /in 10 categories: C0, C1, .*C7 and 2 more\./);
   assert.equal(grouped[1], "Disambiguation article: 4 (Energy)");
   assert.deepEqual(groupedWarnings(["Depth limit reached: Category:Physics"]), ["Subcategories not followed (depth limit) in 1 category: Physics."]);
+});
+
+test("leaving out a category is a saved rule, written where the native side writes it", () => {
+  const draft = leaveOutCategory(draftFromDefinition(committed("physics")), "Category:Physicists");
+  assert.deepEqual(leaveOutCategory(draft, "Category:Physicists"), draft, "only once");
+  const saved = definitionFromDraft(draft);
+  assert.deepEqual(Object.keys(saved.categories), ["roots", "depth", "page_limit", "exclude_categories", "tables"]);
+  assert.deepEqual(saved.categories.exclude_categories, ["Category:Physicists"]);
+  assert.deepEqual(draftFromDefinition(JSON.parse(JSON.stringify(saved))).categories.excludeCategories, ["Category:Physicists"]);
+  // Without left-out categories the field is absent, as before.
+  assert.equal("exclude_categories" in definitionFromDraft(draftFromDefinition(committed("physics"))).categories, false);
+});
+
+test("possible leaks are listed largest first, without hidden, left-out or empty categories", () => {
+  const category = (name, articles, over = {}) => ({ name, depth: 1, articles, subcategories: 0, hidden: false, leftOut: false, possibleLeak: "about people", ...over });
+  const preview = parseDefinitionPreview({
+    pages: 10, categoryPages: 10, leftOutByTitle: [], namedAdditions: [], pageLimit: 500, manifestSha256: "a".repeat(64),
+    warnings: [], disambiguations: [], redirectsResolved: 0, redirectsDropped: [], titles: [],
+    categories: [
+      category("Category:Physicists", 30),
+      category("Category:Nobel winners", 188),
+      category("Category:Physics", 148, { depth: 0, possibleLeak: null }),
+      category("Category:Physics stubs", 9, { hidden: true }),
+      category("Category:Physics TV", 7, { leftOut: true }),
+      category("Category:Empty people", 0),
+    ],
+  });
+  assert.deepEqual(possibleLeaks(preview).map((c) => c.name), ["Category:Nobel winners", "Category:Physicists"]);
+});
+
+test("the review states the media and search policy every pack follows", () => {
+  assert.match(PACK_POLICY[0], /image, map, diagram and equation.*cannot be turned off/);
+  assert.match(PACK_POLICY[1], /Audio and video are not packed.*online, on demand/);
+  assert.match(PACK_POLICY[2], /semantic index.*not part of the pack and is never required/);
 });

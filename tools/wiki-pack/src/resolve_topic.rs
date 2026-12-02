@@ -7,7 +7,8 @@ use std::path::Path;
 
 use serde_json::json;
 use wiki_pack_builder::dump_categories::{
-    resolve_dump_topic, DumpCategoryTables, DumpTopic, TopicProgress, TABLE_NAMES,
+    resolve_dump_topic, resolve_dump_topic_leaving_out, DumpCategoryTables, DumpTopic,
+    TopicProgress, TABLE_NAMES,
 };
 use wiki_pack_builder::pack_build::{CategoryTopic, PackDefinition};
 use wiki_pack_builder::selection::Rules;
@@ -106,11 +107,12 @@ pub fn run_definition(args: &[OsString]) -> Result<String, String> {
         &definition.project,
         &definition.source.generation,
     );
-    let resolved = resolve_dump_topic(&tables, &rules, &mut |step| {
-        let TopicProgress::Reading { table, pass } = step;
-        eprintln!("Reading {table} (pass {pass})…");
-    })
-    .map_err(|error| error.to_string())?;
+    let resolved =
+        resolve_dump_topic_leaving_out(&tables, &rules, &topic.exclude_categories, &mut |step| {
+            let TopicProgress::Reading { table, pass } = step;
+            eprintln!("Reading {table} (pass {pass})…");
+        })
+        .map_err(|error| error.to_string())?;
     for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
         if topic.tables.get(*name) != Some(found) {
             return Err(format!(
@@ -173,6 +175,8 @@ fn report(
                 "articles": c.articles,
                 "subcategories": c.subcategories,
                 "hidden": c.hidden,
+                "left_out": c.left_out,
+                "possible_leak": c.possible_leak,
             })).collect::<Vec<_>>(),
             "selection": topic.page_ids.iter().map(|id| json!({
                 "page_id": id,
@@ -203,6 +207,24 @@ fn report(
             "  {} — {} articles, {} subcategories (depth {})\n",
             category.name, category.articles, category.subcategories, category.depth
         ));
+    }
+    let mut leaks: Vec<_> = topic
+        .categories
+        .iter()
+        .filter(|c| c.possible_leak.is_some() && !c.hidden && !c.left_out && c.articles > 0)
+        .collect();
+    leaks.sort_by(|a, b| b.articles.cmp(&a.articles).then(a.name.cmp(&b.name)));
+    if !leaks.is_empty() {
+        text.push_str(&format!("Possible topic leaks ({}):\n", leaks.len()));
+        for category in leaks.iter().take(LISTED_CATEGORIES) {
+            text.push_str(&format!(
+                "  {} — {} articles (depth {}): {}\n",
+                category.name,
+                category.articles,
+                category.depth,
+                category.possible_leak.unwrap_or_default()
+            ));
+        }
     }
     if !topic.warnings.is_empty() {
         text.push_str(&format!("Warnings ({}):\n", topic.warnings.len()));
