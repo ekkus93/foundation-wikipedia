@@ -191,7 +191,7 @@ pub fn install_custom_pack_stream<R: Read>(
     })
 }
 
-fn create_private_dir(path: &Path) -> io::Result<()> {
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -212,7 +212,7 @@ fn real_directory(path: &Path) -> io::Result<bool> {
     }
 }
 
-fn prepare_root(root: &Path) -> Result<(PathBuf, PathBuf), PackInstallError> {
+pub(crate) fn prepare_root(root: &Path) -> Result<(PathBuf, PathBuf), PackInstallError> {
     for ancestor in root.ancestors() {
         if ancestor.as_os_str().is_empty() {
             continue;
@@ -235,7 +235,7 @@ fn prepare_root(root: &Path) -> Result<(PathBuf, PathBuf), PackInstallError> {
     Ok((snapshots, staging))
 }
 
-fn sync_dir(path: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
 

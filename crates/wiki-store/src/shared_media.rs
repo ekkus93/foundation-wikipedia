@@ -16,6 +16,10 @@
 //!
 //! Packs installed before sharing keep their own `media/` copies; reads
 //! look there first.
+//!
+//! Individually saved articles (UX-004, `saved/<name>/`) own images the same
+//! way: each keeps a `media/index.json`, and an image one of them lists is
+//! never collected, even when no pack lists it.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
@@ -38,11 +42,19 @@ pub fn shared_media_dir(root: &Path) -> PathBuf {
     root.join(MEDIA_DIR)
 }
 
-/// The shared copy of an image for a snapshot at `root/snapshots/<id>`, or
-/// `None` if `snapshot` is not laid out that way.
+/// The directories whose entries each own images through their own
+/// `media/index.json`: installed snapshots and saved articles.
+pub(crate) const OWNER_DIRS: [&str; 2] = ["snapshots", crate::saved_articles::SAVED_DIR];
+
+/// The shared copy of an image for a snapshot at `root/snapshots/<id>` (or a
+/// saved article at `root/saved/<name>`), or `None` if `snapshot` is not
+/// laid out that way.
 pub(crate) fn shared_image_path(snapshot: &Path, sha256: &str) -> Option<PathBuf> {
     let snapshots = snapshot.parent()?;
-    if snapshots.file_name()? != "snapshots" {
+    if !OWNER_DIRS
+        .iter()
+        .any(|dir| snapshots.file_name() == Some(dir.as_ref()))
+    {
         return None;
     }
     Some(shared_media_dir(snapshots.parent()?).join(sha256))
@@ -131,14 +143,20 @@ pub(crate) fn share_staged_media(
     Ok(already)
 }
 
-/// Every image the installed snapshots list. Fails if any snapshot's index
-/// cannot be read, so nothing is collected on a guess.
+/// Every image the installed snapshots and saved articles list. Fails if
+/// any index cannot be read, so nothing is collected on a guess.
 fn listed_images(root: &Path) -> io::Result<BTreeSet<String>> {
     let mut listed = BTreeSet::new();
-    let snapshots = root.join("snapshots");
-    let entries = match fs::read_dir(&snapshots) {
+    for dir in OWNER_DIRS {
+        listed_in(&root.join(dir), &mut listed)?;
+    }
+    Ok(listed)
+}
+
+fn listed_in(owners: &Path, listed: &mut BTreeSet<String>) -> io::Result<()> {
+    let entries = match fs::read_dir(owners) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(listed),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
     for entry in entries {
@@ -163,7 +181,7 @@ fn listed_images(root: &Path) -> io::Result<BTreeSet<String>> {
             .map_err(|error| io::Error::other(format!("a media index: {error:?}")))?;
         listed.extend(images.into_iter().map(|image| image.sha256));
     }
-    Ok(listed)
+    Ok(())
 }
 
 /// Delete shared images no installed snapshot lists, under the exclusive
@@ -178,7 +196,7 @@ pub fn collect_unlisted_media(root: &Path) -> io::Result<usize> {
     collect_unlisted_media_leased(root)
 }
 
-fn collect_unlisted_media_leased(root: &Path) -> io::Result<usize> {
+pub(crate) fn collect_unlisted_media_leased(root: &Path) -> io::Result<usize> {
     let shared = shared_media_dir(root);
     if !fs::symlink_metadata(&shared)?.file_type().is_dir() {
         return Err(io::Error::other("the shared media path is not a directory"));

@@ -26,3 +26,4 @@ pub mod shared_media;
 pub mod user_state;
 
 pub mod revision_lookup;
+pub mod saved_articles;
