@@ -13,6 +13,10 @@
 //! or, for the apps' on-device runtime (LOCAL-002/003) instead of a server:
 //!   --on-device-model Qwen3.5-0.8B-Q4_0.gguf (a catalog model; no --endpoint)
 //!
+//! or, to ask one question about one article of an installed pack snapshot
+//! (as the apps read it), instead of --corpus and --suite:
+//!   --pack <snapshots/ID> --article <title> --question <text>
+//!
 //! It records outcomes (a cited answer, an abstention, or an answer the
 //! pipeline rejected) and whether a cited passage is one labelled relevant.
 //! It does NOT judge whether an answer is correct or supported: that is the
@@ -150,15 +154,63 @@ fn summarize(rows: &[(Case, Vec<String>, Outcome)]) -> Value {
     })
 }
 
+/// Articles by title.
+type Corpus = BTreeMap<String, wiki_model::Article>;
+
+/// One question about one article of an installed pack snapshot, read
+/// through the store's verified reader exactly as the apps read it.
+fn pack_case(
+    snapshot: &Path,
+    title: &str,
+    question: &str,
+) -> Result<(Corpus, String, Vec<Case>), String> {
+    let inventory = wiki_store::pack_install::installed_shard_inventory(snapshot)
+        .map_err(|e| format!("{e:?}"))?;
+    let verified =
+        wiki_store::offline_reader::VerifiedOfflineCatalogReader::open_with_manifest_shards(
+            &snapshot.join(wiki_store::pack_install::CATALOG_OBJECT),
+            &snapshot.join(wiki_store::pack_install::SEARCH_OBJECT),
+            snapshot,
+            &inventory,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    let article = verified
+        .reader()
+        .search_articles(title, 10)
+        .map_err(|e| format!("{e:?}"))?
+        .into_iter()
+        .find(|article| article.title == title)
+        .ok_or(format!("{title} is not in the pack"))?;
+    let case = Case {
+        id: "pack-1".into(),
+        kind: "pack".into(),
+        article: title.into(),
+        question: question.into(),
+        selection: None,
+        relevant: Vec::new(),
+    };
+    Ok((
+        BTreeMap::from([(title.to_owned(), article)]),
+        "pack".into(),
+        vec![case],
+    ))
+}
+
 fn flag(args: &[String], name: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
 }
 
 fn run(args: &[String]) -> Result<(), String> {
     let need = |name: &str| flag(args, name).ok_or(format!("missing {name}"));
-    let corpus = load_corpus(Path::new(&need("--corpus")?))?;
-    let (suite_id, mut cases) =
-        parse_suite(&fs::read_to_string(need("--suite")?).map_err(|e| e.to_string())?)?;
+    let (corpus, suite_id, mut cases) = match flag(args, "--pack") {
+        Some(pack) => pack_case(Path::new(&pack), &need("--article")?, &need("--question")?)?,
+        None => {
+            let corpus = load_corpus(Path::new(&need("--corpus")?))?;
+            let (suite_id, cases) =
+                parse_suite(&fs::read_to_string(need("--suite")?).map_err(|e| e.to_string())?)?;
+            (corpus, suite_id, cases)
+        }
+    };
     if let Some(limit) = flag(args, "--limit") {
         cases.truncate(limit.parse().map_err(|_| "invalid --limit")?);
     }
@@ -246,10 +298,23 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(None) => Outcome::NoPassages,
             Err(error) => Outcome::Rejected(format!("{error:?}")),
             Ok(Some(_)) => match answerer.answer(article, &question) {
-                Ok(GroundedAnswer::Supported { text, citations }) => Outcome::Supported {
-                    text,
-                    cited: citations.into_iter().map(|hit| hit.block_id).collect(),
-                },
+                // The apps then place each citation in the article for
+                // display; an answer they cannot place is not shown.
+                Ok(supported @ GroundedAnswer::Supported { .. }) => {
+                    let placed = wiki_ai::rag::answer_navigation_parts(article, &supported);
+                    let GroundedAnswer::Supported { text, citations } = supported else {
+                        unreachable!()
+                    };
+                    match placed {
+                        Ok(_) => Outcome::Supported {
+                            text,
+                            cited: citations.into_iter().map(|hit| hit.block_id).collect(),
+                        },
+                        Err(error) => {
+                            Outcome::Rejected(format!("display: {error:?} | model wrote: {text:?}"))
+                        }
+                    }
+                }
                 Ok(GroundedAnswer::InsufficientEvidence) => Outcome::Abstained,
                 Err(error) => Outcome::Rejected(error),
             },

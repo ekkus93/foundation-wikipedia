@@ -87,6 +87,21 @@ fn record(path: &Path, spec: &ModelSpec) -> Result<String, StoreError> {
     ))
 }
 
+/// Whether a stored record still describes the file: same digest and size,
+/// and the same modification time unless `compare_time` is false. On a
+/// memory card (FAT/exFAT, or Android's FUSE layer over one) a file's time
+/// reads differently a moment after it is written, and a move copies the
+/// file with a new time after checking its SHA-256 (MOBPACK-004), so there
+/// digest and size identify the file checked.
+fn records_match(recorded: &str, current: &str, compare_time: bool) -> bool {
+    let recorded: Vec<&str> = recorded.split_whitespace().collect();
+    let current: Vec<&str> = current.split_whitespace().collect();
+    recorded.len() == 3
+        && current.len() == 3
+        && recorded[..2] == current[..2]
+        && (!compare_time || recorded[2] == current[2])
+}
+
 /// SHA-256 of a file, checking `cancelled` and reporting progress as it goes.
 fn sha256_file(
     path: &Path,
@@ -177,8 +192,11 @@ impl ModelStore {
             let current = record(&path, spec).ok();
             return match (recorded, current) {
                 (Some(recorded), Some(current))
-                    if recorded == current
-                        && fs::metadata(&path).map(|m| m.len()).ok() == Some(spec.bytes) =>
+                    if records_match(
+                        &recorded,
+                        &current,
+                        !wiki_pack_format::filesystem::timestamps_unreliable(&path),
+                    ) && fs::metadata(&path).map(|m| m.len()).ok() == Some(spec.bytes) =>
                 {
                     ModelState::Installed
                 }
@@ -346,6 +364,31 @@ mod tests {
 
     const NEVER: &dyn Fn() -> bool = &|| false;
     const QUIET: &dyn Fn(u64, u64) = &|_, _| {};
+
+    /// MOBPACK-004: digest and size must always match; the modification time
+    /// only where file times are reliable (not on a memory card).
+    #[test]
+    fn a_record_matches_on_digest_and_size_and_on_time_only_where_reliable() {
+        let digest = "a".repeat(64);
+        let checked = format!("{digest} 563036064 1796122298.889032619\n");
+        let moved = format!("{digest} 563036064 1796288761.000000000\n");
+        assert!(records_match(&checked, &checked, true));
+        assert!(
+            !records_match(&checked, &moved, true),
+            "internal storage: time counts"
+        );
+        assert!(
+            records_match(&checked, &moved, false),
+            "on a card: digest and size"
+        );
+        let other_size = format!("{digest} 563036065 1796122298.889032619\n");
+        let other_digest = format!("{} 563036064 1796122298.889032619\n", "b".repeat(64));
+        for compare_time in [true, false] {
+            assert!(!records_match(&checked, &other_size, compare_time));
+            assert!(!records_match(&checked, &other_digest, compare_time));
+            assert!(!records_match("damaged", &checked, compare_time));
+        }
+    }
 
     #[test]
     fn a_verified_download_is_installed_selected_and_survives_reopening() {

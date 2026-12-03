@@ -2442,6 +2442,7 @@ dependencies = [
  "wiki-model",
  "wiki-search",
  "wiki-source",
+ "wiki-store",
  "zstd",
 ]
 
@@ -2492,6 +2493,7 @@ dependencies = [
  "sha2",
  "wiki-ai",
  "wiki-embed",
+ "wiki-pack-format",
 ]
 
 [[package]]

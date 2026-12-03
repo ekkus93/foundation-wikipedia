@@ -21,6 +21,8 @@ wiki-embed = { path = "../wiki-embed" }
 # LOCAL-002/003: the evaluation example can run the on-device model.
 wiki-local-model = { path = "../wiki-local-model" }
 wiki-source = { path = "../wiki-source" }
+# The evaluation example can read an installed pack snapshot.
+wiki-store = { path = "../wiki-store" }
 sha2 = "0.10"
 zstd = "0.13"
 rcgen = "0.14.7"

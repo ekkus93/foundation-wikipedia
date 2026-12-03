@@ -5805,6 +5805,7 @@ dependencies = [
  "sha2 0.10.9",
  "wiki-ai",
  "wiki-embed",
+ "wiki-pack-format",
 ]
 
 [[package]]

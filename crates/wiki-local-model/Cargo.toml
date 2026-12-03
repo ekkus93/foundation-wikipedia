@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 wiki-ai = { path = "../wiki-ai" }
 wiki-embed = { path = "../wiki-embed" }
+wiki-pack-format = { path = "../wiki-pack-format" }
 llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["static-stdcxx"] }
 sha2 = "0.10"
 

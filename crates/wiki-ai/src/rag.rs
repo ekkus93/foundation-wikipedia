@@ -567,18 +567,17 @@ pub(crate) fn answer_prepared_article(
     if !completed {
         return Err(RagError::IncompleteStream);
     }
-    let result = labels_to_markers(&result, &evidence)?;
-    let citations = claimed_citations(&result)?;
     if result.contains(NO_EVIDENCE) {
-        // Small models often explain why they abstain (LOCAL-003). Uncited,
-        // that is an abstention and its text is not shown; with citations
-        // the answer contradicts itself and is refused.
-        if !citations.is_empty() {
-            return Err(RagError::Citation(CitationError::UnsupportedAnswer));
-        }
+        // Small models often explain why they abstain, sometimes quoting a
+        // passage on the way (LOCAL-003; the 0.8B model on a Galaxy A54
+        // wrote "insufficient information … [3] … [NO_EVIDENCE]"). The
+        // model's own verdict is that the passages do not answer, so it is an
+        // abstention whatever it cites, and its text is never shown.
         return validate_grounded_answer(&index, &evidence, "", &[], true)
             .map_err(RagError::Citation);
     }
+    let result = labels_to_markers(&result, &evidence)?;
+    let citations = claimed_citations(&result)?;
     validate_grounded_answer(&index, &evidence, &result, &citations, false)
         .map_err(RagError::Citation)
 }

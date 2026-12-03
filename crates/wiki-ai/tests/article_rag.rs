@@ -294,10 +294,17 @@ fn an_explained_abstention_is_an_abstention_and_its_text_is_not_shown() {
         abstains("The passages do not say who proved it.\n\n[NO_EVIDENCE]"),
         Ok(GroundedAnswer::InsufficientEvidence)
     );
-    // Cited text that also abstains contradicts itself.
+    // An abstention that quotes a passage on the way (as the 0.8B model did
+    // on a Galaxy A54) is still the model saying the passages do not answer:
+    // an abstention, its text not shown, even with a label that matches no
+    // passage sent.
     assert_eq!(
         abstains("Gravity bends spacetime [1]. [NO_EVIDENCE]"),
-        Err(RagError::Citation(CitationError::UnsupportedAnswer))
+        Ok(GroundedAnswer::InsufficientEvidence)
+    );
+    assert_eq!(
+        abstains("There is insufficient information [3][9].\n\n[NO_EVIDENCE]"),
+        Ok(GroundedAnswer::InsufficientEvidence)
     );
 }
 
