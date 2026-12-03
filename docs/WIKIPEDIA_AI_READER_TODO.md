@@ -903,8 +903,9 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [x] User-configurable update check and connectivity policy; no destructive silent replacement.
   - **Accept:** forced checksum/network/disk failure leaves last working version usable.
 - [ ] **UPD-003** Custom pack rebuild from updated official source. **Depends:** SRC-002, PUI-004.  
-  - [ ] Reload definition, compare resolved IDs/revisions/media, rebuild new snapshot artifact.
-  - [ ] Export/import on Android without labeling custom artifact as official.
+  - **Progress (2026-12-03, sub-boxes qualified):** a saved definition can be rebased onto a newer dump generation (`Workspace::rebase_definition`; CLI `workspace … rebase`; desktop "Rebuild from a newer dump…"). Only through that generation's `SHA256SUMS`, matching an independently obtained digest, with the member it declares; tables are re-pinned. Every user choice is kept, and the pack is renamed `<name>-<YYYYMMDD>` so it installs beside the earlier one. `compare_packs` / `workspace … compare` / "Compare with the earlier build" verify both packs and report revised, added and removed articles (by page ID and revision) and images (by SHA-256). Real run, Noble gases, simplewiki 2026-10-01 → 2026-11-01: Oganesson revised, 8 unchanged, 19 images kept. A page deleted since the old dump (Unseptbium) stops an old build by name. On the owner's A54 both packs imported through the file picker side by side as "Custom — integrity verified" with custom origin. Code `83abd8ee`, exact-head CI passed. [Evidence](UPD_003_REBUILD_FROM_A_NEWER_DUMP_2026-12-03.md). The desktop buttons were not clicked in the running app. The parent also depends on SRC-002.
+  - [x] Reload definition, compare resolved IDs/revisions/media, rebuild new snapshot artifact.
+  - [x] Export/import on Android without labeling custom artifact as official.
   - **Accept:** one-click rebuild path retains user selection and validates new source provenance.
 - [ ] **UPD-004** Separate binary and content updates. **Depends:** UPD-002, MOD-003.  
   - [ ] App update preserves installed compatible packs/state; invalid major schema rejected clearly.
