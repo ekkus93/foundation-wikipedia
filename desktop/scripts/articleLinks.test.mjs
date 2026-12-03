@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { extractWikiArticleLinks, normalizeWikiHref } from "../src/articleLinks.ts";
+import { classifyReaderLink, extractWikiArticleLinks, normalizeWikiHref, localNetworkHost } from "../src/articleLinks.ts";
 
 test("accepts only same-edition article links and normalizes titles", () => {
   assert.equal(normalizeWikiHref("./Albert_Einstein", "enwiki"), "Albert Einstein");
@@ -170,7 +170,7 @@ test("rejects directional-format and C1 control characters in article-link desti
 });
 
 test("clicked links open articles in the app and offer everything else to the browser", async () => {
-  const { classifyReaderLink } = await import("../src/articleLinks.ts");
+
   assert.deepEqual(classifyReaderLink("/wiki/Moon", "enwiki"), { kind: "article", title: "Moon" });
   assert.deepEqual(classifyReaderLink("https://en.wikipedia.org/wiki/Tide", "enwiki"), { kind: "article", title: "Tide" });
   assert.deepEqual(classifyReaderLink("https://example.org/a?b=1", "enwiki"), { kind: "external", url: "https://example.org/a?b=1" });
@@ -189,7 +189,7 @@ test("clicked links open articles in the app and offer everything else to the br
 });
 
 test("installed-pack article links open within the pack", async () => {
-  const { classifyReaderLink } = await import("../src/articleLinks.ts");
+
   assert.deepEqual(classifyReaderLink("https://foundation.invalid/wiki/Isaac_Newton", "enwiki"),
     { kind: "article", title: "Isaac Newton" });
   assert.deepEqual(classifyReaderLink("https://foundation.invalid/wiki/%C3%89clair#History", "frwiki"),
@@ -216,4 +216,14 @@ test("an outside link is not offered without a connection, and audio or video sa
   assert.equal(outsideLinkBlocked(page, true), null);
   assert.equal(outsideLinkBlocked(film, false), "Playing this needs an Internet connection.");
   assert.equal(outsideLinkBlocked(page, false), "This link needs an Internet connection.");
+});
+
+test("SEC-001: links to this computer or the local network are never offered", () => {
+  for (const local of ["http://192.168.1.1/admin", "https://10.0.0.5:8443/x", "http://127.0.0.1/", "http://2130706433/", "http://0x7f.0x0.0x0.0x1/", "http://[::1]/", "https://[fe80::1]:80/", "http://localhost:8080/", "http://printer.local/", "https://router.lan/", "http://nas.home.arpa/", "http://app.localhost/", "http://intranet.internal/"]) {
+    assert.equal(classifyReaderLink(local, "enwiki"), null, local);
+  }
+  for (const fine of ["https://1password.com/", "https://www.local.com/", "https://lan.example/"]) {
+    assert.equal(classifyReaderLink(fine, "enwiki")?.kind, "external", fine);
+  }
+  assert.equal(localNetworkHost("ROUTER.LAN."), true);
 });

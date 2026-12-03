@@ -131,7 +131,7 @@ class ArticleReaderUiTest {
         assertTrue(tap("https://en.wikipedia.org/wiki/Tide"))
         compose.waitUntil(timeoutMillis = 5_000) {
             listOf(
-                "This link leads outside the offline reader.",
+                "This link goes to en.wikipedia.org, outside the offline reader.",
                 "This link needs an Internet connection.",
                 "Offline mode is on. Go online to open this link.",
             ).any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }

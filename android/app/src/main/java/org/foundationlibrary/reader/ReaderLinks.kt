@@ -113,7 +113,38 @@ img{display:block;width:100%;height:auto}
         "https://wikimedia.org/api/rest_v1/media/math/render/",
     )
 
+    /**
+     * SEC-001: hosts on this phone or its local network (IP literals in any
+     * spelling, `localhost`, local-only names). An article has no reason to
+     * link there, and a tap could send a request to a router or printer.
+     */
+    fun localNetworkHost(hostname: String): Boolean {
+        val host = hostname.lowercase().trimEnd('.')
+        if (host.startsWith("[")) return true
+        val numeric = host.isNotEmpty() && host.split('.').all { label ->
+            label.matches(Regex("0x[0-9a-f]+")) || (label.isNotEmpty() && label.all { it in '0'..'9' })
+        }
+        return numeric || host == "localhost" ||
+            listOf(".localhost", ".local", ".internal", ".lan", ".home.arpa").any { host.endsWith(it) }
+    }
+
+    /** Longest link followed or offered. */
+    private const val MAX_URL_LENGTH = 8192
+
+    /** Unicode bidirectional-formatting characters. */
+    private val BIDI_CONTROLS = setOf(
+        '\u061C', '\u200E', '\u200F',
+        '\u202A', '\u202B', '\u202C', '\u202D', '\u202E',
+        '\u2066', '\u2067', '\u2068', '\u2069',
+    )
+
     fun classify(url: String, currentDocumentUrl: String?): ReaderLink {
+        // SEC-001: control and bidirectional-formatting characters can make
+        // a link read as somewhere else; such a link goes nowhere (as on
+        // the desktop).
+        if (url.length > MAX_URL_LENGTH || url.any { it.isISOControl() || it in BIDI_CONTROLS }) {
+            return ReaderLink.Blocked
+        }
         val uri = try {
             URI(url)
         } catch (_: URISyntaxException) {
@@ -123,7 +154,11 @@ img{display:block;width:100%;height:auto}
         if (scheme != "https" && scheme != "http") return ReaderLink.Blocked
         val host = uri.host?.lowercase() ?: return ReaderLink.Blocked
         if (host != HOST) {
-            return if (uri.userInfo == null) ReaderLink.External(url) else ReaderLink.Blocked
+            return if (uri.userInfo == null && !localNetworkHost(host)) {
+                ReaderLink.External(url)
+            } else {
+                ReaderLink.Blocked
+            }
         }
         if (scheme != "https" || uri.port != -1 || uri.rawQuery != null) return ReaderLink.Blocked
         val path = uri.path ?: return ReaderLink.Blocked

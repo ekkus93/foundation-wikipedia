@@ -34,6 +34,33 @@ pub const ARTICLE_PATH: &str = "/wiki/";
 const MAX_TITLE_BYTES: usize = 512;
 /// Element IDs the app reserves; stripped from article HTML.
 const RESERVED_ID_PREFIX: &str = "foundation-";
+
+/// SEC-001: classes of the app's own panels that are added only after
+/// sanitising (the cited-passage highlight, the licence and attribution
+/// section, the still-image note) or replace the whole page (the "too
+/// complex" notice). Article markup cannot borrow them to fake those panels.
+/// Map and audio/video notes are written before sanitising and stored in
+/// packs, so their classes are kept.
+const RESERVED_PANEL_CLASSES: [&str; 4] = [
+    "foundation-cited",
+    "foundation-attribution",
+    "foundation-too-complex",
+    "foundation-still-note",
+];
+
+/// `class` without any reserved panel class (or a class that extends one);
+/// `None` when nothing is left.
+fn without_panel_classes(value: &str) -> Option<String> {
+    let kept: Vec<&str> = value
+        .split_ascii_whitespace()
+        .filter(|class| {
+            !RESERVED_PANEL_CLASSES
+                .iter()
+                .any(|reserved| class.starts_with(reserved))
+        })
+        .collect();
+    (!kept.is_empty()).then(|| kept.join(" "))
+}
 /// Fragment of the cited passage in a [`reader_document_with_citation`].
 pub const CITED_FRAGMENT: &str = "foundation-cited";
 
@@ -170,6 +197,9 @@ fn sanitize_with_images(html: &str, images: Option<&PackImageSources>) -> String
         .attribute_filter(move |element, attribute, value| {
             if attribute == "id" && value.starts_with(RESERVED_ID_PREFIX) {
                 return None;
+            }
+            if attribute == "class" {
+                return without_panel_classes(value).map(Cow::Owned);
             }
             if element == "img" && attribute == "src" {
                 // Only an image this pack holds is ever loaded.
@@ -490,6 +520,7 @@ pub fn sanitize_online_article_html(html: &str) -> String {
         .id_prefix(None)
         .attribute_filter(|element, attribute, value| match (element, attribute) {
             (_, "id") if value.starts_with(RESERVED_ID_PREFIX) => None,
+            (_, "class") => without_panel_classes(value).map(Cow::Owned),
             ("img", "src") => online_image_source(value).map(Cow::Owned),
             _ => Some(value.into()),
         })
@@ -1310,6 +1341,35 @@ mod tests {
             assert_eq!(document.matches("id=\"foundation-cited\"").count(), 1);
             assert!(document.contains("Cited passage (Gravitation)"));
             assert!(document.contains("<p>Gravity bends spacetime &amp; time.</p></div>"));
+        }
+    }
+
+    #[test]
+    fn article_markup_cannot_borrow_the_app_panel_classes() {
+        let html = concat!(
+            "<div class=\"foundation-cited\">Fake cited passage</div>",
+            "<div class=\"infobox foundation-attribution-note foundation-attribution\">Fake licence</div>",
+            "<p class=\"foundation-too-complex\">Fake notice</p>",
+            "<span class=\"foundation-still-note\">Fake still</span>",
+            "<span class=\"foundation-map-note\">Map</span><span class=\"foundation-av-note\">Audio</span>",
+        );
+        for clean in [
+            sanitize_article_html(html),
+            sanitize_online_article_html(html),
+        ] {
+            for reserved in RESERVED_PANEL_CLASSES {
+                assert!(!clean.contains(reserved), "{reserved} survived: {clean}");
+            }
+            // The text stays; other classes, including the stored map and
+            // audio/video notes, are kept.
+            assert!(
+                clean.contains("Fake cited passage") && clean.contains("class=\"infobox\""),
+                "{clean}"
+            );
+            assert!(
+                clean.contains("foundation-map-note") && clean.contains("foundation-av-note"),
+                "{clean}"
+            );
         }
     }
 

@@ -57,6 +57,25 @@ class ReaderLinksTest {
             "https://foundation.invalid/wiki/",
             "https://user@example.org/",
             "not a url",
+            // SEC-001: bidi overrides and control characters disguise links.
+            "https://example.org/\u202Egnp.exe",
+            "https://exam\u2066ple.org/",
+            "https://example.org/a\u0000b",
+            "https://example.org/" + "a".repeat(9000),
+            // SEC-001: nothing on this phone or its local network.
+            "http://192.168.1.1/admin",
+            "https://10.0.0.5:8443/x",
+            "http://127.0.0.1/",
+            "http://2130706433/",
+            "http://0x7f.0x0.0x0.0x1/",
+            "http://[::1]/",
+            "https://[fe80::1]:80/",
+            "http://localhost:8080/",
+            "http://printer.local/",
+            "https://router.lan/",
+            "http://nas.home.arpa/",
+            "http://app.localhost/",
+            "http://intranet.internal/",
         )) {
             assertEquals(blocked, ReaderLink.Blocked, ReaderLinks.classify(blocked, current))
         }

@@ -57,6 +57,28 @@ fun outsideLinkGate(
                 "Settings › Privacy & Network, to play this.",
         )
         media -> OutsideLink.Offer("This plays from Wikimedia.", url)
-        else -> OutsideLink.Offer("This link leads outside the offline reader.", url)
+        else -> OutsideLink.Offer(outsideLinkText(url), url)
+    }
+}
+
+/**
+ * SEC-001: the words offered with an outside link name where it goes, so
+ * the user can see the destination before opening the browser (a link's
+ * text in an article can say anything). A plain http link is called out.
+ */
+fun outsideLinkText(url: String): String {
+    val uri = try {
+        java.net.URI(url)
+    } catch (_: java.net.URISyntaxException) {
+        null
+    }
+    val host = uri?.host?.lowercase()
+    val insecure = uri?.scheme?.lowercase() == "http"
+    return buildString {
+        append(
+            if (host != null) "This link goes to $host, outside the offline reader."
+            else "This link leads outside the offline reader.",
+        )
+        if (insecure) append(" It is not a secure (https) link.")
     }
 }

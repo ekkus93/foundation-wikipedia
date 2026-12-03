@@ -6,7 +6,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -558,14 +557,7 @@ fun ArticleReader(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
                     SelectionWebView(viewContext).apply {
-                        settings.javaScriptEnabled = false
-                        settings.javaScriptCanOpenWindowsAutomatically = false
-                        settings.domStorageEnabled = false
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        settings.blockNetworkLoads = true
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        settings.setSupportMultipleWindows(false)
+                        ReaderWebViewPolicy.lockDown(settings)
                         // A tap on a pack image opens it full screen. The
                         // reader runs no scripts, so the WebView's own hit
                         // test says what was tapped.
@@ -672,7 +664,7 @@ fun ArticleReader(
                                     true
                                 }
                                 is ReaderLink.External -> {
-                                    onMessage("This link leads outside the offline reader.", link.url)
+                                    onMessage(outsideLinkText(link.url), link.url)
                                     true
                                 }
                                 ReaderLink.Blocked -> true

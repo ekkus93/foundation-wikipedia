@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { isolatedReaderDocument, LINK_MESSAGE_KEY, READY_MESSAGE_KEY, SCROLL_MESSAGE_KEY, SCROLL_TO_KEY, SELECTION_MESSAGE_KEY, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
+import { ARTICLE_FRAME_SANDBOX, isolatedReaderDocument, LINK_MESSAGE_KEY, READY_MESSAGE_KEY, SCROLL_MESSAGE_KEY, SCROLL_TO_KEY, SELECTION_MESSAGE_KEY, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
 import type { Theme } from "./theme";
 import { revisionSourceUrl } from "./articleProvenance";
 import { RequestEpoch } from "./requestEpoch";
@@ -550,7 +550,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
             hidden={!article || snapshot.frameId !== article.frameId}
             // Scripts only for the app's hash-pinned link forwarder; no same-origin
             // access, popups, forms or top navigation (see readerLayout).
-            sandbox="allow-scripts"
+            sandbox={ARTICLE_FRAME_SANDBOX}
             referrerPolicy="no-referrer"
             className="article-preview-frame"
             srcDoc={isolatedReaderDocument(snapshot.html, textSize, readingWidth, theme,

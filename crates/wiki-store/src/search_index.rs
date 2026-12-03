@@ -223,20 +223,35 @@ fn validate_index_path(path: &Path) -> Result<(), SearchError> {
     }
 }
 
+/// Every schema object, in a stable order; never an unbounded list (the
+/// real index has the FTS table and five shadow tables).
+fn schema_of(conn: &Connection) -> Result<Vec<SchemaObject>, SearchError> {
+    let mut stmt =
+        conn.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name")?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    let mut objects = Vec::new();
+    for row in rows.take(64) {
+        objects.push(row?);
+    }
+    Ok(objects)
+}
+
+type SchemaObject = (String, String, String, Option<String>);
+
 impl OfflineSearchIndex {
     /// Read a published FTS database without creating or migrating the index.
     pub fn open_read_only(path: &Path) -> Result<Self, SearchError> {
         validate_index_path(path)?;
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        conn.execute_batch("PRAGMA query_only=ON;")?;
-        let schema: Option<String> = conn
-            .query_row(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name='offline_article_fts'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if schema.as_deref() != Some(CANONICAL_FTS_DDL) {
+        // SEC-001: a pack's index is untrusted input, like its catalog. No
+        // schema-defined function may run, and anything beside the exact
+        // FTS table and its own shadow tables (an extra view, trigger or
+        // table) is refused; the caller then rebuilds the index from the
+        // verified shards.
+        conn.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")?;
+        if schema_of(&conn)? != schema_of(&Self::in_memory()?.conn)? {
             return Err(SearchError::StaleIndex);
         }
         Ok(Self { conn })
@@ -1584,5 +1599,60 @@ mod identity_tests {
         assert_eq!(calls, 3);
         drop(catalog);
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod schema_tests {
+    use super::*;
+
+    /// SEC-001: a pack's search index with anything beside the FTS table and
+    /// its shadow tables (here a view, then a trigger) is refused when read,
+    /// so the caller rebuilds it from the verified shards; a clean one opens.
+    #[test]
+    fn an_index_with_extra_schema_objects_is_refused() {
+        let root = std::env::temp_dir().join(format!(
+            "wiki-fts-schema-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        for (name, extra) in [
+            ("clean", None),
+            (
+                "view",
+                Some("CREATE VIEW extra AS SELECT title FROM offline_article_fts"),
+            ),
+            (
+                "trigger",
+                Some(
+                    "CREATE TABLE log(x); CREATE TRIGGER t AFTER INSERT ON log \
+                     BEGIN DELETE FROM log; END",
+                ),
+            ),
+        ] {
+            let path = root.join(format!("{name}.sqlite"));
+            drop(OfflineSearchIndex::open(&path).unwrap());
+            if let Some(sql) = extra {
+                Connection::open(&path).unwrap().execute_batch(sql).unwrap();
+            }
+            let opened = OfflineSearchIndex::open_read_only(&path);
+            match extra {
+                None => assert!(opened.is_ok(), "the clean index opens"),
+                Some(_) => assert!(
+                    matches!(opened, Err(SearchError::StaleIndex)),
+                    "{name} must be refused"
+                ),
+            }
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }

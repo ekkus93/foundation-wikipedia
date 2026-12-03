@@ -2,7 +2,6 @@ package org.foundationlibrary.reader
 
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -56,14 +55,7 @@ fun ImageViewer(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
                     WebView(viewContext).apply {
-                        settings.javaScriptEnabled = false
-                        settings.javaScriptCanOpenWindowsAutomatically = false
-                        settings.domStorageEnabled = false
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        settings.blockNetworkLoads = true
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        settings.setSupportMultipleWindows(false)
+                        ReaderWebViewPolicy.lockDown(settings)
                         // Pinch and double-tap zoom, without on-screen buttons.
                         settings.setSupportZoom(true)
                         settings.builtInZoomControls = true

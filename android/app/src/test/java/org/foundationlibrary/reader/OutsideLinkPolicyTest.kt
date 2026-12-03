@@ -65,8 +65,22 @@ class OutsideLinkPolicyTest {
             outsideLinkGate(film, false, DownloadNetwork.UNMETERED, allowMobileData = false),
         )
         assertEquals(
-            OutsideLink.Offer("This link leads outside the offline reader.", page),
+            OutsideLink.Offer(outsideLinkText(page), page),
             outsideLinkGate(page, false, DownloadNetwork.METERED, allowMobileData = false),
         )
+    }
+
+    /** SEC-001: the offer names the destination before the browser opens. */
+    @Test
+    fun theOfferNamesWhereTheLinkGoes() {
+        assertEquals(
+            "This link goes to example.org, outside the offline reader.",
+            outsideLinkText("https://Example.org/path?q=1"),
+        )
+        assertEquals(
+            "This link goes to example.org, outside the offline reader. It is not a secure (https) link.",
+            outsideLinkText("http://example.org/"),
+        )
+        assertEquals("This link leads outside the offline reader.", outsideLinkText("https://"))
     }
 }

@@ -40,6 +40,15 @@ export const IMAGE_SOURCES = "https://upload.wikimedia.org https://thumb.wikimed
 export const PACK_IMAGE_SOURCES = "packimage: http://packimage.localhost";
 
 /** Message a clicked link sends from the article frame to the reader. */
+/**
+ * SEC-001: the article frame's sandbox. Scripts run only so the app's own
+ * hash-pinned link script can forward clicks; without same-origin access
+ * the frame has an opaque origin and cannot reach this window, its storage
+ * or the app's commands. Nothing else (forms, pop-ups, top navigation,
+ * downloads) is allowed.
+ */
+export const ARTICLE_FRAME_SANDBOX = "allow-scripts";
+
 export const LINK_MESSAGE_KEY = "foundationReaderLink";
 
 /** Messages between the article frame's script and the reader. A scroll

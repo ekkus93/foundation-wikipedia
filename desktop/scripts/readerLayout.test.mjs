@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import {
-  isReaderTextSize, isReaderWidth, parseReaderLayout, isolatedReaderDocument,
+  ARTICLE_FRAME_SANDBOX, isReaderTextSize, isReaderWidth, parseReaderLayout, isolatedReaderDocument,
 } from "../src/readerLayout.ts";
 
 test("reading layout accepts only bounded enumerated persisted values", () => {
@@ -98,4 +99,21 @@ test("online article documents load only Wikimedia images and the hash-pinned li
   assert.match(pack, /img-src packimage: http:\/\/packimage\.localhost;/);
   assert.doesNotMatch(pack, /wikimedia\.org/);
   assert.match(pack, /img\{max-width:100%;height:auto\}/);
+});
+
+test("SEC-001: article frames are sandboxed with scripts only, never same-origin", () => {
+  assert.equal(ARTICLE_FRAME_SANDBOX, "allow-scripts");
+  const sources = readdirSync(new URL("../src", import.meta.url))
+    .filter((name) => /\.(tsx?|html)$/.test(name))
+    .map((name) => [name, readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8")]);
+  for (const [name, text] of sources) {
+    // No frame anywhere may get same-origin access or more than scripts.
+    // (In a string, that is; comments may explain why not.)
+    assert.ok(!/["'`][^"'`\n]*(allow-same-origin|allow-top-navigation|allow-popups|allow-forms)/.test(text), name);
+    for (const match of text.matchAll(/<iframe\b[\s\S]*?(\/>|<\/iframe>)/g)) {
+      assert.match(match[0], /sandbox=\{ARTICLE_FRAME_SANDBOX\}/, `${name}: every iframe uses the article sandbox`);
+    }
+  }
+  const reader = sources.find(([name]) => name === "OnlineReader.tsx")[1];
+  assert.match(reader, /sandbox=\{ARTICLE_FRAME_SANDBOX\}/);
 });

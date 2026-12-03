@@ -115,7 +115,22 @@ export function classifyReaderLink(href: unknown, project: string): ReaderLinkAc
     return null;
   }
   if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || !url.hostname) return null;
+  if (localNetworkHost(url.hostname)) return null;
   return { kind: "external", url: url.href };
+}
+
+/**
+ * SEC-001: hosts on this computer or its local network (IP literals in any
+ * spelling, `localhost`, local-only names). An article has no reason to
+ * link there, and a click could send a request to a router or printer.
+ * The native side applies the same rule before opening the browser.
+ */
+export function localNetworkHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/u, "");
+  if (host.startsWith("[")) return true;
+  const numeric = host.split(".").every((label) => /^(?:0x[0-9a-f]+|[0-9]+)$/u.test(label));
+  return numeric || host === "localhost"
+    || [".localhost", ".local", ".internal", ".lan", ".home.arpa"].some((suffix) => host.endsWith(suffix));
 }
 
 const PACK_ARTICLE_PREFIX = "https://foundation.invalid/wiki/";

@@ -285,6 +285,30 @@ async fn open_wikipedia_page(
 /// DUI-001 external-browser policy: only a short, printable `http(s)` URL
 /// with a host and no credentials is handed to the system browser, and the
 /// reader calls this only after the user confirmed that exact URL.
+/// SEC-001: hosts on this computer or its local network. A Wikipedia
+/// article has no reason to link there, and one click on such a link could
+/// send a request to a router, printer or other device: IP literals in any
+/// spelling (dotted, decimal or hex IPv4; bracketed IPv6), `localhost` and
+/// local-only names.
+fn local_network_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    if host.starts_with('[') {
+        return true;
+    }
+    let numeric = !host.is_empty()
+        && host.split('.').all(|label| {
+            let hex = label
+                .strip_prefix("0x")
+                .is_some_and(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()));
+            hex || (!label.is_empty() && label.bytes().all(|b| b.is_ascii_digit()))
+        });
+    numeric
+        || host == "localhost"
+        || [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
+            .iter()
+            .any(|suffix| host.ends_with(suffix))
+}
+
 fn external_link_allowed(url: &str) -> bool {
     let Some(rest) = url
         .strip_prefix("https://")
@@ -293,9 +317,15 @@ fn external_link_allowed(url: &str) -> bool {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = if authority.starts_with('[') {
+        authority
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
     url.len() <= 2048
         && !authority.is_empty()
         && !authority.contains('@')
+        && !local_network_host(host)
         && url
             .bytes()
             .all(|b| b.is_ascii_graphic() && !matches!(b, b'"' | b'\\' | b'<' | b'>' | b'`'))
@@ -1891,6 +1921,14 @@ mod external_link_tests {
             "HTTPS://example.org/",
         ] {
             assert!(!external_link_allowed(bad), "{bad}");
+        }
+        // SEC-001: nothing on this computer or its local network.
+        for local in ["http://192.168.1.1/admin", "https://10.0.0.5:8443/x", "http://127.0.0.1/", "http://2130706433/", "http://0x7f.0x0.0x0.0x1/", "http://[::1]/", "https://[fe80::1]:80/", "http://localhost:8080/", "http://printer.local/", "https://router.lan/", "http://nas.home.arpa/", "http://app.localhost/", "http://intranet.internal/"] {
+            assert!(!external_link_allowed(local), "{local}");
+        }
+        // Names that merely contain digits or those words are fine.
+        for fine in ["https://1password.com/", "https://www.local.com/", "https://lan.example/", "https://example.org:8443/"] {
+            assert!(external_link_allowed(fine), "{fine}");
         }
         assert!(!external_link_allowed(&format!("https://e.org/{}", "a".repeat(2048))));
     }
