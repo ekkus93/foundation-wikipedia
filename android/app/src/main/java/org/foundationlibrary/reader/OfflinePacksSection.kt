@@ -38,6 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import uniffi.wiki_ffi.InstalledSnapshot
 import uniffi.wiki_ffi.LibraryException
+import uniffi.wiki_ffi.PackFormat
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
 
@@ -119,10 +120,27 @@ fun packErrorMessage(
     is LibraryException.Cancelled -> "Download paused. Choose Resume to continue."
     is LibraryException.CatalogRejected ->
         "The official pack list failed its signature check, so it was not used."
+    // UPD-004: another format version is named, never called damage.
+    is LibraryException.NeedsNewerApp ->
+        "This pack was made for a newer version of Foundation Library. Update the app to use " +
+            "it. Nothing was changed."
+    is LibraryException.FormatNoLongerSupported ->
+        "This pack uses an older format this version of Foundation Library no longer reads. " +
+            "Install a current copy of it. Nothing was changed."
     else -> {
         report(error)
         "Something went wrong with the offline pack."
     }
+}
+
+/** UPD-004: why this app cannot open an installed pack, if its format is another version's. */
+fun packFormatNote(format: PackFormat): String? = when (format) {
+    PackFormat.CURRENT -> null
+    PackFormat.NEEDS_NEWER_APP ->
+        "Made for a newer version of Foundation Library: update the app to read it, or remove it."
+    PackFormat.NO_LONGER_SUPPORTED ->
+        "Uses an older pack format this version no longer reads: remove it and install a " +
+            "current copy."
 }
 
 /** Logs the exception's type, message and stack to logcat. */
@@ -251,8 +269,11 @@ fun OfflinePacksSection() {
             if (!pack.damaged) {
                 Text("${pack.project} · ${pack.articles} articles")
             }
+            packFormatNote(pack.format)?.let { note ->
+                Text(note, style = MaterialTheme.typography.bodyMedium)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!pack.active && !pack.damaged) {
+                if (!pack.active && !pack.damaged && pack.format == PackFormat.CURRENT) {
                     OutlinedButton(enabled = !busy, onClick = {
                         val lib = library ?: return@OutlinedButton
                         scope.launch {

@@ -1084,10 +1084,19 @@ fn bad_envelope_header_is_refused() {
     zip.extend_from_slice(&[0; 128]);
     let mut gzip = vec![0x1f, 0x8b, 8, 0];
     gzip.extend_from_slice(&[0; 128]);
+    // UPD-004: a later framing generation is named as such, not as damage.
+    lab.refuse(
+        "future_magic_version",
+        &wrong_version,
+        LibraryError::NeedsNewerApp,
+    );
+    assert!(matches!(
+        store_error("future_magic_version", &wrong_version),
+        PackInstallError::Container(ContainerError::UnsupportedFormat { newer: true })
+    ));
     for (name, pack) in [
         ("empty_file", Vec::new()),
         ("magic_only", MAGIC.to_vec()),
-        ("future_magic_version", wrong_version),
         ("lowercase_magic", lowercase),
         ("zip_file_renamed", zip),
         ("gzip_file_renamed", gzip),
@@ -1249,23 +1258,41 @@ fn flipping_any_manifest_byte_never_panics_or_escapes() {
 fn manifest_schema_version_and_prefix_attacks_are_refused() {
     let lab = Lab::new("hostile-versions");
     let parts = lab.parts();
-    for (name, version) in [
-        ("schema_version_zero", 0u32),
-        ("schema_version_one_old", 1),
-        ("schema_version_three_future", 3),
-        ("schema_version_u32_max", u32::MAX),
+    // UPD-004: other format versions are refused as such (older: no
+    // longer read; newer: update the app), never as damage.
+    for (name, version, want) in [
+        (
+            "schema_version_zero",
+            0u32,
+            LibraryError::FormatNoLongerSupported,
+        ),
+        (
+            "schema_version_one_old",
+            1,
+            LibraryError::FormatNoLongerSupported,
+        ),
+        (
+            "schema_version_three_future",
+            3,
+            LibraryError::NeedsNewerApp,
+        ),
+        (
+            "schema_version_u32_max",
+            u32::MAX,
+            LibraryError::NeedsNewerApp,
+        ),
     ] {
         let pack = parts.pack(|_| {}, |m| m.version = version);
-        lab.refuse(name, &pack, LibraryError::VerificationFailed);
-        store_error(name, &pack);
+        lab.refuse(name, &pack, want.clone());
+        assert_eq!(
+            store_error(name, &pack).format_mismatch(),
+            Some(want == LibraryError::NeedsNewerApp),
+            "{name}"
+        );
     }
     let mut prefix = parts.honest();
     prefix[12 + TRANSCRIPT_PREFIX.len() - 2] = b'3';
-    lab.refuse(
-        "transcript_prefix_v3",
-        &prefix,
-        LibraryError::VerificationFailed,
-    );
+    lab.refuse("transcript_prefix_v3", &prefix, LibraryError::NeedsNewerApp);
     let mut unknown_origin = parts.honest();
     // Origin kind tag is the byte after the three identity fields.
     let at = 12
@@ -1423,7 +1450,13 @@ fn manifest_metadata_lies_are_refused() {
     let refused =
         |name: &str, edit: &dyn Fn(&mut Manifest), want: fn(&PackInstallError) -> bool| {
             let pack = parts.pack(|_| {}, |m| edit(m));
-            lab.refuse(name, &pack, LibraryError::VerificationFailed);
+            // UPD-004: a later app's index schema is named, not damage.
+            let expected = if name == "catalog_schema_from_the_future" {
+                LibraryError::NeedsNewerApp
+            } else {
+                LibraryError::VerificationFailed
+            };
+            lab.refuse(name, &pack, expected);
             let error = store_error(name, &pack);
             assert!(want(&error), "{name}: {error:?}");
         };
@@ -1548,7 +1581,7 @@ fn manifest_metadata_lies_are_refused() {
     refused(
         "catalog_schema_from_the_future",
         &|m| m.metadata.indexes[0].schema = 99,
-        |e| matches!(e, PackInstallError::UnsupportedObject(_)),
+        |e| matches!(e, PackInstallError::UnsupportedFormat { newer: true }),
     );
     refused(
         "fts_role_on_the_catalog",

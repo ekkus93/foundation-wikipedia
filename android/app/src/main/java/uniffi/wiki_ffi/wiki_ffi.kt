@@ -7371,6 +7371,13 @@ data class InstalledSnapshot (
      * Its installer manifest is unreadable; it can only be removed.
      */
     var `damaged`: kotlin.Boolean
+    , 
+    /**
+     * UPD-004: whether this app reads its format. A pack another app
+     * version installed in a format this one does not read is listed (so
+     * it can be removed), never opened.
+     */
+    var `format`: PackFormat
     
 ){
     
@@ -7394,6 +7401,7 @@ public object FfiConverterTypeInstalledSnapshot: FfiConverterRustBuffer<Installe
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterTypePackFormat.read(buf),
         )
     }
 
@@ -7404,7 +7412,8 @@ public object FfiConverterTypeInstalledSnapshot: FfiConverterRustBuffer<Installe
             FfiConverterString.allocationSize(value.`trustLabel`) +
             FfiConverterULong.allocationSize(value.`articles`) +
             FfiConverterBoolean.allocationSize(value.`active`) +
-            FfiConverterBoolean.allocationSize(value.`damaged`)
+            FfiConverterBoolean.allocationSize(value.`damaged`) +
+            FfiConverterTypePackFormat.allocationSize(value.`format`)
     )
 
     override fun write(value: InstalledSnapshot, buf: ByteBuffer) {
@@ -7415,6 +7424,7 @@ public object FfiConverterTypeInstalledSnapshot: FfiConverterRustBuffer<Installe
             FfiConverterULong.write(value.`articles`, buf)
             FfiConverterBoolean.write(value.`active`, buf)
             FfiConverterBoolean.write(value.`damaged`, buf)
+            FfiConverterTypePackFormat.write(value.`format`, buf)
     }
 }
 
@@ -9601,6 +9611,25 @@ sealed class LibraryException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * UPD-004: the pack (or installed snapshot) was made by a later app
+     * version in a format this one does not read. Nothing was changed.
+     */
+    class NeedsNewerApp(
+        ) : LibraryException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * UPD-004: the pack is in an older format this app no longer reads.
+     */
+    class FormatNoLongerSupported(
+        ) : LibraryException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -9634,6 +9663,8 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             12 -> LibraryException.Network()
             13 -> LibraryException.Cancelled()
             14 -> LibraryException.CatalogRejected()
+            15 -> LibraryException.NeedsNewerApp()
+            16 -> LibraryException.FormatNoLongerSupported()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -9696,6 +9727,14 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is LibraryException.NeedsNewerApp -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is LibraryException.FormatNoLongerSupported -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -9755,6 +9794,14 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             }
             is LibraryException.CatalogRejected -> {
                 buf.putInt(14)
+                Unit
+            }
+            is LibraryException.NeedsNewerApp -> {
+                buf.putInt(15)
+                Unit
+            }
+            is LibraryException.FormatNoLongerSupported -> {
+                buf.putInt(16)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -10564,6 +10611,50 @@ public object FfiConverterTypeOnDeviceProblem : FfiConverterRustBuffer<OnDeviceP
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * UPD-004: a pack's format compared with what this app reads.
+ */
+
+enum class PackFormat {
+    
+    CURRENT,
+    /**
+     * Made by a later app version: update the app to read it.
+     */
+    NEEDS_NEWER_APP,
+    /**
+     * An older format this app no longer reads: install a current pack.
+     */
+    NO_LONGER_SUPPORTED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePackFormat: FfiConverterRustBuffer<PackFormat> {
+    override fun read(buf: ByteBuffer) = try {
+        PackFormat.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: PackFormat) = 4UL
+
+    override fun write(value: PackFormat, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 

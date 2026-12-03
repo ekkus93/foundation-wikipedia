@@ -23,6 +23,8 @@ interface InstalledPack {
   articles: number;
   active: boolean;
   damaged: boolean;
+  /** UPD-004: why this app cannot open the pack (another format), if so. */
+  formatNote: string | null;
 }
 
 const text = (value: unknown, max = 512): string => {
@@ -68,6 +70,7 @@ export function parseInstalledPacks(value: unknown): InstalledPack[] {
       articles: count(record.articles),
       active: flag(record.active),
       damaged: flag(record.damaged),
+      formatNote: record.format_note === null || record.format_note === undefined ? null : text(record.format_note),
     };
   });
 }
@@ -201,11 +204,12 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
               <strong>{pack.snapshotId}</strong>{pack.active ? " (active)" : ""}
               <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />
               {!pack.damaged && <span>{pack.project} · {pack.articles} articles</span>}
+              {pack.formatNote && <p role="note">{pack.formatNote}</p>}
               <div>
                 {!pack.damaged && (
                   <button type="button" onClick={() => setNoticesFor(noticesFor === pack.snapshotId ? null : pack.snapshotId)}>Licence and credits</button>
                 )}
-                {!pack.active && !pack.damaged && (
+                {!pack.active && !pack.damaged && !pack.formatNote && (
                   <button type="button" disabled={busy} onClick={() => void activate(pack.snapshotId)}>Activate</button>
                 )}
                 {!pack.active && (confirmRemove === pack.snapshotId ? (

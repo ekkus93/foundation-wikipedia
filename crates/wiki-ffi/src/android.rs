@@ -64,6 +64,11 @@ pub enum LibraryError {
     /// The official catalog failed verification or is older than one
     /// already accepted; the previously verified catalog is kept.
     CatalogRejected,
+    /// UPD-004: the pack (or installed snapshot) was made by a later app
+    /// version in a format this one does not read. Nothing was changed.
+    NeedsNewerApp,
+    /// UPD-004: the pack is in an older format this app no longer reads.
+    FormatNoLongerSupported,
 }
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for LibraryError {
@@ -82,6 +87,11 @@ impl std::error::Error for LibraryError {}
 
 impl From<PackInstallError> for LibraryError {
     fn from(error: PackInstallError) -> Self {
+        match error.format_mismatch() {
+            Some(true) => return Self::NeedsNewerApp,
+            Some(false) => return Self::FormatNoLongerSupported,
+            None => {}
+        }
         match error {
             PackInstallError::UnsignedOfficialPack => Self::UnsignedOfficialPack,
             PackInstallError::Declined => Self::ConfirmationRequired,
@@ -247,6 +257,30 @@ pub struct InstalledSnapshot {
     pub active: bool,
     /// Its installer manifest is unreadable; it can only be removed.
     pub damaged: bool,
+    /// UPD-004: whether this app reads its format. A pack another app
+    /// version installed in a format this one does not read is listed (so
+    /// it can be removed), never opened.
+    pub format: PackFormat,
+}
+
+/// UPD-004: a pack's format compared with what this app reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PackFormat {
+    Current,
+    /// Made by a later app version: update the app to read it.
+    NeedsNewerApp,
+    /// An older format this app no longer reads: install a current pack.
+    NoLongerSupported,
+}
+
+impl PackFormat {
+    fn from_mismatch(mismatch: Option<bool>) -> Self {
+        match mismatch {
+            None => Self::Current,
+            Some(true) => Self::NeedsNewerApp,
+            Some(false) => Self::NoLongerSupported,
+        }
+    }
 }
 
 /// App-supplied pack bytes (e.g. an Android document-picker stream).
@@ -472,6 +506,7 @@ impl OfflineLibrary {
                 trust_label: info.trust.label().to_owned(),
                 articles: info.articles,
                 damaged: info.damaged,
+                format: PackFormat::from_mismatch(info.format_mismatch),
             })
             .collect())
     }
@@ -2690,6 +2725,113 @@ mod pack_update_tests {
         assert_eq!(
             library.active_snapshot().unwrap().as_deref(),
             Some("science")
+        );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// UPD-004 accept: a simulated app update. The library and the user's
+    /// state written by one app instance are opened by a fresh one, with no
+    /// network: installed packs, the active pack, the verified official
+    /// catalog and bookmarks carry over, and a derived search index the new
+    /// app cannot use is rebuilt from the pack's own verified articles. A
+    /// snapshot in a format this app does not read is listed as such and
+    /// refused clearly; it is never shown as damaged and can be removed.
+    #[test]
+    fn an_app_update_keeps_packs_and_state_and_names_other_formats() {
+        use crate::reader_state::ReaderState;
+        let dir = temp("app-update");
+        let (root, _published, source) = installed_with_update(&dir);
+        let user = dir.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        let user = user.to_string_lossy().into_owned();
+        let open = || OfflineLibrary::new(root.to_string_lossy().into_owned()).unwrap();
+        {
+            // The app before the update.
+            let old = open();
+            assert_eq!(old.search("Atom".into(), 5).unwrap()[0].title, "Atom");
+            let state = ReaderState::new(user.clone()).unwrap();
+            assert!(state
+                .toggle_bookmark("enwiki".into(), 1, 9001, None)
+                .unwrap());
+        }
+        // The update changed the search index format: the old file is gone.
+        let search = root.join("snapshots/science").join(SEARCH_OBJECT);
+        std::fs::remove_file(&search).unwrap();
+
+        let updated = open();
+        assert_eq!(
+            updated.active_snapshot().unwrap().as_deref(),
+            Some("science")
+        );
+        assert_eq!(updated.search("Atom".into(), 5).unwrap()[0].title, "Atom");
+        assert!(
+            search.is_file(),
+            "rebuilt locally from the verified articles"
+        );
+        assert!(
+            official_packs::stored_catalog(&root, &source.keyring).is_some(),
+            "the verified catalog is kept"
+        );
+        let packs = updated.list_packs().unwrap();
+        assert_eq!(packs.len(), 1);
+        assert_eq!(packs[0].format, PackFormat::Current);
+        assert!(ReaderState::new(user.clone())
+            .unwrap()
+            .is_bookmarked("enwiki".into(), 1)
+            .unwrap());
+
+        // A second pack, then the kept earlier one marked as a later app's
+        // format: listed as such, refused clearly, still removable.
+        updated
+            .update_from(
+                &source,
+                "science",
+                "science-20261201",
+                &Quiet,
+                &Approve(true),
+            )
+            .unwrap();
+        let set_format = |id: &str, version: u64| {
+            let record = root.join("snapshots").join(id).join("manifest.json");
+            let text = std::fs::read_to_string(&record).unwrap();
+            let key = "\"format_version\":";
+            let at = text.find(key).unwrap() + key.len();
+            let value_start = at + (text[at..].len() - text[at..].trim_start().len());
+            let value_end = value_start
+                + text[value_start..]
+                    .find(|c: char| !c.is_ascii_digit())
+                    .unwrap();
+            let edited = format!("{}{version}{}", &text[..value_start], &text[value_end..]);
+            std::fs::write(&record, edited).unwrap();
+        };
+        set_format("science", 3);
+        let listed = updated.list_packs().unwrap();
+        let science = listed.iter().find(|p| p.snapshot_id == "science").unwrap();
+        assert_eq!(science.format, PackFormat::NeedsNewerApp);
+        assert!(!science.damaged);
+        assert_eq!(
+            updated.activate("science".into()),
+            Err(LibraryError::NeedsNewerApp)
+        );
+        assert_eq!(
+            updated.active_snapshot().unwrap().as_deref(),
+            Some("science-20261201"),
+            "the working pack stays active"
+        );
+        updated.remove_pack("science".into()).unwrap();
+
+        // The active pack in a format this app no longer reads: the next
+        // start says so instead of calling it damaged.
+        set_format("science-20261201", 1);
+        drop(updated);
+        let restarted = open();
+        assert_eq!(
+            restarted.search("Atom".into(), 5),
+            Err(LibraryError::FormatNoLongerSupported)
+        );
+        assert_eq!(
+            restarted.list_packs().unwrap()[0].format,
+            PackFormat::NoLongerSupported
         );
         std::fs::remove_dir_all(dir).ok();
     }

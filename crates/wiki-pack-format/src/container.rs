@@ -30,6 +30,12 @@ pub enum ContainerError {
     ObjectDigest(String),
     TrailingBytes,
     UnsafeStagingPath,
+    /// UPD-004: a `.wpack` of another format version: `newer` when a later
+    /// app made it (update the app), otherwise an older format this app no
+    /// longer reads. Never reported as damage.
+    UnsupportedFormat {
+        newer: bool,
+    },
 }
 
 impl From<io::Error> for ContainerError {
@@ -66,14 +72,57 @@ fn read_field<R: Read>(input: &mut R) -> Result<String, ContainerError> {
     String::from_utf8(bytes).map_err(|_| ContainerError::InvalidTranscript)
 }
 
+/// The framing generation a `FWPACKnn` magic names (`FWPACK01` is 1).
+fn framing_version(magic: &[u8; 8]) -> Option<u32> {
+    let digits = magic.strip_prefix(b"FWPACK")?;
+    digits
+        .iter()
+        .all(u8::is_ascii_digit)
+        .then(|| u32::from(digits[0] - b'0') * 10 + u32::from(digits[1] - b'0'))
+}
+
+fn check_magic(magic: &[u8; 8]) -> Result<(), ContainerError> {
+    if magic == MAGIC {
+        return Ok(());
+    }
+    match framing_version(magic) {
+        Some(found) => Err(ContainerError::UnsupportedFormat { newer: found > 1 }),
+        None => Err(ContainerError::InvalidHeader),
+    }
+}
+
+/// The version a `foundation-wikipedia/manifest-identity/v<N>\0` transcript
+/// prefix names, if the bytes start with one.
+fn transcript_version(bytes: &[u8]) -> Option<u32> {
+    let rest = bytes.strip_prefix(b"foundation-wikipedia/manifest-identity/v".as_slice())?;
+    let end = rest.iter().take(10).position(|b| *b == 0)?;
+    let digits = std::str::from_utf8(&rest[..end]).ok()?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+fn unsupported(version: u32) -> ContainerError {
+    ContainerError::UnsupportedFormat {
+        newer: version > crate::manifest::FORMAT_VERSION,
+    }
+}
+
 fn parse_transcript(bytes: &[u8]) -> Result<Manifest, ContainerError> {
+    if !bytes.starts_with(TRANSCRIPT_PREFIX) {
+        return Err(match transcript_version(bytes) {
+            Some(version) if version != crate::manifest::FORMAT_VERSION => unsupported(version),
+            _ => ContainerError::InvalidTranscript,
+        });
+    }
     let mut input = io::Cursor::new(bytes);
     let mut prefix = vec![0; TRANSCRIPT_PREFIX.len()];
     input.read_exact(&mut prefix)?;
-    if prefix != TRANSCRIPT_PREFIX {
-        return Err(ContainerError::InvalidTranscript);
-    }
     let version = read_u32(&mut input)?;
+    if version != crate::manifest::FORMAT_VERSION {
+        return Err(unsupported(version));
+    }
     let pack_id = read_field(&mut input)?;
     let project = read_field(&mut input)?;
     let snapshot = read_field(&mut input)?;
@@ -245,9 +294,7 @@ fn verify_container_impl<R: Read>(
 ) -> Result<Manifest, ContainerError> {
     let mut magic = [0; 8];
     input.read_exact(&mut magic)?;
-    if &magic != MAGIC {
-        return Err(ContainerError::InvalidHeader);
-    }
+    check_magic(&magic)?;
     let length = read_u32(input)? as usize;
     if length == 0 || length > MAX_MANIFEST_BYTES {
         return Err(ContainerError::ResourceBudget);
@@ -346,9 +393,7 @@ pub fn verify_container_with_budget<R: Read>(
     }
     let mut header = [0u8; 12];
     input.read_exact(&mut header)?;
-    if &header[..8] != MAGIC {
-        return Err(ContainerError::InvalidHeader);
-    }
+    check_magic(header[..8].try_into().expect("eight bytes"))?;
     let length = u32::from_be_bytes(header[8..12].try_into().unwrap()) as u64;
     if length == 0 || length > MAX_MANIFEST_BYTES as u64 || length > max_input_bytes - 12 {
         return Err(ContainerError::ResourceBudget);
@@ -501,6 +546,59 @@ mod tests {
         assert!(matches!(long, Err(ContainerError::Io(_))));
     }
 
+    /// UPD-004: a pack of another format version is named as such, newer
+    /// or older, whichever part of the envelope says so; anything else that
+    /// is malformed stays malformed.
+    #[test]
+    fn other_format_versions_are_told_apart_from_damage() {
+        let verify = |bytes: Vec<u8>| verify_container(&mut bytes.as_slice());
+        let header_end = 12 + TRANSCRIPT_PREFIX.len();
+        let mut framing = envelope(&sample());
+        framing[6..8].copy_from_slice(b"02");
+        assert!(matches!(
+            verify(framing.clone()),
+            Err(ContainerError::UnsupportedFormat { newer: true })
+        ));
+        assert!(matches!(
+            verify_container_with_budget(&mut framing.as_slice(), u64::MAX),
+            Err(ContainerError::UnsupportedFormat { newer: true })
+        ));
+        framing[6..8].copy_from_slice(b"00");
+        assert!(matches!(
+            verify(framing.clone()),
+            Err(ContainerError::UnsupportedFormat { newer: false })
+        ));
+        framing[6..8].copy_from_slice(b"x1");
+        assert!(matches!(
+            verify(framing),
+            Err(ContainerError::InvalidHeader)
+        ));
+
+        // A transcript prefix naming version 3 (same length as v2).
+        let mut prefix_v3 = envelope(&sample());
+        prefix_v3[header_end - 2] = b'3';
+        assert!(matches!(
+            verify(prefix_v3),
+            Err(ContainerError::UnsupportedFormat { newer: true })
+        ));
+        // A longer one, v12: what follows is not read as v2 fields.
+        let mut prefix_v12 = envelope(&sample());
+        let transcript_len = u32::from_be_bytes(prefix_v12[8..12].try_into().unwrap());
+        prefix_v12.splice(header_end - 2..header_end - 1, *b"12");
+        prefix_v12[8..12].copy_from_slice(&(transcript_len + 1).to_be_bytes());
+        assert!(matches!(
+            verify(prefix_v12),
+            Err(ContainerError::UnsupportedFormat { newer: true })
+        ));
+        // A prefix that is not a version is damage, not a format.
+        let mut garbled = envelope(&sample());
+        garbled[header_end - 2] = b'x';
+        assert!(matches!(
+            verify(garbled),
+            Err(ContainerError::InvalidTranscript)
+        ));
+    }
+
     #[test]
     fn rejects_forged_header_or_noncanonical_manifest() {
         let mut bytes = envelope(&sample());
@@ -521,7 +619,7 @@ mod tests {
             .copy_from_slice(&(crate::manifest::FORMAT_VERSION + 1).to_be_bytes());
         assert!(matches!(
             verify_container(&mut bytes.as_slice()),
-            Err(ContainerError::Manifest(ManifestError::Version))
+            Err(ContainerError::UnsupportedFormat { newer: true })
         ));
         // Version 1 is no longer accepted, whether by version field or by
         // the v1 transcript domain prefix.
@@ -529,7 +627,7 @@ mod tests {
         bytes[header_end..header_end + 4].copy_from_slice(&1u32.to_be_bytes());
         assert!(matches!(
             verify_container(&mut bytes.as_slice()),
-            Err(ContainerError::Manifest(ManifestError::Version))
+            Err(ContainerError::UnsupportedFormat { newer: false })
         ));
         let mut bytes = envelope(&sample());
         let v = 12 + TRANSCRIPT_PREFIX.len() - 2;
@@ -537,7 +635,7 @@ mod tests {
         bytes[v] = b'1';
         assert!(matches!(
             verify_container(&mut bytes.as_slice()),
-            Err(ContainerError::InvalidTranscript)
+            Err(ContainerError::UnsupportedFormat { newer: false })
         ));
     }
 }

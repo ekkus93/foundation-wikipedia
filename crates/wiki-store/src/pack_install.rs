@@ -118,11 +118,36 @@ pub enum PackInstallError {
     /// too deeply nested or too many character references), so it could
     /// never be shown; the title is the first such article (TRUST-003).
     ArticleTooComplex(String),
+    /// UPD-004: an index (catalog or search) of a schema this app does not
+    /// read: `newer` when a later app made it.
+    UnsupportedFormat {
+        newer: bool,
+    },
     /// Declared article/redirect counts disagree with the verified catalog.
     CountMismatch {
         declared: Counts,
         actual: Counts,
     },
+}
+
+impl PackInstallError {
+    /// UPD-004: `Some(newer)` when the pack (or an installed snapshot) is of
+    /// another format version rather than damaged: the container framing
+    /// or manifest version, an index schema, or an article record codec
+    /// version. `newer` means a later app made it.
+    pub fn format_mismatch(&self) -> Option<bool> {
+        use crate::catalog::CatalogError;
+        use crate::record_codec::RecordCodecError;
+        match self {
+            Self::UnsupportedFormat { newer } => Some(*newer),
+            Self::Container(ContainerError::UnsupportedFormat { newer }) => Some(*newer),
+            Self::Reader(ReaderError::Catalog(CatalogError::Codec(
+                RecordCodecError::UnsupportedMajor { found, supported }
+                | RecordCodecError::UnsupportedMinor { found, supported },
+            ))) => Some(found > supported),
+            _ => None,
+        }
+    }
 }
 
 impl From<io::Error> for PackInstallError {
@@ -409,8 +434,13 @@ fn prepare_staged(
             IndexRole::Catalog => (CATALOG_OBJECT, CATALOG_SCHEMA),
             IndexRole::Fts5 => (SEARCH_OBJECT, FTS5_SCHEMA),
         };
-        if index.path != path || index.schema != schema {
+        if index.path != path {
             return Err(PackInstallError::UnsupportedObject(index.path.clone()));
+        }
+        if index.schema != schema {
+            return Err(PackInstallError::UnsupportedFormat {
+                newer: index.schema > schema,
+            });
         }
         match index.role {
             IndexRole::Catalog => has_catalog = true,
@@ -629,6 +659,10 @@ const MAX_INSTALLED_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstalledSnapshotInfo {
     pub snapshot_id: String,
+    /// UPD-004: `Some(newer)` when the installer record names a pack format
+    /// or index schema this app does not read (`newer`: a later app made
+    /// it). Such a snapshot is listed so it can be removed, never opened.
+    pub format_mismatch: Option<bool>,
     pub project: String,
     /// The pack's `YYYYMMDD` Wikimedia snapshot (empty when damaged).
     pub snapshot: String,
@@ -698,8 +732,12 @@ pub fn list_installed_snapshots_with_keyring(
                     value["counts"]["articles"].as_u64()?,
                 ))
             });
+        let format_mismatch = read_installed_record(&entry.path())
+            .ok()
+            .and_then(|value| record_format_mismatch(&value));
         listed.push(match parsed {
             Some((project, snapshot, trust, articles)) => InstalledSnapshotInfo {
+                format_mismatch,
                 snapshot_id: id,
                 project,
                 snapshot,
@@ -708,6 +746,7 @@ pub fn list_installed_snapshots_with_keyring(
                 damaged: false,
             },
             None => InstalledSnapshotInfo {
+                format_mismatch,
                 snapshot_id: id,
                 project: String::new(),
                 snapshot: String::new(),
@@ -1000,6 +1039,41 @@ pub fn installed_media_credits(snapshot: &Path) -> Result<InstalledMediaCredits,
     collect_media_credits(&catalog, snapshot, MAX_NOTICE_CREDITS).map_err(reader_error)
 }
 
+/// The installer record (`manifest.json`) of an installed snapshot,
+/// bounded and required to be a regular file.
+fn read_installed_record(snapshot: &Path) -> Result<serde_json::Value, PackInstallError> {
+    let path = snapshot.join(MANIFEST_FILE);
+    let meta = fs::symlink_metadata(&path)?;
+    let invalid = || PackInstallError::UnsupportedObject(MANIFEST_FILE.into());
+    if !meta.is_file() || meta.len() > MAX_INSTALLED_MANIFEST_BYTES {
+        return Err(invalid());
+    }
+    serde_json::from_slice(&fs::read(&path)?).map_err(|_| invalid())
+}
+
+/// UPD-004: `Some(newer)` when an installer record names a pack format
+/// version or an index schema other than the ones this app reads.
+fn record_format_mismatch(value: &serde_json::Value) -> Option<bool> {
+    let version = value["format_version"].as_u64()?;
+    let current = u64::from(wiki_pack_format::manifest::FORMAT_VERSION);
+    if version != current {
+        return Some(version > current);
+    }
+    for index in value["indexes"].as_array()? {
+        let supported = match index["role"].as_str() {
+            Some("catalog") => CATALOG_SCHEMA,
+            Some("fts5") => FTS5_SCHEMA,
+            // A role this app does not know: a later app wrote it.
+            _ => return Some(true),
+        };
+        let schema = index["schema"].as_u64()?;
+        if schema != u64::from(supported) {
+            return Some(schema > u64::from(supported));
+        }
+    }
+    None
+}
+
 /// Reopen an installed snapshot's pinned shard inventory from the
 /// installer-owned `manifest.json`, for verified opening after a restart.
 /// Index files and the attribution object are excluded exactly as at install
@@ -1007,14 +1081,13 @@ pub fn installed_media_credits(snapshot: &Path) -> Result<InstalledMediaCredits,
 /// revalidated; the returned inventory is then rehashed by the verified
 /// reader, so a tampered manifest cannot make altered shards verify.
 pub fn installed_shard_inventory(snapshot: &Path) -> Result<ShardInventory, PackInstallError> {
-    let path = snapshot.join(MANIFEST_FILE);
-    let meta = fs::symlink_metadata(&path)?;
-    if !meta.is_file() || meta.len() > MAX_INSTALLED_MANIFEST_BYTES {
-        return Err(PackInstallError::UnsupportedObject(MANIFEST_FILE.into()));
-    }
     let invalid = || PackInstallError::UnsupportedObject(MANIFEST_FILE.into());
-    let value: serde_json::Value =
-        serde_json::from_slice(&fs::read(&path)?).map_err(|_| invalid())?;
+    let value = read_installed_record(snapshot)?;
+    // UPD-004: a snapshot another app version installed in a format this
+    // one does not read is refused as such before anything is opened.
+    if let Some(newer) = record_format_mismatch(&value) {
+        return Err(PackInstallError::UnsupportedFormat { newer });
+    }
     let mut skip: Vec<&str> = value["indexes"]
         .as_array()
         .ok_or_else(invalid)?
@@ -1119,6 +1192,48 @@ fn write_snapshot_manifest(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// UPD-004: what an installer record says about the snapshot's format.
+    #[test]
+    fn installer_records_of_other_formats_are_named_newer_or_older() {
+        let record = |version: u64, catalog: u64, fts: u64, role: &str| {
+            serde_json::json!({
+                "format_version": version,
+                "indexes": [
+                    {"path": CATALOG_OBJECT, "role": "catalog", "schema": catalog},
+                    {"path": SEARCH_OBJECT, "role": role, "schema": fts},
+                ],
+            })
+        };
+        let current = u64::from(wiki_pack_format::manifest::FORMAT_VERSION);
+        let (cat, fts) = (u64::from(CATALOG_SCHEMA), u64::from(FTS5_SCHEMA));
+        assert_eq!(
+            record_format_mismatch(&record(current, cat, fts, "fts5")),
+            None
+        );
+        assert_eq!(
+            record_format_mismatch(&record(current + 1, cat, fts, "fts5")),
+            Some(true)
+        );
+        assert_eq!(
+            record_format_mismatch(&record(current - 1, cat, fts, "fts5")),
+            Some(false)
+        );
+        assert_eq!(
+            record_format_mismatch(&record(current, cat + 1, fts, "fts5")),
+            Some(true)
+        );
+        assert_eq!(
+            record_format_mismatch(&record(current, cat, fts + 1, "fts5")),
+            Some(true)
+        );
+        assert_eq!(
+            record_format_mismatch(&record(current, cat, fts, "vectors")),
+            Some(true)
+        );
+        // A record without a version is left to verification (damage).
+        assert_eq!(record_format_mismatch(&serde_json::json!({})), None);
+    }
     use crate::activation::ActiveSnapshotStore;
     use crate::record_codec::append_record_frame;
     use std::io::Cursor;
@@ -1909,7 +2024,7 @@ mod tests {
         future_schema.indexes[0].schema = CATALOG_SCHEMA + 1;
         assert!(matches!(
             install(&root, &pack_with(&tree, "future-schema", future_schema)),
-            Err(PackInstallError::UnsupportedObject(_))
+            Err(PackInstallError::UnsupportedFormat { newer: true })
         ));
 
         let mut no_catalog_role = derived.clone();

@@ -24,4 +24,16 @@ class PackErrorMessageTest {
         assertEquals("The selected file could not be read.", message)
         assertTrue(reported.isEmpty())
     }
+
+    @Test
+    fun anotherFormatVersionIsNamedAndNeverCalledDamage() {
+        val newer = packErrorMessage(uniffi.wiki_ffi.LibraryException.NeedsNewerApp())
+        val older = packErrorMessage(uniffi.wiki_ffi.LibraryException.FormatNoLongerSupported())
+        assertTrue(newer, newer.contains("newer version") && newer.contains("Update the app"))
+        assertTrue(older, older.contains("older format"))
+        for (text in listOf(newer, older)) assertTrue(text, !text.contains("damaged"))
+        assertEquals(null, packFormatNote(uniffi.wiki_ffi.PackFormat.CURRENT))
+        assertTrue(packFormatNote(uniffi.wiki_ffi.PackFormat.NEEDS_NEWER_APP)!!.contains("update the app"))
+        assertTrue(packFormatNote(uniffi.wiki_ffi.PackFormat.NO_LONGER_SUPPORTED)!!.contains("current copy"))
+    }
 }

@@ -51,10 +51,10 @@ const EMBEDDING_MODEL_RESOURCE: &str = "models/all-minilm.gguf";
 fn ensure_embedding_model(app: &tauri::AppHandle, library: &OfflineLibrary) -> bool {
     static LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *LOADED.get_or_init(|| {
-        let Ok(path) = app
-            .path()
-            .resolve(EMBEDDING_MODEL_RESOURCE, tauri::path::BaseDirectory::Resource)
-        else {
+        let Ok(path) = app.path().resolve(
+            EMBEDDING_MODEL_RESOURCE,
+            tauri::path::BaseDirectory::Resource,
+        ) else {
             return false;
         };
         let Ok(path) = std::fs::canonicalize(path) else {
@@ -79,6 +79,21 @@ pub(crate) fn prepare_vectors_in_background(app: &tauri::AppHandle, project: Str
     });
 }
 
+/// UPD-004: a pack another app version made, in plain words.
+const NEEDS_NEWER_APP: &str = "This pack was made for a newer version of Foundation Library. Update the app to use it. Nothing was changed.";
+const NO_LONGER_SUPPORTED: &str = "This pack uses an older format this version of Foundation Library no longer reads. Install a current copy of it. Nothing was changed.";
+
+/// UPD-004: why an installed pack cannot be opened, if its format is not
+/// one this app reads.
+fn format_note(format: wiki_ffi::android::PackFormat) -> Option<String> {
+    use wiki_ffi::android::PackFormat;
+    match format {
+        PackFormat::Current => None,
+        PackFormat::NeedsNewerApp => Some("Made for a newer version of Foundation Library: update the app to read it, or remove it.".into()),
+        PackFormat::NoLongerSupported => Some("Uses an older pack format this version no longer reads: remove it and install a current copy.".into()),
+    }
+}
+
 /// Plain-language text for a failed pack operation.
 fn message(error: LibraryError) -> String {
     match error {
@@ -99,6 +114,8 @@ fn message(error: LibraryError) -> String {
         LibraryError::SnapshotActive => "This pack is in use. Activate another pack before removing it.",
         LibraryError::NotInstalled => "No offline pack is active.",
         LibraryError::Storage => "Storage error. Check free space and try again.",
+        LibraryError::NeedsNewerApp => NEEDS_NEWER_APP,
+        LibraryError::FormatNoLongerSupported => NO_LONGER_SUPPORTED,
         _ => "The offline pack request was not valid.",
     }
     .to_owned()
@@ -276,6 +293,8 @@ pub struct InstalledPackDto {
     articles: u64,
     active: bool,
     damaged: bool,
+    /// UPD-004: set when this app does not read the pack's format.
+    format_note: Option<String>,
 }
 
 #[tauri::command]
@@ -293,6 +312,7 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
                 articles: pack.articles,
                 active: pack.active,
                 damaged: pack.damaged,
+                format_note: format_note(pack.format),
             })
             .collect())
     })
@@ -649,6 +669,19 @@ mod tests {
         assert!(official.contains("not installed"));
         assert!(!official.to_lowercase().contains("verified publisher"));
         assert!(message(LibraryError::SnapshotActive).contains("Activate another pack"));
+        // UPD-004: another format is named, never called damage.
+        assert!(message(LibraryError::NeedsNewerApp).contains("newer version"));
+        assert!(message(LibraryError::FormatNoLongerSupported).contains("older format"));
+        for text in [
+            message(LibraryError::NeedsNewerApp),
+            message(LibraryError::FormatNoLongerSupported),
+        ] {
+            assert!(!text.contains("damaged"), "{text}");
+        }
+        assert_eq!(format_note(wiki_ffi::android::PackFormat::Current), None);
+        assert!(format_note(wiki_ffi::android::PackFormat::NeedsNewerApp)
+            .unwrap()
+            .contains("update the app"));
     }
 }
 
