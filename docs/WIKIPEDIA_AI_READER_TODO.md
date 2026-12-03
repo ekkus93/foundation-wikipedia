@@ -898,8 +898,9 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [ ] Produce a test official pack tied to an authoritative Wikimedia snapshot.
   - **Accept:** desktop/Android clean install can discover and cryptographically verify published pack.
 - [ ] **UPD-002** Whole-pack update, atomic activation and rollback. **Depends:** UPD-001, STORE-003.  
-  - [ ] Detect newer pack with real size/trust; download/resume/stage/verify; preserve previous version.
-  - [ ] User-configurable update check and connectivity policy; no destructive silent replacement.
+  - **Progress (2026-12-03, sub-boxes qualified):** a catalog pack may name the earlier official packs it `replaces`. Android and the desktop offer it as the update of an installed Verified publisher pack of the same project with an older snapshot. The update installs beside the earlier version after full verification. It switches only if the earlier version was active; the earlier version is kept for rollback or removal. Android adds an automatic check (Off by default; Daily or Weekly) that follows the download policy and only refreshes the signed list. Tests force network, checksum and disk failures, and each leaves the earlier version active and opening verified. Code `bdce6ab0` and `7297b6cd`, exact-head CI passed (Android FFI bridge `OK (70 tests)`). [Evidence](UPD_002_WHOLE_PACK_UPDATES_2026-12-03.md). Not exercised over the real network: that needs a catalog release offering an update (sequence 2), which waits for the owner (UPD-001). The parent also depends on UPD-001 and STORE-003.
+  - [x] Detect newer pack with real size/trust; download/resume/stage/verify; preserve previous version.
+  - [x] User-configurable update check and connectivity policy; no destructive silent replacement.
   - **Accept:** forced checksum/network/disk failure leaves last working version usable.
 - [ ] **UPD-003** Custom pack rebuild from updated official source. **Depends:** SRC-002, PUI-004.  
   - [ ] Reload definition, compare resolved IDs/revisions/media, rebuild new snapshot artifact.
