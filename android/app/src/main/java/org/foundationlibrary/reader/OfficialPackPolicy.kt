@@ -85,3 +85,66 @@ const val OFFICIAL_PACK_DISCLOSURE =
         "githubusercontent.com). GitHub sees your IP address and which files you download. " +
         "Nothing else about you or your reading is sent. Every pack is checked against the " +
         "publisher's signature before it is installed."
+
+/** UPD-002: how often the app checks the official pack list for updates by itself. */
+enum class UpdateCheck(val label: String, val intervalMillis: Long?) {
+    OFF("Off", null),
+    DAILY("Daily", 24L * 60 * 60 * 1000),
+    WEEKLY("Weekly", 7L * 24 * 60 * 60 * 1000),
+}
+
+/** Persisted automatic update-check choice and the time of the last check. */
+internal object PackUpdatePreference {
+    const val CHECK_KEY = "official_packs_update_check"
+    const val LAST_CHECK_KEY = "official_packs_last_check"
+
+    /** Off unless the user chose otherwise; unknown values are Off. */
+    fun decode(value: String?): UpdateCheck = when (value) {
+        "v1:daily" -> UpdateCheck.DAILY
+        "v1:weekly" -> UpdateCheck.WEEKLY
+        else -> UpdateCheck.OFF
+    }
+
+    fun encode(check: UpdateCheck): String = when (check) {
+        UpdateCheck.OFF -> "v1:off"
+        UpdateCheck.DAILY -> "v1:daily"
+        UpdateCheck.WEEKLY -> "v1:weekly"
+    }
+}
+
+/**
+ * UPD-002: whether the automatic check may run now. Only when the user
+ * turned it on, the download policy allows a request without asking
+ * ([gate] is [DownloadGate.Allowed]: disclosure accepted, not in Offline
+ * mode, on an allowed network), and the chosen interval has passed. A
+ * clock that went backwards counts as due rather than never.
+ */
+fun automaticUpdateCheckDue(
+    check: UpdateCheck,
+    lastCheckMillis: Long?,
+    nowMillis: Long,
+    gate: DownloadGate,
+): Boolean {
+    val interval = check.intervalMillis ?: return false
+    if (gate != DownloadGate.Allowed) return false
+    return lastCheckMillis == null || nowMillis < lastCheckMillis ||
+        nowMillis - lastCheckMillis >= interval
+}
+
+/** What an update did, in plain words. Nothing is ever removed by it. */
+fun packUpdatedMessage(newId: String, previousId: String, switched: Boolean): String =
+    if (switched) {
+        "Updated to $newId and switched to it. The previous version, $previousId, is kept: " +
+            "switch back to it or remove it in the installed packs list."
+    } else {
+        "Installed $newId. The previous version, $previousId, is kept and unchanged; " +
+            "activate the new one to read it offline."
+    }
+
+/** Shown when a catalog check finds updates for installed packs. */
+fun packUpdatesFoundMessage(count: Int): String =
+    if (count == 1) {
+        "An update is available for an installed pack."
+    } else {
+        "Updates are available for $count installed packs."
+    }

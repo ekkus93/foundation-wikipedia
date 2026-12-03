@@ -353,7 +353,10 @@ fn snapshot_license(root: &Path, id: &str) -> Option<String> {
     installed_text_license(&root.join("snapshots").join(id))
 }
 
-fn open_snapshot(root: &Path, id: &str) -> Result<VerifiedOfflineCatalogReader, LibraryError> {
+pub(crate) fn open_snapshot(
+    root: &Path,
+    id: &str,
+) -> Result<VerifiedOfflineCatalogReader, LibraryError> {
     let snapshot = root.join("snapshots").join(id);
     if !snapshot.is_dir() {
         return Err(LibraryError::NotInstalled);
@@ -2396,7 +2399,7 @@ impl From<OfficialError> for LibraryError {
             }
             OfficialError::Download(_) => Self::Network,
             OfficialError::Catalog(_) => Self::CatalogRejected,
-            OfficialError::NotInCatalog => Self::InvalidInput,
+            OfficialError::NotInCatalog | OfficialError::NotAnUpdate => Self::InvalidInput,
             OfficialError::Mismatch => Self::VerificationFailed,
             OfficialError::Install(error) => error.into(),
         }
@@ -2420,6 +2423,20 @@ pub struct OfficialPackInfo {
     /// deleted).
     pub required_free_bytes: u64,
     pub installed: bool,
+    /// UPD-002: the installed pack this one would update (it replaces it
+    /// with a newer snapshot), if any.
+    pub updates_installed: Option<String>,
+}
+
+/// UPD-002: what an update did.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PackUpdateOutcome {
+    pub installed: InstalledPack,
+    /// The earlier version. It is kept installed so the user can switch
+    /// back to it or remove it.
+    pub previous_id: String,
+    /// The earlier version was active, and the new one now is.
+    pub switched: bool,
 }
 
 /// The verified official catalog.
@@ -2452,6 +2469,7 @@ fn production_source() -> Result<OfficialSource, LibraryError> {
 
 impl OfflineLibrary {
     fn catalog_info(&self, catalog: Catalog) -> OfficialCatalogInfo {
+        let updates = official_packs::available_updates(&self.root, &catalog, OFFICIAL_KEYS);
         let packs = catalog
             .packs
             .into_iter()
@@ -2459,6 +2477,10 @@ impl OfflineLibrary {
                 let downloaded = official_packs::partial_bytes(&self.root, &pack.pack_id);
                 OfficialPackInfo {
                     installed: self.root.join("snapshots").join(&pack.pack_id).is_dir(),
+                    updates_installed: updates
+                        .iter()
+                        .find(|update| update.pack.pack_id == pack.pack_id)
+                        .map(|update| update.installed_id.clone()),
                     downloaded_bytes: downloaded.min(pack.bytes),
                     required_free_bytes: (pack.bytes - downloaded.min(pack.bytes))
                         .saturating_add(pack.bytes),
@@ -2477,10 +2499,72 @@ impl OfflineLibrary {
             packs,
         }
     }
+
+    fn update_from(
+        &self,
+        source: &OfficialSource,
+        installed_id: &str,
+        pack_id: &str,
+        observer: &dyn DownloadObserver,
+        reviewer: &dyn InstallReviewer,
+    ) -> Result<PackUpdateOutcome, LibraryError> {
+        let was_active = self.active_snapshot()?.as_deref() == Some(installed_id);
+        let installed = official_packs::download_update(
+            &self.root,
+            source,
+            installed_id,
+            pack_id,
+            &|| observer.is_cancelled(),
+            &|done, total| observer.progress(done, total),
+            |review| reviewer.approve(pack_review(review)),
+        )?;
+        let id = installed.snapshot_id.clone();
+        if was_active {
+            // The switch is one atomic pointer replacement after a verified
+            // open; if it fails, the earlier version is still the active one
+            // and the unusable new copy is removed.
+            if let Err(error) = self.activate(id.clone()) {
+                let _ = self.remove_pack(id);
+                return Err(error);
+            }
+        }
+        Ok(PackUpdateOutcome {
+            installed: InstalledPack {
+                snapshot_id: installed.snapshot_id,
+                project: installed.manifest.project.clone(),
+                trust: installed.trust.into(),
+                trust_label: installed.trust.label().to_owned(),
+                articles: installed.manifest.metadata.counts.articles,
+            },
+            previous_id: installed_id.to_owned(),
+            switched: was_active,
+        })
+    }
 }
 
 #[uniffi::export]
 impl OfflineLibrary {
+    /// UPD-002: download, verify and install `pack_id` as the update of the
+    /// installed `installed_id`, keeping the earlier version installed. If
+    /// the earlier version was active, the new one becomes active once it
+    /// opens verified. Any failure leaves the earlier version as it was.
+    pub fn update_official_pack(
+        &self,
+        installed_id: String,
+        pack_id: String,
+        observer: Arc<dyn DownloadObserver>,
+        reviewer: Arc<dyn InstallReviewer>,
+    ) -> Result<PackUpdateOutcome, LibraryError> {
+        let source = production_source()?;
+        self.update_from(
+            &source,
+            &installed_id,
+            &pack_id,
+            observer.as_ref(),
+            reviewer.as_ref(),
+        )
+    }
+
     /// The last verified official catalog, re-verified against the pinned
     /// keys, without any network access. `None` before the first refresh.
     pub fn official_catalog(&self) -> Option<OfficialCatalogInfo> {
@@ -2525,5 +2609,88 @@ impl OfflineLibrary {
             trust_label: installed.trust.label().to_owned(),
             articles: installed.manifest.metadata.counts.articles,
         })
+    }
+}
+
+#[cfg(test)]
+mod pack_update_tests {
+    use super::*;
+    use crate::official_packs::tests::{installed_with_update, temp};
+
+    struct Quiet;
+    impl DownloadObserver for Quiet {
+        fn progress(&self, _: u64, _: u64) {}
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+    }
+    struct Approve(bool);
+    impl InstallReviewer for Approve {
+        fn approve(&self, _: PackReview) -> bool {
+            self.0
+        }
+    }
+
+    #[test]
+    fn an_update_of_the_active_pack_switches_to_it_and_keeps_the_previous_version() {
+        let dir = temp("ffi-update");
+        let (root, _published, source) = installed_with_update(&dir);
+        let library = OfflineLibrary::new(root.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(
+            library.active_snapshot().unwrap().as_deref(),
+            Some("science")
+        );
+
+        // A declined review changes nothing; the active pack still searches.
+        assert!(matches!(
+            library.update_from(
+                &source,
+                "science",
+                "science-20261201",
+                &Quiet,
+                &Approve(false)
+            ),
+            Err(LibraryError::ConfirmationRequired)
+        ));
+        assert_eq!(
+            library.active_snapshot().unwrap().as_deref(),
+            Some("science")
+        );
+        assert_eq!(library.search("Atom".into(), 5).unwrap()[0].title, "Atom");
+
+        let outcome = library
+            .update_from(
+                &source,
+                "science",
+                "science-20261201",
+                &Quiet,
+                &Approve(true),
+            )
+            .unwrap();
+        assert!(outcome.switched);
+        assert_eq!(outcome.previous_id, "science");
+        assert_eq!(outcome.installed.snapshot_id, "science-20261201");
+        assert_eq!(
+            library.active_snapshot().unwrap().as_deref(),
+            Some("science-20261201")
+        );
+        assert_eq!(library.search("Atom".into(), 5).unwrap()[0].title, "Atom");
+        let ids: Vec<_> = library
+            .list_packs()
+            .unwrap()
+            .into_iter()
+            .map(|pack| (pack.snapshot_id, pack.active))
+            .collect();
+        assert_eq!(
+            ids,
+            [("science".into(), false), ("science-20261201".into(), true)]
+        );
+        // Rolling back is switching to the kept version.
+        library.activate("science".into()).unwrap();
+        assert_eq!(
+            library.active_snapshot().unwrap().as_deref(),
+            Some("science")
+        );
+        std::fs::remove_dir_all(dir).ok();
     }
 }

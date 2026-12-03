@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,6 +93,11 @@ fun OfficialPacksSection(
             ),
         )
     }
+    var updateCheck by remember {
+        mutableStateOf(
+            PackUpdatePreference.decode(prefs.getString(PackUpdatePreference.CHECK_KEY, null)),
+        )
+    }
     var catalog by remember { mutableStateOf<OfficialCatalogInfo?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -134,8 +141,16 @@ fun OfficialPacksSection(
             message = "Checking for official packs…"
             message = try {
                 catalog = library.refreshOfficialCatalog(context)
+                prefs.edit()
+                    .putLong(PackUpdatePreference.LAST_CHECK_KEY, System.currentTimeMillis())
+                    .apply()
                 val count = catalog?.packs?.size ?: 0
-                if (count == 0) "No official packs are available yet." else null
+                val updates = catalog?.packs?.count { it.updatesInstalled != null } ?: 0
+                when {
+                    count == 0 -> "No official packs are available yet."
+                    updates > 0 -> packUpdatesFoundMessage(updates)
+                    else -> null
+                }
             } catch (error: Exception) {
                 packErrorMessage(error)
             } finally {
@@ -151,20 +166,41 @@ fun OfficialPacksSection(
             message = null
             progress = DownloadProgress(pack.packId, pack.downloadedBytes.toLong(), pack.bytes.toLong())
             message = try {
-                val installed = library.downloadOfficialPack(
-                    context,
-                    pack.packId,
-                    onProgress = { done, total ->
-                        progress = DownloadProgress(pack.packId, done, total)
-                    },
-                ) { review ->
+                val review: suspend (PackReview) -> Boolean = { review ->
                     val answer = CompletableDeferred<Boolean>()
                     decision = answer
                     pendingReview = review
                     answer.await()
                 }
-                onInstalled()
-                "Installed ${installed.snapshotId}. Activate it to read it offline."
+                val onProgress = { done: Long, total: Long ->
+                    progress = DownloadProgress(pack.packId, done, total)
+                }
+                val previous = pack.updatesInstalled
+                if (previous != null) {
+                    // UPD-002: installed beside the earlier version, which is kept.
+                    val outcome = library.updateOfficialPack(
+                        context,
+                        previous,
+                        pack.packId,
+                        onProgress,
+                        review,
+                    )
+                    onInstalled()
+                    packUpdatedMessage(
+                        outcome.installed.snapshotId,
+                        outcome.previousId,
+                        outcome.switched,
+                    )
+                } else {
+                    val installed = library.downloadOfficialPack(
+                        context,
+                        pack.packId,
+                        onProgress,
+                        review,
+                    )
+                    onInstalled()
+                    "Installed ${installed.snapshotId}. Activate it to read it offline."
+                }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 "Download paused. Choose Resume to continue."
             } catch (error: Exception) {
@@ -214,6 +250,37 @@ fun OfficialPacksSection(
         Text("Download over mobile data", modifier = Modifier.weight(1f))
         Switch(checked = allowMobileData, onCheckedChange = null)
     }
+    Text("Check for pack updates automatically", style = MaterialTheme.typography.bodyMedium)
+    Text(
+        "Only the signed pack list is checked, over an allowed network. Updates are never " +
+            "installed without you, and the earlier version is kept.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    for (option in UpdateCheck.entries) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectable(
+                    selected = updateCheck == option,
+                    role = Role.RadioButton,
+                    onClick = {
+                        if (prefs.edit()
+                                .putString(
+                                    PackUpdatePreference.CHECK_KEY,
+                                    PackUpdatePreference.encode(option),
+                                )
+                                .commit()
+                        ) {
+                            updateCheck = option
+                        }
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = updateCheck == option, onClick = null)
+            Text(option.label)
+        }
+    }
     Button(
         onClick = { refreshCatalog() },
         enabled = enabled && !busy,
@@ -257,6 +324,13 @@ fun OfficialPacksSection(
                 if (pack.installed) {
                     Text("Installed — see the installed packs list for its status.")
                 } else {
+                    pack.updatesInstalled?.let { previous ->
+                        Text(
+                            "Update for your installed pack $previous. It is installed beside " +
+                                "it; $previous is kept until you remove it.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     PackTrustBadge(PackTrust.NOT_YET_CHECKED, showDescription = false)
                     Text(
                         "Its signature and every file are checked after download, " +
@@ -278,7 +352,13 @@ fun OfficialPacksSection(
                         enabled = enabled && !busy,
                         onClick = { download(pack) },
                     ) {
-                        Text(if (pack.downloadedBytes > 0u) "Resume download" else "Download")
+                        Text(
+                            when {
+                                pack.downloadedBytes > 0u -> "Resume download"
+                                pack.updatesInstalled != null -> "Update"
+                                else -> "Download"
+                            },
+                        )
                     }
                 }
             }

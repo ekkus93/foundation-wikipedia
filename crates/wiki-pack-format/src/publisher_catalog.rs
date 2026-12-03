@@ -32,6 +32,8 @@ pub const MAX_CATALOG_PACKS: usize = 1024;
 const MAX_URL_BYTES: usize = 2048;
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_SIGNATURE_FILE_BYTES: usize = 512;
+/// At most this many earlier packs named by one pack's `replaces`.
+pub const MAX_REPLACED_PACKS: usize = 16;
 
 /// One downloadable official pack.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +53,12 @@ pub struct CatalogPack {
     /// The pack's manifest identity-transcript SHA-256 (lowercase hex); its
     /// signature file must name the same transcript.
     pub transcript_sha256: String,
+    /// Earlier official packs this one supersedes (UPD-002): an installed
+    /// pack with one of these IDs, the same project and an older snapshot
+    /// is offered this pack as its update. Omitted when empty, so catalogs
+    /// without updates keep their exact earlier form.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaces: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +230,15 @@ impl Catalog {
             if !lower_hex_64(&pack.transcript_sha256) {
                 return Err(Invalid("transcript_sha256"));
             }
+            if pack.replaces.len() > MAX_REPLACED_PACKS {
+                return Err(Invalid("too many replaced packs"));
+            }
+            let mut replaced = std::collections::HashSet::new();
+            for id in &pack.replaces {
+                if id.is_empty() || !safe_id(id) || *id == pack.pack_id || !replaced.insert(id) {
+                    return Err(Invalid("replaces"));
+                }
+            }
         }
         Ok(())
     }
@@ -345,6 +362,7 @@ mod tests {
             bytes: 4096,
             signature_url: format!("https://example.org/{id}.wpack.sig"),
             transcript_sha256: "ab".repeat(32),
+            replaces: vec![],
         }
     }
 
@@ -429,6 +447,21 @@ mod tests {
     }
 
     #[test]
+    fn replaced_packs_are_listed_only_when_present() {
+        // Catalogs published before UPD-002 have no `replaces` and parse.
+        let mut plain = catalog();
+        let bytes = plain.to_bytes().unwrap();
+        assert!(!String::from_utf8(bytes).unwrap().contains("replaces"));
+        plain.packs[0].replaces = vec!["physics-20261001".into()];
+        let (bytes, signature) = signed(&plain);
+        assert!(String::from_utf8(bytes.clone())
+            .unwrap()
+            .contains("\"replaces\": [\n        \"physics-20261001\""));
+        let verified = verify(&bytes, &signature, &[trusted(&SECRET)], None).unwrap();
+        assert_eq!(verified.packs[0].replaces, ["physics-20261001"]);
+    }
+
+    #[test]
     fn an_older_catalog_is_refused_as_rollback() {
         let (bytes, signature) = signed(&catalog());
         assert_eq!(
@@ -503,6 +536,20 @@ mod tests {
         let mut c = catalog();
         c.format = "foundation-wikipedia/catalog/v2".into();
         cases.push((c, "format"));
+        let mut c = catalog();
+        c.packs[0].replaces = vec!["physics".into()];
+        cases.push((c, "replaces itself"));
+        let mut c = catalog();
+        c.packs[0].replaces = vec!["old".into(), "old".into()];
+        cases.push((c, "replaces twice"));
+        let mut c = catalog();
+        c.packs[0].replaces = vec!["../old".into()];
+        cases.push((c, "replaces a path"));
+        let mut c = catalog();
+        c.packs[0].replaces = (0..=MAX_REPLACED_PACKS)
+            .map(|n| format!("old-{n}"))
+            .collect();
+        cases.push((c, "replaces too many"));
         for (case, name) in cases {
             assert!(case.to_bytes().is_err(), "{name}: the tool refuses it");
             let bytes = serde_json::to_vec(&case).unwrap();

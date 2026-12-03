@@ -16,8 +16,10 @@ use wiki_pack_format::publisher_catalog::{
     self, Catalog, CatalogError, CatalogPack, CatalogSignature, MAX_CATALOG_BYTES,
 };
 use wiki_pack_format::signature::{hex, PackSignature, TrustedKey, MAX_SIGNATURE_FILE_BYTES};
+use wiki_pack_format::trust::TrustStatus;
 use wiki_store::pack_install::{
-    install_official_pack, InstalledPack, PackInstallError, PackInstallReview, PublisherProof,
+    install_official_pack, list_installed_snapshots_with_keyring, InstalledPack, PackInstallError,
+    PackInstallReview, PublisherProof,
 };
 
 use crate::pack_download::{download_resumable, fetch_small, Connector, DownloadError};
@@ -47,6 +49,8 @@ pub enum OfficialError {
     Mismatch,
     Install(PackInstallError),
     Storage,
+    /// The pack is not, or is no longer, an update of that installed pack.
+    NotAnUpdate,
 }
 
 impl From<DownloadError> for OfficialError {
@@ -240,8 +244,89 @@ pub fn download_and_install(
     }
 }
 
+/// An installed official pack and the newer catalog pack that replaces it
+/// (UPD-002).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackUpdate {
+    pub installed_id: String,
+    /// The installed pack's `YYYYMMDD` snapshot.
+    pub installed_snapshot: String,
+    pub pack: CatalogPack,
+}
+
+/// Updates the verified `catalog` offers for installed packs: a catalog pack
+/// not yet installed that names an installed pack in `replaces`, for the
+/// same project and a newer snapshot. Only packs still labelled Verified
+/// publisher under `keyring` are updated; custom and damaged packs never
+/// are. Where several packs replace one installed pack, the newest wins.
+pub fn available_updates(
+    root: &Path,
+    catalog: &Catalog,
+    keyring: &[TrustedKey],
+) -> Vec<PackUpdate> {
+    let Ok(installed) = list_installed_snapshots_with_keyring(root, keyring) else {
+        return Vec::new();
+    };
+    let mut updates: Vec<PackUpdate> = Vec::new();
+    for pack in &catalog.packs {
+        if installed
+            .iter()
+            .any(|info| info.snapshot_id == pack.pack_id)
+        {
+            continue;
+        }
+        for old in &installed {
+            let replaces = !old.damaged
+                && old.trust == TrustStatus::VerifiedPublisher
+                && pack.replaces.contains(&old.snapshot_id)
+                && old.project == pack.project
+                && old.snapshot < pack.snapshot;
+            if !replaces {
+                continue;
+            }
+            match updates
+                .iter_mut()
+                .find(|update| update.installed_id == old.snapshot_id)
+            {
+                Some(update) if update.pack.snapshot >= pack.snapshot => {}
+                Some(update) => update.pack = pack.clone(),
+                None => updates.push(PackUpdate {
+                    installed_id: old.snapshot_id.clone(),
+                    installed_snapshot: old.snapshot.clone(),
+                    pack: pack.clone(),
+                }),
+            }
+        }
+    }
+    updates
+}
+
+/// Download, verify and install `pack_id` as the update of `installed_id`,
+/// next to it. The installed pack is never touched: it stays installed and,
+/// if active, active, until the caller switches to the new one after this
+/// returns. Every failure (network, signature, checksum, disk, a declined
+/// review) therefore leaves the earlier version as it was.
+pub fn download_update(
+    root: &Path,
+    source: &OfficialSource,
+    installed_id: &str,
+    pack_id: &str,
+    cancelled: &dyn Fn() -> bool,
+    progress: &dyn Fn(u64, u64),
+    confirm: impl FnOnce(&PackInstallReview<'_>) -> bool,
+) -> Result<InstalledPack, OfficialError> {
+    let catalog = stored_catalog(root, &source.keyring).ok_or(OfficialError::NotInCatalog)?;
+    let offered = available_updates(root, &catalog, &source.keyring)
+        .into_iter()
+        .any(|update| update.installed_id == installed_id && update.pack.pack_id == pack_id);
+    if !offered {
+        return Err(OfficialError::NotAnUpdate);
+    }
+    download_and_install(root, source, pack_id, cancelled, progress, confirm)
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::pack_download::tests::{fake_github, ok, ranged, redirect, ASSET_URL};
     use crate::pack_download::{RELEASE_HOST, RELEASE_PATH_PREFIX};
@@ -253,7 +338,7 @@ mod tests {
     /// Throwaway test key; never pinned in the app.
     const SECRET: [u8; 32] = [7; 32];
 
-    fn keyring() -> Vec<TrustedKey> {
+    pub(crate) fn keyring() -> Vec<TrustedKey> {
         vec![TrustedKey {
             publisher: "foundation",
             public_key: public_key(&SECRET),
@@ -267,7 +352,7 @@ mod tests {
         format!("https://{RELEASE_HOST}{RELEASE_PATH_PREFIX}packs-20261101/{name}")
     }
 
-    fn temp(name: &str) -> PathBuf {
+    pub(crate) fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "official-packs-{name}-{}-{}",
             std::process::id(),
@@ -281,7 +366,7 @@ mod tests {
     }
 
     /// A one-article official pack tree exported as `.wpack` bytes.
-    fn official_pack_bytes(dir: &Path, pack_id: &str) -> Vec<u8> {
+    pub(crate) fn official_pack_bytes_for(dir: &Path, pack_id: &str, snapshot: &str) -> Vec<u8> {
         use wiki_model::{
             Article, ArticleKey, Block, BlockContent, PageRecord, Revision, ARTICLE_SCHEMA_VERSION,
         };
@@ -340,7 +425,7 @@ mod tests {
             &tree,
             pack_id,
             "enwiki",
-            "20261101",
+            snapshot,
             "foundation",
             metadata,
         )
@@ -352,18 +437,69 @@ mod tests {
 
     /// A signed official pack: (pack bytes, pack signature file).
     fn official_pack(dir: &Path, pack_id: &str) -> (Vec<u8>, Vec<u8>) {
-        let bytes = official_pack_bytes(dir, pack_id);
+        official_pack_for(dir, pack_id, "20261101")
+    }
+
+    pub(crate) fn official_pack_for(
+        dir: &Path,
+        pack_id: &str,
+        snapshot: &str,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let bytes = official_pack_bytes_for(dir, pack_id, snapshot);
         let manifest =
             wiki_pack_format::container::verify_container(&mut bytes.as_slice()).unwrap();
         let signed = signature::sign(&manifest, &SECRET).unwrap();
         (bytes, signed.encode().into_bytes())
     }
 
-    struct Published {
-        catalog: Vec<u8>,
-        catalog_sig: Vec<u8>,
-        pack: Vec<u8>,
-        pack_sig: Vec<u8>,
+    pub(crate) struct Published {
+        pub catalog: Vec<u8>,
+        pub catalog_sig: Vec<u8>,
+        pub pack: Vec<u8>,
+        pub pack_sig: Vec<u8>,
+        /// Further release files by name (`<id>.wpack`, `<id>.wpack.sig`).
+        pub extra: std::collections::HashMap<String, Vec<u8>>,
+        /// Drop each further pack download after this many bytes.
+        pub cut: Option<usize>,
+    }
+
+    /// Sign `packs` as catalog `sequence`.
+    pub(crate) fn signed_catalog(sequence: u64, packs: Vec<CatalogPack>) -> (Vec<u8>, Vec<u8>) {
+        let catalog = Catalog {
+            format: CATALOG_FORMAT.into(),
+            publisher: "foundation".into(),
+            sequence,
+            generated: "20261203".into(),
+            packs,
+        }
+        .to_bytes()
+        .unwrap();
+        let signature = publisher_catalog::sign(&catalog, &SECRET)
+            .unwrap()
+            .encode()
+            .into_bytes();
+        (catalog, signature)
+    }
+
+    /// A catalog entry for a signed pack published as `<pack_id>.wpack`.
+    pub(crate) fn entry(
+        pack_id: &str,
+        snapshot: &str,
+        pack: &[u8],
+        pack_sig: &[u8],
+        replaces: &[&str],
+    ) -> CatalogPack {
+        CatalogPack {
+            pack_id: pack_id.into(),
+            project: "enwiki".into(),
+            snapshot: snapshot.into(),
+            title: "Science".into(),
+            url: url(&format!("{pack_id}.wpack")),
+            bytes: pack.len() as u64,
+            signature_url: url(&format!("{pack_id}.wpack.sig")),
+            transcript_sha256: hex(&PackSignature::parse(pack_sig).unwrap().transcript_sha256),
+            replaces: replaces.iter().map(|id| (*id).to_owned()).collect(),
+        }
     }
 
     fn publish(dir: &Path, sequence: u64) -> Published {
@@ -383,6 +519,7 @@ mod tests {
                 bytes: pack.len() as u64,
                 signature_url: url("science.wpack.sig"),
                 transcript_sha256: hex(&parsed.transcript_sha256),
+                replaces: vec![],
             }],
         }
         .to_bytes()
@@ -396,18 +533,44 @@ mod tests {
             catalog_sig,
             pack,
             pack_sig,
+            extra: Default::default(),
+            cut: None,
         }
     }
 
-    fn serve(
+    pub(crate) fn serve(
         published: Arc<Mutex<Published>>,
     ) -> (OfficialSource, crate::pack_download::tests::Seen) {
         let server = fake_github(move |sni, head| {
             let published = published.lock().unwrap();
-            if sni != RELEASE_HOST {
-                return ranged(&published.pack, head);
-            }
             let path = head.split(' ').nth(1).unwrap_or_default();
+            if sni != RELEASE_HOST {
+                let name = path
+                    .strip_prefix("/asset/")
+                    .and_then(|rest| rest.split('?').next())
+                    .unwrap_or_default();
+                return match published.extra.get(name) {
+                    Some(body) => {
+                        let mut response = ranged(body, head);
+                        if let Some(cut) = published.cut {
+                            let head_end = response.windows(4).position(|w| w == b"\r\n\r\n");
+                            response.truncate(head_end.unwrap() + 4 + cut);
+                        }
+                        response
+                    }
+                    None => ranged(&published.pack, head),
+                };
+            }
+            let name = path.rsplit('/').next().unwrap_or_default();
+            if let Some(body) = published.extra.get(name) {
+                return if name.ends_with(".wpack") {
+                    redirect(&format!(
+                        "https://objects.githubusercontent.com/asset/{name}?sig=abc"
+                    ))
+                } else {
+                    ok(body)
+                };
+            }
             if path.ends_with("/catalog.json") {
                 ok(&published.catalog)
             } else if path.ends_with("/catalog.json.sig") {
@@ -431,7 +594,7 @@ mod tests {
         )
     }
 
-    const NEVER: &dyn Fn() -> bool = &|| false;
+    pub(crate) const NEVER: &dyn Fn() -> bool = &|| false;
 
     #[test]
     fn a_catalog_pack_downloads_verifies_and_installs_as_verified_publisher() {
@@ -573,6 +736,262 @@ mod tests {
             .iter()
             .any(|(_, head)| head.contains("Range: bytes=100-")));
         assert!(total > 100);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    /// The library with "science" (snapshot 20261101) installed and active,
+    /// and a catalog offering "science-20261201" as its update.
+    pub(crate) fn installed_with_update(
+        dir: &Path,
+    ) -> (PathBuf, Arc<Mutex<Published>>, OfficialSource) {
+        let root = dir.join("library");
+        fs::create_dir_all(&root).unwrap();
+        let published = Arc::new(Mutex::new(publish(dir, 1)));
+        let (source, _) = serve(published.clone());
+        refresh_catalog(&root, &source, NEVER).unwrap();
+        download_and_install(&root, &source, "science", NEVER, &|_, _| {}, |_| true).unwrap();
+        wiki_store::activation::ActiveSnapshotStore::new(&root)
+            .switch_to_prevalidated("science")
+            .unwrap();
+
+        let (new_pack, new_sig) = official_pack_for(dir, "science-20261201", "20261201");
+        let mut guard = published.lock().unwrap();
+        let old_entry = entry("science", "20261101", &guard.pack, &guard.pack_sig, &[]);
+        let (catalog, catalog_sig) = signed_catalog(
+            2,
+            vec![
+                old_entry,
+                entry(
+                    "science-20261201",
+                    "20261201",
+                    &new_pack,
+                    &new_sig,
+                    &["science"],
+                ),
+            ],
+        );
+        guard.catalog = catalog;
+        guard.catalog_sig = catalog_sig;
+        guard
+            .extra
+            .insert("science-20261201.wpack".into(), new_pack);
+        guard
+            .extra
+            .insert("science-20261201.wpack.sig".into(), new_sig);
+        drop(guard);
+        refresh_catalog(&root, &source, NEVER).unwrap();
+        (root, published, source)
+    }
+
+    fn active(root: &Path) -> Option<String> {
+        wiki_store::activation::ActiveSnapshotStore::new(root)
+            .current()
+            .unwrap()
+    }
+
+    fn installed_ids(root: &Path) -> Vec<String> {
+        wiki_store::pack_install::list_installed_snapshots_with_keyring(root, &keyring())
+            .unwrap()
+            .into_iter()
+            .filter(|info| !info.damaged)
+            .map(|info| info.snapshot_id)
+            .collect()
+    }
+
+    #[test]
+    fn a_newer_pack_that_replaces_an_installed_one_is_offered_and_installed_beside_it() {
+        let dir = temp("update");
+        let (root, _published, source) = installed_with_update(&dir);
+        let catalog = stored_catalog(&root, &source.keyring).unwrap();
+        let updates = available_updates(&root, &catalog, &source.keyring);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].installed_id, "science");
+        assert_eq!(updates[0].installed_snapshot, "20261101");
+        assert_eq!(updates[0].pack.pack_id, "science-20261201");
+        assert!(updates[0].pack.bytes > 0);
+
+        // Only the offered pair is accepted.
+        assert!(matches!(
+            download_update(
+                &root,
+                &source,
+                "science",
+                "science",
+                NEVER,
+                &|_, _| {},
+                |_| true
+            ),
+            Err(OfficialError::NotAnUpdate)
+        ));
+        assert!(matches!(
+            download_update(
+                &root,
+                &source,
+                "other",
+                "science-20261201",
+                NEVER,
+                &|_, _| {},
+                |_| true
+            ),
+            Err(OfficialError::NotAnUpdate)
+        ));
+
+        let mut trust = None;
+        let installed = download_update(
+            &root,
+            &source,
+            "science",
+            "science-20261201",
+            NEVER,
+            &|_, _| {},
+            |review| {
+                trust = Some(review.trust);
+                true
+            },
+        )
+        .unwrap();
+        assert_eq!(trust, Some(TrustStatus::VerifiedPublisher));
+        assert_eq!(installed.manifest.snapshot, "20261201");
+        // The previous version is kept, and still the active one.
+        assert_eq!(installed_ids(&root), ["science", "science-20261201"]);
+        assert_eq!(active(&root).as_deref(), Some("science"));
+        // Once installed, it is no longer offered.
+        assert!(available_updates(&root, &catalog, &source.keyring).is_empty());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn only_verified_same_project_older_packs_are_updated() {
+        let dir = temp("update-rules");
+        let (root, _published, source) = installed_with_update(&dir);
+        let mut catalog = stored_catalog(&root, &source.keyring).unwrap();
+        let newer = catalog.packs[1].clone();
+
+        let mut older = newer.clone();
+        older.snapshot = "20261001".into();
+        let mut same_day = newer.clone();
+        same_day.snapshot = "20261101".into();
+        let mut other_project = newer.clone();
+        other_project.project = "dewiki".into();
+        let mut unrelated = newer.clone();
+        unrelated.replaces = vec!["physics".into()];
+        for (case, name) in [
+            (older, "older"),
+            (same_day, "same snapshot"),
+            (other_project, "other project"),
+            (unrelated, "names another pack"),
+        ] {
+            catalog.packs[1] = case;
+            assert!(
+                available_updates(&root, &catalog, &source.keyring).is_empty(),
+                "{name}"
+            );
+        }
+
+        // Of two updates, the newest is offered.
+        let mut newest = newer.clone();
+        newest.pack_id = "science-20261215".into();
+        newest.snapshot = "20261215".into();
+        catalog.packs = vec![newest, newer.clone()];
+        let updates = available_updates(&root, &catalog, &source.keyring);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].pack.pack_id, "science-20261215");
+
+        // A pack whose publisher key is no longer trusted is not updated.
+        catalog.packs = vec![newer];
+        assert!(available_updates(&root, &catalog, &[]).is_empty());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_failed_update_leaves_the_working_version_active_and_installed() {
+        let dir = temp("update-failures");
+        let (root, published, source) = installed_with_update(&dir);
+        let update = |root: &Path| {
+            download_update(
+                root,
+                &source,
+                "science",
+                "science-20261201",
+                NEVER,
+                &|_, _| {},
+                |_| true,
+            )
+        };
+        let unchanged = |root: &Path, what: &str| {
+            assert_eq!(installed_ids(root), ["science"], "{what}");
+            assert_eq!(active(root).as_deref(), Some("science"), "{what}");
+            assert!(
+                crate::android::open_snapshot(root, "science").is_ok(),
+                "{what}: the old version still opens verified"
+            );
+        };
+
+        // Network: the connection drops part-way. What arrived is kept.
+        published.lock().unwrap().cut = Some(100);
+        assert!(matches!(update(&root), Err(OfficialError::Download(_))));
+        unchanged(&root, "network");
+        assert!(partial_bytes(&root, "science-20261201") > 0);
+
+        // Checksum: one flipped byte in the new pack.
+        {
+            let mut published = published.lock().unwrap();
+            published.cut = None;
+            let body = published.extra.get_mut("science-20261201.wpack").unwrap();
+            let last = body.len() - 1;
+            body[last] ^= 1;
+        }
+        fs::remove_file(root.join(DOWNLOADS_DIR).join("science-20261201.wpack.part")).unwrap();
+        assert!(matches!(update(&root), Err(OfficialError::Install(_))));
+        unchanged(&root, "checksum");
+        assert_eq!(partial_bytes(&root, "science-20261201"), 0);
+        {
+            let mut published = published.lock().unwrap();
+            let body = published.extra.get_mut("science-20261201.wpack").unwrap();
+            let last = body.len() - 1;
+            body[last] ^= 1;
+        }
+
+        // Disk: the library cannot be written while the pack is unpacked.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let staging = root.join("staging");
+            fs::set_permissions(&staging, fs::Permissions::from_mode(0o500)).unwrap();
+            let writable = File::create(staging.join("probe")).is_ok();
+            let result = update(&root);
+            fs::set_permissions(&staging, fs::Permissions::from_mode(0o700)).unwrap();
+            assert!(
+                !writable,
+                "the disk failure must be forced (not run as root)"
+            );
+            {
+                assert!(
+                    matches!(result, Err(OfficialError::Install(_))),
+                    "{result:?}"
+                );
+                unchanged(&root, "disk");
+            }
+        }
+
+        // A declined review installs nothing either.
+        {
+            assert!(matches!(
+                download_update(
+                    &root,
+                    &source,
+                    "science",
+                    "science-20261201",
+                    NEVER,
+                    &|_, _| {},
+                    |_| false
+                ),
+                Err(OfficialError::Install(PackInstallError::Declined))
+            ));
+            unchanged(&root, "declined");
+            update(&root).unwrap();
+        }
+        assert_eq!(installed_ids(&root), ["science", "science-20261201"]);
         fs::remove_dir_all(dir).ok();
     }
 }

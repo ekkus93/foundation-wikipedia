@@ -630,6 +630,8 @@ const MAX_INSTALLED_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 pub struct InstalledSnapshotInfo {
     pub snapshot_id: String,
     pub project: String,
+    /// The pack's `YYYYMMDD` Wikimedia snapshot (empty when damaged).
+    pub snapshot: String,
     pub trust: TrustStatus,
     pub articles: u64,
     pub damaged: bool,
@@ -691,14 +693,16 @@ pub fn list_installed_snapshots_with_keyring(
             .and_then(|value| {
                 Some((
                     value["project"].as_str()?.to_owned(),
+                    value["snapshot"].as_str()?.to_owned(),
                     current_trust(&value, value["trust"].as_str()?, keyring),
                     value["counts"]["articles"].as_u64()?,
                 ))
             });
         listed.push(match parsed {
-            Some((project, trust, articles)) => InstalledSnapshotInfo {
+            Some((project, snapshot, trust, articles)) => InstalledSnapshotInfo {
                 snapshot_id: id,
                 project,
+                snapshot,
                 trust,
                 articles,
                 damaged: false,
@@ -706,6 +710,7 @@ pub fn list_installed_snapshots_with_keyring(
             None => InstalledSnapshotInfo {
                 snapshot_id: id,
                 project: String::new(),
+                snapshot: String::new(),
                 trust: TrustStatus::VerificationFailed,
                 articles: 0,
                 damaged: true,

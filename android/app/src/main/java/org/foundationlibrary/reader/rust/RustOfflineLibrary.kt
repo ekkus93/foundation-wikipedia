@@ -24,6 +24,7 @@ import uniffi.wiki_ffi.LocalChatRequest
 import uniffi.wiki_ffi.OfflineLibrary
 import uniffi.wiki_ffi.PackImageFile
 import uniffi.wiki_ffi.PackReview
+import uniffi.wiki_ffi.PackUpdateOutcome
 import uniffi.wiki_ffi.PackSource
 import uniffi.wiki_ffi.CitedReaderPage
 import uniffi.wiki_ffi.DownloadObserver
@@ -143,6 +144,32 @@ class RustOfflineLibrary private constructor(
         return call {
             RustTls.init(app)
             it.downloadOfficialPack(packId, observer, reviewer)
+        }
+    }
+
+    /**
+     * UPD-002: download, verify and install [packId] as the update of the
+     * installed [installedId], which is kept. If it was active, the new one
+     * becomes active once it opens verified. [approve] sees it only after
+     * its signature and every byte verified. Any failure leaves the earlier
+     * version as it was.
+     */
+    suspend fun updateOfficialPack(
+        app: android.content.Context,
+        installedId: String,
+        packId: String,
+        onProgress: (done: Long, total: Long) -> Unit,
+        approve: suspend (PackReview) -> Boolean,
+    ): PackUpdateOutcome {
+        val context = currentCoroutineContext()
+        val observer = observer(context, onProgress)
+        val decide = approve
+        val reviewer = object : InstallReviewer {
+            override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
+        }
+        return call {
+            RustTls.init(app)
+            it.updateOfficialPack(installedId, packId, observer, reviewer)
         }
     }
 

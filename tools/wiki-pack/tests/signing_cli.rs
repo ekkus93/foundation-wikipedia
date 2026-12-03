@@ -277,6 +277,34 @@ fn a_catalog_built_from_a_signed_pack_signs_verifies_and_refuses_tampering() {
     ]);
     assert!(!http.status.success());
 
+    // UPD-002: an entry can name the earlier packs it updates; naming
+    // itself, or an option without a value, is refused.
+    let with_replaces = |extra: &[&str]| {
+        let mut args = vec![
+            OsStr::new("catalog-entry"),
+            pack.as_os_str(),
+            pack_sig.as_os_str(),
+            OsStr::new("Signed sample"),
+            OsStr::new("https://example.org/signed-pack.wpack"),
+            OsStr::new("https://example.org/signed-pack.wpack.sig"),
+        ];
+        args.extend(extra.iter().map(OsStr::new));
+        run(&args)
+    };
+    let update = with_replaces(&["--replaces", "signed-pack-20261001", "--replaces", "older"]);
+    assert!(update.status.success(), "{}", text(&update.stderr));
+    let update: serde_json::Value = serde_json::from_slice(&update.stdout).unwrap();
+    assert_eq!(
+        update["replaces"],
+        serde_json::json!(["signed-pack-20261001", "older"])
+    );
+    assert!(entry.get("replaces").is_none(), "omitted when empty");
+    assert!(!with_replaces(&["--replaces", "signed-pack"])
+        .status
+        .success());
+    assert!(!with_replaces(&["--replaces"]).status.success());
+    assert_eq!(with_replaces(&["--other", "x"]).status.code(), Some(2));
+
     let catalog = dir.join("catalog.json");
     let built = run(&[
         OsStr::new("catalog-build"),

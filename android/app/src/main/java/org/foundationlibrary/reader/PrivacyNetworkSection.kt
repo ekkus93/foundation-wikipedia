@@ -32,7 +32,9 @@ internal val ANDROID_NETWORK_DISCLOSURES = listOf(
         "IP address and the file played, after you agree to a notice the first time. Over " +
         "mobile data only if allowed below. Nothing is saved.",
     "Official packs: the list and downloads come from GitHub, only after you agree to the " +
-        "notice in Wikipedia & Offline Data. Over mobile data only if allowed below.",
+        "notice in Wikipedia & Offline Data. Over mobile data only if allowed below. The " +
+        "pack list is checked for updates by itself only if you choose Daily or Weekly " +
+        "there (Off by default); updates are installed only when you choose Update.",
     "AI chat: nothing is sent until you review a request and choose Send. A model server " +
         "on your local network receives the question and the listed passages (so the phone " +
         "is not offline); a hosted provider (Anthropic or OpenAI) receives them over the " +

@@ -211,6 +211,17 @@ private fun FoundationApp() {
     var citation by remember { mutableStateOf<CitationRequest?>(null) }
     // Text chosen with "Ask about this" in the reader's selection menu.
     var selection by remember { mutableStateOf<String?>(null) }
+    // UPD-002: the automatic pack update check, if the user turned it on.
+    LaunchedEffect(Unit) {
+        val found = runAutomaticUpdateCheck(context)
+        if (found != null && found > 0) {
+            android.widget.Toast.makeText(
+                context,
+                packUpdatesFoundMessage(found) + " See Settings › Wikipedia & Offline Data.",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
     LaunchedEffect(Unit) {
         ReaderSelection.selections.collect { offered ->
             if (offered != null) {

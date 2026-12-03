@@ -81,7 +81,7 @@ fn usage() {
     println!("       wiki-pack signing-key-generate <new-secret-key-file>");
     println!("       wiki-pack sign-pack <secret-key-file> <official.wpack>");
     println!("       wiki-pack verify-pack-signature <file.wpack> <file.wpack.sig> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
-    println!("       wiki-pack catalog-entry <official.wpack> <official.wpack.sig> <title> <pack-url> <signature-url>");
+    println!("       wiki-pack catalog-entry <official.wpack> <official.wpack.sig> <title> <pack-url> <signature-url> [--replaces <earlier-pack-id>]...");
     println!("       wiki-pack catalog-build <publisher> <sequence> <generated-YYYYMMDD> <output-catalog.json> <entry.json>...");
     println!("       wiki-pack sign-catalog <secret-key-file> <catalog.json>");
     println!("       wiki-pack verify-catalog <catalog.json> <catalog.json.sig> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
@@ -1349,16 +1349,30 @@ fn main() {
         }
         Some("catalog-entry") => {
             let fields: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
-            let [pack, sig, title, url, sig_url] = fields.as_slice() else {
-                eprintln!("catalog-entry requires <official.wpack> <official.wpack.sig> <title> <pack-url> <signature-url>");
+            let usage = "catalog-entry requires <official.wpack> <official.wpack.sig> <title> <pack-url> <signature-url> [--replaces <earlier-pack-id>]...";
+            if fields.len() < 5 {
+                eprintln!("{usage}");
                 std::process::exit(2);
-            };
+            }
+            let (required, options) = fields.split_at(5);
+            let mut replaces = Vec::new();
+            let mut options = options.iter();
+            while let Some(option) = options.next() {
+                match (option.as_str(), options.next()) {
+                    ("--replaces", Some(id)) => replaces.push(id.clone()),
+                    _ => {
+                        eprintln!("{usage}");
+                        std::process::exit(2);
+                    }
+                }
+            }
             if let Err(error) = signing::catalog_entry(
-                PathBuf::from(pack),
-                PathBuf::from(sig),
-                title.clone(),
-                url.clone(),
-                sig_url.clone(),
+                PathBuf::from(&required[0]),
+                PathBuf::from(&required[1]),
+                required[2].clone(),
+                required[3].clone(),
+                required[4].clone(),
+                replaces,
             ) {
                 eprintln!("{error}");
                 std::process::exit(1);

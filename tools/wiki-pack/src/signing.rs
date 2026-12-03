@@ -162,12 +162,14 @@ fn read_bounded(path: &Path, limit: usize, what: &str) -> Result<Vec<u8>, String
 
 /// Print the catalog entry (JSON) for a signed official pack: every pack
 /// byte is verified and its signature must name this exact manifest.
+/// `replaces` names earlier official packs this one updates (UPD-002).
 pub fn catalog_entry(
     pack: PathBuf,
     signature_file: PathBuf,
     title: String,
     url: String,
     signature_url: String,
+    replaces: Vec<String>,
 ) -> Result<(), String> {
     let parsed = PackSignature::parse(&read_bounded(
         &signature_file,
@@ -195,6 +197,7 @@ pub fn catalog_entry(
         bytes,
         signature_url,
         transcript_sha256: hex(&transcript),
+        replaces,
     };
     // Validate the entry in a throwaway catalog before printing it.
     Catalog {

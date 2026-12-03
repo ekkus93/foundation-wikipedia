@@ -67,4 +67,42 @@ class OfficialPackPolicyTest {
         assertTrue(OFFICIAL_PACK_DISCLOSURE.contains("github.com"))
         assertTrue(OFFICIAL_PACK_DISCLOSURE.contains("IP address"))
     }
+
+    @Test
+    fun automaticUpdateChecksAreOffUntilChosenAndFollowTheDownloadPolicy() {
+        val day = 24L * 60 * 60 * 1000
+        val now = 100 * day
+        assertEquals(UpdateCheck.OFF, PackUpdatePreference.decode(null))
+        assertEquals(UpdateCheck.OFF, PackUpdatePreference.decode("v2:hourly"))
+        for (check in UpdateCheck.values()) {
+            assertEquals(check, PackUpdatePreference.decode(PackUpdatePreference.encode(check)))
+        }
+        // Off never checks, however long ago the last check was.
+        assertFalse(automaticUpdateCheckDue(UpdateCheck.OFF, null, now, DownloadGate.Allowed))
+        // On: due the first time, then after the interval.
+        assertTrue(automaticUpdateCheckDue(UpdateCheck.DAILY, null, now, DownloadGate.Allowed))
+        assertFalse(automaticUpdateCheckDue(UpdateCheck.DAILY, now - day + 1, now, DownloadGate.Allowed))
+        assertTrue(automaticUpdateCheckDue(UpdateCheck.DAILY, now - day, now, DownloadGate.Allowed))
+        assertFalse(automaticUpdateCheckDue(UpdateCheck.WEEKLY, now - 6 * day, now, DownloadGate.Allowed))
+        assertTrue(automaticUpdateCheckDue(UpdateCheck.WEEKLY, now - 7 * day, now, DownloadGate.Allowed))
+        // A clock moved backwards does not stop checks for good.
+        assertTrue(automaticUpdateCheckDue(UpdateCheck.WEEKLY, now + day, now, DownloadGate.Allowed))
+        // Never without the disclosure, in Offline mode, offline or on mobile data when not allowed.
+        for (blocked in listOf(
+            DownloadGate.NeedsDisclosure,
+            DownloadGate.WorkingOffline,
+            DownloadGate.NoNetwork,
+            DownloadGate.WifiOnly,
+        )) {
+            assertFalse(blocked.toString(), automaticUpdateCheckDue(UpdateCheck.DAILY, null, now, blocked))
+        }
+    }
+
+    @Test
+    fun anUpdateMessageSaysThePreviousVersionIsKept() {
+        val switched = packUpdatedMessage("science-20261201", "science", switched = true)
+        assertTrue(switched, switched.contains("switched to it") && switched.contains("science, is kept"))
+        val installed = packUpdatedMessage("science-20261201", "science", switched = false)
+        assertTrue(installed, installed.contains("kept and unchanged"))
+    }
 }

@@ -862,6 +862,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_update_official_pack(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_list_saved_articles(
@@ -1073,6 +1075,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search(`ptr`: Long,`query`
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_update_official_pack(`ptr`: Long,`installedId`: RustBuffer.ByValue,`packId`: RustBuffer.ByValue,`observer`: Long,`reviewer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_article_offline_status(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`cachedOnline`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_saved_articles(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1444,6 +1448,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_update_official_pack() != 28381) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status() != 17250) {
@@ -4521,6 +4528,14 @@ public interface OfflineLibraryInterface {
     fun `setEmbeddingModel`(`path`: kotlin.String)
     
     /**
+     * UPD-002: download, verify and install `pack_id` as the update of the
+     * installed `installed_id`, keeping the earlier version installed. If
+     * the earlier version was active, the new one becomes active once it
+     * opens verified. Any failure leaves the earlier version as it was.
+     */
+    fun `updateOfficialPack`(`installedId`: kotlin.String, `packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): PackUpdateOutcome
+    
+    /**
      * Whether an article is in the active pack, saved, cached or online
      * only. `cached_online` is the app's own knowledge that it holds a
      * temporary copy (the desktop's in-memory cache).
@@ -5044,6 +5059,26 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 }
     }
     
+    
+
+    
+    /**
+     * UPD-002: download, verify and install `pack_id` as the update of the
+     * installed `installed_id`, keeping the earlier version installed. If
+     * the earlier version was active, the new one becomes active once it
+     * opens verified. Any failure leaves the earlier version as it was.
+     */
+    @Throws(LibraryException::class)override fun `updateOfficialPack`(`installedId`: kotlin.String, `packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): PackUpdateOutcome {
+            return FfiConverterTypePackUpdateOutcome.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_update_official_pack(
+        it,
+        FfiConverterString.lower(`installedId`),FfiConverterString.lower(`packId`),FfiConverterTypeDownloadObserver.lower(`observer`),FfiConverterTypeInstallReviewer.lower(`reviewer`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -7555,6 +7590,12 @@ data class OfficialPackInfo (
     var `requiredFreeBytes`: kotlin.ULong
     , 
     var `installed`: kotlin.Boolean
+    , 
+    /**
+     * UPD-002: the installed pack this one would update (it replaces it
+     * with a newer snapshot), if any.
+     */
+    var `updatesInstalled`: kotlin.String?
     
 ){
     
@@ -7579,6 +7620,7 @@ public object FfiConverterTypeOfficialPackInfo: FfiConverterRustBuffer<OfficialP
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -7590,7 +7632,8 @@ public object FfiConverterTypeOfficialPackInfo: FfiConverterRustBuffer<OfficialP
             FfiConverterULong.allocationSize(value.`bytes`) +
             FfiConverterULong.allocationSize(value.`downloadedBytes`) +
             FfiConverterULong.allocationSize(value.`requiredFreeBytes`) +
-            FfiConverterBoolean.allocationSize(value.`installed`)
+            FfiConverterBoolean.allocationSize(value.`installed`) +
+            FfiConverterOptionalString.allocationSize(value.`updatesInstalled`)
     )
 
     override fun write(value: OfficialPackInfo, buf: ByteBuffer) {
@@ -7602,6 +7645,7 @@ public object FfiConverterTypeOfficialPackInfo: FfiConverterRustBuffer<OfficialP
             FfiConverterULong.write(value.`downloadedBytes`, buf)
             FfiConverterULong.write(value.`requiredFreeBytes`, buf)
             FfiConverterBoolean.write(value.`installed`, buf)
+            FfiConverterOptionalString.write(value.`updatesInstalled`, buf)
     }
 }
 
@@ -8139,6 +8183,59 @@ public object FfiConverterTypePackReview: FfiConverterRustBuffer<PackReview> {
             FfiConverterULong.write(value.`declaredBytes`, buf)
             FfiConverterString.write(value.`licenseNotice`, buf)
             FfiConverterString.write(value.`identitySha256`, buf)
+    }
+}
+
+
+
+/**
+ * UPD-002: what an update did.
+ */
+data class PackUpdateOutcome (
+    var `installed`: InstalledPack
+    , 
+    /**
+     * The earlier version. It is kept installed so the user can switch
+     * back to it or remove it.
+     */
+    var `previousId`: kotlin.String
+    , 
+    /**
+     * The earlier version was active, and the new one now is.
+     */
+    var `switched`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePackUpdateOutcome: FfiConverterRustBuffer<PackUpdateOutcome> {
+    override fun read(buf: ByteBuffer): PackUpdateOutcome {
+        return PackUpdateOutcome(
+            FfiConverterTypeInstalledPack.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PackUpdateOutcome) = (
+            FfiConverterTypeInstalledPack.allocationSize(value.`installed`) +
+            FfiConverterString.allocationSize(value.`previousId`) +
+            FfiConverterBoolean.allocationSize(value.`switched`)
+    )
+
+    override fun write(value: PackUpdateOutcome, buf: ByteBuffer) {
+            FfiConverterTypeInstalledPack.write(value.`installed`, buf)
+            FfiConverterString.write(value.`previousId`, buf)
+            FfiConverterBoolean.write(value.`switched`, buf)
     }
 }
 
