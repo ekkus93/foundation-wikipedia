@@ -960,10 +960,10 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
     - Local inference is from LOCAL-003 (26.1 s median cited answer); pack build and enwiki resolution times are recorded.
     - `performance_budgets` checks a 500-article pack in CI against budgets about ten times the debug-build measurements: install 20 s, activate 8 s, search and open p95 100 ms.
     - Code `a503965c`: Rust workspace (with `performance_budgets`), Platform shells, Android Rust ABI and Pack inputs passed.
-    - **The Android FFI bridge has not passed yet.** Its first two attempts each failed a different emulator UI test (`StreamedDraftUiTest`, then `ReaderRestoreUiTest`), although the commit changes no Android code; a third attempt is pending. [Evidence](QA_002_PERFORMANCE_BUDGETS_2026-12-03.md).
+    - The Android FFI bridge passed `OK (70 tests)` on its third attempt. The first two each failed a different emulator UI test (`StreamedDraftUiTest`, then `ReaderRestoreUiTest`); the commit changes no Android code. [Evidence](QA_002_PERFORMANCE_BUDGETS_2026-12-03.md).
     - Not measured: a release APK, device-level checks in CI, and desktop app start-up.
-  - [ ] Measure cold start, HTML rendering, scroll, local search, pack build/update, RAM, disk, local inference/thermal.
-  - [ ] Set measured performance thresholds and add regression checks.
+  - [x] Measure cold start, HTML rendering, scroll, local search, pack build/update, RAM, disk, local inference/thermal.
+  - [x] Set measured performance thresholds and add regression checks.
   - **Accept:** reproducible metrics with supported-hardware details.
 - [ ] **QA-003** Integration fixture and offline regression matrix. **Depends:** QA-001, QA-002.  
   - [ ] Long/short/science/math/media/table/redirect/disambiguation/non-English Unicode articles.

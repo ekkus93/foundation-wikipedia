@@ -79,10 +79,12 @@ In a debug build on the desktop, three runs measured:
 
 `a503965c`: [Rust workspace 47209336272](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336272) (runs `performance_budgets`), [Platform shells 47209336347](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336347), [Android Rust ABI qualification 47209336418](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336418) and [Pack inputs on Windows and macOS 47209336308](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336308) passed.
 
-**[Android FFI bridge 47209336251](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336251) has not passed yet.**
+[Android FFI bridge 47209336251](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336251) **passed on its third attempt** with `OK (70 tests)`. The two earlier attempts failed:
 - First attempt: `StreamedDraftUiTest.anUnreachableModelServerIsReportedBesideTheQuestion` timed out after 30 s.
 - First rerun: `ReaderRestoreUiTest.recreationReturnsToTheSameArticleAtTheSameScrollPosition` failed instead.
-- The commit changes no Android code, and the workflow builds only the `wiki-ffi` library, not its examples or tests. The workflow passed on the previous eight heads. A second rerun is pending; the sub-boxes stay unticked until it passes.
+- The commit changes no Android code, and the workflow builds only the `wiki-ffi` library, not its examples or tests. The workflow passed on the previous eight heads.
+
+**Follow-up:** these two emulator UI tests are worth watching for flakiness. Both wait on timing: a 30 s error wait, and scroll restoration after recreation.
 
 ## Not yet
 
