@@ -41,6 +41,51 @@ pub fn permissions_unenforced(path: &Path) -> bool {
     }
 }
 
+/// Whether `path` is on a filesystem whose file times cannot identify an
+/// unchanged file: FAT and exFAT, and on Android the FUSE layer over a card.
+/// There the kernel first reports a just-written file's times to the
+/// nanosecond, then, once the cached attributes are refreshed from the card,
+/// rounded ones (the change time to the second, the modification time even
+/// a second earlier), though nothing changed. Seen on a Galaxy A54's exFAT
+/// card (MOBPACK-004). Device, inode, link count and size still identify the
+/// file there.
+pub fn timestamps_unreliable(path: &Path) -> bool {
+    permissions_unenforced(path)
+}
+
+/// Whether two metadata readings are of the same, unchanged regular file:
+/// same device, inode, single link and size, and the same modification and
+/// change times unless [`timestamps_unreliable`] holds for it (pass
+/// `compare_times: false`).
+pub fn same_file_identity(
+    before: &std::fs::Metadata,
+    after: &std::fs::Metadata,
+    compare_times: bool,
+) -> bool {
+    if !before.is_file() || !after.is_file() || before.len() != after.len() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        before.dev() == after.dev()
+            && before.ino() == after.ino()
+            && before.nlink() == 1
+            && after.nlink() == 1
+            && (!compare_times
+                || (before.mtime() == after.mtime()
+                    && before.mtime_nsec() == after.mtime_nsec()
+                    && before.ctime() == after.ctime()
+                    && before.ctime_nsec() == after.ctime_nsec()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = compare_times;
+        before.modified().ok() == after.modified().ok()
+            && before.created().ok() == after.created().ok()
+    }
+}
+
 /// Whether `mode` lets other users write, on a filesystem that enforces it.
 pub fn writable_by_others(mode: u32, path: &Path) -> bool {
     mode & 0o022 != 0 && !permissions_unenforced(path)

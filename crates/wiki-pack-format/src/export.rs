@@ -84,7 +84,8 @@ fn hash_object_with_after_read(
     }
     let mut file = File::open(path)?;
     let opened = file.metadata()?;
-    if !same_file_snapshot(&before, &opened) {
+    let compare_times = !crate::filesystem::timestamps_unreliable(path);
+    if !same_file_snapshot(&before, &opened, compare_times) {
         return Err(ExportError::InvalidTree);
     }
     let mut hash = Sha256::new();
@@ -111,9 +112,9 @@ fn hash_object_with_after_read(
     let after = file.metadata()?;
     let path_after = fs::symlink_metadata(path)?;
     if total != before.len()
-        || !same_file_snapshot(&opened, &after)
+        || !same_file_snapshot(&opened, &after, compare_times)
         || path_after.file_type().is_symlink()
-        || !same_file_snapshot(&after, &path_after)
+        || !same_file_snapshot(&after, &path_after, compare_times)
     {
         return Err(ExportError::InvalidTree);
     }
@@ -308,15 +309,16 @@ fn write_tree<W: Write>(
         }
         let mut source = File::open(&path)?;
         let opened = source.metadata()?;
-        if !same_file_snapshot(&before, &opened) {
+        let compare_times = !crate::filesystem::timestamps_unreliable(&path);
+        if !same_file_snapshot(&before, &opened, compare_times) {
             return Err(io::Error::other("export source changed before reading"));
         }
         io::copy(&mut source, writer)?;
         let after = source.metadata()?;
         let path_after = fs::symlink_metadata(&path)?;
         if path_after.file_type().is_symlink()
-            || !same_file_snapshot(&opened, &after)
-            || !same_file_snapshot(&after, &path_after)
+            || !same_file_snapshot(&opened, &after, compare_times)
+            || !same_file_snapshot(&after, &path_after, compare_times)
         {
             return Err(io::Error::other("export source changed while reading"));
         }

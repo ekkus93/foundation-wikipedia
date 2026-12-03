@@ -38,6 +38,14 @@ object LibraryLocation {
     private const val KEY_NAME = "library_volume_name"
     private const val MOVING = "offline-library.moving"
 
+    // The move journal (written before each phase, so a move cut short by a
+    // killed process is finished or undone the next time the library opens).
+    private const val MOVE_PHASE = "library_move_phase"
+    private const val MOVE_FROM = "library_move_from"
+    private const val MOVE_TO = "library_move_to"
+    private const val PHASE_COPYING = "copying"
+    private const val PHASE_SWITCHED = "switched"
+
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -90,6 +98,7 @@ object LibraryLocation {
 
     /** The library folder to open; throws if its card is not available. */
     fun libraryDir(context: Context): File {
+        recoverInterruptedMove(context)
         val choice = chosen(context)
         return choice.libraryDir ?: throw LibraryUnavailableException(choice.name)
     }
@@ -112,6 +121,39 @@ object LibraryLocation {
         check(prefs(context).edit().putString(KEY, INTERNAL).remove(KEY_NAME).commit())
     }
 
+    /**
+     * Finish or undo a move the process did not live to complete. Before the
+     * switch (still copying, or the copy renamed into place but not yet
+     * chosen) the copy is removed and the old location stays in use; after
+     * it, the old copy is removed. Returns what was done, or null if there
+     * was nothing to do. A location that is not available (a card that is
+     * out) is left for later, and the journal kept.
+     */
+    fun recoverInterruptedMove(context: Context): String? {
+        val prefs = prefs(context)
+        val phase = prefs.getString(MOVE_PHASE, null) ?: return null
+        val from = prefs.getString(MOVE_FROM, null)?.let(::File)
+        val toBase = prefs.getString(MOVE_TO, null)?.let(::File)
+        val done = when (phase) {
+            PHASE_COPYING -> {
+                // Written only after the target was checked to have no
+                // library folder, so whatever is there now is this move's.
+                if (toBase == null || !toBase.isDirectory) return null
+                File(toBase, MOVING).deleteRecursively()
+                File(toBase, LIBRARY).deleteRecursively()
+                "An interrupted move was undone; the offline data stayed where it was."
+            }
+            PHASE_SWITCHED -> {
+                if (from != null && from.parentFile?.isDirectory != true) return null
+                from?.deleteRecursively()
+                "An interrupted move was finished; the old copy was removed."
+            }
+            else -> "An unknown move record was cleared."
+        }
+        check(prefs.edit().remove(MOVE_PHASE).remove(MOVE_FROM).remove(MOVE_TO).commit())
+        return done
+    }
+
     /** Bytes in a folder tree (no links followed; FAT has none). */
     fun treeBytes(dir: File): Long =
         dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -121,7 +163,10 @@ object LibraryLocation {
      * then let [verifyOpens] open the copy. Only then is the choice switched
      * and the old copy deleted. On any failure the partial copy is removed and
      * the old location stays in use. `staging/` (interrupted-install residue)
-     * is not copied. The caller must have closed the library.
+     * is not copied. The caller must have closed the library. A journal
+     * records each phase first, so a move cut short by a killed process is
+     * undone, or finished once switched, by [recoverInterruptedMove].
+     * [deleteOld] removes the old copy (tests interrupt it).
      */
     fun move(
         context: Context,
@@ -129,7 +174,9 @@ object LibraryLocation {
         to: StorageChoice,
         onProgress: (done: Long, total: Long) -> Unit,
         verifyOpens: (File) -> Unit,
+        deleteOld: (File) -> Unit = { it.deleteRecursively() },
     ) {
+        recoverInterruptedMove(context)
         val source = from.libraryDir ?: throw LibraryUnavailableException(from.name)
         val base = to.base ?: throw LibraryUnavailableException(to.name)
         val target = File(base, LIBRARY)
@@ -151,6 +198,14 @@ object LibraryLocation {
         }
         val staged = File(base, MOVING)
         staged.deleteRecursively()
+        val prefs = prefs(context)
+        if (!prefs.edit().putString(MOVE_PHASE, PHASE_COPYING)
+                .putString(MOVE_FROM, source.absolutePath)
+                .putString(MOVE_TO, base.absolutePath).commit()
+        ) {
+            throw IOException("Could not record the move; nothing was moved.")
+        }
+        val clearJournal = { prefs.edit().remove(MOVE_PHASE).remove(MOVE_FROM).remove(MOVE_TO).commit() }
         try {
             var done = 0L
             for (file in files) {
@@ -172,17 +227,22 @@ object LibraryLocation {
             }
         } catch (error: Exception) {
             staged.deleteRecursively()
+            clearJournal()
             throw error
         }
-        val saved = prefs(context).edit()
+        // The new location and the journal's "switched" phase in one commit.
+        val saved = prefs.edit()
             .putString(KEY, to.id)
             .putString(KEY_NAME, to.name)
+            .putString(MOVE_PHASE, PHASE_SWITCHED)
             .commit()
         if (!saved) {
             target.deleteRecursively()
+            clearJournal()
             throw IOException("Could not save the new location; nothing was moved.")
         }
-        source.deleteRecursively()
+        deleteOld(source)
+        clearJournal()
     }
 
     /** Space kept free beyond the library itself. */

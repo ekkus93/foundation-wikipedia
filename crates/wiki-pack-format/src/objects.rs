@@ -25,27 +25,12 @@ pub enum ObjectVerifyError {
 // Detect a same-size rewrite or pathname replacement during object hashing.
 // This is defense in depth, not a substitute for exclusive ownership of the
 // private staging tree: metadata checks cannot eliminate adversarial races.
-pub(crate) fn same_file_snapshot(before: &fs::Metadata, after: &fs::Metadata) -> bool {
-    if !before.is_file() || !after.is_file() || before.len() != after.len() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        before.dev() == after.dev()
-            && before.ino() == after.ino()
-            && before.nlink() == 1
-            && after.nlink() == 1
-            && before.mtime() == after.mtime()
-            && before.mtime_nsec() == after.mtime_nsec()
-            && before.ctime() == after.ctime()
-            && before.ctime_nsec() == after.ctime_nsec()
-    }
-    #[cfg(not(unix))]
-    {
-        before.modified().ok() == after.modified().ok()
-            && before.created().ok() == after.created().ok()
-    }
+pub(crate) fn same_file_snapshot(
+    before: &fs::Metadata,
+    after: &fs::Metadata,
+    compare_times: bool,
+) -> bool {
+    crate::filesystem::same_file_identity(before, after, compare_times)
 }
 
 /// Verify *every* object in a validated manifest before a caller can treat
@@ -146,7 +131,8 @@ pub fn verify_manifest_directory(
         }
         let mut file = File::open(&path).map_err(ObjectVerifyError::Io)?;
         let opened = file.metadata().map_err(ObjectVerifyError::Io)?;
-        if !same_file_snapshot(&before, &opened) {
+        let compare_times = !crate::filesystem::timestamps_unreliable(&path);
+        if !same_file_snapshot(&before, &opened, compare_times) {
             return Err(ObjectVerifyError::UnsafePath);
         }
         if !opened.is_file() || opened.len() != object.bytes {
@@ -180,11 +166,13 @@ pub fn verify_manifest_directory(
         // Hashes alone do not detect an in-place write that restores the
         // original bytes before EOF. Check file identity and timestamps both
         // across the read and against the final directory entry.
-        if !same_file_snapshot(&opened, &after) {
+        if !same_file_snapshot(&opened, &after, compare_times) {
             return Err(ObjectVerifyError::UnsafePath);
         }
         let path_after = fs::symlink_metadata(&path).map_err(ObjectVerifyError::Io)?;
-        if path_after.file_type().is_symlink() || !same_file_snapshot(&after, &path_after) {
+        if path_after.file_type().is_symlink()
+            || !same_file_snapshot(&after, &path_after, compare_times)
+        {
             return Err(ObjectVerifyError::UnsafePath);
         }
         if !format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(&object.sha256) {
@@ -248,20 +236,23 @@ mod tests {
         let before = fs::symlink_metadata(&path).unwrap();
         assert!(same_file_snapshot(
             &before,
-            &fs::symlink_metadata(&path).unwrap()
+            &fs::symlink_metadata(&path).unwrap(),
+            true
         ));
 
         std::thread::sleep(std::time::Duration::from_millis(5));
         fs::write(&path, b"BBBB").unwrap();
         let changed = fs::symlink_metadata(&path).unwrap();
         assert_eq!(before.len(), changed.len());
-        assert!(!same_file_snapshot(&before, &changed));
+        assert!(!same_file_snapshot(&before, &changed, true));
 
         let stable = fs::symlink_metadata(&path).unwrap();
         fs::rename(&path, root.join("old.pack")).unwrap();
         fs::write(&path, b"BBBB").unwrap();
         let replacement = fs::symlink_metadata(&path).unwrap();
-        assert!(!same_file_snapshot(&stable, &replacement));
+        assert!(!same_file_snapshot(&stable, &replacement, true));
+        // Without the change time, a replacement is still a new inode.
+        assert!(!same_file_snapshot(&stable, &replacement, false));
         fs::remove_dir_all(root).unwrap();
     }
 

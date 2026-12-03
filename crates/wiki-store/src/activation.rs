@@ -109,28 +109,8 @@ fn real_file(path: &Path) -> Result<bool, io::Error> {
 // A selector read must refer to the same stable, singly linked file before
 // opening, after reading, and at the pathname. This is defense in depth;
 // the snapshot root must still be owned exclusively by the caller.
-fn same_pointer_snapshot(before: &fs::Metadata, after: &fs::Metadata) -> bool {
-    if !before.file_type().is_file() || !after.file_type().is_file() || before.len() != after.len()
-    {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        before.dev() == after.dev()
-            && before.ino() == after.ino()
-            && before.nlink() == 1
-            && after.nlink() == 1
-            && before.mtime() == after.mtime()
-            && before.mtime_nsec() == after.mtime_nsec()
-            && before.ctime() == after.ctime()
-            && before.ctime_nsec() == after.ctime_nsec()
-    }
-    #[cfg(not(unix))]
-    {
-        before.modified().ok() == after.modified().ok()
-            && before.created().ok() == after.created().ok()
-    }
+fn same_pointer_snapshot(before: &fs::Metadata, after: &fs::Metadata, compare_times: bool) -> bool {
+    wiki_pack_format::filesystem::same_file_identity(before, after, compare_times)
 }
 
 impl ActiveSnapshotStore {
@@ -187,7 +167,10 @@ impl ActiveSnapshotStore {
         // the path by name during a possible concurrent replacement.
         let mut opened = File::open(&pointer)?;
         let opened_meta = opened.metadata()?;
-        if !same_pointer_snapshot(&meta, &opened_meta) {
+        // MOBPACK-004: on a card a just-replaced pointer's times read
+        // differently a moment later; its identity is still checked.
+        let compare_times = !wiki_pack_format::filesystem::timestamps_unreliable(&pointer);
+        if !same_pointer_snapshot(&meta, &opened_meta, compare_times) {
             return Err(ActivationError::CorruptCurrentPointer);
         }
         let mut bytes = Vec::new();
@@ -200,8 +183,8 @@ impl ActiveSnapshotStore {
             fs::symlink_metadata(&pointer).map_err(|_| ActivationError::CorruptCurrentPointer)?;
         if bytes.len() > 129
             || bytes.len() as u64 != opened_meta.len()
-            || !same_pointer_snapshot(&opened_meta, &after)
-            || !same_pointer_snapshot(&after, &path_after)
+            || !same_pointer_snapshot(&opened_meta, &after, compare_times)
+            || !same_pointer_snapshot(&after, &path_after, compare_times)
         {
             return Err(ActivationError::CorruptCurrentPointer);
         }
