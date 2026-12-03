@@ -12,6 +12,7 @@ import {
   reportLines,
   officialSpace,
   parseBuilderOverview,
+  officialUpdateText,
   parseOfficialCatalog,
   snapshotDate,
   sourceStatus,
@@ -112,8 +113,25 @@ test("official packs show the space they need", () => {
   assert.deepEqual(officialSpace(catalog.packs[0], catalog.freeBytes), { fits: true, note: "Needs 20 KB free; 1.0 MB available." });
   assert.equal(officialSpace(catalog.packs[0], 5_000).fits, false);
   assert.equal(officialSpace(catalog.packs[0], null).note, "Needs 20 KB free.");
+  assert.equal(catalog.packs[0].updatesInstalled, null);
   assert.equal(parseOfficialCatalog(null), null);
   assert.throws(() => parseOfficialCatalog({ publisher: "x", sequence: -1, generated: "x", packs: [], freeBytes: null }));
+});
+
+test("an official update names the installed pack it replaces and keeps it (UPD-002)", () => {
+  const catalog = parseOfficialCatalog({
+    publisher: "foundation", sequence: 2, generated: "20261203", freeBytes: null,
+    packs: [{ packId: "science-20261201", project: "enwiki", snapshot: "20261201", title: "Science", bytes: 9000,
+      downloadedBytes: 0, requiredFreeBytes: 18_000, installed: false, updatesInstalled: "science" }],
+  });
+  assert.equal(catalog.packs[0].updatesInstalled, "science");
+  assert.match(officialUpdateText("science-20261201", "science", true), /switched to it.*science, is kept/);
+  assert.match(officialUpdateText("science-20261201", "science", false), /kept and unchanged/);
+  assert.throws(() => parseOfficialCatalog({
+    publisher: "x", sequence: 1, generated: "x", freeBytes: null,
+    packs: [{ packId: "a", project: "enwiki", snapshot: "1", title: "A", bytes: 1, downloadedBytes: 0,
+      requiredFreeBytes: 1, installed: false, updatesInstalled: 7 }],
+  }));
 });
 
 test("no two source files differ only in letter case (macOS and Windows would see one)", async () => {

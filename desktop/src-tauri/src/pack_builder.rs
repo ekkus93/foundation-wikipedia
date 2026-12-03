@@ -170,6 +170,8 @@ pub struct OfficialPackDto {
     downloaded_bytes: u64,
     required_free_bytes: u64,
     installed: bool,
+    /// UPD-002: the installed pack this one updates, if any.
+    updates_installed: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -199,6 +201,7 @@ fn catalog_dto(catalog: OfficialCatalogInfo, free_bytes: Option<u64>) -> Officia
                 downloaded_bytes: pack.downloaded_bytes,
                 required_free_bytes: pack.required_free_bytes,
                 installed: pack.installed,
+                updates_installed: pack.updates_installed,
             })
             .collect(),
         free_bytes,
@@ -306,6 +309,52 @@ pub async fn builder_install_official(
         library(&app)?
             .download_official_pack(pack_id, observer, Arc::new(Approve))
             .map(|installed| installed.snapshot_id)
+            .map_err(official_message)
+    })
+    .await
+}
+
+/// UPD-002: what an update did.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfficialUpdateDto {
+    installed: String,
+    previous: String,
+    switched: bool,
+}
+
+/// UPD-002: download, verify and install `pack_id` as the update of the
+/// installed `installed_id`, which is kept. If that was the active pack, the
+/// new one becomes active once it opens verified; any failure leaves the
+/// earlier version as it was.
+#[tauri::command]
+pub async fn builder_update_official(
+    app: tauri::AppHandle,
+    installed_id: String,
+    pack_id: String,
+) -> Result<OfficialUpdateDto, String> {
+    let cancel = app.state::<OfficialDownloadState>().cancel.clone();
+    cancel.store(false, Ordering::SeqCst);
+    blocking(move || {
+        struct Approve;
+        impl wiki_ffi::android::InstallReviewer for Approve {
+            // The user chose Update for this catalog pack; the library
+            // calls this only after full publisher verification.
+            fn approve(&self, _review: wiki_ffi::android::PackReview) -> bool {
+                true
+            }
+        }
+        let observer = Arc::new(Progress {
+            app: app.clone(),
+            cancel,
+        });
+        library(&app)?
+            .update_official_pack(installed_id, pack_id, observer, Arc::new(Approve))
+            .map(|outcome| OfficialUpdateDto {
+                installed: outcome.installed.snapshot_id,
+                previous: outcome.previous_id,
+                switched: outcome.switched,
+            })
             .map_err(official_message)
     })
     .await

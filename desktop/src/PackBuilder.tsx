@@ -14,6 +14,7 @@ import {
   parseJobLog,
   parseJobProgress,
   parseOfficialCatalog,
+  officialUpdateText,
   progressPercent,
   reportLines,
   snapshotDate,
@@ -155,14 +156,20 @@ function OfficialPacks() {
 
   useEffect(() => { void load(false); }, []);
 
-  async function install(packId: string) {
+  async function install(packId: string, updatesInstalled: string | null) {
     setWorking(packId);
     setStatus(null);
     setProgress(null);
     const stop = await listen<[number, number]>("official-download-progress", (event) => setProgress(event.payload));
     try {
-      const installed = await invoke<string>("builder_install_official", { packId });
-      setStatus(`Installed ${installed} as a Verified publisher pack. Activate it under Installed.`);
+      if (updatesInstalled !== null) {
+        const outcome = await invoke<{ installed: string; previous: string; switched: boolean }>(
+          "builder_update_official", { installedId: updatesInstalled, packId });
+        setStatus(officialUpdateText(outcome.installed, outcome.previous, outcome.switched));
+      } else {
+        const installed = await invoke<string>("builder_install_official", { packId });
+        setStatus(`Installed ${installed} as a Verified publisher pack. Activate it under Installed.`);
+      }
     } catch (problem) {
       setStatus(problemText(problem, "The pack was not installed."));
     } finally {
@@ -195,10 +202,11 @@ function OfficialPacks() {
                 <div className="pack-trust"><strong>Verified publisher</strong><span>Signed by the project's publisher key.</span></div>
                 <span>{pack.project} · Wikimedia snapshot {snapshotDate(pack.snapshot)} · {formatBytes(pack.bytes)} download</span>
                 {pack.downloadedBytes > 0 && !pack.installed && <span> · {formatBytes(pack.downloadedBytes)} already downloaded</span>}
+                {pack.updatesInstalled !== null && !pack.installed && <p>Update for your installed pack {pack.updatesInstalled}. It is installed beside it; {pack.updatesInstalled} is kept until you remove it.</p>}
                 <div>
                   {pack.installed ? <span>Installed</span> : <>
-                    <button type="button" disabled={working !== null || !space.fits} onClick={() => void install(pack.packId)}>
-                      {pack.downloadedBytes > 0 ? "Resume download and install" : "Download and install"}</button>
+                    <button type="button" disabled={working !== null || !space.fits} onClick={() => void install(pack.packId, pack.updatesInstalled)}>
+                      {pack.downloadedBytes > 0 ? "Resume download and install" : pack.updatesInstalled !== null ? "Update" : "Download and install"}</button>
                     <small> {space.note}</small>
                   </>}
                 </div>

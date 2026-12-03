@@ -127,6 +127,8 @@ export interface OfficialPack {
   downloadedBytes: number;
   requiredFreeBytes: number;
   installed: boolean;
+  /** UPD-002: the installed pack this one updates, if any. */
+  updatesInstalled: string | null;
 }
 
 export interface OfficialCatalog {
@@ -289,6 +291,7 @@ export function parseOfficialCatalog(value: unknown): OfficialCatalog | null {
         downloadedBytes: count(pack.downloadedBytes),
         requiredFreeBytes: count(pack.requiredFreeBytes),
         installed: flag(pack.installed),
+        updatesInstalled: optionalText(pack.updatesInstalled),
       };
     }),
     freeBytes: optionalCount(catalog.freeBytes),
@@ -429,4 +432,11 @@ export function jobActions(job: BuilderJob): { cancel: boolean; runAgain: boolea
 export function progressPercent(done: number, total: number): number | null {
   if (total <= 0) return null;
   return Math.min(100, Math.floor((done * 100) / total));
+}
+
+/** UPD-002: what an update did, in plain words. Nothing is removed by it. */
+export function officialUpdateText(installed: string, previous: string, switched: boolean): string {
+  return switched
+    ? `Updated to ${installed} and switched to it. The previous version, ${previous}, is kept: activate it again under Installed to switch back, or remove it there.`
+    : `Installed ${installed}. The previous version, ${previous}, is kept and unchanged; activate the new one under Installed to read it.`;
 }
