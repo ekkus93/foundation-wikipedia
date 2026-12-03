@@ -596,7 +596,7 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
     }
 }
 
-pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> import-tables <definition-id> <tables-dir>\n       wiki-pack workspace <root> verify-source <source-id>\n       wiki-pack workspace <root> estimate [--json] <definition-id>\n       wiki-pack workspace <root> build [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition-id>\n       wiki-pack workspace <root> run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-id>\n       wiki-pack workspace <root> cancel <job-id>\n       wiki-pack workspace <root> log <job-id>\n       wiki-pack workspace <root> export <job-id> <file.wpack>";
+pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> import-tables <definition-id> <tables-dir>\n       wiki-pack workspace <root> verify-source <source-id>\n       wiki-pack workspace <root> estimate [--json] <definition-id>\n       wiki-pack workspace <root> build [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition-id>\n       wiki-pack workspace <root> run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-id>\n       wiki-pack workspace <root> cancel <job-id>\n       wiki-pack workspace <root> log <job-id>\n       wiki-pack workspace <root> export <job-id> <file.wpack>\n       wiki-pack workspace <root> rebase <definition-id> <generation-YYYY-MM-DD> <SHA256SUMS-sha256> (--inventory <SHA256SUMS> | --fetch) [--member <name>] [--tables <dir>]\n       wiki-pack workspace <root> compare [--json] <old-job-id> <new-job-id>";
 
 /// `wiki-pack workspace …` (PUI-001): the same sources, definitions and
 /// jobs the desktop Pack Builder shows.
@@ -787,6 +787,84 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
                 .export_job(job_id, Path::new(file))
                 .map_err(text)?;
             Ok(format!("Exported and verified {file} ({bytes} bytes)."))
+        }
+        // UPD-003: pin a definition to a newer dump, keeping its selection.
+        ("rebase", [definition_id, generation, digest, options @ ..]) => {
+            let mut inventory_file = None;
+            let mut fetch = false;
+            let mut member = None;
+            let mut tables = None;
+            let mut options = options.iter();
+            while let Some(option) = options.next() {
+                if *option == "--fetch" {
+                    fetch = true;
+                    continue;
+                }
+                match (*option, options.next()) {
+                    ("--inventory", Some(file)) => inventory_file = Some(*file),
+                    ("--member", Some(name)) => member = Some(*name),
+                    ("--tables", Some(dir)) => tables = Some(Path::new(*dir)),
+                    _ => return Err(format!("unknown rebase option\n{WORKSPACE_USAGE}")),
+                }
+            }
+            let definition = workspace.definition(definition_id).map_err(text)?;
+            let inventory = match (inventory_file, fetch) {
+                (Some(file), false) => std::fs::read(file)
+                    .map_err(|e| format!("cannot read the checksum list {file}: {e}"))?,
+                (None, true) => wiki_source::public_dump_https::InventoryCurl::new()
+                    .fetch_verified_inventory(&definition.project, generation, digest)
+                    .map_err(|e| format!("the checksum list was not fetched: {e:?}"))?,
+                _ => {
+                    return Err(format!(
+                        "give either --inventory <SHA256SUMS> or --fetch\n{WORKSPACE_USAGE}"
+                    ))
+                }
+            };
+            let rebase = workspace
+                .rebase_definition(
+                    definition_id,
+                    &wiki_pack_builder::workspace::RebaseRequest {
+                        generation,
+                        inventory: &inventory,
+                        inventory_sha256: digest,
+                        member,
+                        tables_from: tables,
+                    },
+                    &mut |_| {},
+                )
+                .map_err(text)?;
+            Ok(format!(
+                "Definition {definition_id} now uses the {generation} dump ({}); it builds as {} (was {} from {}). Import {} before building.",
+                rebase.definition.source.member,
+                rebase.definition.pack_id,
+                rebase.previous.pack_id,
+                rebase.previous.source.generation,
+                rebase.definition.source.member,
+            ))
+        }
+        ("compare", flags @ ([_, _] | ["--json", _, _])) => {
+            let (old, new) = (flags[flags.len() - 2], flags[flags.len() - 1]);
+            let comparison = workspace.compare_jobs(old, new).map_err(text)?;
+            if flags.len() == 3 {
+                return serde_json::to_string_pretty(&comparison).map_err(|e| e.to_string());
+            }
+            let mut out = comparison.summary();
+            for article in &comparison.revised {
+                out.push_str(&format!(
+                    "\n  revised {} (revision {} -> {})",
+                    article.title, article.old_revision_id, article.new_revision_id
+                ));
+            }
+            for article in &comparison.added {
+                out.push_str(&format!(
+                    "\n  added {} (revision {})",
+                    article.title, article.revision_id
+                ));
+            }
+            for article in &comparison.removed {
+                out.push_str(&format!("\n  removed {}", article.title));
+            }
+            Ok(out)
         }
         _ => Err(format!("unknown workspace command\n{WORKSPACE_USAGE}")),
     }

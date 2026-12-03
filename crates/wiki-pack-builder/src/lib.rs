@@ -25,6 +25,7 @@ pub mod png_preflight;
 pub mod preview;
 pub mod public_dump_pack;
 pub mod raster_preflight;
+pub mod rebuild_compare;
 pub mod related;
 pub mod rendered_dependencies;
 pub mod rendered_local_urls;

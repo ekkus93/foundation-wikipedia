@@ -15,6 +15,11 @@ import {
   parseJobProgress,
   parseOfficialCatalog,
   officialUpdateText,
+  comparisonSummary,
+  parsePackComparison,
+  rebaseInputProblem,
+  rebaseText,
+  type PackComparison,
   progressPercent,
   reportLines,
   snapshotDate,
@@ -285,6 +290,8 @@ function JobCard({ job, live, busy, run, log, onLog, onInspect, onOpenDefinition
   onOpenDefinition: (definitionId: string, action: Focus["action"]) => void;
 }) {
   const actions = jobActions(job);
+  const [comparison, setComparison] = useState<PackComparison | "none" | null>(null);
+  const [rebasing, setRebasing] = useState(false);
   const building = job.state === "running" && !job.interrupted;
   const stage = live?.stage ?? job.stage ?? "starting";
   const done = live && live.total > 0 ? live.done : job.articlesDone;
@@ -337,12 +344,21 @@ function JobCard({ job, live, busy, run, log, onLog, onInspect, onOpenDefinition
         {job.definitionId && !building && <>
           <button type="button" disabled={busy} onClick={() => onOpenDefinition(job.definitionId!, "edit")}>Edit definition</button>
           {actions.finished && <button type="button" disabled={busy} onClick={() => onOpenDefinition(job.definitionId!, "build")}>Build again…</button>}
+          {actions.finished && <button type="button" disabled={busy} aria-expanded={rebasing} onClick={() => setRebasing(!rebasing)}>Rebuild from a newer dump…</button>}
+          {actions.finished && <button type="button" disabled={busy} onClick={() => void run(async () => {
+            const found = parsePackComparison(await invoke("builder_compare_previous", { jobId: job.jobId }));
+            setComparison(found ?? "none");
+            return null;
+          })}>Compare with the earlier build</button>}
         </>}
         {job.problem === null && <button type="button" aria-expanded={log !== null} onClick={() => {
           if (log !== null) { onLog(null); return; }
           void run(async () => { onLog(parseJobLog(await invoke("builder_job_log", { jobId: job.jobId }))); return null; });
         }}>{log === null ? "Diagnostics" : "Hide diagnostics"}</button>}
       </div>
+      {rebasing && job.definitionId && <RebuildForm definitionId={job.definitionId} busy={busy} run={run} onDone={() => setRebasing(false)} />}
+      {comparison === "none" && <p role="status">No earlier build of this definition from an older dump to compare with.</p>}
+      {comparison !== null && comparison !== "none" && <ComparisonView comparison={comparison} />}
       {log !== null && (
         <ol className="builder-log" aria-label={`Build log for ${name}`}>
           {log.map((line, index) => (
@@ -746,6 +762,53 @@ function PageIdField({ label, ids, onChange }: { label: string; ids: number[]; o
         onChange={(e) => { setValue(e.target.value); const next = parsePageIds(e.target.value); if (next) onChange(next); }} />
       {parsed === null && <small role="alert">Page IDs are whole numbers, separated by commas or spaces.</small>}
     </label>
+  );
+}
+
+/** UPD-003: pin this definition to a newer dump; the selection is kept. */
+function RebuildForm({ definitionId, busy, run, onDone }: { definitionId: string; busy: boolean; run: Run; onDone: () => void }) {
+  const [generation, setGeneration] = useState("");
+  const [sha256, setSha256] = useState("");
+  const [member, setMember] = useState("");
+  const problem = rebaseInputProblem(generation, sha256);
+  return (
+    <form className="builder-rebuild" onSubmit={(event) => {
+      event.preventDefault();
+      if (problem) return;
+      void run(async () => {
+        const result = await invoke<{ generation: string; member: string; packId: string; previousPackId: string; previousGeneration: string } | null>(
+          "builder_rebase_definition",
+          { definitionId, generation: generation.trim(), inventorySha256: sha256.trim(), member: member.trim() || null });
+        if (!result) return null;
+        onDone();
+        return rebaseText(result);
+      });
+    }}>
+      <p>Build the same selection from a newer Wikimedia dump. The dump's checksum list (<code>SHA256SUMS</code>) is downloaded from dumps.wikimedia.org and must match the SHA-256 you enter, taken from a source you trust. The pack you have is kept.</p>
+      <label>Dump date<input value={generation} placeholder="2026-12-01" onChange={(e) => setGeneration(e.target.value)} /></label>
+      <label>Checksum list SHA-256<input value={sha256} onChange={(e) => setSha256(e.target.value)} /></label>
+      <label>Dump file (only if the dump is split into several)<input value={member} onChange={(e) => setMember(e.target.value)} /></label>
+      {problem && (generation || sha256) && <p role="alert">{problem}</p>}
+      <button type="submit" disabled={busy || problem !== null}>Use this dump</button>
+      <button type="button" onClick={onDone}>Cancel</button>
+    </form>
+  );
+}
+
+function ComparisonView({ comparison }: { comparison: PackComparison }) {
+  return (
+    <div className="builder-comparison">
+      <p role="status">{comparisonSummary(comparison)}</p>
+      {comparison.revised.length > 0 && <details><summary>Revised articles</summary>
+        <ul>{comparison.revised.slice(0, 200).map((a) => <li key={a.pageId}>{a.title} (revision {a.oldRevisionId} → {a.newRevisionId})</li>)}</ul>
+      </details>}
+      {comparison.added.length > 0 && <details><summary>Added articles</summary>
+        <ul>{comparison.added.slice(0, 200).map((a) => <li key={a.pageId}>{a.title}</li>)}</ul>
+      </details>}
+      {comparison.removed.length > 0 && <details><summary>Removed articles</summary>
+        <ul>{comparison.removed.slice(0, 200).map((a) => <li key={a.pageId}>{a.title}</li>)}</ul>
+      </details>}
+    </div>
   );
 }
 

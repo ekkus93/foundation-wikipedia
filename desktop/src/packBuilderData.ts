@@ -440,3 +440,86 @@ export function officialUpdateText(installed: string, previous: string, switched
     ? `Updated to ${installed} and switched to it. The previous version, ${previous}, is kept: activate it again under Installed to switch back, or remove it there.`
     : `Installed ${installed}. The previous version, ${previous}, is kept and unchanged; activate the new one under Installed to read it.`;
 }
+
+/** UPD-003: an article in a pack comparison. */
+export interface ComparedArticle {
+  pageId: number;
+  title: string;
+  revisionId: number;
+}
+
+export interface RevisedArticle {
+  pageId: number;
+  title: string;
+  oldRevisionId: number;
+  newRevisionId: number;
+}
+
+/** UPD-003: a rebuilt pack compared with its earlier build. */
+export interface PackComparison {
+  oldPackId: string;
+  oldSnapshot: string;
+  newPackId: string;
+  newSnapshot: string;
+  added: ComparedArticle[];
+  removed: ComparedArticle[];
+  revised: RevisedArticle[];
+  unchanged: number;
+  imagesAdded: number;
+  imagesRemoved: number;
+  imagesKept: number;
+}
+
+/** The Rust `PackComparison` (snake_case), or null when there is no earlier build. */
+export function parsePackComparison(value: unknown): PackComparison | null {
+  if (value === null) return null;
+  const c = record(value);
+  const article = (entry: unknown): ComparedArticle => {
+    const a = record(entry);
+    return { pageId: count(a.page_id), title: text(a.title), revisionId: count(a.revision_id) };
+  };
+  const old = record(c.old);
+  const now = record(c.new);
+  return {
+    oldPackId: text(old.pack_id),
+    oldSnapshot: text(old.snapshot),
+    newPackId: text(now.pack_id),
+    newSnapshot: text(now.snapshot),
+    added: list(c.added, article),
+    removed: list(c.removed, article),
+    revised: list(c.revised, (entry) => {
+      const a = record(entry);
+      return {
+        pageId: count(a.page_id),
+        title: text(a.title),
+        oldRevisionId: count(a.old_revision_id),
+        newRevisionId: count(a.new_revision_id),
+      };
+    }),
+    unchanged: count(c.unchanged),
+    imagesAdded: count(c.images_added),
+    imagesRemoved: count(c.images_removed),
+    imagesKept: count(c.images_kept),
+  };
+}
+
+/** One line summing up a comparison. */
+export function comparisonSummary(c: PackComparison): string {
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return `Compared with ${c.oldPackId} (dump ${snapshotDate(c.oldSnapshot)}): ` +
+    `${plural(c.revised.length, "article")} revised, ${c.added.length} added, ${c.removed.length} removed, ` +
+    `${c.unchanged} unchanged; ${plural(c.imagesAdded, "image")} added, ${c.imagesRemoved} removed, ${c.imagesKept} kept.`;
+}
+
+/** UPD-003: what a rebase changed, in plain words. */
+export function rebaseText(r: { generation: string; member: string; packId: string; previousPackId: string; previousGeneration: string }): string {
+  return `The definition now uses the ${r.generation} dump (was ${r.previousGeneration}); your selection is unchanged. ` +
+    `Import ${r.member} under Source Data, then build: it makes the new pack ${r.packId}, and ${r.previousPackId} is kept.`;
+}
+
+/** A plausible dump generation and a SHA-256, before anything is fetched. */
+export function rebaseInputProblem(generation: string, sha256: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(generation.trim())) return "Enter the dump date as YYYY-MM-DD.";
+  if (!/^[0-9a-f]{64}$/.test(sha256.trim())) return "Enter the checksum list's SHA-256: 64 lowercase hex digits.";
+  return null;
+}

@@ -27,7 +27,8 @@ use crate::build_job::{BuildJob, JobRecord, JobState};
 use crate::dump_categories::{
     resolve_dump_topic_leaving_out, DumpTopic, TopicProgress, TABLE_NAMES,
 };
-use crate::pack_build::{title_key, BuildReport, CategoryTopic, PackDefinition};
+use crate::pack_build::{title_key, BuildReport, CategoryTopic, DumpSource, PackDefinition};
+use crate::rebuild_compare::{compare_packs, PackComparison};
 
 const SOURCES: &str = "sources";
 const DEFINITIONS: &str = "definitions";
@@ -106,6 +107,29 @@ pub struct JobInfo {
     pub artifact: Option<PathBuf>,
     pub artifact_bytes: Option<u64>,
     pub problem: Option<String>,
+}
+
+/// UPD-003: the newer dump to pin a definition to (see
+/// [`Workspace::rebase_definition`]).
+#[derive(Clone, Copy, Debug)]
+pub struct RebaseRequest<'a> {
+    /// `YYYY-MM-DD`.
+    pub generation: &'a str,
+    /// The generation's exact `SHA256SUMS` bytes.
+    pub inventory: &'a [u8],
+    /// Their SHA-256, obtained independently.
+    pub inventory_sha256: &'a str,
+    /// The member to use when the generation has several.
+    pub member: Option<&'a str>,
+    /// The folder with the generation's five category tables.
+    pub tables_from: Option<&'a Path>,
+}
+
+/// UPD-003: a definition pinned to a newer dump, and what it was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Rebase {
+    pub previous: PackDefinition,
+    pub definition: PackDefinition,
 }
 
 /// Bytes each part of the workspace uses.
@@ -954,6 +978,157 @@ impl Workspace {
             let _ = fs::remove_file(&partial);
         }
         result
+    }
+
+    /// UPD-003: pin the saved definition `definition_id` to a newer dump
+    /// generation and save it in place of the earlier one (earlier jobs
+    /// keep their own copy). Everything the user chose is kept.
+    ///
+    /// Provenance: `inventory` must be the generation's exact `SHA256SUMS`
+    /// bytes, matching `inventory_sha256` (obtained independently, as for
+    /// the original definition), for this project and generation. The dump
+    /// member is the one that list declares: `member` names it when the
+    /// generation has several. A category definition also needs that
+    /// generation's five tables in `tables_from`; they are imported and
+    /// their SHA-256s pinned. The member itself is imported later, against
+    /// the pinned digest, before a build can start.
+    pub fn rebase_definition(
+        &self,
+        definition_id: &str,
+        request: &RebaseRequest<'_>,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<Rebase, WorkspaceError> {
+        let RebaseRequest {
+            generation,
+            inventory,
+            inventory_sha256,
+            member,
+            tables_from,
+        } = *request;
+        let previous = self.definition(definition_id)?;
+        let pinned = wiki_source::public_dump_pinned::parse_pinned_inventory(
+            inventory,
+            &previous.project,
+            generation,
+            inventory_sha256,
+        )
+        .map_err(|e| {
+            WorkspaceError::Invalid(format!(
+                "the {generation} checksum list does not check out: {e:?}"
+            ))
+        })?;
+        let members = pinned.members();
+        let chosen = match member {
+            Some(name) => members
+                .iter()
+                .find(|m| m.relative_path == name)
+                .ok_or_else(|| {
+                    WorkspaceError::Invalid(format!("the {generation} checksum list has no {name}"))
+                })?,
+            None if members.len() == 1 => &members[0],
+            None => {
+                return Err(WorkspaceError::Invalid(format!(
+                    "the {generation} dump is split into {} files; name the one to use",
+                    members.len()
+                )))
+            }
+        };
+        let source = DumpSource {
+            generation: generation.to_owned(),
+            inventory_sha256: pinned.inventory_sha256().to_ascii_lowercase(),
+            member: chosen.relative_path.clone(),
+            member_sha256: chosen.sha256.to_ascii_lowercase(),
+        };
+        let tables = match (&previous.categories, tables_from) {
+            (Some(_), Some(dir)) => {
+                let names = CategoryTopic::tables_in(dir, &previous.project, generation);
+                let mut pins = BTreeMap::new();
+                for (name, path) in TABLE_NAMES.iter().zip([
+                    names.page,
+                    names.linktarget,
+                    names.categorylinks,
+                    names.redirect,
+                    names.page_props,
+                ]) {
+                    let mut input = File::open(&path)
+                        .map_err(|e| WorkspaceError::Invalid(format!("{}: {e}", path.display())))?;
+                    let mut hasher = Sha256::new();
+                    io::copy(&mut input, &mut hasher)?;
+                    pins.insert((*name).to_owned(), format!("{:x}", hasher.finalize()));
+                }
+                Some(pins)
+            }
+            (Some(_), None) => {
+                return Err(WorkspaceError::Invalid(
+                    "choose the folder with the new generation's category tables".into(),
+                ))
+            }
+            (None, _) => None,
+        };
+        let definition = previous
+            .rebased(source, tables)
+            .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
+        if let (Some(_), Some(dir)) = (&definition.categories, tables_from) {
+            self.import_tables(&definition, dir, progress)?;
+        }
+        self.save_definition(&definition)?;
+        Ok(Rebase {
+            previous,
+            definition,
+        })
+    }
+
+    /// UPD-003: what changed between job `old_job`'s pack and job
+    /// `new_job`'s (articles by page ID and revision, images by digest).
+    pub fn compare_jobs(
+        &self,
+        old_job: &str,
+        new_job: &str,
+    ) -> Result<PackComparison, WorkspaceError> {
+        let artifact = |job_id: &str| {
+            self.job(job_id)?
+                .artifact()
+                .map_err(|e| WorkspaceError::Invalid(e.to_string()))?
+                .ok_or_else(|| {
+                    WorkspaceError::Invalid(format!("job {job_id} has no finished, verified pack"))
+                })
+        };
+        let (old, new) = (artifact(old_job)?, artifact(new_job)?);
+        let scratch = self.jobs_root().join(format!(
+            ".compare-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        private_dir(&scratch)?;
+        let result = compare_packs(&old, &new, &scratch);
+        let _ = fs::remove_dir_all(&scratch);
+        result.map_err(WorkspaceError::from)
+    }
+
+    /// UPD-003: the latest finished job of `definition_id` whose pack was
+    /// built from an earlier generation than `job_id`'s, to compare with.
+    pub fn previous_build(&self, job_id: &str) -> Result<Option<String>, WorkspaceError> {
+        let jobs = self.jobs()?;
+        let Some(this) = jobs.iter().find(|job| job.job_id == job_id) else {
+            return Err(WorkspaceError::Invalid(format!("no build job {job_id}")));
+        };
+        let (Some(definition_id), Some(report)) = (&this.definition_id, &this.report) else {
+            return Ok(None);
+        };
+        Ok(jobs
+            .iter()
+            .filter(|job| job.definition_id.as_ref() == Some(definition_id))
+            .filter(|job| job.artifact.is_some())
+            .filter_map(|job| job.report.as_ref().map(|r| (job, r)))
+            .filter(|(_, r)| r.generation < report.generation)
+            .max_by(|(a, ra), (b, rb)| {
+                ra.generation
+                    .cmp(&rb.generation)
+                    .then(a.updated_at.cmp(&b.updated_at))
+            })
+            .map(|(job, _)| job.job_id.clone()))
     }
 
     pub fn storage(&self) -> WorkspaceStorage {

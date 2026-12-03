@@ -366,6 +366,50 @@ impl PackDefinition {
     pub fn sha256(&self) -> String {
         format!("{:x}", Sha256::digest(self.canonical_bytes()))
     }
+
+    /// UPD-003: this definition pinned to a newer dump generation of the
+    /// same project. Everything the user chose (name, titles in and out,
+    /// category roots, depth, limits, page IDs and categories left out) is
+    /// kept; only the source pin and, for a category definition, the
+    /// tables' digests change. The pack is renamed for the new generation
+    /// (`<name>-<YYYYMMDD>`), so it installs beside the earlier one.
+    pub fn rebased(
+        &self,
+        source: DumpSource,
+        tables: Option<BTreeMap<String, String>>,
+    ) -> Result<Self, DefinitionError> {
+        use DefinitionError::Invalid;
+        if source.generation <= self.source.generation {
+            return Err(Invalid("the new dump must be newer than the one pinned"));
+        }
+        let mut rebased = self.clone();
+        rebased.pack_id = rebuilt_pack_id(&self.pack_id, &source.generation)
+            .ok_or(Invalid("the pack name is too long to add the new date"))?;
+        rebased.source = source;
+        match (&mut rebased.categories, tables) {
+            (Some(topic), Some(tables)) => topic.tables = tables,
+            (Some(_), None) => {
+                return Err(Invalid(
+                    "a category definition needs the new generation's tables",
+                ))
+            }
+            (None, Some(_)) => return Err(Invalid("this definition does not choose by category")),
+            (None, None) => {}
+        }
+        rebased.validate()?;
+        Ok(rebased)
+    }
+}
+
+/// `science` or `science-20261001` built from generation `2026-11-01`
+/// becomes `science-20261101`. `None` if that is longer than 64 bytes.
+pub fn rebuilt_pack_id(pack_id: &str, generation: &str) -> Option<String> {
+    let base = match pack_id.rsplit_once('-') {
+        Some((base, date)) if date.len() == 8 && date.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => pack_id,
+    };
+    let id = format!("{base}-{}", generation.replace('-', ""));
+    identifier(&id).then_some(id)
 }
 
 /// What the build is doing now, for progress display.
@@ -881,6 +925,100 @@ mod tests {
                 .map(|name| ((*name).to_owned(), "ef".repeat(32)))
                 .collect(),
         }
+    }
+
+    fn newer_source() -> DumpSource {
+        DumpSource {
+            generation: "2026-12-01".into(),
+            inventory_sha256: "12".repeat(32),
+            member: "simplewiki-2026-12-01-p1p1300000.xml.bz2".into(),
+            member_sha256: "34".repeat(32),
+        }
+    }
+
+    #[test]
+    fn a_rebased_definition_keeps_every_choice_and_names_the_new_pack() {
+        let earlier = definition();
+        let rebased = earlier.rebased(newer_source(), None).unwrap();
+        assert_eq!(rebased.source, newer_source());
+        assert_eq!(rebased.pack_id, "physics-start-20261201");
+        assert_eq!(
+            PackDefinition {
+                source: earlier.source.clone(),
+                pack_id: earlier.pack_id.clone(),
+                ..rebased.clone()
+            },
+            earlier,
+            "nothing else changes"
+        );
+        // A rebuild of a rebuild replaces the date rather than adding one.
+        let again = DumpSource {
+            generation: "2027-01-01".into(),
+            ..newer_source()
+        };
+        assert_eq!(
+            rebased.rebased(again, None).unwrap().pack_id,
+            "physics-start-20270101"
+        );
+
+        // The same or an older dump is refused.
+        for generation in ["2026-11-01", "2026-10-01"] {
+            let older = DumpSource {
+                generation: generation.into(),
+                ..newer_source()
+            };
+            assert!(earlier.rebased(older, None).is_err(), "{generation}");
+        }
+        // A pin that is not valid is refused.
+        let bad = DumpSource {
+            member_sha256: "XY".into(),
+            ..newer_source()
+        };
+        assert!(earlier.rebased(bad, None).is_err());
+        // Tables: needed by a category definition, refused otherwise.
+        assert!(earlier
+            .rebased(newer_source(), Some(topic().tables))
+            .is_err());
+        let categories = PackDefinition {
+            categories: Some(topic()),
+            ..definition()
+        };
+        assert!(categories.rebased(newer_source(), None).is_err());
+        let tables: BTreeMap<String, String> = TABLE_NAMES
+            .iter()
+            .map(|name| ((*name).to_owned(), "56".repeat(32)))
+            .collect();
+        let rebased = categories
+            .rebased(newer_source(), Some(tables.clone()))
+            .unwrap();
+        let topic_now = rebased.categories.unwrap();
+        assert_eq!(topic_now.tables, tables);
+        assert_eq!(
+            CategoryTopic {
+                tables: topic().tables,
+                ..topic_now
+            },
+            topic(),
+            "the category choices are kept"
+        );
+    }
+
+    #[test]
+    fn rebuilt_pack_ids_carry_the_new_generation() {
+        assert_eq!(
+            rebuilt_pack_id("science", "2026-11-01").unwrap(),
+            "science-20261101"
+        );
+        assert_eq!(
+            rebuilt_pack_id("science-20261001", "2026-11-01").unwrap(),
+            "science-20261101"
+        );
+        // A trailing number that is not a date stays part of the name.
+        assert_eq!(
+            rebuilt_pack_id("top-100", "2026-11-01").unwrap(),
+            "top-100-20261101"
+        );
+        assert!(rebuilt_pack_id(&"a".repeat(60), "2026-11-01").is_none());
     }
 
     /// PUI-004: a long dump read keeps reporting (each report is also the

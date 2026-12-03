@@ -1811,6 +1811,8 @@ pub fn run() {
             pack_builder::builder_official_catalog,
             pack_builder::builder_install_official,
             pack_builder::builder_update_official,
+            pack_builder::builder_rebase_definition,
+            pack_builder::builder_compare_previous,
             pack_builder::builder_cancel_download,
             pack_builder::builder_curated_tiles,
             pack_builder::builder_save_definition,

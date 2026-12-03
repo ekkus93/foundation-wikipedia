@@ -2636,6 +2636,186 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// UPD-003 accept: a definition built from one dump generation is
+    /// pinned to a newer one only through that generation's checksum list
+    /// (digest checked, member declared), keeps the user's selection, and
+    /// rebuilds as a new pack (its own name and snapshot) that can be
+    /// compared with the earlier build article by article.
+    #[test]
+    fn a_definition_is_rebuilt_from_a_newer_dump_and_compared_with_its_earlier_pack() {
+        use crate::build_job::Takeover;
+        use crate::pack_build::MapSources;
+        use crate::workspace::Workspace;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("rebuild");
+        let workspace = Workspace::open(&dir.join("ws")).unwrap();
+        let definition = geometry_definition(&member);
+        workspace.save_definition(&definition).unwrap();
+        let download = dir.join("download.xml.bz2");
+        fs::write(&download, &bytes).unwrap();
+        workspace
+            .import_source(&definition, &download, &mut |_| {})
+            .unwrap();
+        let run = |id: &str| {
+            workspace
+                .job(id)
+                .unwrap()
+                .run(
+                    &mut replay(),
+                    &MapSources::default(),
+                    Takeover::IfStale,
+                    &mut |_| {},
+                )
+                .unwrap()
+        };
+        let first = workspace.create_job("geometry-basics").unwrap();
+        run(&first);
+
+        // The newer generation's checksum list, as published.
+        let newer = "enwiki-2026-12-01-p1p2.xml.bz2";
+        let inventory = format!("{}  {newer}\n", member.sha256);
+        let digest = format!("{:x}", Sha256::digest(inventory.as_bytes()));
+        let rebase = |generation: &str, inventory: &[u8], digest: &str, member: Option<&str>| {
+            workspace.rebase_definition(
+                "geometry-basics",
+                &crate::workspace::RebaseRequest {
+                    generation,
+                    inventory,
+                    inventory_sha256: digest,
+                    member,
+                    tables_from: None,
+                },
+                &mut |_| {},
+            )
+        };
+        // Refused: a digest that does not match, a list for another
+        // generation, a member it does not declare, an older generation.
+        assert!(rebase("2026-12-01", inventory.as_bytes(), &"0".repeat(64), None).is_err());
+        assert!(rebase("2027-01-01", inventory.as_bytes(), &digest, None).is_err());
+        assert!(rebase(
+            "2026-12-01",
+            inventory.as_bytes(),
+            &digest,
+            Some("other.xml.bz2")
+        )
+        .is_err());
+        let older = format!("{}  enwiki-2026-10-01-p1p2.xml.bz2\n", member.sha256);
+        let older_digest = format!("{:x}", Sha256::digest(older.as_bytes()));
+        assert!(rebase("2026-10-01", older.as_bytes(), &older_digest, None).is_err());
+        assert_eq!(
+            workspace.definition("geometry-basics").unwrap(),
+            definition,
+            "unchanged"
+        );
+
+        let rebased = rebase("2026-12-01", inventory.as_bytes(), &digest, None).unwrap();
+        assert_eq!(rebased.previous, definition);
+        let updated = workspace.definition("geometry-basics").unwrap();
+        assert_eq!(updated, rebased.definition);
+        assert_eq!(updated.pack_id, "geometry-basics-20261201");
+        assert_eq!(updated.include, definition.include, "the selection is kept");
+        assert_eq!(updated.source.member, newer);
+        assert_eq!(updated.source.inventory_sha256, digest);
+
+        // Building needs the new member, imported against its pinned digest.
+        assert!(workspace.create_job("geometry-basics").is_err());
+        let mut tampered = bytes.clone();
+        tampered[0] ^= 1;
+        fs::write(&download, &tampered).unwrap();
+        assert!(workspace
+            .import_source(&updated, &download, &mut |_| {})
+            .is_err());
+        fs::write(&download, &bytes).unwrap();
+        workspace
+            .import_source(&updated, &download, &mut |_| {})
+            .unwrap();
+        let second = workspace.create_job("geometry-basics").unwrap();
+        let report = run(&second);
+        assert_eq!(report.pack_id, "geometry-basics-20261201");
+        assert_eq!(report.generation, "2026-12-01");
+
+        // The earlier pack is kept and found as the one to compare with.
+        assert_eq!(
+            workspace.previous_build(&second).unwrap(),
+            Some(first.clone())
+        );
+        assert_eq!(workspace.previous_build(&first).unwrap(), None);
+        let comparison = workspace.compare_jobs(&first, &second).unwrap();
+        // The same through a relative workspace path (as `wiki-pack
+        // workspace ws compare …` run beside it gives one).
+        let cwd = std::env::current_dir().unwrap();
+        let relative: PathBuf = cwd
+            .components()
+            .skip(1)
+            .map(|_| std::path::Component::ParentDir.as_os_str())
+            .collect::<PathBuf>()
+            .join(dir.join("ws").strip_prefix("/").unwrap());
+        assert!(relative.is_relative());
+        assert_eq!(
+            Workspace::open(&relative)
+                .unwrap()
+                .compare_jobs(&first, &second)
+                .unwrap(),
+            comparison
+        );
+        assert_eq!(comparison.old.snapshot, "20261101");
+        assert_eq!(comparison.new.snapshot, "20261201");
+        assert_eq!(comparison.new.pack_id, "geometry-basics-20261201");
+        assert_eq!(comparison.unchanged, 1, "{comparison:?}");
+        assert!(comparison.revised.is_empty() && comparison.added.is_empty());
+        assert!(comparison.images_kept > 0 && comparison.images_added == 0);
+        // Nothing is left behind by comparing.
+        assert!(fs::read_dir(workspace.jobs_root())
+            .unwrap()
+            .flatten()
+            .all(|e| !e.file_name().to_string_lossy().starts_with(".compare")));
+
+        // Exported, both install side by side (as the apps import them),
+        // labelled custom: a rebuild is never passed off as official.
+        let library = dir.join("library");
+        fs::create_dir(&library).unwrap();
+        for (job, pack_id) in [
+            (&first, "geometry-basics"),
+            (&second, "geometry-basics-20261201"),
+        ] {
+            let file = dir.join(format!("{pack_id}.wpack"));
+            workspace.export_job(job, &file).unwrap();
+            let bytes = fs::read(&file).unwrap();
+            let manifest =
+                wiki_pack_format::container::verify_container(&mut Cursor::new(&bytes)).unwrap();
+            assert!(
+                !matches!(
+                    manifest.origin,
+                    wiki_pack_format::manifest::Origin::Official { .. }
+                ),
+                "{pack_id} claims no official origin"
+            );
+            let installed = wiki_store::pack_install::install_custom_pack(
+                &library,
+                &mut Cursor::new(&bytes),
+                bytes.len() as u64,
+                |review| {
+                    review.trust == wiki_pack_format::trust::TrustStatus::CustomIntegrityVerified
+                },
+            )
+            .unwrap();
+            assert_eq!(installed.snapshot_id, pack_id);
+        }
+        let listed = wiki_store::pack_install::list_installed_snapshots(&library).unwrap();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(
+            |pack| pack.trust == wiki_pack_format::trust::TrustStatus::CustomIntegrityVerified
+        ));
+        assert_eq!(
+            listed
+                .iter()
+                .map(|pack| pack.snapshot.as_str())
+                .collect::<Vec<_>>(),
+            ["20261101", "20261201"]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// PUI-005 accept: the CLI's direct build (`wiki-pack build`, through
     /// `build_pack`) and a workspace job (the desktop app and `wiki-pack
     /// workspace build`, through `Workspace::create_job` and `BuildJob::run`)

@@ -13,6 +13,10 @@ import {
   officialSpace,
   parseBuilderOverview,
   officialUpdateText,
+  comparisonSummary,
+  parsePackComparison,
+  rebaseInputProblem,
+  rebaseText,
   parseOfficialCatalog,
   snapshotDate,
   sourceStatus,
@@ -132,6 +136,27 @@ test("an official update names the installed pack it replaces and keeps it (UPD-
     packs: [{ packId: "a", project: "enwiki", snapshot: "1", title: "A", bytes: 1, downloadedBytes: 0,
       requiredFreeBytes: 1, installed: false, updatesInstalled: 7 }],
   }));
+});
+
+test("a rebuild compares articles and images with the earlier pack (UPD-003)", () => {
+  const raw = {
+    old: { pack_id: "noble-gases", project: "simplewiki", snapshot: "20261001", articles: 9, images: 19 },
+    new: { pack_id: "noble-gases-20261101", project: "simplewiki", snapshot: "20261101", articles: 9, images: 20 },
+    added: [], removed: [],
+    revised: [{ page_id: 4, title: "Argon", old_revision_id: 100, new_revision_id: 120 }],
+    unchanged: 8, images_added: 1, images_removed: 0, images_kept: 19,
+  };
+  const comparison = parsePackComparison(raw);
+  assert.equal(comparison.revised[0].title, "Argon");
+  assert.equal(comparisonSummary(comparison),
+    "Compared with noble-gases (dump 2026-10-01): 1 article revised, 0 added, 0 removed, 8 unchanged; 1 image added, 0 removed, 19 kept.");
+  assert.equal(parsePackComparison(null), null);
+  assert.throws(() => parsePackComparison({ ...raw, unchanged: -1 }));
+  assert.match(rebaseText({ generation: "2026-11-01", member: "m.xml.bz2", packId: "noble-gases-20261101",
+    previousPackId: "noble-gases", previousGeneration: "2026-10-01" }), /selection is unchanged.*noble-gases is kept/);
+  assert.equal(rebaseInputProblem("2026-11-01", "a".repeat(64)), null);
+  assert.match(rebaseInputProblem("20261101", "a".repeat(64)), /YYYY-MM-DD/);
+  assert.match(rebaseInputProblem("2026-11-01", "A".repeat(64)), /SHA-256/);
 });
 
 test("no two source files differ only in letter case (macOS and Windows would see one)", async () => {

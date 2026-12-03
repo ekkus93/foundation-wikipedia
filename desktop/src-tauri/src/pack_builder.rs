@@ -918,3 +918,103 @@ mod build_tests {
         assert_eq!(human_bytes(999), "999 bytes");
     }
 }
+
+/// UPD-003: what a rebase did, for the message shown.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RebaseDto {
+    generation: String,
+    member: String,
+    pack_id: String,
+    previous_pack_id: String,
+    previous_generation: String,
+}
+
+/// UPD-003: pin a saved definition to a newer dump generation, keeping its
+/// selection. The generation's checksum list is fetched over verified HTTPS
+/// from dumps.wikimedia.org and must match `inventory_sha256`, which the
+/// user obtained independently. A category definition also asks for the
+/// folder with that generation's downloaded tables. `None` if cancelled.
+#[tauri::command]
+pub async fn builder_rebase_definition(
+    app: tauri::AppHandle,
+    definition_id: String,
+    generation: String,
+    inventory_sha256: String,
+    member: Option<String>,
+) -> Result<Option<RebaseDto>, String> {
+    blocking(move || {
+        let workspace = workspace(&app)?;
+        let definition = saved_definition(&workspace, &definition_id)?;
+        let tables = if definition.categories.is_some() {
+            let Some(folder) = app
+                .dialog()
+                .file()
+                .set_title(format!(
+                    "Choose the folder with the {generation} category tables"
+                ))
+                .blocking_pick_folder()
+                .and_then(|folder| folder.into_path().ok())
+            else {
+                return Ok(None);
+            };
+            Some(folder)
+        } else {
+            None
+        };
+        let inventory = wiki_source::public_dump_https::InventoryCurl::new()
+            .fetch_verified_inventory(&definition.project, &generation, inventory_sha256.trim())
+            .map_err(|e| {
+                format!(
+                    "The {generation} checksum list was not accepted: {e:?}. Nothing was changed."
+                )
+            })?;
+        let emitter = app.clone();
+        let rebase = workspace
+            .rebase_definition(
+                &definition_id,
+                &wiki_pack_builder::workspace::RebaseRequest {
+                    generation: &generation,
+                    inventory: &inventory,
+                    inventory_sha256: inventory_sha256.trim(),
+                    member: member.as_deref().filter(|name| !name.trim().is_empty()),
+                    tables_from: tables.as_deref(),
+                },
+                &mut |done| {
+                    let _ = emitter.emit("builder-import-progress", done);
+                },
+            )
+            .map_err(|e| format!("Not changed: {e}"))?;
+        Ok(Some(RebaseDto {
+            generation: rebase.definition.source.generation,
+            member: rebase.definition.source.member,
+            pack_id: rebase.definition.pack_id,
+            previous_pack_id: rebase.previous.pack_id,
+            previous_generation: rebase.previous.source.generation,
+        }))
+    })
+    .await
+}
+
+/// UPD-003: job `job_id`'s pack compared with the latest earlier build of
+/// the same definition from an older dump. `None` if there is none.
+#[tauri::command]
+pub async fn builder_compare_previous(
+    app: tauri::AppHandle,
+    job_id: String,
+) -> Result<Option<wiki_pack_builder::rebuild_compare::PackComparison>, String> {
+    blocking(move || {
+        let workspace = workspace(&app)?;
+        let Some(previous) = workspace
+            .previous_build(&job_id)
+            .map_err(|e| e.to_string())?
+        else {
+            return Ok(None);
+        };
+        workspace
+            .compare_jobs(&previous, &job_id)
+            .map(Some)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}

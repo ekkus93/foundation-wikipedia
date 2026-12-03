@@ -455,3 +455,104 @@ fn the_workspace_cli_estimates_builds_and_fails_as_the_app_does() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// UPD-003: `wiki-pack workspace rebase` pins a saved definition to a newer
+/// dump only through that generation's checksum list, keeps the
+/// selection, and says what it did; `compare` refuses jobs without packs
+/// with the app's words.
+#[test]
+fn the_workspace_cli_rebases_a_definition_onto_a_newer_dump() {
+    use wiki_pack_builder::workspace::Workspace;
+    let dir = scratch("workspace-rebase");
+    let definition = definition(&dir, &"cd".repeat(32));
+    let root = dir.join("workspace");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_wiki-pack"))
+            .arg("workspace")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    assert!(run(&["add-definition", definition.to_str().unwrap()]).0);
+    let member = "simplewiki-2026-12-01-p1p1300000.xml.bz2";
+    let list = format!("{}  {member}\n", "ef".repeat(32));
+    let inventory = dir.join("SHA256SUMS");
+    fs::write(&inventory, &list).unwrap();
+    let digest = format!("{:x}", Sha256::digest(list.as_bytes()));
+    let inventory = inventory.to_str().unwrap();
+
+    // A wrong digest, a missing list or an unknown option changes nothing.
+    let (ok, _, err) = run(&[
+        "rebase",
+        "physics-start",
+        "2026-12-01",
+        &"0".repeat(64),
+        "--inventory",
+        inventory,
+    ]);
+    assert!(!ok && err.contains("does not check out"), "{err}");
+    let (ok, _, err) = run(&["rebase", "physics-start", "2026-12-01", &digest]);
+    assert!(!ok && err.contains("--inventory"), "{err}");
+    // Both sources at once is refused, whatever the order of the options.
+    let (ok, _, err) = run(&[
+        "rebase",
+        "physics-start",
+        "2026-12-01",
+        &digest,
+        "--fetch",
+        "--inventory",
+        inventory,
+    ]);
+    assert!(!ok && err.contains("either --inventory"), "{err}");
+    let (ok, _, _) = run(&[
+        "rebase",
+        "physics-start",
+        "2026-12-01",
+        &digest,
+        "--inventory",
+        inventory,
+        "--x",
+        "y",
+    ]);
+    assert!(!ok);
+    let saved = || {
+        Workspace::open(&root)
+            .unwrap()
+            .definition("physics-start")
+            .unwrap()
+    };
+    assert_eq!(saved().source.generation, "2026-11-01");
+
+    let (ok, out, err) = run(&[
+        "rebase",
+        "physics-start",
+        "2026-12-01",
+        &digest,
+        "--inventory",
+        inventory,
+    ]);
+    assert!(ok, "{err}");
+    assert!(out.contains("builds as physics-start-20261201"), "{out}");
+    let rebased = saved();
+    assert_eq!(rebased.source.member, member);
+    assert_eq!(rebased.source.member_sha256, "ef".repeat(32));
+    assert_eq!(rebased.include, ["Tide", "Light"]);
+
+    let (ok, _, err) = run(&["compare", "nope-1", "nope-2"]);
+    assert!(!ok);
+    assert_eq!(
+        err.trim(),
+        Workspace::open(&root)
+            .unwrap()
+            .compare_jobs("nope-1", "nope-2")
+            .unwrap_err()
+            .to_string()
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
