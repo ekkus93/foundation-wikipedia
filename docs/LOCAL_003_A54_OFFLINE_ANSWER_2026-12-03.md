@@ -43,8 +43,16 @@ The earlier LOCAL-003 runs were on an emulator because the A54 was unavailable. 
 
 `9fe1e618`: [Rust workspace 47093105274](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093105274), [Platform shells 47093105640](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093105640), [Android FFI bridge 47093134018](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093134018) (`OK (69 tests)`), [Android Rust ABI qualification 47093106090](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093106090), [Android record codec probe 47093105519](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093105519), [Desktop Windows and macOS 47093105532](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093105532), [Desktop launch smoke 47093105461](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093105461) and [Pack inputs on Windows and macOS 47093133496](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47093133496) passed.
 
+## The RAG-003 corpus on the A54
+
+`local_answer_eval` ran on the A54 itself: cross-compiled with the dot-product llama.cpp build, using the model file from the card, hybrid retrieval with the bundled embedding model, and the apps' passage limit, word budget, compact prompt, citation validation and display step. It covered all 100 RAG-003 questions.
+
+- **Outcomes:** 61 cited answers, 40 of them citing a passage labelled relevant; 29 abstentions; 9 questions with no matching passage; 1 rejected (an uncited answer, `UnsupportedAnswer`).
+- **Times for cited answers:** median 26.1 s (9.0–67.3 s). The phone's thermal status stayed normal.
+- **Comparison with the desktop CPU run (2026-12-01):** that run had 82 cited answers and 9 refusals. Part of the difference is the new abstention rule: answers that quote a passage and then declare `[NO_EVIDENCE]` were refusals before and are abstentions now.
+- **Not judged:** whether the answers are correct and supported. Outputs are model text and are kept out of git.
+
 ## Not yet
 
-- **The full RAG-003 run on the A54** (100 questions, hybrid retrieval) is in progress and will be added here.
 - **Whether the cited answers are correct** remains the owner's RAG-003 review.
 - **Markdown in answers:** the model's markdown (`**bold**`) is shown literally.
