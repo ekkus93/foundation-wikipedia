@@ -97,6 +97,8 @@ pub struct JobInfo {
     pub stage: Option<String>,
     pub articles_done: usize,
     pub articles_total: usize,
+    /// Bytes the current or last run downloaded so far.
+    pub downloaded_bytes: u64,
     pub updated_at: u64,
     pub error: Option<String>,
     pub report: Option<BuildReport>,
@@ -234,6 +236,40 @@ impl SelectionPreview {
     pub fn articles(&self) -> usize {
         self.topic.page_ids.len() + self.named_additions.len()
     }
+}
+
+/// PUI-004: what building a definition is expected to take. Only counted
+/// and measured numbers: the article count is counted from the definition
+/// (and its category tables), the source is the file on disk, and sizes
+/// are scaled from earlier finished builds of the same wiki in this
+/// workspace. With no earlier build, sizes are unknown (`None`), never
+/// guessed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BuildEstimate {
+    pub articles: usize,
+    /// The imported dump member, already on disk.
+    pub source_bytes: u64,
+    /// Earlier finished builds the sizes are scaled from, and their articles.
+    pub based_on_builds: usize,
+    pub based_on_articles: usize,
+    pub images: Option<u64>,
+    /// Rendered articles and image files to download.
+    pub download_bytes: Option<u64>,
+    pub pack_bytes: Option<u64>,
+    pub installed_bytes: Option<u64>,
+    /// Saved by storing an image shown by several articles once.
+    pub deduplicated_bytes: Option<u64>,
+    /// Space a run uses while it builds: its image downloads, the pack
+    /// tree and the pack file.
+    pub working_bytes: Option<u64>,
+}
+
+/// The job ID for a definition's `n`th build: `<definition-id>-<n>`.
+fn job_id_for(definition_id: &str, n: u32) -> String {
+    let suffix = format!("-{n}");
+    let keep = 64 - suffix.len();
+    let base: String = definition_id.chars().take(keep).collect();
+    format!("{base}{suffix}")
 }
 
 /// One imported category table.
@@ -693,17 +729,7 @@ impl Workspace {
                 .and_then(|bytes| PackDefinition::parse(&bytes).map_err(|e| e.to_string()));
             listed.push(match parsed {
                 Ok(definition) => {
-                    let source_imported = self
-                        .source(&Self::source_id(
-                            &definition.project,
-                            &definition.source.generation,
-                        ))
-                        .ok()
-                        .flatten()
-                        .is_some_and(|source| {
-                            source.present
-                                && source.record.member_sha256 == definition.source.member_sha256
-                        });
+                    let source_imported = self.source_imported(&definition);
                     DefinitionInfo {
                         file,
                         sha256: Some(definition.sha256()),
@@ -753,6 +779,7 @@ impl Workspace {
                     stage: None,
                     articles_done: 0,
                     articles_total: 0,
+                    downloaded_bytes: 0,
                     updated_at: 0,
                     error: None,
                     report: None,
@@ -768,6 +795,165 @@ impl Workspace {
                 .then(a.job_id.cmp(&b.job_id))
         });
         Ok(listed)
+    }
+
+    /// The saved definition `definition_id`.
+    pub fn definition(&self, definition_id: &str) -> Result<PackDefinition, WorkspaceError> {
+        self.definitions()?
+            .into_iter()
+            .find_map(|info| {
+                info.definition
+                    .filter(|definition| definition.definition_id == definition_id)
+            })
+            .ok_or_else(|| WorkspaceError::Invalid(format!("no saved definition {definition_id}")))
+    }
+
+    /// Whether `definition`'s dump member is imported with its pinned
+    /// SHA-256 and still present.
+    pub fn source_imported(&self, definition: &PackDefinition) -> bool {
+        self.source(&Self::source_id(
+            &definition.project,
+            &definition.source.generation,
+        ))
+        .ok()
+        .flatten()
+        .is_some_and(|source| {
+            source.present && source.record.member_sha256 == definition.source.member_sha256
+        })
+    }
+
+    /// Articles a build of `definition` selects: its named titles, or for a
+    /// category definition the counted preview.
+    pub fn selected_articles(
+        &self,
+        definition: &PackDefinition,
+        progress: &mut dyn FnMut(TopicProgress),
+    ) -> Result<usize, WorkspaceError> {
+        if definition.categories.is_none() {
+            return Ok(definition.titles().len());
+        }
+        Ok(self.preview(definition, progress)?.articles())
+    }
+
+    /// PUI-004: an estimate for building `articles` articles of
+    /// `definition`, from measured numbers only (see [`BuildEstimate`]).
+    pub fn estimate(
+        &self,
+        definition: &PackDefinition,
+        articles: usize,
+    ) -> Result<BuildEstimate, WorkspaceError> {
+        let source_bytes = fs::metadata(self.member_path(definition)).map_or(0, |m| m.len());
+        let earlier: Vec<BuildReport> = self
+            .jobs()?
+            .into_iter()
+            .filter(|job| job.state == Some(JobState::Succeeded) && job.artifact.is_some())
+            .filter_map(|job| job.report)
+            .filter(|report| report.project == definition.project && report.articles > 0)
+            .collect();
+        let based_on_articles: usize = earlier.iter().map(|r| r.articles).sum();
+        let scaled = |part: fn(&BuildReport) -> u64| {
+            (based_on_articles > 0).then(|| {
+                let total: u128 = earlier.iter().map(|r| u128::from(part(r))).sum();
+                let value = total * articles as u128 / based_on_articles as u128;
+                u64::try_from(value).unwrap_or(u64::MAX)
+            })
+        };
+        let download_bytes = scaled(|r| r.downloaded_bytes);
+        let pack_bytes = scaled(|r| r.pack_bytes);
+        let installed_bytes = scaled(|r| r.installed_bytes);
+        let working_bytes = match (download_bytes, installed_bytes, pack_bytes) {
+            (Some(d), Some(i), Some(p)) => Some(d.saturating_add(i).saturating_add(p)),
+            _ => None,
+        };
+        Ok(BuildEstimate {
+            articles,
+            source_bytes,
+            based_on_builds: earlier.len(),
+            based_on_articles,
+            images: scaled(|r| r.images as u64),
+            download_bytes,
+            pack_bytes,
+            installed_bytes,
+            deduplicated_bytes: scaled(|r| r.deduplicated_bytes),
+            working_bytes,
+        })
+    }
+
+    /// PUI-004: create a build job for the saved definition
+    /// `definition_id`, as `<definition-id>-<n>`. Its dump member (and
+    /// category tables) must be imported. Returns the job ID.
+    pub fn create_job(&self, definition_id: &str) -> Result<String, WorkspaceError> {
+        let definition = self.definition(definition_id)?;
+        if !self.source_imported(&definition) {
+            return Err(WorkspaceError::Invalid(format!(
+                "import the dump member {} under Source Data first",
+                definition.source.member
+            )));
+        }
+        if definition.categories.is_some() && !self.tables_imported(&definition) {
+            return Err(WorkspaceError::Invalid(
+                "import the definition's category tables first".into(),
+            ));
+        }
+        let taken: BTreeSet<String> = self.names(JOBS)?.into_iter().collect();
+        let id = (1..=u32::MAX)
+            .map(|n| job_id_for(definition_id, n))
+            .find(|id| !taken.contains(id))
+            .ok_or_else(|| WorkspaceError::Invalid("no free job ID".into()))?;
+        BuildJob::create(
+            &self.jobs_root(),
+            &id,
+            &definition,
+            &self.member_path(&definition),
+        )
+        .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
+        Ok(id)
+    }
+
+    /// The build job `job_id`; only a job listed in the workspace.
+    pub fn job(&self, job_id: &str) -> Result<BuildJob, WorkspaceError> {
+        if !self.names(JOBS)?.iter().any(|name| name == job_id) {
+            return Err(WorkspaceError::Invalid(format!("no build job {job_id}")));
+        }
+        BuildJob::open(&self.jobs_root().join(job_id))
+            .map_err(|e| WorkspaceError::Invalid(e.to_string()))
+    }
+
+    /// PUI-004: copy job `job_id`'s finished pack to `destination`. The copy
+    /// is written beside it under a temporary name, verified as an
+    /// installer would, and only then renamed into place. Returns its size.
+    pub fn export_job(&self, job_id: &str, destination: &Path) -> Result<u64, WorkspaceError> {
+        let artifact = self
+            .job(job_id)?
+            .artifact()
+            .map_err(|e| WorkspaceError::Invalid(e.to_string()))?
+            .ok_or_else(|| {
+                WorkspaceError::Invalid("this job has no finished, verified pack".into())
+            })?;
+        let name = destination
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| name.ends_with(".wpack"))
+            .ok_or_else(|| WorkspaceError::Invalid("export to a .wpack file".into()))?;
+        let partial = destination.with_file_name(format!(".{name}.part"));
+        let result = (|| {
+            let mut out = File::create(&partial)?;
+            let bytes = io::copy(&mut File::open(&artifact)?, &mut out)?;
+            out.sync_all()?;
+            drop(out);
+            wiki_pack_format::container::verify_container(&mut io::BufReader::new(File::open(
+                &partial,
+            )?))
+            .map_err(|e| {
+                WorkspaceError::Invalid(format!("the exported copy does not verify: {e:?}"))
+            })?;
+            fs::rename(&partial, destination)?;
+            Ok(bytes)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&partial);
+        }
+        result
     }
 
     pub fn storage(&self) -> WorkspaceStorage {
@@ -794,6 +980,7 @@ fn job_info(name: &str, record: JobRecord, artifact: Option<PathBuf>) -> JobInfo
         stage: Some(record.stage),
         articles_done: record.articles_done,
         articles_total: record.articles_total,
+        downloaded_bytes: record.downloaded_bytes,
         updated_at: record.updated_at,
         error: record.error,
         report: record.report,

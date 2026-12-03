@@ -204,3 +204,11 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .pack-builder-view .builder-preview li { padding: 2px 0; border-bottom: 0; }
 .builder-leaks { list-style: none; padding: 0; }
 .pack-builder-view .builder-leaks li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--reader-border); }
+/* PUI-004: build progress, measured report and diagnostics. */
+.builder-progress { margin: 8px 0; }
+.builder-progress progress { width: 100%; height: 12px; border-radius: 6px; accent-color: var(--reader-link); }
+.builder-progress p { margin: 4px 0; }
+.pack-builder-view .builder-report { list-style: none; margin: 6px 0; padding: 6px 12px; border-left: 4px solid var(--reader-link); background: var(--reader-surface); }
+.pack-builder-view .builder-report li, .pack-builder-view .builder-log li { padding: 1px 0; border-bottom: 0; }
+.builder-log { max-height: 240px; overflow: auto; font-size: 0.9rem; padding-left: 28px; }
+.builder-log time { color: var(--reader-muted); font-variant-numeric: tabular-nums; }

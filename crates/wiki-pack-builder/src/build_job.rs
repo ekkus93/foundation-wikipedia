@@ -71,6 +71,9 @@ pub struct JobRecord {
     pub stage: String,
     pub articles_done: usize,
     pub articles_total: usize,
+    /// Bytes the current or last run downloaded so far (PUI-004).
+    #[serde(default)]
+    pub downloaded_bytes: u64,
     /// Runs started so far.
     pub attempts: u32,
     pub created_at: u64,
@@ -189,6 +192,7 @@ impl BuildJob {
             stage: "queued".into(),
             articles_done: 0,
             articles_total: definition.titles().len(),
+            downloaded_bytes: 0,
             attempts: 0,
             created_at: time,
             updated_at: time,
@@ -338,6 +342,7 @@ impl BuildJob {
         record.attempts += 1;
         record.error = None;
         record.articles_done = 0;
+        record.downloaded_bytes = 0;
         record.updated_at = now();
         self.save(&record)?;
         let cached =
@@ -365,11 +370,26 @@ impl BuildJob {
                     BuildProgress::ResolvingTopic { table, pass } => {
                         record.stage = format!("choosing articles: reading {table} (pass {pass})");
                     }
-                    BuildProgress::ReadingSource { .. } => record.stage = "reading the dump".into(),
-                    BuildProgress::Article { done, total, title } => {
+                    BuildProgress::ReadingSource {
+                        compressed_bytes,
+                        read_bytes,
+                    } => {
+                        record.stage = format!(
+                            "reading the dump: {} of {} MB",
+                            read_bytes / 1_000_000,
+                            compressed_bytes / 1_000_000
+                        );
+                    }
+                    BuildProgress::Article {
+                        done,
+                        total,
+                        title,
+                        downloaded_bytes,
+                    } => {
                         record.stage = format!("article {done} of {total}: {title}");
                         record.articles_done = done.saturating_sub(1);
                         record.articles_total = *total;
+                        record.downloaded_bytes = *downloaded_bytes;
                     }
                     BuildProgress::Maps => record.stage = "drawing maps".into(),
                     BuildProgress::Writing => {
@@ -397,6 +417,7 @@ impl BuildJob {
                 let _ = fs::remove_dir_all(self.dir.join(WORK_DIR));
                 record.state = JobState::Succeeded;
                 record.stage = "done".into();
+                record.downloaded_bytes = report.downloaded_bytes;
                 record.report = Some(report.clone());
                 record.updated_at = now();
                 self.save(&record)?;

@@ -5,14 +5,25 @@ import OfflinePacksSettings from "./OfflinePacksSettings";
 import { formatBytes } from "./offlineArticle";
 import {
   BUILDER_DESTINATIONS,
+  estimateSummary,
+  jobActions,
   jobStatus,
   officialSpace,
+  parseBuildEstimate,
   parseBuilderOverview,
+  parseJobLog,
+  parseJobProgress,
   parseOfficialCatalog,
+  progressPercent,
+  reportLines,
   snapshotDate,
   sourceStatus,
+  type BuildEstimate,
   type BuilderDestination,
+  type BuilderJob,
   type BuilderOverview,
+  type JobLogLine,
+  type JobProgress,
   type OfficialCatalog,
 } from "./packBuilderData";
 import {
@@ -52,6 +63,7 @@ export default function PackBuilder({ onClose }: { onClose: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reviewPath, setReviewPath] = useState<string | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(null);
 
   async function load() {
     try {
@@ -95,9 +107,11 @@ export default function PackBuilder({ onClose }: { onClose: () => void }) {
       <div role="tabpanel" aria-label={destination}>
         {destination === "Installed" && <OfflinePacksSettings reviewPath={reviewPath} />}
         {destination === "Official Packs" && <OfficialPacks />}
-        {destination === "My Packs" && <MyPacks overview={overview} busy={busy} run={run}
-          onInspect={(path) => { setReviewPath(path); setDestination("Installed"); }} />}
-        {destination === "Create Pack" && <CreatePack overview={overview} busy={busy} run={run} />}
+        {destination === "My Packs" && <MyPacks overview={overview} busy={busy} run={run} onReload={load}
+          onInspect={(path) => { setReviewPath(path); setDestination("Installed"); }}
+          onOpenDefinition={(definitionId, action) => { setFocus({ definitionId, action }); setDestination("Create Pack"); }} />}
+        {destination === "Create Pack" && <CreatePack overview={overview} busy={busy} run={run}
+          focus={focus} onFocusUsed={() => setFocus(null)} onStarted={() => setDestination("My Packs")} />}
         {destination === "Source Data" && <SourceData overview={overview} busy={busy} run={run} />}
       </div>
     </section>
@@ -105,6 +119,8 @@ export default function PackBuilder({ onClose }: { onClose: () => void }) {
 }
 
 type Run = (work: () => Promise<string | null>) => Promise<void>;
+/** PUI-004: a definition to open in Create Pack, for editing or building again. */
+interface Focus { definitionId: string; action: "edit" | "build" }
 interface ViewProps { overview: BuilderOverview | null; busy: boolean; run: Run }
 
 function StorageLine({ overview }: { overview: BuilderOverview }) {
@@ -195,23 +211,53 @@ function OfficialPacks() {
   );
 }
 
-function MyPacks({ overview, busy, run, onInspect }: ViewProps & { onInspect: (path: string) => void }) {
+function MyPacks({ overview, busy, run, onReload, onInspect, onOpenDefinition }: ViewProps & {
+  onReload: () => Promise<void>;
+  onInspect: (path: string) => void;
+  onOpenDefinition: (definitionId: string, action: Focus["action"]) => void;
+}) {
+  const [live, setLive] = useState<Record<string, JobProgress>>({});
+  const [log, setLog] = useState<{ jobId: string; lines: JobLogLine[] } | null>(null);
+
+  // Progress from builds this app runs; they carry on while other views
+  // are open, and their durable state is read again when they finish.
+  useEffect(() => {
+    let alive = true;
+    const stops: (() => void)[] = [];
+    const keep = (stop: () => void) => { if (alive) stops.push(stop); else stop(); };
+    void listen("builder-job-progress", (event) => {
+      try {
+        const progress = parseJobProgress(event.payload);
+        setLive((shown) => ({ ...shown, [progress.jobId]: progress }));
+      } catch { /* a malformed event is ignored; the job file is read below */ }
+    }).then(keep);
+    void listen<{ jobId?: unknown }>("builder-job-finished", (event) => {
+      const id = typeof event.payload?.jobId === "string" ? event.payload.jobId : null;
+      if (id) setLive((shown) => { const { [id]: _, ...rest } = shown; return rest; });
+      void onReload();
+    }).then(keep);
+    return () => { alive = false; stops.forEach((stop) => stop()); };
+  }, []);
+
+  // A build run by another process (the CLI) is followed by reading its job file.
+  const running = overview?.jobs.some((job) => job.state === "running" && !job.interrupted) ?? false;
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => void onReload(), 5000);
+    return () => clearInterval(timer);
+  }, [running]);
+
   if (!overview) return <p>Loading…</p>;
   return (
     <div className="pack-builder-view">
-      <p>Packs you built from your definitions. Built packs are custom: they install as <strong>Custom — integrity verified</strong>, never as official.</p>
-      {overview.jobs.length === 0 ? <p>No builds yet. Build a saved definition with <code>wiki-pack job create</code> and <code>wiki-pack job run</code>; building from here comes with the Create Pack wizard.</p> : (
+      <p>Packs you built from your definitions. Built packs are custom: they install as <strong>Custom — integrity verified</strong>, never as official. A build keeps going while you use the rest of the app, and a stopped build resumes with the images it already downloaded.</p>
+      {overview.jobs.length === 0 ? <p>No builds yet. Start one from a saved definition under Create Pack (Estimate and build).</p> : (
         <ul className="installed-packs">
           {overview.jobs.map((job) => (
-            <li key={job.jobId}>
-              <strong>{job.packId ?? job.jobId}</strong> <span>(build {job.jobId}{job.definitionId ? `, definition ${job.definitionId}` : ""})</span>
-              <div><span>{jobStatus(job)}</span></div>
-              {job.installedBytes !== null && job.hasPack && <div><small>Installs as about {formatBytes(job.installedBytes)}.</small></div>}
-              {job.hasPack && <button type="button" disabled={busy} onClick={() => void run(async () => {
-                onInspect(await invoke<string>("builder_job_pack", { jobId: job.jobId }));
-                return null;
-              })}>Inspect and install…</button>}
-            </li>
+            <JobCard key={job.jobId} job={job} live={live[job.jobId] ?? null} busy={busy} run={run}
+              log={log?.jobId === job.jobId ? log.lines : null}
+              onLog={(lines) => setLog(lines === null ? null : { jobId: job.jobId, lines })}
+              onInspect={onInspect} onOpenDefinition={onOpenDefinition} />
           ))}
         </ul>
       )}
@@ -220,16 +266,115 @@ function MyPacks({ overview, busy, run, onInspect }: ViewProps & { onInspect: (p
   );
 }
 
-function CreatePack({ overview, busy, run }: ViewProps) {
+function JobCard({ job, live, busy, run, log, onLog, onInspect, onOpenDefinition }: {
+  job: BuilderJob;
+  live: JobProgress | null;
+  busy: boolean;
+  run: Run;
+  log: JobLogLine[] | null;
+  onLog: (lines: JobLogLine[] | null) => void;
+  onInspect: (path: string) => void;
+  onOpenDefinition: (definitionId: string, action: Focus["action"]) => void;
+}) {
+  const actions = jobActions(job);
+  const building = job.state === "running" && !job.interrupted;
+  const stage = live?.stage ?? job.stage ?? "starting";
+  const done = live && live.total > 0 ? live.done : job.articlesDone;
+  const total = live && live.total > 0 ? live.total : job.articlesTotal;
+  const downloaded = live ? live.downloadedBytes : job.downloadedBytes;
+  const percent = progressPercent(done, total);
+  const name = job.packId ?? job.jobId;
+  return (
+    <li className="builder-job">
+      <strong>{name}</strong> <span>(build {job.jobId}{job.definitionId ? `, definition ${job.definitionId}` : ""})</span>
+      {building ? (
+        <div className="builder-progress">
+          <progress max={100} value={percent ?? undefined} aria-label={`Building ${name}`}
+            aria-valuetext={percent === null ? stage : `${percent}%, ${done} of ${total} articles`} />
+          <p aria-live="polite">
+            <strong>{percent === null ? "Working" : `${percent}%`}</strong> · {stage}
+            {downloaded > 0 && <> · {formatBytes(downloaded)} downloaded</>}
+          </p>
+        </div>
+      ) : <div><span>{jobStatus(job)}</span></div>}
+      {job.report && actions.finished && (
+        <ul className="builder-report" aria-label="Measured">
+          {reportLines(job.report).map((line) => <li key={line}>{line}</li>)}
+        </ul>
+      )}
+      {job.report && job.report.notices.length > 0 && (
+        <details><summary>{job.report.notices.length} notes from the build</summary>
+          <ul>{job.report.notices.slice(0, 50).map((notice) => <li key={notice}>{notice}</li>)}</ul>
+        </details>
+      )}
+      <div>
+        {actions.cancel && <button type="button" onClick={() => void run(async () => {
+          await invoke("builder_cancel_job", { jobId: job.jobId });
+          return "Cancel requested: the build stops after its current step and keeps what it downloaded.";
+        })}>Cancel build</button>}
+        {(actions.runAgain || actions.resume) && <button type="button" disabled={busy} onClick={() => void run(async () => {
+          await invoke("builder_run_job", { jobId: job.jobId, takeover: actions.resume });
+          return `Building ${name} again; images already downloaded and verified are reused.`;
+        })}>{actions.resume ? "Resume build" : job.state === "queued" ? "Start build" : "Run again"}</button>}
+        {actions.finished && <>
+          <button type="button" disabled={busy} onClick={() => void run(async () => {
+            onInspect(await invoke<string>("builder_job_pack", { jobId: job.jobId }));
+            return null;
+          })}>Inspect and install…</button>
+          <button type="button" disabled={busy} onClick={() => void run(async () => {
+            const saved = await invoke<string | null>("builder_export_job", { jobId: job.jobId });
+            return saved ? `Exported and verified ${saved}.` : null;
+          })}>Export .wpack…</button>
+        </>}
+        {job.definitionId && !building && <>
+          <button type="button" disabled={busy} onClick={() => onOpenDefinition(job.definitionId!, "edit")}>Edit definition</button>
+          {actions.finished && <button type="button" disabled={busy} onClick={() => onOpenDefinition(job.definitionId!, "build")}>Build again…</button>}
+        </>}
+        {job.problem === null && <button type="button" aria-expanded={log !== null} onClick={() => {
+          if (log !== null) { onLog(null); return; }
+          void run(async () => { onLog(parseJobLog(await invoke("builder_job_log", { jobId: job.jobId }))); return null; });
+        }}>{log === null ? "Diagnostics" : "Hide diagnostics"}</button>}
+      </div>
+      {log !== null && (
+        <ol className="builder-log" aria-label={`Build log for ${name}`}>
+          {log.map((line, index) => (
+            <li key={index}><time>{new Date(line.time * 1000).toISOString().replace("T", " ").slice(0, 19)}</time> {line.event}{line.detail && `: ${line.detail}`}</li>
+          ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
+function CreatePack({ overview, busy, run, focus, onFocusUsed, onStarted }: ViewProps & {
+  focus: Focus | null;
+  onFocusUsed: () => void;
+  onStarted: () => void;
+}) {
   const [tiles, setTiles] = useState<CuratedTile[]>([]);
   const [draft, setDraft] = useState<DefinitionDraft | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ id: string; result: DefinitionPreview | null; reading: string | null } | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
+  const [estimate, setEstimate] = useState<{ id: string; result: BuildEstimate | null; reading: string | null } | null>(null);
 
   useEffect(() => {
     void invoke("builder_curated_tiles").then((value) => setTiles(parseCuratedTiles(value))).catch(() => setTiles([]));
   }, []);
+
+  // PUI-004: My Packs can open a definition here to edit or build again.
+  useEffect(() => {
+    if (!focus || !overview) return;
+    onFocusUsed();
+    const found = overview.definitions.find((d) => d.definitionId === focus.definitionId && d.problem === null);
+    if (!found) return;
+    if (focus.action === "edit") {
+      setEditing(found.definitionId);
+      setDraft(draftFromDefinition(found.saved));
+    } else {
+      void run(async () => { await showEstimate(focus.definitionId); return null; });
+    }
+  }, [focus, overview]);
 
   if (!overview) return <p>Loading…</p>;
   if (draft) {
@@ -247,6 +392,7 @@ function CreatePack({ overview, busy, run }: ViewProps) {
           setEditing(null);
           // A preview belongs to the rules it was made from.
           setPreview((shown) => (shown?.id === id ? null : shown));
+          setEstimate((shown) => (shown?.id === id ? null : shown));
           return `Saved definition ${id}.`;
         })}
       />
@@ -261,6 +407,19 @@ function CreatePack({ overview, busy, run }: ViewProps) {
       setPreview({ id, result, reading: null });
     } catch (problem) {
       setPreview(null);
+      throw problem;
+    } finally {
+      stop();
+    }
+  }
+
+  async function showEstimate(id: string) {
+    setEstimate({ id, result: null, reading: "counting" });
+    const stop = await listen<string>("builder-preview-progress", (event) => setEstimate({ id, result: null, reading: event.payload }));
+    try {
+      setEstimate({ id, result: parseBuildEstimate(await invoke("builder_estimate", { definitionId: id })), reading: null });
+    } catch (problem) {
+      setEstimate(null);
       throw problem;
     } finally {
       stop();
@@ -329,6 +488,21 @@ function CreatePack({ overview, busy, run }: ViewProps) {
                     Preview selection
                   </button>
                 )}
+                {definition.sourceImported && (definition.categoryRoots === null || definition.tablesImported) && definition.definitionId && (
+                  <button type="button" disabled={busy || estimate?.reading != null}
+                    onClick={() => void run(async () => { await showEstimate(definition.definitionId!); return null; })}>
+                    Estimate and build…
+                  </button>
+                )}
+                {estimate?.id === definition.definitionId && (
+                  <EstimatePanel estimate={estimate.result} reading={estimate.reading} busy={busy}
+                    onBuild={() => void run(async () => {
+                      const jobId = await invoke<string>("builder_start_build", { definitionId: definition.definitionId });
+                      setEstimate(null);
+                      onStarted();
+                      return `Started build ${jobId}. It keeps going while you use the rest of the app; follow it here.`;
+                    })} />
+                )}
                 {preview?.id === definition.definitionId && (
                   <SelectionPreview preview={preview.result} reading={preview.reading} busy={busy}
                     onLeaveOut={(name) => void run(async () => {
@@ -345,6 +519,25 @@ function CreatePack({ overview, busy, run }: ViewProps) {
       )}
       {copied !== null && <p role="status">Copying and checking… {formatBytes(copied)}</p>}
       <p><small>Category tables are five files from the same dump: <code>page</code>, <code>linktarget</code>, <code>categorylinks</code>, <code>redirect</code> and <code>page_props</code> (<code>.sql.gz</code>). Download them from dumps.wikimedia.org into one folder; nothing here downloads them.</small></p>
+    </div>
+  );
+}
+
+function EstimatePanel({ estimate, reading, busy, onBuild }: {
+  estimate: BuildEstimate | null;
+  reading: string | null;
+  busy: boolean;
+  onBuild: () => void;
+}) {
+  if (!estimate) return <p role="status">Counting the articles… {reading ?? ""}</p>;
+  const summary = estimateSummary(estimate);
+  return (
+    <div className="builder-preview" role="region" aria-label="Estimate">
+      <h4>Estimate</h4>
+      <ul>{summary.lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      <p className={summary.fits ? undefined : "builder-problems"} role={summary.fits ? undefined : "alert"}>{summary.space}</p>
+      <p>Building downloads each article's rendering and every image it shows from Wikipedia and Wikimedia Commons, then writes and verifies the pack. You can cancel at any time; a stopped build resumes with what it already downloaded.</p>
+      <button type="button" disabled={busy || !summary.fits} onClick={onBuild}>Build this pack</button>
     </div>
   );
 }

@@ -373,18 +373,52 @@ impl PackDefinition {
 pub enum BuildProgress {
     /// Resolving the definition's categories: reading one table.
     ResolvingTopic { table: &'static str, pass: usize },
-    /// Reading and checking the dump member.
-    ReadingSource { compressed_bytes: u64 },
+    /// Reading and checking the dump member: sent when reading starts and
+    /// again every [`SOURCE_PROGRESS_STEP`] bytes read, so a long read
+    /// still shows (and records) progress.
+    ReadingSource {
+        compressed_bytes: u64,
+        read_bytes: u64,
+    },
     /// Rendering one article and fetching its images (1-based).
     Article {
         done: usize,
         total: usize,
         title: String,
+        /// Bytes downloaded so far in this run (PUI-004).
+        downloaded_bytes: u64,
     },
     /// Drawing interactive maps.
     Maps,
     /// Writing and verifying the pack.
     Writing,
+}
+
+/// How often reading the dump member reports progress, in compressed bytes.
+pub const SOURCE_PROGRESS_STEP: u64 = 16 * 1024 * 1024;
+
+/// Reports how much of the dump member was read.
+struct ReadProgress<'a, R> {
+    inner: R,
+    total: u64,
+    read: u64,
+    reported: u64,
+    progress: &'a mut dyn FnMut(BuildProgress),
+}
+
+impl<R: std::io::Read> std::io::Read for ReadProgress<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        if self.read - self.reported >= SOURCE_PROGRESS_STEP {
+            self.reported = self.read;
+            (self.progress)(BuildProgress::ReadingSource {
+                compressed_bytes: self.total,
+                read_bytes: self.read,
+            });
+        }
+        Ok(n)
+    }
 }
 
 /// Sizes and counts measured from the build (spec §17 "Estimate"; nothing
@@ -642,9 +676,16 @@ where
         .len();
     progress(BuildProgress::ReadingSource {
         compressed_bytes: source_bytes,
+        read_bytes: 0,
     });
     let selected = select_dump_pages(
-        BufReader::new(file),
+        BufReader::new(ReadProgress {
+            inner: file,
+            total: source_bytes,
+            read: 0,
+            reported: 0,
+            progress: &mut *progress,
+        }),
         &DumpChecksum {
             relative_path: definition.source.member.clone(),
             sha256: definition.source.member_sha256.clone(),
@@ -673,6 +714,7 @@ where
                 done: index + 1,
                 total: selected.len(),
                 title: selection.page.title.clone(),
+                downloaded_bytes: counting.bytes,
             });
             articles.push(render_dump_article(
                 &mut counting,
@@ -839,6 +881,42 @@ mod tests {
                 .map(|name| ((*name).to_owned(), "ef".repeat(32)))
                 .collect(),
         }
+    }
+
+    /// PUI-004: a long dump read keeps reporting (each report is also the
+    /// job's heartbeat), so a slow read is never mistaken for a dead one.
+    #[test]
+    fn reading_the_dump_reports_progress_as_it_goes() {
+        use std::io::Read;
+        let size = 40 * 1024 * 1024;
+        let mut steps = Vec::new();
+        let mut progress = |step: BuildProgress| steps.push(step);
+        let mut reader = ReadProgress {
+            inner: std::io::Cursor::new(vec![0u8; size]),
+            total: size as u64,
+            read: 0,
+            reported: 0,
+            progress: &mut progress,
+        };
+        let mut sink = Vec::new();
+        reader.read_to_end(&mut sink).unwrap();
+        assert_eq!(sink.len(), size);
+        let read: Vec<u64> = steps
+            .iter()
+            .map(|step| match step {
+                BuildProgress::ReadingSource {
+                    compressed_bytes,
+                    read_bytes,
+                } => {
+                    assert_eq!(*compressed_bytes, size as u64);
+                    *read_bytes
+                }
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect();
+        assert_eq!(read.len(), 2);
+        assert!(read[0] >= SOURCE_PROGRESS_STEP && read[0] < 2 * SOURCE_PROGRESS_STEP);
+        assert!(read[1] >= 2 * SOURCE_PROGRESS_STEP && read[1] < size as u64);
     }
 
     #[test]

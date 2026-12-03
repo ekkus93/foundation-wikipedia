@@ -2511,4 +2511,128 @@ mod tests {
         }
         fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// PUI-004 accept: a build started from the workspace (as the desktop
+    /// app starts it) is estimated from measured numbers, can be followed
+    /// from a fresh view of the workspace while it runs, and leaves a pack
+    /// that validates, stays listed and exports as a verified copy.
+    #[test]
+    fn a_build_started_from_the_workspace_is_followed_and_its_pack_kept() {
+        use crate::build_job::{JobState, Takeover};
+        use crate::pack_build::{BuildProgress, MapSources};
+        use crate::workspace::Workspace;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("workspace-build");
+        let download = dir.join("download.xml.bz2");
+        fs::write(&download, &bytes).unwrap();
+        let root = dir.join("ws");
+        let workspace = Workspace::open(&root).unwrap();
+        let definition = geometry_definition(&member);
+        workspace.save_definition(&definition).unwrap();
+
+        // Nothing starts before the source is imported.
+        assert!(workspace
+            .create_job(&definition.definition_id)
+            .unwrap_err()
+            .to_string()
+            .contains("import the dump member"));
+        workspace
+            .import_source(&definition, &download, &mut |_| {})
+            .unwrap();
+
+        // No finished build yet: sizes are unknown, never guessed.
+        let articles = workspace
+            .selected_articles(&definition, &mut |_| {})
+            .unwrap();
+        assert_eq!(articles, 1);
+        let before = workspace.estimate(&definition, articles).unwrap();
+        assert_eq!(before.source_bytes, bytes.len() as u64);
+        assert_eq!(before.based_on_builds, 0);
+        assert_eq!(
+            (
+                before.download_bytes,
+                before.pack_bytes,
+                before.working_bytes
+            ),
+            (None, None, None)
+        );
+
+        let id = workspace.create_job(&definition.definition_id).unwrap();
+        assert_eq!(id, "geometry-basics-1");
+        let job = workspace.job(&id).unwrap();
+        assert!(workspace.job("../ws").is_err(), "only listed jobs open");
+
+        // While it runs, another view of the workspace sees its progress.
+        let mut seen_running = Vec::new();
+        let report = job
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |step| {
+                    if let BuildProgress::Article { .. } | BuildProgress::Writing = step {
+                        let listed = Workspace::open(&root).unwrap().jobs().unwrap();
+                        seen_running.push((
+                            listed[0].state,
+                            listed[0].stage.clone(),
+                            listed[0].artifact.clone(),
+                        ));
+                    }
+                },
+            )
+            .unwrap();
+        assert!(!seen_running.is_empty());
+        for (state, stage, artifact) in &seen_running {
+            assert_eq!(*state, Some(JobState::Running));
+            assert!(stage.is_some());
+            assert_eq!(*artifact, None, "nothing is offered while it runs");
+        }
+
+        // Afterwards, a fresh view lists the verified pack with the report.
+        let listed = Workspace::open(&root).unwrap().jobs().unwrap();
+        assert_eq!(listed[0].state, Some(JobState::Succeeded));
+        assert_eq!(listed[0].report.as_ref(), Some(&report));
+        assert_eq!(listed[0].downloaded_bytes, report.downloaded_bytes);
+        assert!(report.downloaded_bytes > 0 && report.media_bytes > 0 && report.index_bytes > 0);
+        let artifact = listed[0].artifact.clone().unwrap();
+        assert_eq!(listed[0].artifact_bytes, Some(report.pack_bytes));
+
+        // Measured sizes now scale the next estimate.
+        let after = workspace.estimate(&definition, 2).unwrap();
+        assert_eq!((after.based_on_builds, after.based_on_articles), (1, 1));
+        assert_eq!(after.download_bytes, Some(2 * report.downloaded_bytes));
+        assert_eq!(after.pack_bytes, Some(2 * report.pack_bytes));
+        assert_eq!(after.images, Some(2 * report.images as u64));
+        assert_eq!(
+            after.working_bytes,
+            Some(2 * (report.downloaded_bytes + report.installed_bytes + report.pack_bytes))
+        );
+
+        // Export writes a verified copy; a wrong name or a missing job is refused.
+        let exported = dir.join("geometry.wpack");
+        assert_eq!(
+            workspace.export_job(&id, &exported).unwrap(),
+            report.pack_bytes
+        );
+        assert_eq!(fs::read(&exported).unwrap(), fs::read(&artifact).unwrap());
+        assert!(workspace
+            .export_job(&id, &dir.join("geometry.zip"))
+            .is_err());
+        assert!(workspace.export_job("nope", &dir.join("x.wpack")).is_err());
+        assert_eq!(
+            fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+                .count(),
+            0
+        );
+
+        // A second build of the same definition is a new job.
+        assert_eq!(
+            workspace.create_job(&definition.definition_id).unwrap(),
+            "geometry-basics-2"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

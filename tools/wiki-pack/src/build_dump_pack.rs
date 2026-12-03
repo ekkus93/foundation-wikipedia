@@ -109,12 +109,18 @@ fn show_progress(step: BuildProgress) {
         BuildProgress::ResolvingTopic { table, pass } => {
             eprintln!("Choosing articles from categories: reading {table} (pass {pass})…");
         }
-        BuildProgress::ReadingSource { compressed_bytes } => {
+        BuildProgress::ReadingSource {
+            compressed_bytes,
+            read_bytes: 0,
+        } => {
             eprintln!(
                 "Reading the dump member ({compressed_bytes} bytes) and checking its SHA-256…"
             );
         }
-        BuildProgress::Article { done, total, title } => eprintln!("[{done}/{total}] {title}"),
+        BuildProgress::Article {
+            done, total, title, ..
+        } => eprintln!("[{done}/{total}] {title}"),
+        BuildProgress::ReadingSource { .. } => {}
         BuildProgress::Maps => eprintln!("Drawing interactive maps…"),
         BuildProgress::Writing => eprintln!("Writing and verifying the pack…"),
     }

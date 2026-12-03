@@ -482,7 +482,13 @@ pub async fn builder_preview_definition(
             })
             .map_err(|e| e.to_string())?;
         let topic = &preview.topic;
-        let title = |id: &u64| topic.titles.get(id).cloned().unwrap_or_else(|| id.to_string());
+        let title = |id: &u64| {
+            topic
+                .titles
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| id.to_string())
+        };
         let page_limit = definition
             .categories
             .as_ref()
@@ -526,4 +532,348 @@ pub async fn builder_preview_definition(
         })
     })
     .await
+}
+
+/// PUI-004: builds run on their own threads, so they carry on while the
+/// user is elsewhere in the app; everything they report is also in the
+/// job's durable `job.json` and `log.jsonl`. A build is started only after
+/// an estimate was shown for exactly that definition.
+#[derive(Default)]
+pub struct BuildRunner {
+    running: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    /// Definition SHA-256 → the article count its estimate counted.
+    estimated: std::sync::Mutex<std::collections::BTreeMap<String, usize>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EstimateDto {
+    estimate: wiki_pack_builder::workspace::BuildEstimate,
+    free_bytes: Option<u64>,
+}
+
+/// Count what a definition selects and scale measured earlier builds to
+/// it. Progress: `builder-preview-progress` while category tables are read.
+#[tauri::command]
+pub async fn builder_estimate(
+    app: tauri::AppHandle,
+    definition_id: String,
+) -> Result<EstimateDto, String> {
+    blocking(move || {
+        let workspace = workspace(&app)?;
+        let definition = saved_definition(&workspace, &definition_id)?;
+        let emitter = app.clone();
+        let articles = workspace
+            .selected_articles(&definition, &mut |step| {
+                let wiki_pack_builder::dump_categories::TopicProgress::Reading { table, pass } =
+                    step;
+                let _ = emitter.emit("builder-preview-progress", format!("{table} ({pass})"));
+            })
+            .map_err(|e| e.to_string())?;
+        let estimate = workspace
+            .estimate(&definition, articles)
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut estimated) = app.state::<BuildRunner>().estimated.lock() {
+            estimated.insert(definition.sha256(), articles);
+        }
+        Ok(EstimateDto {
+            estimate,
+            free_bytes: free_bytes(workspace.root()),
+        })
+    })
+    .await
+}
+
+/// Whether `free` leaves room for `needed`, in words when it does not.
+fn space_problem(needed: Option<u64>, free: Option<u64>) -> Option<String> {
+    match (needed, free) {
+        (Some(needed), Some(free)) if free < needed => Some(format!(
+            "This build needs about {} free while it runs, but only {} is free.",
+            human_bytes(needed),
+            human_bytes(free)
+        )),
+        _ => None,
+    }
+}
+
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1000.0 && unit + 1 < UNITS.len() {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} bytes")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JobProgressEvent {
+    job_id: String,
+    stage: String,
+    done: usize,
+    total: usize,
+    downloaded_bytes: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JobFinishedEvent {
+    job_id: String,
+    error: Option<String>,
+}
+
+/// Run job `job_id` on its own thread. Events: `builder-job-progress` and,
+/// at the end, `builder-job-finished`.
+fn spawn_run(app: tauri::AppHandle, job_id: String, takeover: bool) -> Result<(), String> {
+    use wiki_pack_builder::build_job::Takeover;
+    use wiki_pack_builder::pack_build::{BuildProgress, MapSources};
+    let job = workspace(&app)?.job(&job_id).map_err(|e| e.to_string())?;
+    {
+        let runner = app.state::<BuildRunner>();
+        let mut running = runner
+            .running
+            .lock()
+            .map_err(|_| "Build state unavailable")?;
+        if !running.insert(job_id.clone()) {
+            return Err("This build is already running.".into());
+        }
+    }
+    let thread_app = app.clone();
+    let key = job_id.clone();
+    let spawned = std::thread::Builder::new()
+        .name(format!("pack-build-{job_id}"))
+        .spawn(move || {
+            let app = thread_app;
+            let emit_id = job_id.clone();
+            let emitter = app.clone();
+            let mut transport = wiki_source::online_curl::CurlTransport::new();
+            let result = job.run(
+                &mut transport,
+                &MapSources::default(),
+                if takeover {
+                    Takeover::Force
+                } else {
+                    Takeover::IfStale
+                },
+                &mut |step| {
+                    let (stage, done, total, downloaded_bytes) = match step {
+                        BuildProgress::ResolvingTopic { table, pass } => (
+                            format!("Choosing articles: reading {table} (pass {pass})"),
+                            0,
+                            0,
+                            0,
+                        ),
+                        BuildProgress::ReadingSource {
+                            compressed_bytes,
+                            read_bytes,
+                        } => (
+                            format!(
+                                "Reading the dump: {} of {}",
+                                human_bytes(read_bytes),
+                                human_bytes(compressed_bytes)
+                            ),
+                            0,
+                            0,
+                            0,
+                        ),
+                        BuildProgress::Article {
+                            done,
+                            total,
+                            title,
+                            downloaded_bytes,
+                        } => (
+                            format!("Article {done} of {total}: {title}"),
+                            done.saturating_sub(1),
+                            total,
+                            downloaded_bytes,
+                        ),
+                        BuildProgress::Maps => ("Drawing maps".to_owned(), 0, 0, 0),
+                        BuildProgress::Writing => {
+                            ("Writing and verifying the pack".to_owned(), 0, 0, 0)
+                        }
+                    };
+                    let _ = emitter.emit(
+                        "builder-job-progress",
+                        JobProgressEvent {
+                            job_id: emit_id.clone(),
+                            stage,
+                            done,
+                            total,
+                            downloaded_bytes,
+                        },
+                    );
+                },
+            );
+            if let Ok(mut running) = app.state::<BuildRunner>().running.lock() {
+                running.remove(&job_id);
+            }
+            let _ = app.emit(
+                "builder-job-finished",
+                JobFinishedEvent {
+                    job_id,
+                    error: result.err().map(|e| e.to_string()),
+                },
+            );
+        });
+    if spawned.is_err() {
+        if let Ok(mut running) = app.state::<BuildRunner>().running.lock() {
+            running.remove(&key);
+        }
+        return Err("Could not start the build.".into());
+    }
+    Ok(())
+}
+
+/// Start a build of a saved definition, after its estimate was shown.
+/// Returns the new job's ID; the build continues in the background.
+#[tauri::command]
+pub async fn builder_start_build(
+    app: tauri::AppHandle,
+    definition_id: String,
+) -> Result<String, String> {
+    blocking(move || {
+        let workspace = workspace(&app)?;
+        let definition = saved_definition(&workspace, &definition_id)?;
+        let articles = app
+            .state::<BuildRunner>()
+            .estimated
+            .lock()
+            .map_err(|_| "Build state unavailable")?
+            .get(&definition.sha256())
+            .copied()
+            .ok_or("Estimate this definition before building it.")?;
+        let estimate = workspace
+            .estimate(&definition, articles)
+            .map_err(|e| e.to_string())?;
+        if let Some(problem) = space_problem(estimate.working_bytes, free_bytes(workspace.root())) {
+            return Err(problem);
+        }
+        let job_id = workspace
+            .create_job(&definition_id)
+            .map_err(|e| format!("Not started: {e}"))?;
+        spawn_run(app.clone(), job_id.clone(), false)?;
+        Ok(job_id)
+    })
+    .await
+}
+
+/// Run a cancelled, failed or interrupted build again. It reuses the
+/// images it already downloaded and verified. `takeover` resumes a job
+/// that says it is running but whose process is gone.
+#[tauri::command]
+pub async fn builder_run_job(
+    app: tauri::AppHandle,
+    job_id: String,
+    takeover: bool,
+) -> Result<(), String> {
+    blocking(move || spawn_run(app, job_id, takeover)).await
+}
+
+/// Ask a build to stop at its next step. What it downloaded is kept.
+#[tauri::command]
+pub async fn builder_cancel_job(app: tauri::AppHandle, job_id: String) -> Result<(), String> {
+    blocking(move || {
+        workspace(&app)?
+            .job(&job_id)
+            .and_then(|job| {
+                job.cancel().map_err(|e| {
+                    wiki_pack_builder::workspace::WorkspaceError::Invalid(e.to_string())
+                })
+            })
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// Most log lines returned, newest last.
+const MAX_LOG_LINES: usize = 200;
+
+/// A build's diagnostics: its durable log, newest last.
+#[tauri::command]
+pub async fn builder_job_log(
+    app: tauri::AppHandle,
+    job_id: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    blocking(move || {
+        let mut lines = workspace(&app)?
+            .job(&job_id)
+            .map_err(|e| e.to_string())?
+            .log_lines();
+        let skip = lines.len().saturating_sub(MAX_LOG_LINES);
+        lines.drain(..skip);
+        Ok(lines)
+    })
+    .await
+}
+
+/// Save a copy of a finished build's pack as a `.wpack` file the user
+/// chooses. The copy is verified before it takes the chosen name. `None`
+/// if the user cancelled.
+#[tauri::command]
+pub async fn builder_export_job(
+    app: tauri::AppHandle,
+    job_id: String,
+) -> Result<Option<String>, String> {
+    blocking(move || {
+        let workspace = workspace(&app)?;
+        let pack_id = workspace
+            .job(&job_id)
+            .and_then(|job| {
+                job.record().map_err(|e| {
+                    wiki_pack_builder::workspace::WorkspaceError::Invalid(e.to_string())
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .definition
+            .pack_id;
+        let Some(destination) = app
+            .dialog()
+            .file()
+            .set_title("Export the pack")
+            .set_file_name(format!("{pack_id}.wpack"))
+            .add_filter("Wikipedia pack", &["wpack"])
+            .blocking_save_file()
+            .and_then(|file| file.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        let destination = if destination.extension().is_some_and(|e| e == "wpack") {
+            destination
+        } else {
+            destination.with_extension("wpack")
+        };
+        workspace
+            .export_job(&job_id, &destination)
+            .map_err(|e| format!("Not exported: {e}"))?;
+        Ok(Some(destination.display().to_string()))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod build_tests {
+    use super::*;
+
+    #[test]
+    fn a_build_without_room_says_how_much_it_needs() {
+        let problem = space_problem(Some(3_200_000_000), Some(1_500_000_000)).unwrap();
+        assert!(
+            problem.contains("3.2 GB") && problem.contains("1.5 GB"),
+            "{problem}"
+        );
+        assert_eq!(space_problem(Some(10), Some(10)), None);
+        assert_eq!(
+            space_problem(None, Some(0)),
+            None,
+            "unknown size is not refused"
+        );
+        assert_eq!(space_problem(Some(10), None), None);
+        assert_eq!(human_bytes(999), "999 bytes");
+    }
 }

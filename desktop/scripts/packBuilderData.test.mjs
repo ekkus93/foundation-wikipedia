@@ -2,7 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   BUILDER_DESTINATIONS,
+  estimateSummary,
+  jobActions,
   jobStatus,
+  parseBuildEstimate,
+  parseJobLog,
+  parseJobProgress,
+  progressPercent,
+  reportLines,
   officialSpace,
   parseBuilderOverview,
   parseOfficialCatalog,
@@ -32,8 +39,13 @@ const definitionInfo = (over = {}) => ({
 });
 const jobInfo = (over = {}) => ({
   job_id: "science-1", definition_id: "science", pack_id: "science", state: "succeeded", interrupted: false,
-  stage: "done", articles_done: 10, articles_total: 10, updated_at: 1764633600, error: null,
-  report: { articles: 10, images: 91, installed_bytes: 19_000_000 },
+  stage: "done", articles_done: 10, articles_total: 10, downloaded_bytes: 29_300_000, updated_at: 1764633600, error: null,
+  report: {
+    pack_id: "science", definition_id: "science", definition_sha256: "a".repeat(64), project: "simplewiki", generation: "2026-11-01",
+    articles: 10, image_references: 98, images: 91, source_bytes: 487_570_250, downloaded_bytes: 29_300_000,
+    article_bytes: 900_000, media_bytes: 17_000_000, index_bytes: 120_000, pack_bytes: 18_600_000,
+    installed_bytes: 19_000_000, deduplicated_bytes: 1_400_000, maps_drawn: 0, notices: ["Earth: kept online"],
+  },
   artifact: "/data/pack-builder/jobs/science-1/pack.wpack", artifact_bytes: 18_600_000, problem: null,
   ...over,
 });
@@ -114,4 +126,83 @@ test("no two source files differ only in letter case (macOS and Windows would se
       seen.set(key, name);
     }
   }
+});
+
+const estimateDto = (over = {}, free = 57_000_000_000) => ({
+  estimate: {
+    articles: 447, source_bytes: 487_570_250, based_on_builds: 1, based_on_articles: 10,
+    images: 4067, download_bytes: 1_309_710_000, pack_bytes: 831_420_000, installed_bytes: 849_300_000,
+    deduplicated_bytes: 62_580_000, working_bytes: 2_990_430_000, ...over,
+  },
+  freeBytes: free,
+});
+
+test("PUI-004: an estimate states counted and measured numbers only", () => {
+  const scaled = estimateSummary(parseBuildEstimate(estimateDto()));
+  assert.equal(scaled.fits, true);
+  assert.match(scaled.lines[0], /^447 articles counted; the dump file \(488 MB\)/);
+  assert.match(scaled.lines[1], /About 4067 images and 1\.3 GB to download \(scaled from 1 earlier build of 10 articles from this wiki\)/);
+  assert.match(scaled.lines[2], /Pack about 831 MB; installed about 849 MB, after about 63 MB saved/);
+  assert.equal(scaled.space, "Needs about 3.0 GB free while it builds; 57 GB available.");
+
+  // Nothing built from this wiki yet: no sizes are invented.
+  const unknown = estimateSummary(parseBuildEstimate(estimateDto({
+    based_on_builds: 0, based_on_articles: 0, images: null, download_bytes: null, pack_bytes: null,
+    installed_bytes: null, deduplicated_bytes: null, working_bytes: null,
+  })));
+  assert.equal(unknown.fits, true);
+  assert.match(unknown.lines[1], /not known yet/);
+  assert.ok(!unknown.lines.join(" ").match(/About \d/));
+  assert.equal(unknown.space, "57 GB free on this disk.");
+
+  const tight = estimateSummary(parseBuildEstimate(estimateDto({}, 1_000_000_000)));
+  assert.equal(tight.fits, false);
+  assert.match(tight.space, /but only 1\.0 GB is available/);
+  assert.throws(() => parseBuildEstimate(estimateDto({ articles: -1 })));
+  assert.throws(() => parseBuildEstimate({ estimate: null, freeBytes: null }));
+});
+
+test("PUI-004: a finished build shows what it measured", () => {
+  const job = parseBuilderOverview(overview()).jobs[0];
+  assert.equal(job.downloadedBytes, 29_300_000);
+  assert.deepEqual(reportLines(job.report), [
+    "10 articles; 91 images (98 shown in all).",
+    "Downloaded 29 MB besides the 488 MB dump file.",
+    "Articles 900 KB · images 17 MB · search index 120 KB.",
+    "Pack 19 MB; installs as 19 MB. Storing shared images once saved 1.4 MB.",
+  ]);
+  assert.deepEqual(job.report.notices, ["Earth: kept online"]);
+  assert.throws(() => parseBuilderOverview(overview({ jobs: [jobInfo({ report: { articles: 1 } })] })));
+});
+
+test("PUI-004: each build offers what can be done with it now", () => {
+  const job = parseBuilderOverview(overview()).jobs[0];
+  assert.deepEqual(jobActions(job), { cancel: false, runAgain: false, resume: false, finished: true });
+  assert.deepEqual(jobActions({ ...job, state: "running", hasPack: false }), { cancel: true, runAgain: false, resume: false, finished: false });
+  assert.deepEqual(jobActions({ ...job, state: "running", interrupted: true, hasPack: false }), { cancel: false, runAgain: false, resume: true, finished: false });
+  for (const state of ["cancelled", "failed"]) {
+    assert.deepEqual(jobActions({ ...job, state, hasPack: false }), { cancel: false, runAgain: true, resume: false, finished: false });
+  }
+  assert.equal(jobActions({ ...job, hasPack: false }).finished, false, "a pack that no longer verifies is not offered");
+  assert.deepEqual(jobActions({ ...job, problem: "damaged", state: null }), { cancel: false, runAgain: false, resume: false, finished: false });
+});
+
+test("PUI-004: progress events and the build log are read strictly", () => {
+  assert.deepEqual(parseJobProgress({ jobId: "physics-1", stage: "Article 3 of 447: Force", done: 2, total: 447, downloadedBytes: 1234 }),
+    { jobId: "physics-1", stage: "Article 3 of 447: Force", done: 2, total: 447, downloadedBytes: 1234 });
+  assert.throws(() => parseJobProgress({ jobId: "x", stage: "y", done: -1, total: 0, downloadedBytes: 0 }));
+  assert.equal(progressPercent(2, 447), 0);
+  assert.equal(progressPercent(447, 447), 100);
+  assert.equal(progressPercent(5, 0), null);
+  const lines = parseJobLog([
+    { time: 1764633600, event: "run started", detail: { attempt: 2, cached_downloads: 25 } },
+    { time: 1764633700, event: "failed", detail: { error: "HTTP 503 for Moon" } },
+    { time: 1764633800, event: "cancel requested", detail: {} },
+  ]);
+  assert.deepEqual(lines.map((line) => `${line.event}: ${line.detail}`), [
+    "run started: attempt 2, cached downloads 25",
+    "failed: HTTP 503 for Moon",
+    "cancel requested: ",
+  ]);
+  assert.throws(() => parseJobLog([{ time: "now", event: "x" }]));
 });

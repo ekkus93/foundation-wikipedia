@@ -46,6 +46,8 @@ export interface BuilderJob {
   stage: string | null;
   articlesDone: number;
   articlesTotal: number;
+  /** PUI-004: bytes the current or last run downloaded so far. */
+  downloadedBytes: number;
   updatedAt: number;
   error: string | null;
   artifactBytes: number | null;
@@ -53,7 +55,57 @@ export interface BuilderJob {
   articles: number | null;
   images: number | null;
   installedBytes: number | null;
+  /** What the finished build measured. */
+  report: BuildReport | null;
   problem: string | null;
+}
+
+/** PUI-004: sizes and counts a finished build measured. */
+export interface BuildReport {
+  articles: number;
+  imageReferences: number;
+  images: number;
+  sourceBytes: number;
+  downloadedBytes: number;
+  articleBytes: number;
+  mediaBytes: number;
+  indexBytes: number;
+  packBytes: number;
+  installedBytes: number;
+  deduplicatedBytes: number;
+  mapsDrawn: number;
+  notices: string[];
+}
+
+/** PUI-004: an estimate before building, from counted and measured numbers only. */
+export interface BuildEstimate {
+  articles: number;
+  sourceBytes: number;
+  basedOnBuilds: number;
+  basedOnArticles: number;
+  images: number | null;
+  downloadBytes: number | null;
+  packBytes: number | null;
+  installedBytes: number | null;
+  deduplicatedBytes: number | null;
+  workingBytes: number | null;
+  freeBytes: number | null;
+}
+
+/** One `builder-job-progress` event. */
+export interface JobProgress {
+  jobId: string;
+  stage: string;
+  done: number;
+  total: number;
+  downloadedBytes: number;
+}
+
+/** One line of a build's durable log. */
+export interface JobLogLine {
+  time: number;
+  event: string;
+  detail: string;
 }
 
 export interface BuilderOverview {
@@ -159,11 +211,30 @@ function definition(value: unknown): BuilderDefinition {
   };
 }
 
+function report(value: unknown): BuildReport {
+  const info = record(value);
+  return {
+    articles: count(info.articles),
+    imageReferences: count(info.image_references),
+    images: count(info.images),
+    sourceBytes: count(info.source_bytes),
+    downloadedBytes: count(info.downloaded_bytes),
+    articleBytes: count(info.article_bytes),
+    mediaBytes: count(info.media_bytes),
+    indexBytes: count(info.index_bytes),
+    packBytes: count(info.pack_bytes),
+    installedBytes: count(info.installed_bytes),
+    deduplicatedBytes: count(info.deduplicated_bytes),
+    mapsDrawn: count(info.maps_drawn),
+    notices: list(info.notices, text),
+  };
+}
+
 function job(value: unknown): BuilderJob {
   const info = record(value);
   const state = info.state;
   if (state !== null && state !== undefined && (typeof state !== "string" || !JOB_STATES.includes(state as JobState))) invalid();
-  const report = info.report === null || info.report === undefined ? null : record(info.report);
+  const measured = info.report === null || info.report === undefined ? null : report(info.report);
   return {
     jobId: text(info.job_id),
     definitionId: optionalText(info.definition_id),
@@ -173,13 +244,15 @@ function job(value: unknown): BuilderJob {
     stage: optionalText(info.stage),
     articlesDone: count(info.articles_done),
     articlesTotal: count(info.articles_total),
+    downloadedBytes: count(info.downloaded_bytes),
     updatedAt: count(info.updated_at),
     error: optionalText(info.error),
     artifactBytes: optionalCount(info.artifact_bytes),
     hasPack: info.artifact !== null && info.artifact !== undefined,
-    articles: report ? count(report.articles) : null,
-    images: report ? count(report.images) : null,
-    installedBytes: report ? count(report.installed_bytes) : null,
+    articles: measured ? measured.articles : null,
+    images: measured ? measured.images : null,
+    installedBytes: measured ? measured.installedBytes : null,
+    report: measured,
     problem: optionalText(info.problem),
   };
 }
@@ -261,4 +334,99 @@ export function officialSpace(pack: OfficialPack, freeBytes: number | null): { f
   return freeBytes >= pack.requiredFreeBytes
     ? { fits: true, note: `Needs ${need} free; ${formatBytes(freeBytes)} available.` }
     : { fits: false, note: `Needs ${need} free, but only ${formatBytes(freeBytes)} is available.` };
+}
+
+export function parseBuildEstimate(value: unknown): BuildEstimate {
+  const outer = record(value);
+  const estimate = record(outer.estimate);
+  return {
+    articles: count(estimate.articles),
+    sourceBytes: count(estimate.source_bytes),
+    basedOnBuilds: count(estimate.based_on_builds),
+    basedOnArticles: count(estimate.based_on_articles),
+    images: optionalCount(estimate.images),
+    downloadBytes: optionalCount(estimate.download_bytes),
+    packBytes: optionalCount(estimate.pack_bytes),
+    installedBytes: optionalCount(estimate.installed_bytes),
+    deduplicatedBytes: optionalCount(estimate.deduplicated_bytes),
+    workingBytes: optionalCount(estimate.working_bytes),
+    freeBytes: optionalCount(outer.freeBytes),
+  };
+}
+
+export function parseJobProgress(value: unknown): JobProgress {
+  const event = record(value);
+  return {
+    jobId: text(event.jobId),
+    stage: text(event.stage),
+    done: count(event.done),
+    total: count(event.total),
+    downloadedBytes: count(event.downloadedBytes),
+  };
+}
+
+export function parseJobLog(value: unknown): JobLogLine[] {
+  return list(value, (entry) => {
+    const line = record(entry);
+    const detail = line.detail === undefined || line.detail === null ? {} : record(line.detail);
+    const error = typeof detail.error === "string" ? detail.error : null;
+    const parts = error !== null ? [error] : Object.entries(detail)
+      .filter(([, v]) => typeof v === "number" || typeof v === "string")
+      .slice(0, 6)
+      .map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "string" && v.length > 80 ? `${v.slice(0, 80)}…` : v}`);
+    return { time: count(line.time), event: text(line.event), detail: parts.join(", ") };
+  });
+}
+
+/** The estimate in words, and whether there is room to build. */
+export function estimateSummary(estimate: BuildEstimate): { lines: string[]; fits: boolean; space: string } {
+  const lines = [
+    `${estimate.articles} articles counted; the dump file (${formatBytes(estimate.sourceBytes)}) is already on this computer.`,
+  ];
+  if (estimate.basedOnBuilds === 0 || estimate.downloadBytes === null) {
+    lines.push("Sizes are not known yet: nothing from this wiki has been built here, so there is nothing measured to scale. They are measured during the build.");
+  } else {
+    const basis = `scaled from ${estimate.basedOnBuilds} earlier ${estimate.basedOnBuilds === 1 ? "build" : "builds"} of ${estimate.basedOnArticles} articles from this wiki`;
+    lines.push(`About ${estimate.images ?? 0} images and ${formatBytes(estimate.downloadBytes)} to download (${basis}).`);
+    lines.push(`Pack about ${formatBytes(estimate.packBytes ?? 0)}; installed about ${formatBytes(estimate.installedBytes ?? 0)}, after about ${formatBytes(estimate.deduplicatedBytes ?? 0)} saved by storing shared images once.`);
+  }
+  const need = estimate.workingBytes;
+  const free = estimate.freeBytes;
+  if (need === null) {
+    return { lines, fits: true, space: free === null ? "Free disk space is unknown." : `${formatBytes(free)} free on this disk.` };
+  }
+  if (free === null) return { lines, fits: true, space: `Needs about ${formatBytes(need)} free while it builds.` };
+  return free >= need
+    ? { lines, fits: true, space: `Needs about ${formatBytes(need)} free while it builds; ${formatBytes(free)} available.` }
+    : { lines, fits: false, space: `Needs about ${formatBytes(need)} free while it builds, but only ${formatBytes(free)} is available.` };
+}
+
+/** What a finished build measured, in words. */
+export function reportLines(report: BuildReport): string[] {
+  const lines = [
+    `${report.articles} articles; ${report.images} images (${report.imageReferences} shown in all).`,
+    `Downloaded ${formatBytes(report.downloadedBytes)} besides the ${formatBytes(report.sourceBytes)} dump file.`,
+    `Articles ${formatBytes(report.articleBytes)} · images ${formatBytes(report.mediaBytes)} · search index ${formatBytes(report.indexBytes)}.`,
+    `Pack ${formatBytes(report.packBytes)}; installs as ${formatBytes(report.installedBytes)}. Storing shared images once saved ${formatBytes(report.deduplicatedBytes)}.`,
+  ];
+  if (report.mapsDrawn > 0) lines.push(`${report.mapsDrawn} maps drawn for offline use.`);
+  return lines;
+}
+
+/** What can be done with a build now. */
+export function jobActions(job: BuilderJob): { cancel: boolean; runAgain: boolean; resume: boolean; finished: boolean } {
+  const usable = job.problem === null && job.state !== null;
+  const running = usable && job.state === "running" && !job.interrupted;
+  return {
+    cancel: running || (usable && job.state === "queued"),
+    runAgain: usable && (job.state === "cancelled" || job.state === "failed" || job.state === "queued"),
+    resume: usable && job.state === "running" && job.interrupted,
+    finished: usable && job.state === "succeeded" && job.hasPack,
+  };
+}
+
+/** Whole-percent progress for a running build, or null when not measurable. */
+export function progressPercent(done: number, total: number): number | null {
+  if (total <= 0) return null;
+  return Math.min(100, Math.floor((done * 100) / total));
 }

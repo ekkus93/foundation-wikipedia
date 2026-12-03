@@ -1746,6 +1746,7 @@ pub fn run() {
         .manage(offline_packs::ReviewedPack::default())
         .manage(saved_offline::OfflineSaveState::default())
         .manage(pack_builder::OfficialDownloadState::default())
+        .manage(pack_builder::BuildRunner::default())
         .manage(pack_chat::PackChatState::default())
         .manage(DesktopOnlineCache::default())
         .manage(DesktopPersonalDataGate::default())
@@ -1784,6 +1785,12 @@ pub fn run() {
             pack_builder::builder_save_definition,
             pack_builder::builder_import_tables,
             pack_builder::builder_preview_definition,
+            pack_builder::builder_estimate,
+            pack_builder::builder_start_build,
+            pack_builder::builder_run_job,
+            pack_builder::builder_cancel_job,
+            pack_builder::builder_job_log,
+            pack_builder::builder_export_job,
             pack_chat::prepare_pack_chat,
             pack_chat::send_pack_chat,
             pack_chat::cancel_pack_chat,
