@@ -2535,7 +2535,7 @@ mod tests {
             .create_job(&definition.definition_id)
             .unwrap_err()
             .to_string()
-            .contains("import the dump member"));
+            .contains("is not imported into this workspace yet"));
         workspace
             .import_source(&definition, &download, &mut |_| {})
             .unwrap();
@@ -2633,6 +2633,108 @@ mod tests {
             workspace.create_job(&definition.definition_id).unwrap(),
             "geometry-basics-2"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// PUI-005 accept: the CLI's direct build (`wiki-pack build`, through
+    /// `build_pack`) and a workspace job (the desktop app and `wiki-pack
+    /// workspace build`, through `Workspace::create_job` and `BuildJob::run`)
+    /// turn the same source and definition into the same verified pack, byte
+    /// for byte, with the same manifest and report; and they fail the same
+    /// way on the same bad input.
+    #[test]
+    fn the_cli_and_the_app_build_the_same_verified_pack() {
+        use crate::build_job::{JobError, JobState, Takeover};
+        use crate::pack_build::{build_pack, MapSources};
+        use crate::workspace::Workspace;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("parity");
+        let definition = geometry_definition(&member);
+
+        // The CLI: `wiki-pack import` then `wiki-pack build`.
+        let source_dir = dir.join("source");
+        fs::create_dir(&source_dir).unwrap();
+        let member_path = source_dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let cli_pack = dir.join("cli.wpack");
+        let cli_report = build_pack(
+            &definition,
+            &member_path,
+            &dir.join("cli-tree"),
+            &cli_pack,
+            &mut replay(),
+            &MapSources::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+
+        // The app: imported into a workspace, built as a job.
+        let workspace = Workspace::open(&dir.join("ws")).unwrap();
+        workspace.save_definition(&definition).unwrap();
+        workspace
+            .import_source(&definition, &member_path, &mut |_| {})
+            .unwrap();
+        let job_id = workspace.create_job(&definition.definition_id).unwrap();
+        let job = workspace.job(&job_id).unwrap();
+        let app_report = job
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap();
+        let app_pack = job.artifact().unwrap().unwrap();
+
+        let cli_bytes = fs::read(&cli_pack).unwrap();
+        let app_bytes = fs::read(&app_pack).unwrap();
+        assert_eq!(cli_bytes, app_bytes, "byte-identical packs");
+        let cli_manifest =
+            wiki_pack_format::container::verify_container(&mut Cursor::new(&cli_bytes)).unwrap();
+        let app_manifest =
+            wiki_pack_format::container::verify_container(&mut Cursor::new(&app_bytes)).unwrap();
+        assert_eq!(cli_manifest, app_manifest);
+        assert_eq!(cli_report, app_report);
+
+        // The same bad input fails the same way: a dump member that is not
+        // the one the definition pins (same name, other bytes).
+        let (other, _) = dump(1383416968);
+        let bad_dir = dir.join("bad");
+        fs::create_dir(&bad_dir).unwrap();
+        let bad_member = bad_dir.join(&member.relative_path);
+        fs::write(&bad_member, &other).unwrap();
+        let cli_error = build_pack(
+            &definition,
+            &bad_member,
+            &dir.join("bad-tree"),
+            &dir.join("bad.wpack"),
+            &mut replay(),
+            &MapSources::default(),
+            &mut |_| {},
+        )
+        .unwrap_err()
+        .to_string();
+        let bad_job = crate::build_job::BuildJob::create(
+            &dir.join("bad-jobs"),
+            "bad-1",
+            &definition,
+            &bad_member,
+        )
+        .unwrap();
+        let job_error = bad_job
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap_err();
+        assert_eq!(job_error, JobError::Build(cli_error.clone()));
+        let record = bad_job.record().unwrap();
+        assert_eq!(record.state, JobState::Failed);
+        assert_eq!(record.error.as_deref(), Some(cli_error.as_str()));
+        assert_eq!(bad_job.artifact().unwrap(), None);
+        assert!(!dir.join("bad.wpack").exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -154,6 +154,40 @@ fn run_build(
     Ok(report)
 }
 
+/// An estimate in words: counted and measured numbers only (PUI-004).
+fn describe_estimate(
+    estimate: &wiki_pack_builder::workspace::BuildEstimate,
+    free: Option<u64>,
+) -> String {
+    let mut text = format!(
+        "{} articles counted; the dump file is {} bytes.",
+        estimate.articles, estimate.source_bytes
+    );
+    match (
+        estimate.download_bytes,
+        estimate.pack_bytes,
+        estimate.installed_bytes,
+        estimate.working_bytes,
+    ) {
+        (Some(download), Some(pack), Some(installed), Some(working)) => text.push_str(&format!(
+            "\nScaled from {} earlier build(s) of {} articles: about {} images, {download} bytes to download, \
+             a {pack}-byte pack installing as {installed} bytes ({} saved by storing shared images once); \
+             {working} bytes needed while building.",
+            estimate.based_on_builds,
+            estimate.based_on_articles,
+            estimate.images.unwrap_or(0),
+            estimate.deduplicated_bytes.unwrap_or(0),
+        )),
+        _ => text.push_str(
+            "\nSizes are not known yet: nothing from this wiki has been built in this workspace.",
+        ),
+    }
+    if let Some(free) = free {
+        text.push_str(&format!("\n{free} bytes free."));
+    }
+    text
+}
+
 /// Free bytes on the volume holding `path`, where the platform says.
 fn free_bytes(path: &Path) -> Option<u64> {
     #[cfg(unix)]
@@ -427,6 +461,37 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     Ok(describe(&report, &output, free_bytes(&output)))
 }
 
+/// Run a build job (the `job run` and `workspace build|run` commands, and
+/// the same `BuildJob::run` the desktop app calls).
+fn run_job(
+    job: &wiki_pack_builder::build_job::BuildJob,
+    takeover: wiki_pack_builder::build_job::Takeover,
+    base_map: Option<&NaturalEarth>,
+    extracts: &[PbfFile],
+    again: &str,
+) -> Result<String, String> {
+    let maps = MapSources {
+        base: base_map,
+        extracts: extracts.iter().map(|e| e as &dyn OsmSource).collect(),
+    };
+    let report = job
+        .run(
+            &mut CurlTransport::new(),
+            &maps,
+            takeover,
+            &mut show_progress,
+        )
+        .map_err(|e| format!("{e}\nThe job is kept; run it again to resume: {again}"))?;
+    for notice in &report.notices {
+        eprintln!("{notice}");
+    }
+    let artifact = job
+        .artifact()
+        .map_err(|e| e.to_string())?
+        .ok_or("the pack did not verify after it was written")?;
+    Ok(describe(&report, &artifact, free_bytes(&artifact)))
+}
+
 pub const JOB_USAGE: &str = "       wiki-pack job create <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>";
 
 /// `wiki-pack job …` (PACK-006): durable builds that survive cancellation,
@@ -465,28 +530,13 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
                 return Err(format!("expected the job directory\n{JOB_USAGE}"));
             };
             let job = BuildJob::open(Path::new(dir)).map_err(|e| e.to_string())?;
-            let maps = MapSources {
-                base: base_map.as_ref(),
-                extracts: extracts.iter().map(|e| e as &dyn OsmSource).collect(),
-            };
-            let report = job
-                .run(
-                    &mut CurlTransport::new(),
-                    &maps,
-                    takeover,
-                    &mut show_progress,
-                )
-                .map_err(|e| {
-                    format!("{e}\nThe job is kept; run it again to resume: wiki-pack job run {dir}")
-                })?;
-            for notice in &report.notices {
-                eprintln!("{notice}");
-            }
-            let artifact = job
-                .artifact()
-                .map_err(|e| e.to_string())?
-                .ok_or("the pack did not verify after it was written")?;
-            Ok(describe(&report, &artifact, free_bytes(&artifact)))
+            run_job(
+                &job,
+                takeover,
+                base_map.as_ref(),
+                &extracts,
+                &format!("wiki-pack job run {dir}"),
+            )
         }
         "status" => {
             let json = fields.first() == Some(&"--json");
@@ -546,7 +596,7 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
     }
 }
 
-pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> import-tables <definition-id> <tables-dir>\n       wiki-pack workspace <root> verify-source <source-id>";
+pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> import-tables <definition-id> <tables-dir>\n       wiki-pack workspace <root> verify-source <source-id>\n       wiki-pack workspace <root> estimate [--json] <definition-id>\n       wiki-pack workspace <root> build [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition-id>\n       wiki-pack workspace <root> run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-id>\n       wiki-pack workspace <root> cancel <job-id>\n       wiki-pack workspace <root> log <job-id>\n       wiki-pack workspace <root> export <job-id> <file.wpack>";
 
 /// `wiki-pack workspace …` (PUI-001): the same sources, definitions and
 /// jobs the desktop Pack Builder shows.
@@ -559,6 +609,38 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
         ));
     };
     let workspace = Workspace::open(Path::new(root)).map_err(|e| e.to_string())?;
+    let text = |e: wiki_pack_builder::workspace::WorkspaceError| e.to_string();
+    // PUI-005: the desktop Pack Builder's actions, through the same
+    // `Workspace` calls and with the same error text.
+    if matches!(*command, "build" | "run") {
+        use wiki_pack_builder::build_job::Takeover;
+        let mut fields: Vec<&str> = rest.to_vec();
+        let takeover = if *command == "run" && fields.first() == Some(&"--takeover") {
+            fields.remove(0);
+            Takeover::Force
+        } else {
+            Takeover::IfStale
+        };
+        let (base_map, extracts) = map_options(&mut fields, WORKSPACE_USAGE)?;
+        let [id] = fields.as_slice() else {
+            return Err(format!("expected one ID\n{WORKSPACE_USAGE}"));
+        };
+        let job_id = if *command == "build" {
+            let job_id = workspace.create_job(id).map_err(text)?;
+            eprintln!("Created build {job_id}.");
+            job_id
+        } else {
+            (*id).to_owned()
+        };
+        let job = workspace.job(&job_id).map_err(text)?;
+        return run_job(
+            &job,
+            takeover,
+            base_map.as_ref(),
+            &extracts,
+            &format!("wiki-pack workspace {root} run {job_id}"),
+        );
+    }
     match (*command, rest) {
         ("list", flags @ ([] | ["--json"])) => {
             let sources = workspace.sources().map_err(|e| e.to_string())?;
@@ -652,15 +734,7 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
             Ok(format!("Saved definition {}.", definition.definition_id))
         }
         ("import-tables", [definition_id, tables_dir]) => {
-            let definition = workspace
-                .definitions()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find_map(|info| {
-                    info.definition
-                        .filter(|d| d.definition_id == *definition_id)
-                })
-                .ok_or_else(|| format!("no saved definition {definition_id}"))?;
+            let definition = workspace.definition(definition_id).map_err(text)?;
             let bytes = workspace
                 .import_tables(&definition, Path::new(tables_dir), &mut |_| {})
                 .map_err(|e| e.to_string())?;
@@ -674,6 +748,45 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
             } else {
                 Err(format!("{id} is missing or does not match its SHA-256."))
             }
+        }
+        ("estimate", flags @ ([_] | ["--json", _])) => {
+            let id = flags[flags.len() - 1];
+            let definition = workspace.definition(id).map_err(text)?;
+            let articles = workspace
+                .selected_articles(&definition, &mut |_| {})
+                .map_err(text)?;
+            let estimate = workspace.estimate(&definition, articles).map_err(text)?;
+            let free = free_bytes(workspace.root());
+            if flags.len() == 2 {
+                return serde_json::to_string_pretty(&serde_json::json!({
+                    "estimate": estimate,
+                    "freeBytes": free,
+                }))
+                .map_err(|e| e.to_string());
+            }
+            Ok(describe_estimate(&estimate, free))
+        }
+        ("cancel", [job_id]) => {
+            workspace
+                .job(job_id)
+                .map_err(text)?
+                .cancel()
+                .map_err(|e| e.to_string())?;
+            Ok("Cancel requested; a running build stops at its next step.".into())
+        }
+        ("log", [job_id]) => Ok(workspace
+            .job(job_id)
+            .map_err(text)?
+            .log_lines()
+            .iter()
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")),
+        ("export", [job_id, file]) => {
+            let bytes = workspace
+                .export_job(job_id, Path::new(file))
+                .map_err(text)?;
+            Ok(format!("Exported and verified {file} ({bytes} bytes)."))
         }
         _ => Err(format!("unknown workspace command\n{WORKSPACE_USAGE}")),
     }

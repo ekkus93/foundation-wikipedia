@@ -347,3 +347,111 @@ fn import_of_a_category_definition_checks_its_tables_too() {
     assert_eq!(fs::read_dir(&sources).unwrap().count(), 6);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// PUI-005: `wiki-pack workspace` offers the desktop Pack Builder's build
+/// actions through the same `Workspace` calls, with the same numbers and
+/// the same error text. (Running a build needs the network; the build
+/// paths' identical output is tested in `wiki-pack-builder`.)
+#[test]
+fn the_workspace_cli_estimates_builds_and_fails_as_the_app_does() {
+    use wiki_pack_builder::workspace::Workspace;
+    let dir = scratch("workspace-parity");
+    let member = b"stand-in member for parity".to_vec();
+    let sha = format!("{:x}", Sha256::digest(&member));
+    let definition = definition(&dir, &sha);
+    let downloaded = dir.join("downloaded.xml.bz2");
+    fs::write(&downloaded, &member).unwrap();
+    let root = dir.join("workspace");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_wiki-pack"))
+            .arg("workspace")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let library = || Workspace::open(&root).unwrap();
+    assert!(run(&["add-definition", definition.to_str().unwrap()]).0);
+
+    // Before the source is imported, both refuse with the same words.
+    let (ok, _, err) = run(&["build", "physics-start"]);
+    assert!(!ok);
+    let expected = library()
+        .create_job("physics-start")
+        .unwrap_err()
+        .to_string();
+    // (A note on maps may come first.)
+    assert_eq!(err.trim().lines().last(), Some(expected.as_str()), "{err}");
+    let (ok, _, err) = run(&["estimate", "no-such-definition"]);
+    assert!(!ok);
+    assert_eq!(
+        err.trim(),
+        library()
+            .definition("no-such-definition")
+            .unwrap_err()
+            .to_string()
+    );
+
+    assert!(
+        run(&[
+            "import",
+            definition.to_str().unwrap(),
+            downloaded.to_str().unwrap()
+        ])
+        .0
+    );
+
+    // The estimate is the app's, field for field.
+    let (ok, out, err) = run(&["estimate", "--json", "physics-start"]);
+    assert!(ok, "{err}");
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let saved = library().definition("physics-start").unwrap();
+    let estimate = library().estimate(&saved, 2).unwrap();
+    assert_eq!(json["estimate"], serde_json::to_value(&estimate).unwrap());
+    assert_eq!(json["estimate"]["articles"], 2);
+    assert_eq!(json["estimate"]["download_bytes"], serde_json::Value::Null);
+    let (ok, out, _) = run(&["estimate", "physics-start"]);
+    assert!(
+        ok && out.contains("2 articles counted") && out.contains("not known yet"),
+        "{out}"
+    );
+
+    // Jobs: unknown IDs, cancel, log and export say what the app says.
+    for command in [
+        &["cancel", "nope"][..],
+        &["log", "nope"],
+        &["export", "nope", "x.wpack"],
+    ] {
+        let (ok, _, err) = run(command);
+        assert!(!ok);
+        assert_eq!(err.trim(), library().job("nope").err().unwrap().to_string());
+    }
+    let job_id = library().create_job("physics-start").unwrap();
+    assert_eq!(job_id, "physics-start-1");
+    let (ok, out, _) = run(&["cancel", &job_id]);
+    assert!(ok, "{out}");
+    let (ok, out, _) = run(&["log", &job_id]);
+    assert!(ok && out.contains("\"cancel requested\""), "{out}");
+    let (ok, _, err) = run(&["export", &job_id, dir.join("p.wpack").to_str().unwrap()]);
+    assert!(!ok);
+    assert_eq!(
+        err.trim(),
+        library()
+            .export_job(&job_id, &dir.join("p.wpack"))
+            .unwrap_err()
+            .to_string()
+    );
+    assert!(!dir.join("p.wpack").exists());
+    let listed = library().jobs().unwrap();
+    assert_eq!(listed[0].job_id, job_id);
+    assert_eq!(
+        listed[0].state,
+        Some(wiki_pack_builder::build_job::JobState::Cancelled)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -623,7 +623,7 @@ impl Workspace {
         };
         if !self.tables_imported(definition) {
             return Err(WorkspaceError::Invalid(
-                "import the definition's category tables first".into(),
+                "the definition's category tables are not imported into this workspace yet".into(),
             ));
         }
         let tables = CategoryTopic::tables_in(
@@ -886,7 +886,7 @@ impl Workspace {
         let definition = self.definition(definition_id)?;
         if !self.source_imported(&definition) {
             return Err(WorkspaceError::Invalid(format!(
-                "import the dump member {} under Source Data first",
+                "the dump member {} is not imported into this workspace yet",
                 definition.source.member
             )));
         }

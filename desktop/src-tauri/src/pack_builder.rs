@@ -112,12 +112,7 @@ pub async fn builder_import_source(
 ) -> Result<Option<String>, String> {
     blocking(move || {
         let workspace = workspace(&app)?;
-        let definition = workspace
-            .definitions()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .find_map(|info| info.definition.filter(|d| d.definition_id == definition_id))
-            .ok_or("No saved definition has this ID.")?;
+        let definition = saved_definition(&workspace, &definition_id)?;
         let Some(file) = pick(
             &app,
             &format!("Choose {}", definition.source.member),
@@ -154,13 +149,12 @@ pub async fn builder_verify_source(app: tauri::AppHandle, id: String) -> Result<
 pub async fn builder_job_pack(app: tauri::AppHandle, job_id: String) -> Result<String, String> {
     blocking(move || {
         workspace(&app)?
-            .jobs()
+            .job(&job_id)
             .map_err(|e| e.to_string())?
-            .into_iter()
-            .find(|job| job.job_id == job_id)
-            .and_then(|job| job.artifact)
+            .artifact()
+            .map_err(|e| e.to_string())?
             .map(|path| path.display().to_string())
-            .ok_or_else(|| "This job has no finished, verified pack.".to_owned())
+            .ok_or_else(|| "this job has no finished, verified pack".to_owned())
     })
     .await
 }
@@ -389,12 +383,10 @@ fn saved_definition(
     workspace: &Workspace,
     definition_id: &str,
 ) -> Result<wiki_pack_builder::pack_build::PackDefinition, String> {
+    // PUI-005: the same lookup and words as `wiki-pack workspace`.
     workspace
-        .definitions()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find_map(|info| info.definition.filter(|d| d.definition_id == definition_id))
-        .ok_or_else(|| "No saved definition has this ID.".to_owned())
+        .definition(definition_id)
+        .map_err(|e| e.to_string())
 }
 
 /// Choose the folder holding a category definition's five downloaded
