@@ -77,9 +77,12 @@ In a debug build on the desktop, three runs measured:
 
 ## CI
 
-`a503965c`: [Rust workspace 47209336272](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336272) (runs `performance_budgets`), [Platform shells 47209336347](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336347), [Android Rust ABI qualification 47209336418](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336418), [Pack inputs on Windows and macOS 47209336308](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336308) and [Android FFI bridge 47209336251](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336251) passed.
+`a503965c`: [Rust workspace 47209336272](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336272) (runs `performance_budgets`), [Platform shells 47209336347](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336347), [Android Rust ABI qualification 47209336418](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336418) and [Pack inputs on Windows and macOS 47209336308](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336308) passed.
 
-The Android FFI bridge's first attempt failed one UI test, `StreamedDraftUiTest.anUnreachableModelServerIsReportedBesideTheQuestion`, which timed out after 30 s. This commit changed no Android code, and the same test passed on the previous heads. The rerun of the same commit passed with `OK (70 tests)`.
+**[Android FFI bridge 47209336251](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47209336251) has not passed yet.**
+- First attempt: `StreamedDraftUiTest.anUnreachableModelServerIsReportedBesideTheQuestion` timed out after 30 s.
+- First rerun: `ReaderRestoreUiTest.recreationReturnsToTheSameArticleAtTheSameScrollPosition` failed instead.
+- The commit changes no Android code, and the workflow builds only the `wiki-ffi` library, not its examples or tests. The workflow passed on the previous eight heads. A second rerun is pending; the sub-boxes stay unticked until it passes.
 
 ## Not yet
 
