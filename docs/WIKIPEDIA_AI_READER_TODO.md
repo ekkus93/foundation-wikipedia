@@ -908,8 +908,14 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [x] Export/import on Android without labeling custom artifact as official.
   - **Accept:** one-click rebuild path retains user selection and validates new source provenance.
 - [ ] **UPD-004** Separate binary and content updates. **Depends:** UPD-002, MOD-003.  
-  - [ ] App update preserves installed compatible packs/state; invalid major schema rejected clearly.
-  - [ ] No unnecessary whole-Wikipedia re-download on app update.
+  - **Progress (2026-12-03, sub-boxes qualified):**
+    - A pack or installed snapshot of another format version (container framing or transcript version, index schema, record codec) is refused as `NeedsNewerApp` or `FormatNoLongerSupported` with plain words, never as damage. An installed one is listed with a note, cannot be activated and can be removed.
+    - A simulated update test reopens library and user state with a fresh instance, rebuilding a stale search index locally with no network.
+    - On the owner's A54 a real `adb install -r` update kept the card library byte-identical (same 139-file fingerprint), the active pack, search, the offline article, the bookmark and the settings.
+    - Code `872c16bb`, exact-head CI passed (Android FFI bridge `OK (70 tests)`). [Evidence](UPD_004_APP_UPDATES_AND_PACK_FORMATS_2026-12-03.md).
+    - No format has been retired yet, so there is nothing to migrate today. The parent also depends on UPD-002.
+  - [x] App update preserves installed compatible packs/state; invalid major schema rejected clearly.
+  - [x] No unnecessary whole-Wikipedia re-download on app update.
   - **Accept:** simulated app update + older pack gracefully migrates or safely declines.
 
 ## Phase 16 — Security, licensing and privacy
