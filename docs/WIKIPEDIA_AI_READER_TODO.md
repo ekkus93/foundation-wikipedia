@@ -947,8 +947,22 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [ ] Keyboard/TalkBack, labels, focus, color contrast and reduced motion; Settings subpage behavior.
   - **Accept:** documented screenshots and accessibility verification on supported configurations.
 - [ ] **QA-002** Measure performance budgets. **Depends:** MOBPACK-003, LOCAL-003.  
-  - [ ] Measure cold start, HTML rendering, scroll, local search, pack build/update, RAM, disk, local inference/thermal.
-  - [ ] Set measured performance thresholds and add regression checks.
+  - **Progress (2026-12-03, sub-boxes qualified):**
+    - **Release core (`perf_probe`) on the owner's Galaxy A54 (Exynos 1380), 10-article image pack:**
+      - search p50 10.6 ms (internal) / 18 ms (card), p95 12 / 24 ms;
+      - article open p50 17 / 19 ms, p95 87 / 98 ms (0.9 MB article);
+      - install 0.7–0.9 s / 5.4–5.9 s; activate 0.1 / 0.2–0.5 s; core memory 22 MB.
+    - **Desktop (Ryzen 7 5825U):** search 4.3 ms, open 10.5 ms, install 0.28 s.
+    - **App on the A54 (debug build):**
+      - cold start median 1.32 s;
+      - scrolling an article 0.41% janky frames, 12 ms p50 and 21 ms p99 frames;
+      - PSS 231–274 MB; APK 159 MB; thermal status 0.
+    - Local inference is from LOCAL-003 (26.1 s median cited answer); pack build and enwiki resolution times are recorded.
+    - `performance_budgets` checks a 500-article pack in CI against budgets about ten times the debug-build measurements: install 20 s, activate 8 s, search and open p95 100 ms.
+    - Code `a503965c`, exact-head CI passed; the Android FFI bridge passed `OK (70 tests)` on rerun after a 30 s UI-test timeout unrelated to the change. [Evidence](QA_002_PERFORMANCE_BUDGETS_2026-12-03.md).
+    - Not measured: a release APK, device-level checks in CI, and desktop app start-up.
+  - [x] Measure cold start, HTML rendering, scroll, local search, pack build/update, RAM, disk, local inference/thermal.
+  - [x] Set measured performance thresholds and add regression checks.
   - **Accept:** reproducible metrics with supported-hardware details.
 - [ ] **QA-003** Integration fixture and offline regression matrix. **Depends:** QA-001, QA-002.  
   - [ ] Long/short/science/math/media/table/redirect/disambiguation/non-English Unicode articles.
