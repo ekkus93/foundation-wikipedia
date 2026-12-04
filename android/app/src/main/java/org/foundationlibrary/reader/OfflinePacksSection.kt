@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import android.content.Context
@@ -77,8 +79,22 @@ object OfflineLibraryHolder {
         library?.close()
         library = null
         OnDeviceModelsHolder.forget()
-        work()
+        try {
+            work()
+        } finally {
+            // Whoever kept the closed object fetches the reopened one.
+            mutableGeneration.value += 1
+        }
     }
+
+    private val mutableGeneration = MutableStateFlow(0)
+
+    /**
+     * Changes each time the library is closed by [whileClosed]; a screen
+     * that keeps the library (the reader) gets it again when this changes,
+     * rather than calling a destroyed object (REL-002, found on the A54).
+     */
+    val generation: StateFlow<Int> = mutableGeneration
 
     /** Wait for the embedding model; false if this build has none. */
     suspend fun awaitEmbeddingModel(): Boolean = embeddingModel.await()

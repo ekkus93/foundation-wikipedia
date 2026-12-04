@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.runtime.collectAsState
 import android.annotation.SuppressLint
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -266,7 +267,10 @@ fun ArticleReader(
         }
     }
 
-    LaunchedEffect(Unit) {
+    // Again whenever the library is reopened (moved between phone storage
+    // and a card): the object held before is closed.
+    val libraryGeneration by OfflineLibraryHolder.generation.collectAsState()
+    LaunchedEffect(libraryGeneration) {
         library = try {
             OfflineLibraryHolder.get(context).also { imageLibrary.set(it) }
         } catch (_: LinkageError) {
