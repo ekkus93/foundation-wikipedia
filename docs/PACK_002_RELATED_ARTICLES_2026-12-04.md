@@ -94,6 +94,13 @@ The six tables (188 MB) were downloaded from dumps.wikimedia.org and matched the
 
 **Locally:** `wiki-pack-builder` and `wiki-pack`: fmt, clippy (`-D warnings`) and 46 test suites passed.
 
+## CI
+
+**`cf1f7c6b`** (exact head), all three workflows passed:
+- [Rust workspace 47440796528](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47440796528);
+- [Platform shells 47440796498](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47440796498);
+- [Android FFI bridge 47440796529](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47440796529), `OK (72 tests)`.
+
 ## Not yet
 
 - **Navigation-box links:** not told apart from links in the article text (that would need `templatelinks` or the wikitext).
