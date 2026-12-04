@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "0fd4084933e66b09a6fcc290ae02b617240b1475fcfb9975d42463705782364c",
+  "content_sha256": "0410e2e126b91a547f6af37c51b67a8c6356587529139853f0967275dbc72c9e",
+  "compression": "zstd",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1387325808&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 19007,
+  "revision_id": 1387325808,
+  "title": "Mercury",
+  "timestamp": "2026-11-23T12:17:32Z",
+  "retrieved": "2026-12-03",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. QA-003 offline regression matrix."
+}

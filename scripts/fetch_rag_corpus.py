@@ -7,9 +7,10 @@ never overwritten, so a saved revision stays pinned. Responses are stored
 zstd-compressed (`.parse.json.zst`, via the `zstd` command); the sidecar's
 `sha256` is of the stored file and `content_sha256` of the exact response.
 
-Usage: python3 scripts/fetch_rag_corpus.py TITLES_FILE OUT_DIR
+Usage: python3 scripts/fetch_rag_corpus.py [--project LANGwiki] TITLES_FILE OUT_DIR
 TITLES_FILE has one article title per line; blank lines and # comments
-are ignored. Only English Wikipedia is supported.
+are ignored. The project defaults to enwiki; any standard <language>wiki
+Wikipedia is accepted (QA-003 uses non-English fixtures).
 """
 
 import datetime
@@ -23,7 +24,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-API = "https://en.wikipedia.org/w/api.php"
+PROJECT = re.compile(r"[a-z]{2,3}(?:_[a-z]+)?wiki")
 USER_AGENT = "FoundationLibrary/0.1 (+https://github.com/ekkus93/foundation-wikipedia)"
 LICENSE = "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)"
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -41,23 +42,32 @@ def read_titles(text):
     return titles
 
 
+def api(project):
+    if not PROJECT.fullmatch(project):
+        raise ValueError(f"not a standard Wikipedia project: {project!r}")
+    language = project[:-len("wiki")].replace("_", "-")
+    return f"https://{language}.wikipedia.org/w/api.php"
+
+
 def slug(title):
-    value = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    # Letters and digits of any script are kept, so non-English titles
+    # name their files too.
+    value = re.sub(r"[\W_]+", "-", title.lower()).strip("-")
     if not value:
         raise ValueError(f"title has no usable slug: {title!r}")
     return value
 
 
-def revision_url(title):
+def revision_url(title, project="enwiki"):
     query = urllib.parse.urlencode({
         "format": "json", "formatversion": "2", "action": "query",
         "prop": "revisions", "rvprop": "ids|timestamp", "titles": title,
     })
-    return f"{API}?{query}"
+    return f"{api(project)}?{query}"
 
 
-def parse_url(revision_id):
-    return (f"{API}?format=json&formatversion=2&action=parse&oldid={revision_id}"
+def parse_url(revision_id, project="enwiki"):
+    return (f"{api(project)}?format=json&formatversion=2&action=parse&oldid={revision_id}"
             "&prop=text&disableeditsection=1")
 
 
@@ -75,8 +85,8 @@ def get(url, opener):
     return body
 
 
-def current_revision(title, opener):
-    data = json.loads(get(revision_url(title), opener))
+def current_revision(title, opener, project="enwiki"):
+    data = json.loads(get(revision_url(title, project), opener))
     pages = data.get("query", {}).get("pages", [])
     if len(pages) != 1 or pages[0].get("missing") or pages[0].get("ns") != 0:
         raise ValueError(f"not a single article: {title!r}")
@@ -88,7 +98,8 @@ def current_revision(title, opener):
 
 
 def fetch(titles, out_dir, opener=urllib.request.urlopen, today=None, pause=1.0,
-          compress=zstd_compress):
+          compress=zstd_compress, project="enwiki",
+          purpose="RAG-003 article-chat evaluation corpus."):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     today = today or datetime.date.today().isoformat()
@@ -98,8 +109,8 @@ def fetch(titles, out_dir, opener=urllib.request.urlopen, today=None, pause=1.0,
         if existing:
             saved.append(existing[0])
             continue
-        page_id, revision_id, timestamp = current_revision(title, opener)
-        url = parse_url(revision_id)
+        page_id, revision_id, timestamp = current_revision(title, opener, project)
+        url = parse_url(revision_id, project)
         body = get(url, opener)
         parsed = json.loads(body)
         if parsed.get("parse", {}).get("revid") != revision_id:
@@ -114,14 +125,14 @@ def fetch(titles, out_dir, opener=urllib.request.urlopen, today=None, pause=1.0,
             "content_sha256": hashlib.sha256(body).hexdigest(),
             "compression": "zstd",
             "source_url": url,
-            "project": "enwiki",
+            "project": project,
             "page_id": page_id,
             "revision_id": revision_id,
             "title": title,
             "timestamp": timestamp,
             "retrieved": today,
             "description": "Exact Action API parse response for this revision, zstd-compressed. "
-                           "RAG-003 article-chat evaluation corpus.",
+                           + purpose,
         }
         Path(str(path) + SUFFIX).write_text(json.dumps(sidecar, indent=2) + "\n", encoding="utf-8")
         saved.append(path)
@@ -130,8 +141,12 @@ def fetch(titles, out_dir, opener=urllib.request.urlopen, today=None, pause=1.0,
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    chosen = "enwiki"
+    if args[:1] == ["--project"] and len(args) > 1:
+        chosen, args = args[1], args[2:]
+    if len(args) != 2:
         sys.exit(__doc__)
-    names = read_titles(Path(sys.argv[1]).read_text(encoding="utf-8"))
-    for saved_path in fetch(names, sys.argv[2]):
+    names = read_titles(Path(args[0]).read_text(encoding="utf-8"))
+    for saved_path in fetch(names, args[1], project=chosen):
         print(saved_path)

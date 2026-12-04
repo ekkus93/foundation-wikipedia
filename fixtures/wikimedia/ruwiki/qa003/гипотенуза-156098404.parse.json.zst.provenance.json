@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "3b296c822a98c49b0d0bbeef8d8bd7004f626cf250855bb12a2d9094c9232e8d",
+  "content_sha256": "fc90f2a3129ec5a45b710910e39faa3e5471060a85affcf89a0c9a4c8f2094ea",
+  "compression": "zstd",
+  "source_url": "https://ru.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=156098404&prop=text&disableeditsection=1",
+  "project": "ruwiki",
+  "page_id": 14101,
+  "revision_id": 156098404,
+  "title": "\u0413\u0438\u043f\u043e\u0442\u0435\u043d\u0443\u0437\u0430",
+  "timestamp": "2026-11-10T03:40:19Z",
+  "retrieved": "2026-12-03",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. QA-003 offline regression matrix."
+}

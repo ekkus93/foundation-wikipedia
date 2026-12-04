@@ -1,0 +1,15 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "8130b22da6da01c10ce36bb30c72a3c400991145a6f113ede7f9353309cbf063",
+  "content_sha256": "60e1274a356a83845b01253684e5a4e4f9854d26d3fa8bb5b28ab44f9754f741",
+  "compression": "zstd",
+  "source_url": "https://ja.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=111580865&prop=text&disableeditsection=1",
+  "project": "jawiki",
+  "page_id": 27149,
+  "revision_id": 111580865,
+  "title": "\u6f6e\u6c50",
+  "timestamp": "2026-10-30T21:23:51Z",
+  "retrieved": "2026-12-03",
+  "description": "Exact Action API parse response for this revision, zstd-compressed. QA-003 offline regression matrix."
+}

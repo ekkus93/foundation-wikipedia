@@ -1,0 +1,13 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "59353a76d2a570ad0807e1bb489cfd02e18e31104ab128d1310e8a0be11b7908",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=revisions&rvprop=ids%7Ctimestamp%7Ccontent&rvslots=main&revids=777934417",
+  "project": "enwiki",
+  "page_id": 51451,
+  "revision_id": 777934417,
+  "title": "Pythagoras' theorem",
+  "timestamp": "2017-04-30T05:01:03Z",
+  "retrieved": "2026-12-03",
+  "description": "Exact Action API query response for this redirect revision (#Redirect [[Pythagorean theorem]]). QA-003 offline regression matrix: the pack carries the redirect as an alias of its target."
+}

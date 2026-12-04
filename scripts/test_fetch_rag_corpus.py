@@ -73,6 +73,29 @@ class FetchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             f.read_titles("Tide\nTide\n")
         self.assertEqual("newton-s-laws-of-motion", f.slug("Newton's laws of motion"))
+        self.assertEqual("гипотенуза", f.slug("Гипотенуза"))
+        self.assertEqual("潮汐", f.slug("潮汐"))
+        with self.assertRaises(ValueError):
+            f.slug("?!_")
+
+    def test_other_wikipedias_are_fetched_from_their_own_host(self):
+        self.assertEqual("https://ru.wikipedia.org/w/api.php", f.api("ruwiki"))
+        self.assertEqual("https://zh-yue.wikipedia.org/w/api.php", f.api("zh_yuewiki"))
+        for bad in ("commonswiki", "en.wikipedia.org", "enwiki/../x", "wiki", "EnWiki"):
+            with self.assertRaises(ValueError):
+                f.api(bad)
+        parse = json.dumps({"parse": {"revid": 99, "text": "<p>x</p>"}}).encode()
+        responses = {f.revision_url("Гипотенуза", "ruwiki"): revision_body("Гипотенуза"),
+                     f.parse_url(99, "ruwiki"): parse}
+        seen = []
+        with tempfile.TemporaryDirectory() as out:
+            saved = f.fetch(["Гипотенуза"], out, opener_for(responses, seen), pause=0,
+                            compress=bytes, project="ruwiki", purpose="QA-003 matrix.")
+            sidecar = json.loads(Path(str(saved[0]) + f.SUFFIX).read_text())
+            self.assertEqual("ruwiki", sidecar["project"])
+            self.assertTrue(sidecar["source_url"].startswith("https://ru.wikipedia.org/"))
+            self.assertTrue(sidecar["description"].endswith("QA-003 matrix."))
+        self.assertTrue(all(url.startswith("https://ru.wikipedia.org/") for url, _ in seen))
 
 
 if __name__ == "__main__":

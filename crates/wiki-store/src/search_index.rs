@@ -115,6 +115,45 @@ fn append_sections(sections: &[Section], text: &mut String) {
     }
 }
 
+/// QA-003: Chinese and Japanese are written without spaces between words,
+/// and Korean attaches particles to words, so `unicode61` would index a
+/// whole run of such text as one token and a word inside it could never be
+/// found. Each of these characters is made a token of its own, the same
+/// way when indexing and when querying; a query word written in them is
+/// then matched as a phrase of consecutive characters.
+fn segmented_char(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x3040..=0x30FF // Hiragana, Katakana
+            | 0x31F0..=0x31FF // Katakana phonetic extensions
+            | 0x3400..=0x4DBF // CJK unified ideographs extension A
+            | 0x4E00..=0x9FFF // CJK unified ideographs
+            | 0xAC00..=0xD7AF // Hangul syllables
+            | 0xF900..=0xFAFF // CJK compatibility ideographs
+            | 0xFF66..=0xFF9F // Halfwidth Katakana
+            | 0x20000..=0x3134F // CJK extensions B to G and supplements
+    )
+}
+
+/// `text` with a space on each side of every [`segmented_char`]; text
+/// without one is returned unchanged.
+fn segment_text(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.chars().any(segmented_char) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + text.len() / 2);
+    for c in text.chars() {
+        if segmented_char(c) {
+            out.push(' ');
+            out.push(c);
+            out.push(' ');
+        } else {
+            out.push(c);
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 fn query_expression(query: &str) -> Option<String> {
     if query.len() > MAX_QUERY_BYTES {
         return None;
@@ -131,7 +170,12 @@ fn query_expression(query: &str) -> Option<String> {
     Some(
         tokens
             .iter()
-            .map(|term| format!("\"{term}\""))
+            // A term in segmented script becomes a phrase of its characters.
+            .map(|term| {
+                let segmented = segment_text(term);
+                let words: Vec<&str> = segmented.split_whitespace().collect();
+                format!("\"{}\"", words.join(" "))
+            })
             .collect::<Vec<_>>()
             .join(" OR "),
     )
@@ -151,6 +195,7 @@ fn canonical_search_text(article: &Article) -> Result<String, SearchError> {
         text.push_str(alias);
         text.push(' ');
     }
+    let text = segment_text(&text).into_owned();
     if text.len().saturating_add(article.title.len()) > MAX_TEXT_BYTES {
         return Err(SearchError::TooMuchText(article.key.clone()));
     }
@@ -552,7 +597,8 @@ impl OfflineSearchIndex {
                     return Err(SearchError::TooManyRedirects);
                 }
                 redirect_count += 1;
-                if redirect.title.len() > MAX_TEXT_BYTES {
+                let indexed_title = segment_text(&redirect.title);
+                if indexed_title.len() > MAX_TEXT_BYTES {
                     return Err(SearchError::TooMuchText(redirect.from));
                 }
                 let (target, resolved) = catalog
@@ -579,7 +625,7 @@ impl OfflineSearchIndex {
                     .and_then(|(body, title)| {
                         body.checked_add(title)?
                             .checked_add(1)?
-                            .checked_add(redirect.title.len())
+                            .checked_add(indexed_title.len())
                     })
                     .ok_or(SearchError::InvalidIdentity)?;
                 if bytes > MAX_TEXT_BYTES {
@@ -587,7 +633,7 @@ impl OfflineSearchIndex {
                 }
                 tx.execute(
                     "UPDATE offline_article_fts SET body=body || ' ' || ?1 WHERE rowid=?2",
-                    params![redirect.title, rowid],
+                    params![indexed_title, rowid],
                 )?;
             }
             Ok::<(), SearchError>(())
@@ -683,7 +729,7 @@ impl OfflineSearchIndex {
                 let (rowid, offset, body_len) = suffix_positions
                     .get_mut(&(target.project, target.page_id))
                     .ok_or(SearchError::StaleIndex)?;
-                let expected = format!(" {}", redirect.title);
+                let expected = format!(" {}", segment_text(&redirect.title));
                 let end = offset
                     .checked_add(expected.len())
                     .filter(|end| *end <= *body_len)
@@ -1653,6 +1699,138 @@ mod schema_tests {
                 ),
             }
         }
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod unsegmented_script_tests {
+    use super::*;
+    use crate::record_codec::append_record_frame;
+    use wiki_model::{Revision, ARTICLE_SCHEMA_VERSION};
+
+    fn page(project: &str, page_id: u64, title: &str, text: &str) -> PageRecord {
+        PageRecord::Article(Box::new(Article {
+            schema_version: ARTICLE_SCHEMA_VERSION,
+            key: ArticleKey {
+                project: project.into(),
+                page_id,
+            },
+            revision: Revision {
+                revision_id: 100 + page_id,
+                timestamp: "2026-11-01T00:00:00Z".into(),
+                content_sha256: "a".repeat(64),
+            },
+            title: title.into(),
+            display_title: title.into(),
+            language: "xx".into(),
+            namespace: 0,
+            aliases: vec![],
+            wikidata_id: None,
+            lead: vec![Block {
+                ordinal: 0,
+                content: BlockContent::Paragraph(text.into()),
+            }],
+            sections: vec![],
+            references: vec![],
+            links: vec![],
+            media: vec![],
+            rendered_html: format!("<article>{title}</article>"),
+            is_disambiguation: false,
+        }))
+    }
+
+    #[test]
+    fn query_terms_in_unspaced_scripts_become_phrases_of_characters() {
+        assert_eq!(query_expression("tide").as_deref(), Some("\"tide\""));
+        assert_eq!(query_expression("引力").as_deref(), Some("\"引 力\""));
+        assert_eq!(
+            query_expression("潮汐 Moon").as_deref(),
+            Some("\"moon\" OR \"潮 汐\"")
+        );
+        // Mixed within one term: the Latin part stays one token.
+        assert_eq!(query_expression("C言語").as_deref(), Some("\"c 言 語\""));
+        assert_eq!(segment_text("Earth"), "Earth");
+        assert!(matches!(
+            segment_text("Earth"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
+    fn words_inside_chinese_japanese_and_korean_text_are_found() {
+        let root = std::env::temp_dir().join(format!(
+            "wiki-fts-cjk-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let mut bytes = Vec::new();
+        let mut frames = Vec::new();
+        for record in [
+            page(
+                "jawiki",
+                1,
+                "潮汐",
+                "潮汐は主に月と太陽の引力によって起こる海面の昇降である。",
+            ),
+            page("zhwiki", 2, "黑洞", "黑洞是时空中引力极强的区域。"),
+            page("kowiki", 3, "달", "달은 지구의 유일한 자연 위성이다."),
+            page(
+                "enwiki",
+                4,
+                "Tide",
+                "Tides are caused by the Moon's gravity.",
+            ),
+            PageRecord::Redirect(wiki_model::Redirect {
+                from: ArticleKey {
+                    project: "jawiki".into(),
+                    page_id: 5,
+                },
+                title: "潮の満ち引き".into(),
+                to: ArticleKey {
+                    project: "jawiki".into(),
+                    page_id: 1,
+                },
+            }),
+        ] {
+            let start = bytes.len() as u64;
+            append_record_frame(&mut bytes, &record).unwrap();
+            frames.push((start, bytes.len() as u64 - start));
+        }
+        fs::write(root.join("cjk.shard"), &bytes).unwrap();
+        let mut catalog = SnapshotCatalog::open(&root.join("catalog.sqlite")).unwrap();
+        for (offset, length) in frames {
+            catalog
+                .insert_verified(&root, "cjk.shard", offset, length)
+                .unwrap();
+        }
+        let mut index = OfflineSearchIndex::in_memory().unwrap();
+        index.rebuild_from_catalog(&catalog, &root).unwrap();
+        // The segmented body is the canonical text the audit expects.
+        assert_eq!(index.verify_catalog_membership(&catalog, &root).unwrap(), 4);
+        let titles = |query: &str| -> Vec<String> {
+            index
+                .search_verified(&catalog, &root, query, 10)
+                .unwrap()
+                .into_iter()
+                .map(|article| article.title)
+                .collect()
+        };
+        assert!(titles("引力").contains(&"潮汐".to_owned()));
+        assert!(titles("引力").contains(&"黑洞".to_owned()));
+        assert_eq!(titles("太陽"), ["潮汐"]);
+        assert_eq!(titles("时空"), ["黑洞"]);
+        // Korean: a word with its particle attached ("지구의") is found.
+        assert_eq!(titles("지구"), ["달"]);
+        // Characters out of order are not the word.
+        assert!(titles("力引").is_empty());
+        // A redirect in an unspaced script finds its target.
+        assert_eq!(titles("満ち引き"), ["潮汐"]);
+        assert_eq!(titles("gravity"), ["Tide"]);
         fs::remove_dir_all(&root).unwrap();
     }
 }

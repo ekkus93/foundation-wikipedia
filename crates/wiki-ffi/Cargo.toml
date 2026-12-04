@@ -43,4 +43,7 @@ jni = "0.22.4"
 
 [dev-dependencies]
 sha2 = "0.10"
+# QA-003: the offline matrix reads the pinned (zstd) fixture sidecars.
+serde_json = "1"
+zstd = "0.13"
 rcgen = "0.14.7"
