@@ -1027,10 +1027,21 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [x] Validate real-device UniFFI, WebView, airplane-mode pack, A/V online and local model when installed.
   - **Accept:** installable APK/AAB and recorded exact-head device evidence.
 - [ ] **REL-003** Cross-device complete product acceptance. **Depends:** REL-001, REL-002, UPD-003.  
-  - [ ] Desktop imports authoritative Wikimedia snapshot, builds science pack with images and exports `.wpack`.
-  - [ ] Android imports custom pack; shows Custom — integrity verified; airplane mode: images, diagrams, math, search, citations and downloaded local model work.
+  - **Progress (2026-12-04, `b9704038`):**
+    - **Desktop to phone:** the pack built and exported by the packaged desktop app (REL-001: public dump, SHA-256 matched, 3 articles, 13 images) was imported on the A54's release build through the system picker. The review showed Custom — integrity verified.
+    - **Airplane mode:**
+      - search found *Tide*, with its photographs and the tide diagram served from the pack;
+      - *Pythagorean theorem* drew a² + b² = c² from MathML;
+      - the on-phone 0.8B model answered from *Tide*, citing three section passages.
+    - **Found and fixed:** images without alt text were exposed to screen readers by their content-hash URL. The reader now gives them an empty alt, so their caption names them (`images_without_alt_text_get_an_empty_one_so_screen_readers_skip_the_hash`, which fails without the fix).
+    - **Spec reconciliation:** 28 normative spec lines: 21 met, 2 met with a recorded deviation or inconsistency for the owner, 4 partly met (STORE-002, STORE-003, the desktop snapshot list and SRC-005), 1 open (UPD-001).
+    - Exact-head CI on `b9704038`: [Rust workspace 47432732216](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732216), [Platform shells 47432732232](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732232) and [Android FFI bridge 47432732236](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732236) `OK (72 tests)` passed.
+    - [Cross-device evidence](REL_003_CROSS_DEVICE_ACCEPTANCE_2026-12-04.md); [reconciliation](REL_003_SPEC_REQUIREMENTS_RECONCILIATION_2026-12-04.md).
+    - **Not yet:** an official signed pack from the published catalog on the A54 (needs the owner's go-ahead), and the v0.1 gaps the reconciliation lists. **REL-003 remains unchecked.**
+  - [x] Desktop imports authoritative Wikimedia snapshot, builds science pack with images and exports `.wpack`.
+  - [x] Android imports custom pack; shows Custom — integrity verified; airplane mode: images, diagrams, math, search, citations and downloaded local model work.
   - [ ] Official signed pack shows Verified publisher; A/V play only with connection; Settings/back preserves page/position; update failure rolls back.
-  - [ ] Reconcile every SPEC MUST to implementation/test evidence and mark TODO only when true.
+  - [x] Reconcile every SPEC MUST to implementation/test evidence and mark TODO only when true.
   - **Accept:** full exact-master-SHA release qualification report and no unacknowledged v0.1 blockers.
 
 ## Deferred — explicitly not v0.1 blockers

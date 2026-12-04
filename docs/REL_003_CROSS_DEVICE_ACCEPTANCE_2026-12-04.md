@@ -64,4 +64,7 @@ This box is **not ticked**. Evidence so far:
 
 ## CI
 
-Recorded in the TODO once the exact head has passed.
+**`b9704038`** (the fix and these documents, exact head), all three workflows passed:
+- [Rust workspace 47432732216](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732216), including the new sanitizer test;
+- [Platform shells 47432732232](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732232);
+- [Android FFI bridge 47432732236](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732236), `OK (72 tests)`.
