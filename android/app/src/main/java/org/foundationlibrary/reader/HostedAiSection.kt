@@ -109,7 +109,7 @@ fun HostedAiSection() {
     )
     for (option in HostedAiProvider.entries) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
+            modifier = Modifier.choiceRow(selected = provider == option, enabled = !busy) {
                 provider = option
                 message = null
             },

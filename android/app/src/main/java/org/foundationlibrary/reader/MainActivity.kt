@@ -13,7 +13,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +31,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -60,6 +66,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 
 /** Native Compose application shell; Wikimedia loading will be bound through Rust. */
@@ -243,9 +250,13 @@ private fun FoundationApp() {
             topBar = {
                 TopAppBar(
                     title = {
+                        // QA-001: one line, so large text is not cut in half;
+                        // the page repeats its full name as a heading.
                         Text(
                             if (shell.settingsOpen) shell.settingsCategory?.title ?: "Settings"
-                            else stringResource(R.string.app_name)
+                            else stringResource(R.string.app_name),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
                     navigationIcon = {
@@ -261,7 +272,14 @@ private fun FoundationApp() {
             floatingActionButton = {
                 if (!shell.settingsOpen && !shell.chatOpen) {
                     // Hidden while chat is open: it would cover the sheet.
-                    Column(horizontalAlignment = Alignment.End) {
+                    // QA-001: kept clear of a navigation bar at the side of
+                    // the screen (landscape), which Scaffold does not do.
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                        ),
+                    ) {
                         // Visually nearest the main FAB: Chat, Bookmark, Offline, Settings.
                         if (shell.actionsOpen) {
                             for (label in listOf("Settings", "Offline", "Bookmark", "Chat")) {
@@ -313,6 +331,12 @@ private fun FoundationApp() {
                                     } else {
                                         Modifier
                                     },
+                                    // QA-001: an opaque surface, so the labels
+                                    // stay legible over the article text.
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    ),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp),
                                 ) {
                                     Text(
                                         when {
@@ -547,7 +571,7 @@ private fun FoundationApp() {
                             Text("Color theme")
                             for (mode in ReaderThemeMode.entries) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().clickable {
+                                    modifier = Modifier.choiceRow(selected = themeMode == mode) {
                                         setThemeChoice(mode)
                                     },
                                     verticalAlignment = Alignment.CenterVertically,
@@ -587,14 +611,14 @@ private fun FoundationApp() {
                         } else if (category == ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA) {
                             Text("Reading & offline", style = MaterialTheme.typography.titleLarge)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.switchRow(
+                                    checked = shell.offline,
+                                    onCheckedChange = setOfflineChoice,
+                                ),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("Work offline", modifier = Modifier.weight(1f))
-                                Switch(
-                                    checked = shell.offline,
-                                    onCheckedChange = setOfflineChoice,
-                                )
+                                Switch(checked = shell.offline, onCheckedChange = null)
                             }
                             if (offlinePersistenceFailed) {
                                 Text(

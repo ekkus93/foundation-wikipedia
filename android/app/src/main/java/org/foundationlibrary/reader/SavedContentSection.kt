@@ -109,9 +109,12 @@ fun SavedContentSection(
     }
 
     Text("History & Saved Content", style = MaterialTheme.typography.titleLarge)
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier = Modifier.switchRow(checked = historyEnabled, onCheckedChange = onHistoryChoice),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text("Save reading history", modifier = Modifier.weight(1f))
-        Switch(checked = historyEnabled, onCheckedChange = onHistoryChoice)
+        Switch(checked = historyEnabled, onCheckedChange = null)
     }
     Text(
         if (historyEnabled) {

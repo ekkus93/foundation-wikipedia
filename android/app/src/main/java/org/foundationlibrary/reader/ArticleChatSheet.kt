@@ -498,7 +498,7 @@ fun ArticleChatSheet(
             if (available != null && available.size > 1) {
                 for (option in available) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                        modifier = Modifier.choiceRow(selected = choice == option, enabled = !busy) {
                             choice = option
                             if (option is ChatChoice.Hosted) model = HostedAiModelPreference.load(context, option.provider)
                             discardPreview()

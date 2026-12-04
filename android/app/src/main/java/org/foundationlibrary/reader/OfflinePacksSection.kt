@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import android.content.Context
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.net.Uri
@@ -288,10 +290,17 @@ fun OfflinePacksSection() {
                                 busy = false
                             }
                         }
+                    }, modifier = Modifier.semantics {
+                        // QA-001: which pack, when several are listed.
+                        contentDescription = "Activate ${pack.snapshotId}"
                     }) { Text("Activate") }
                 }
                 if (!pack.active) {
-                    OutlinedButton(enabled = !busy, onClick = { confirmRemove = pack }) { Text("Remove…") }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { confirmRemove = pack },
+                        modifier = Modifier.semantics { contentDescription = "Remove ${pack.snapshotId}…" },
+                    ) { Text("Remove…") }
                 }
             }
             if (!pack.damaged) {

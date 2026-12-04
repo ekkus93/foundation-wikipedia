@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -229,6 +230,7 @@ fun OfficialPacksSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = MIN_TOUCH_ROW)
             .toggleable(
                 value = allowMobileData,
                 role = Role.Switch,
@@ -260,6 +262,7 @@ fun OfficialPacksSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = MIN_TOUCH_ROW)
                 .selectable(
                     selected = updateCheck == option,
                     role = Role.RadioButton,

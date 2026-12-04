@@ -217,11 +217,15 @@ fun OfflineArticleSheet(
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.switchRow(
+                    checked = workOffline,
+                    enabled = saving == null,
+                    onCheckedChange = onWorkOffline,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Work offline (no network)", modifier = Modifier.weight(1f))
-                Switch(checked = workOffline, enabled = saving == null, onCheckedChange = onWorkOffline)
+                Switch(checked = workOffline, enabled = saving == null, onCheckedChange = null)
             }
         }
     }

@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,8 +45,14 @@ internal fun creditText(credit: PackCredit): String = buildString {
 @Composable
 fun PackNoticesToggle(library: RustOfflineLibrary?, snapshotId: String) {
     var open by remember(snapshotId) { mutableStateOf(false) }
-    TextButton(onClick = { open = !open }, enabled = library != null) {
-        Text(if (open) "Hide licence and credits" else "Licence and credits")
+    val label = if (open) "Hide licence and credits" else "Licence and credits"
+    TextButton(
+        onClick = { open = !open },
+        enabled = library != null,
+        // QA-001: which pack, when several are listed.
+        modifier = Modifier.semantics { contentDescription = "$label of $snapshotId" },
+    ) {
+        Text(label)
     }
     if (open && library != null) PackNoticesPanel(library, snapshotId)
 }

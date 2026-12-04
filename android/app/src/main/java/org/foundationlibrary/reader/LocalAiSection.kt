@@ -165,7 +165,7 @@ fun LocalAiSection() {
     )
     for (option in LocalAiProtocol.entries) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
+            modifier = Modifier.choiceRow(selected = protocol == option, enabled = !busy) {
                 protocol = option
                 models = null
             },
@@ -216,7 +216,9 @@ fun LocalAiSection() {
         locality?.let { Text("This server is ${it.describe()}.") }
         for (model in found) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable {
+                modifier = Modifier.choiceRow(
+                    selected = choice?.model == model && choice?.endpoint == endpoint,
+                ) {
                     val chosen = LocalAiChoice(protocol, endpoint, model)
                     val next = profiles.saveAndActivate(chosen)
                     if (next == null) {
@@ -238,7 +240,7 @@ fun LocalAiSection() {
     if (profiles.profiles.isNotEmpty()) {
         Text("Saved models", style = MaterialTheme.typography.titleSmall)
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
+            modifier = Modifier.choiceRow(selected = choice == null, enabled = !busy) {
                 update(profiles.deactivate(), "Local chat is off. Saved models are kept.")
             },
             verticalAlignment = Alignment.CenterVertically,
@@ -248,7 +250,7 @@ fun LocalAiSection() {
         }
         for (profile in profiles.profiles) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                modifier = Modifier.choiceRow(selected = profile == choice, enabled = !busy) {
                     update(profiles.activate(profile), "Chat will use ${profile.model}.")
                 },
                 verticalAlignment = Alignment.CenterVertically,

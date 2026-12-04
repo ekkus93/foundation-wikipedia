@@ -3,6 +3,7 @@ package org.foundationlibrary.reader
 import android.content.Context
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +63,7 @@ fun PrivacyNetworkSection() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = MIN_TOUCH_ROW)
             .toggleable(
                 value = allowMobileData,
                 role = Role.Switch,

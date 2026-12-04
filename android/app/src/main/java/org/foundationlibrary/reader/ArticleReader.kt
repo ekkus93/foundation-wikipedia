@@ -11,6 +11,8 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -509,9 +511,11 @@ fun ArticleReader(
             )
         }
         if (!hidden) {
-            Row(
+            // QA-001: the two sources wrap onto two lines with large text
+            // rather than squeezing the second chip.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(
                     selected = online,
@@ -522,16 +526,14 @@ fun ArticleReader(
                     },
                     label = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
                 )
-                Box(modifier = Modifier.padding(start = 8.dp)) {
-                    FilterChip(
-                        selected = !online,
-                        onClick = {
-                            searchOnline = false
-                            results = null
-                        },
-                        label = { Text("Offline pack") },
-                    )
-                }
+                FilterChip(
+                    selected = !online,
+                    onClick = {
+                        searchOnline = false
+                        results = null
+                    },
+                    label = { Text("Offline pack") },
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),

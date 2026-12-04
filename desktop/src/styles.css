@@ -25,7 +25,7 @@ main a { color: #36c; }
 .speed-dial { display: flex; flex-direction: column-reverse; gap: 8px; }
 .speed-dial button { cursor: pointer; border: none; border-radius: 24px 8px 24px 24px; background: #ede6ff; color: #2a2156; padding: 13px 28px; min-height: 48px; min-width: 48px; }
 .speed-dial button:hover { background: #dcd0ff; }
-.fab:focus-visible, .speed-dial button:focus-visible { outline: 3px solid #202122; outline-offset: 4px; }
+.fab:focus-visible, .speed-dial button:focus-visible { outline: 3px solid var(--reader-text); outline-offset: 4px; }
 .notice { position: fixed; left: 24px; bottom: 28px; max-width: 480px; border-radius: 18px; background: #f1ebff; padding: 16px; font-size: 14px; }
 .notice button { border: 0; background: transparent; cursor: pointer; margin-left: 14px; }
 @media (max-width: 800px) { .contents, .status { display: none; } .columns { display: block; padding: 20px 24px 110px; } .topbar { flex-wrap: wrap; } }
@@ -34,7 +34,7 @@ main a { color: #36c; }
 [hidden] { display: none !important; }
 .settings-view { max-width: 760px; margin: 36px auto 80px; padding: 0 24px; }
 .settings-back { background: none; color: #36c; border: 0; padding: 10px 0; cursor: pointer; }
-.settings-back:focus-visible, .settings-sections button:focus-visible { outline: 3px solid #202122; outline-offset: 3px; }
+.settings-back:focus-visible, .settings-sections button:focus-visible { outline: 3px solid var(--reader-text); outline-offset: 3px; }
 .settings-sections { display: grid; gap: 10px; }
 .settings-sections button { text-align: left; cursor: pointer; padding: 18px 20px; border: 1px solid #a2a9b1; border-radius: 12px; background: #f8f9fa; }
 .settings-sections button:hover { background: #eaecf0; }
@@ -135,6 +135,7 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .article-chat-note { font-size: .85em; color: var(--reader-muted); }
 .article-chat-internet { font-weight: 600; color: #b32424; }
 :root[data-theme="dark"] .article-chat-internet { color: #fd7865; }
+@media (prefers-color-scheme: dark) { :root[data-theme="system"] .article-chat-internet { color: #fd7865; } }
 .hosted-ai .hosted-provider { margin: 12px 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .hosted-ai .hosted-provider label { display: flex; flex-direction: column; gap: 2px; }
 /* STATE-002: category rail beside a settings page (above it when narrow). */
@@ -169,7 +170,7 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 @media (prefers-color-scheme: dark) { :root[data-theme="system"] .offline-article .offline-error { color: #fd7865; } }
 
 /* PUI-001: the Pack Builder area. */
-.builder-entry { min-height: 48px; padding: 0 18px; border-radius: 24px; border: 1px solid var(--reader-muted); background: var(--reader-surface); color: inherit; cursor: pointer; }
+.builder-entry { min-height: 48px; padding: 0 18px; white-space: nowrap; border-radius: 24px; border: 1px solid var(--reader-muted); background: var(--reader-surface); color: inherit; cursor: pointer; }
 .builder-view { max-width: 960px; margin: 0 auto; padding: 16px 24px 96px; }
 .pack-builder-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pack-builder-header button, .pack-builder-view button { min-height: 44px; padding: 0 16px; margin: 4px 8px 4px 0; border-radius: 22px; cursor: pointer; }
@@ -212,3 +213,12 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .pack-builder-view .builder-report li, .pack-builder-view .builder-log li { padding: 1px 0; border-bottom: 0; }
 .builder-log { max-height: 240px; overflow: auto; font-size: 0.9rem; padding-left: 28px; }
 .builder-log time { color: var(--reader-muted); font-variant-numeric: tabular-nums; }
+/* QA-001: the reader's search form, labels beside their controls (stacked when narrow). */
+.online-search { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; max-width: 680px; margin: 0 0 12px; font: 15px/1.4 system-ui, sans-serif; }
+.online-search > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.online-search input { flex: 1 1 220px; min-width: 0; }
+.online-search :is(input, select, button) { min-height: 40px; padding: 0 12px; border: 1px solid var(--reader-muted); border-radius: 8px; background: var(--reader-surface); color: var(--reader-text); font: inherit; }
+.online-search button { cursor: pointer; }
+.online-search button:disabled { opacity: .6; cursor: not-allowed; }
+.online-search :is(input, select, button):focus-visible { outline: 3px solid var(--reader-link); outline-offset: 2px; }
+@media (max-width: 500px) { .online-search { grid-template-columns: 1fr; } }

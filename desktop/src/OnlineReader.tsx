@@ -201,6 +201,16 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
   // A chat citation: open that exact pack revision with the passage
   // highlighted (the frame scrolls it into view).
   const lastCitationRequestId = useRef(0);
+  // QA-001: when an article opens, the control that opened it is gone and
+  // keyboard focus would fall back to the page; move it to the article's
+  // heading instead (never away from a control that still has focus).
+  const articleHeading = useRef<HTMLHeadingElement>(null);
+  const shownFrameId = article?.frameId;
+  useEffect(() => {
+    if (shownFrameId === undefined) return;
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) articleHeading.current?.focus();
+  }, [shownFrameId]);
   useEffect(() => {
     if (!citationRequest || citationRequest.id <= lastCitationRequestId.current) return;
     lastCitationRequestId.current = citationRequest.id;
@@ -519,7 +529,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
             setNavigation(forwardReaderArticle);
             setNotice(null);
           }}>→ Forward to article</button>}
-          <h2>{article.title}</h2>
+          <h2 ref={articleHeading} tabIndex={-1}>{article.title}</h2>
           <p>{article.source === "pack" ? "Installed pack revision" : offline || !connected ? "Retained online text preview" : "Online revision"} {article.revisionId} · page ID {article.pageId}
             {article.source === "online" && article.cached && !offline && connected ? " · temporary copy, confirmed current just now" : ""}</p>
           {(() => {

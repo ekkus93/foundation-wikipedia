@@ -207,19 +207,23 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
               {pack.formatNote && <p role="note">{pack.formatNote}</p>}
               <div>
                 {!pack.damaged && (
-                  <button type="button" onClick={() => setNoticesFor(noticesFor === pack.snapshotId ? null : pack.snapshotId)}>Licence and credits</button>
+                  <button type="button" aria-label={`Licence and credits of ${pack.snapshotId}`} aria-expanded={noticesFor === pack.snapshotId}
+                    onClick={() => setNoticesFor(noticesFor === pack.snapshotId ? null : pack.snapshotId)}>Licence and credits</button>
                 )}
                 {!pack.active && !pack.damaged && !pack.formatNote && (
-                  <button type="button" disabled={busy} onClick={() => void activate(pack.snapshotId)}>Activate</button>
+                  <button type="button" disabled={busy} aria-label={`Activate ${pack.snapshotId}`}
+                    onClick={() => void activate(pack.snapshotId)}>Activate</button>
                 )}
                 {!pack.active && (confirmRemove === pack.snapshotId ? (
                   <>
                     <span>Remove {pack.snapshotId}? </span>
-                    <button type="button" disabled={busy} onClick={() => void remove(pack.snapshotId)}>Remove</button>
+                    <button type="button" disabled={busy} aria-label={`Remove ${pack.snapshotId}`}
+                      onClick={() => void remove(pack.snapshotId)}>Remove</button>
                     <button type="button" disabled={busy} onClick={() => setConfirmRemove(null)}>Cancel</button>
                   </>
                 ) : (
-                  <button type="button" disabled={busy} onClick={() => setConfirmRemove(pack.snapshotId)}>Remove…</button>
+                  <button type="button" disabled={busy} aria-label={`Remove ${pack.snapshotId}…`}
+                    onClick={() => setConfirmRemove(pack.snapshotId)}>Remove…</button>
                 ))}
               </div>
               {noticesFor === pack.snapshotId && <PackNoticesView snapshotId={pack.snapshotId} onClose={() => setNoticesFor(null)} />}
