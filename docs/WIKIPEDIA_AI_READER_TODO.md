@@ -966,8 +966,17 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [x] Set measured performance thresholds and add regression checks.
   - **Accept:** reproducible metrics with supported-hardware details.
 - [ ] **QA-003** Integration fixture and offline regression matrix. **Depends:** QA-001, QA-002.  
-  - [ ] Long/short/science/math/media/table/redirect/disambiguation/non-English Unicode articles.
-  - [ ] Corrupt snapshot, interrupted pack update, unsupported schema and missing network behavior.
+  - **Progress (2026-12-03, sub-boxes qualified):**
+    - `crates/wiki-ffi/tests/offline_matrix.rs` builds packs from pinned real revisions with the builder's own rendering pipeline. It installs, searches and opens them through `OfflineLibrary` with no network.
+    - **Articles:** Hypotenuse (short, images), Fourier transform (long, maths, tables), Recursion (tables), Electron, Euler's identity, the redirect Pythagoras' theorem, the disambiguation page Mercury, ruwiki Гипотенуза and jawiki 潮汐.
+    - **Failures:** a corrupted installed snapshot (every read refused, other packs fine), a pack stream cut half way (nothing installed, the active pack still reads), a newer-format pack (`NeedsNewerApp`), and missing network (links to absent articles report "not installed").
+    - **Found and fixed:** words inside Chinese, Japanese and Korean text could not be searched (`unicode61` keeps an unspaced run as one token). Those characters are now indexed one by one and queried as phrases; installed packs re-index once on open.
+    - **Ran on:** the desktop, also in a namespace with no network, and the owner's Galaxy A54 in airplane mode (2.24 s).
+    - Exact-head CI on `0370c8c8` (with `ca2000d9`): all six workflows passed, including [Rust workspace 47286928746](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47286928746), [Pack inputs on Windows and macOS 47286928566](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47286928566) and [Android FFI bridge 47286928635](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47286928635) (`OK (70 tests)`).
+    - [Evidence](QA_003_OFFLINE_REGRESSION_MATRIX_2026-12-03.md).
+    - **Not covered:** Thai, Lao, Khmer and Myanmar search, and stemming. The parent also depends on QA-001.
+  - [x] Long/short/science/math/media/table/redirect/disambiguation/non-English Unicode articles.
+  - [x] Corrupt snapshot, interrupted pack update, unsupported schema and missing network behavior.
   - **Accept:** exact-head test results for desktop and at least one real Android device.
 
 ## Phase 18 — Packaging and end-to-end v0.1 release
