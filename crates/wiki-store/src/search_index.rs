@@ -1831,6 +1831,9 @@ mod unsegmented_script_tests {
         // A redirect in an unspaced script finds its target.
         assert_eq!(titles("満ち引き"), ["潮汐"]);
         assert_eq!(titles("gravity"), ["Tide"]);
+        // Windows cannot delete a database file that is still open.
+        drop(index);
+        drop(catalog);
         fs::remove_dir_all(&root).unwrap();
     }
 }
