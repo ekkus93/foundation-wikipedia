@@ -187,8 +187,9 @@ jobs:
           echo "The installed app stayed running for 20 seconds."
           kill "$pid" 2>/dev/null || true
           if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM foundation-library-desktop.exe || true; fi
-          # Its data lives in the platform's stable per-app location.
-          ls -la "$data"
+          # Its data lives in the platform's stable per-app location, which
+          # the app creates on first use (it may not exist yet after launch).
+          if [ -d "$data" ]; then ls -la "$data"; else echo "Data folder not created yet: $data (made on first use)"; fi
           (cd "$out" && for f in *; do
             if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi
           done | tee SHA256SUMS)
