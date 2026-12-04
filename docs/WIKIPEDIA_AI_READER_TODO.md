@@ -991,8 +991,23 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
 ## Phase 18 — Packaging and end-to-end v0.1 release
 
 - [ ] **REL-001** Desktop distributable qualification. **Depends:** QA-003, UPD-004, SEC-002.  
-  - [ ] Produce self-contained Tauri desktop package(s) for supported OS, stable persistent data paths.
-  - [ ] Fresh install/import/build/export/AI/Settings/back tests.
+  - **Progress (2026-12-04, sub-boxes qualified):**
+    - **Owner's decisions:** Linux AppImage and .deb, a Windows NSIS installer and a macOS .dmg, unsigned for v0.1.
+    - **Packages:** all four are bundled (`tauri.conf.json`), with Tauri's JavaScript packages aligned to the crate.
+    - **CI:** builds, installs and launches the Windows and macOS packages and checks their bundled model:
+      - Windows `6894e401…`; macOS (Apple Silicon, macOS 11+) `625cdd20…`;
+      - data goes to each platform's per-app folder for `org.foundationlibrary.reader`.
+    - **Linux clean-install acceptance:** on the AppImage (`36d747b8…`), with an empty home: Settings and back, import through the file dialog, a 3-article build from an imported 488 MB dump, a byte-identical export that reinstalls, and a cited local-model answer.
+    - **Found and fixed:**
+      - desktop chat rejected every passage from an article section ("Invalid chat data");
+      - the Pack Builder's unstyled buttons;
+      - a version mismatch that stopped `tauri build`;
+      - macOS: the deployment target and a missing clang runtime link in the patched `llama-cpp-sys-2`.
+    - Exact-head CI on `24b0100e`: [Desktop Windows and macOS 47323232246](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47323232246) passed all four jobs, plus Rust workspace and Platform shells.
+    - [Evidence](REL_001_DESKTOP_PACKAGES_2026-12-04.md).
+    - **Not yet:** published checksums and a release (needs the owner's go-ahead). Interactive checks on Windows and macOS go no further than launch.
+  - [x] Produce self-contained Tauri desktop package(s) for supported OS, stable persistent data paths.
+  - [x] Fresh install/import/build/export/AI/Settings/back tests.
   - **Accept:** release artifact exists, checksum published and clean-install acceptance passes.
 - [ ] **REL-002** Android artifact and real-device qualification. **Depends:** QA-003, SEC-003.  
   - **Progress (2026-12-04, sub-boxes qualified):**
