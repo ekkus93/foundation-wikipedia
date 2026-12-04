@@ -185,7 +185,7 @@ fun LocalAiSection() {
         placeholder = { Text("http://192.168.1.20:11434") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().fieldName("Server address"),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = !busy && endpoint.isNotBlank(), onClick = {

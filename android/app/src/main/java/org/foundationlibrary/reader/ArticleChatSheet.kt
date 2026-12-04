@@ -520,7 +520,7 @@ fun ArticleChatSheet(
                     label = { Text("${chosen.provider.label()} model") },
                     singleLine = true,
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().fieldName("${chosen.provider.label()} model"),
                 )
                 is ChatChoice.Local -> Text(
                     "Model ${chosen.local.model} at ${chosen.local.endpoint}",
@@ -566,7 +566,7 @@ fun ArticleChatSheet(
             label = { Text("Question") },
             maxLines = 4,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().fieldName("Question"),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {

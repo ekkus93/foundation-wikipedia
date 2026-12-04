@@ -455,6 +455,9 @@ fun ArticleReader(
     fun search() {
         val text = query.trim()
         if (text.isEmpty()) return
+        // QA-001: close the keyboard so the results are not covered (and,
+        // in landscape, the search controls are not squeezed).
+        focusManager.clearFocus()
         if (online) {
             scope.launch {
                 busy = true
@@ -547,7 +550,7 @@ fun ArticleReader(
                     enabled = online || library != null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
                 )
                 TextButton(enabled = (online || library != null) && !busy, onClick = { search() }) {
                     Text("Search")

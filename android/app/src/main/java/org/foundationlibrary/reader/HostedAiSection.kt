@@ -133,7 +133,7 @@ fun HostedAiSection() {
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().fieldName("${provider.title()} API key"),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(enabled = !busy && keyInput.isNotBlank(), onClick = {
@@ -154,7 +154,7 @@ fun HostedAiSection() {
         onValueChange = { model = it },
         label = { Text("Model name") },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().fieldName("Model name"),
     )
     OutlinedButton(
         enabled = !busy && configured == true && model.isNotBlank(),

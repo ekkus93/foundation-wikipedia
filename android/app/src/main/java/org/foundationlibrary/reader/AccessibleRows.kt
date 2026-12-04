@@ -6,6 +6,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** QA-001: the smallest height of a row that is one touch target. */
@@ -36,3 +38,10 @@ fun Modifier.switchRow(
     fillMaxWidth()
         .heightIn(min = MIN_TOUCH_ROW)
         .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+
+/**
+ * QA-001: a text field's name for screen readers. A field's visible label
+ * is not exposed when the field is empty and a password, or when it is
+ * scrolled partly off screen, so every field names itself with its label.
+ */
+fun Modifier.fieldName(name: String): Modifier = semantics { contentDescription = name }
