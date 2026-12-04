@@ -943,8 +943,17 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
 ## Phase 17 — Qualifying UX, reliability and performance
 
 - [ ] **QA-001** Wikipedia visual fidelity + expressive UI and accessibility. **Depends:** PUI-004, MOB-004, UX-002.  
-  - [ ] Test representative layouts/themes/desktop widths/Android orientations.
-  - [ ] Keyboard/TalkBack, labels, focus, color contrast and reduced motion; Settings subpage behavior.
+  - **Progress (2026-12-04):**
+    - **Android:** `AppAccessibilityUiTest` runs Google's Accessibility Test Framework on 48 screens (reader, action menu, Settings and its 9 pages) in light, dark and both landscapes, and checks the subpage Back behaviour. It passed on the owner's A54 at normal and the largest font, and on the CI emulator.
+    - **Desktop:** a live AT-SPI (Orca) and keyboard-only audit found 0 unnamed controls on every screen, in light and dark at 1280, 1000 and 700 px. `check-accessibility.mjs` in `npm test` checks contrast, focus rings, System-dark parity and reduced motion.
+    - **Android fixes:** radio and switch rows with roles and 48 dp; the landscape action button clear of the navigation bar; an opaque action menu; wrapping source chips and a one-line title at large text; every text field named; the keyboard closes after a search.
+    - **Desktop fixes:** focus rings invisible in dark; System-dark chat label colour; an unstyled search form; focus lost when an article opens.
+    - **Both:** pack buttons name their pack.
+    - Exact-head CI on `c95c87e4`: [Android FFI bridge 47303399818](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47303399818) `OK (72 tests)` and the other three workflows passed. The desktop workflows passed on `12da699e`.
+    - [Evidence](QA_001_ACCESSIBILITY_AND_VISUAL_FIDELITY_2026-12-03.md).
+    - **Not done:** a live TalkBack listen, kept by the owner as an owner check. Known limitation: in landscape with the keyboard open, the search controls are compressed.
+  - [x] Test representative layouts/themes/desktop widths/Android orientations.
+  - [ ] Keyboard/TalkBack, labels, focus, color contrast and reduced motion; Settings subpage behavior. Everything except a live TalkBack listen is qualified (see above); that listen is the owner's check.
   - **Accept:** documented screenshots and accessibility verification on supported configurations.
 - [ ] **QA-002** Measure performance budgets. **Depends:** MOBPACK-003, LOCAL-003.  
   - **Progress (2026-12-03, sub-boxes qualified):**
@@ -986,8 +995,21 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
   - [ ] Fresh install/import/build/export/AI/Settings/back tests.
   - **Accept:** release artifact exists, checksum published and clean-install acceptance passes.
 - [ ] **REL-002** Android artifact and real-device qualification. **Depends:** QA-003, SEC-003.  
-  - [ ] Produce APK/AAB for declared supported ABIs/Android versions; sign per release policy.
-  - [ ] Validate real-device UniFFI, WebView, airplane-mode pack, A/V online and local model when installed.
+  - **Progress (2026-12-04, sub-boxes qualified):**
+    - **Owner's release policy:** a sideloaded APK, arm64-v8a, Android 8.0+, signed with a new release key kept in `~/.config/foundation-wikipedia/` (certificate SHA-256 `4b4687ed…ec8889`). The owner backs the key up before the first public release.
+    - **The release APK:** 89.5 MB, SHA-256 `2141b5e7…a997`, byte-identical at `c95c87e4`. It verifies with that certificate (v2), is not debuggable, and no longer ships the test chat model.
+    - **On the owner's A54:**
+      - the debug app was backed up and replaced, with approval; cold start median 569 ms;
+      - UniFFI library moved to the SD card, and a pack imported via the picker ("Custom — integrity verified");
+      - airplane-mode *Moon* with pack images; WebView; live Wikipedia over TLS;
+      - Wi-Fi-only refusal, then the notice and video streaming on Wi-Fi;
+      - the 0.8B model downloaded and gave a cited on-phone answer in about 30 s.
+    - **Found and fixed:** after a library move the reader called the closed library object (offline search failed silently). It now refetches it (`7dbca13a`, `LibraryReopenUiTest`).
+    - Exact-head CI on `c95c87e4`: [Android FFI bridge 47303399818](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47303399818) `OK (72 tests)` and three more workflows passed.
+    - [Evidence](REL_002_ANDROID_RELEASE_APK_2026-12-04.md).
+    - **Not yet:** a GitHub release and published checksum (needs the owner's go-ahead).
+  - [x] Produce APK/AAB for declared supported ABIs/Android versions; sign per release policy.
+  - [x] Validate real-device UniFFI, WebView, airplane-mode pack, A/V online and local model when installed.
   - **Accept:** installable APK/AAB and recorded exact-head device evidence.
 - [ ] **REL-003** Cross-device complete product acceptance. **Depends:** REL-001, REL-002, UPD-003.  
   - [ ] Desktop imports authoritative Wikimedia snapshot, builds science pack with images and exports `.wpack`.
