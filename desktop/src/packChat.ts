@@ -49,10 +49,13 @@ const count = (value: unknown): number =>
 
 export function parsePassage(value: unknown): ChatPassage {
   const item = record(value);
-  const headings = Array.isArray(item.heading_path) && item.heading_path.length <= 32
+  const headings = Array.isArray(item.heading_path) && item.heading_path.length <= 64
     ? item.heading_path.map((heading) => text(heading, 512)) : fail();
   const blockId = text(item.block_id, 256);
-  if (!/^wkb:[a-z0-9_]+:\d+:\d+:b\d+$/u.test(blockId)) fail();
+  // wkb:<project>:<page>:<revision>[:<section>...]:b<n> (wiki_model's block_id):
+  // a passage from a section carries its section path, at most 64 deep
+  // (wiki_model's MAX_SECTION_DEPTH), as does its heading path.
+  if (!/^wkb:[a-z0-9_]+:\d+:\d+(?::\d+){0,64}:b\d+$/u.test(blockId)) fail();
   return { blockId, headingPath: headings, excerpt: text(item.excerpt, 20_000) };
 }
 

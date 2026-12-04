@@ -49,3 +49,26 @@ test("replies carry the saved conversation, if any", () => {
   assert.throws(() => parseChatReply({ answer: { kind: "insufficient_evidence" }, thread_id: -1 }));
   assert.throws(() => parseChatReply({ thread_id: 1 }));
 });
+
+test("passages from sections, as real articles have, are accepted (REL-001)", () => {
+  // Block IDs carry the section path: wkb:<project>:<page>:<revision>[:<section>...]:b<n>.
+  const nested = { block_id: "wkb:simplewiki:56178:10845589:2:3:b0", heading_path: ["Causes", "Moon"], excerpt: "The Moon pulls." };
+  const preview = parseChatPreview({
+    id: 1, destination: "http://127.0.0.1:11434", locality: "this device", model: "m", profile: "Default",
+    article_title: "Tide", revision_id: 10845589, passages: [passage(0), nested], selected_passage: nested,
+  });
+  assert.equal(preview.passages[1].blockId, "wkb:simplewiki:56178:10845589:2:3:b0");
+  assert.equal(preview.selectedPassage.blockId, "wkb:simplewiki:56178:10845589:2:3:b0");
+  const deepest = `wkb:enwiki:2:7002${":1".repeat(64)}:b0`;
+  assert.equal(parseChatPreview({
+    id: 1, destination: "d", locality: "this device", model: "m", profile: "p", article_title: "t", revision_id: 1,
+    passages: [{ block_id: deepest, heading_path: Array(64).fill("h"), excerpt: "" }], selected_passage: null,
+  }).passages[0].blockId, deepest);
+  for (const bad of ["wkb:enwiki:2:7002:2:", "wkb:enwiki:2:7002::b0", "wkb:enwiki:2:7002:x:b0",
+    `wkb:enwiki:2:7002${":1".repeat(65)}:b0`]) {
+    assert.throws(() => parseChatPreview({
+      id: 1, destination: "d", locality: "this device", model: "m", profile: "p", article_title: "t",
+      revision_id: 1, passages: [{ block_id: bad, heading_path: [], excerpt: "" }], selected_passage: null,
+    }), bad);
+  }
+});

@@ -98,3 +98,114 @@ jobs:
           if-no-files-found: warn
       - name: Confirm exact head
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+  # REL-001: the distributable packages (unsigned for v0.1, by the owner's
+  # decision): a Windows NSIS installer and a macOS disk image. Each is
+  # installed (or mounted) and launched from its installed location, the
+  # bundled embedding model is checked, and the package is kept with its
+  # SHA-256 as an artifact.
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            bundle: nsis
+          - os: macos-15
+            bundle: dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: models/all-minilm.gguf
+          key: embedding-model-797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662
+      - name: Fetch and verify embedding model (ADR 0010)
+        run: |
+          if command -v python3 >/dev/null; then python3 scripts/fetch_embedding_model.py; else python scripts/fetch_embedding_model.py; fi
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.90.0"
+      - name: Build the ${{ matrix.bundle }} package
+        working-directory: desktop
+        run: npm run tauri -- build --bundles ${{ matrix.bundle }}
+      - name: Install and launch the package
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/package"
+          mkdir -p "$out"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            package=$(ls desktop/src-tauri/target/release/bundle/nsis/*-setup.exe)
+            cp "$package" "$out/"
+            # Silent per-user install, as a user's double-click would do.
+            "$package" //S
+            app=$(find "$LOCALAPPDATA" -name foundation-library-desktop.exe -path '*Foundation Library*' | head -1)
+            test -n "$app"
+            model="$(dirname "$app")/models/all-minilm.gguf"
+            data="$APPDATA/org.foundationlibrary.reader"
+          else
+            package=$(ls desktop/src-tauri/target/release/bundle/dmg/*.dmg)
+            cp "$package" "$out/"
+            hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$package"
+            cp -R "$RUNNER_TEMP/dmg/Foundation Library.app" "$RUNNER_TEMP/"
+            hdiutil detach "$RUNNER_TEMP/dmg"
+            app="$RUNNER_TEMP/Foundation Library.app/Contents/MacOS/foundation-library-desktop"
+            model="$RUNNER_TEMP/Foundation Library.app/Contents/Resources/models/all-minilm.gguf"
+            data="$HOME/Library/Application Support/org.foundationlibrary.reader"
+          fi
+          echo "Installed app: $app"
+          # The bundled model is the exact pinned one.
+          py=$(command -v python3 || command -v python)
+          "$py" - "$model" <<'PY'
+          import hashlib, sys
+          digest = hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()
+          assert digest == "797b70c4edf85907fe0a49eb85811256f65fa0f7bf52166b147fd16be2be4662", digest
+          print("bundled embedding model verified")
+          PY
+          "$app" > "$RUNNER_TEMP/foundation-package.log" 2>&1 &
+          pid=$!
+          sleep 20
+          if ! kill -0 "$pid" 2>/dev/null; then
+            cat "$RUNNER_TEMP/foundation-package.log"
+            echo "The installed app exited during the launch window." >&2
+            exit 1
+          fi
+          echo "The installed app stayed running for 20 seconds."
+          kill "$pid" 2>/dev/null || true
+          if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM foundation-library-desktop.exe || true; fi
+          # Its data lives in the platform's stable per-app location.
+          ls -la "$data"
+          (cd "$out" && for f in *; do
+            if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi
+          done | tee SHA256SUMS)
+      - name: Keep the package and its checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: foundation-library-${{ matrix.bundle }}
+          path: ${{ runner.temp }}/package
+          retention-days: 30
+          if-no-files-found: error
+      - name: Preserve launch log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}-log
+          path: ${{ runner.temp }}/foundation-package.log
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Confirm exact head
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
