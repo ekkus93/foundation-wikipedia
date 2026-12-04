@@ -1,4 +1,13 @@
 import java.security.MessageDigest
+import java.util.Properties
+
+// REL-002: the release signing key lives outside the repository. The
+// properties file named by FOUNDATION_ANDROID_SIGNING gives `storeFile`,
+// `storePasswordFile` (a file holding the password) and `keyAlias`. Without
+// it the release APK is built unsigned and cannot be installed.
+val releaseSigning: Properties? = System.getenv("FOUNDATION_ANDROID_SIGNING")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { path -> Properties().apply { File(path).inputStream().use { load(it) } } }
 
 plugins {
     id("com.android.application")
@@ -30,11 +39,30 @@ android {
     androidResources {
         // llama.cpp reads the model from a file; an uncompressed asset copies fast.
         noCompress += "gguf"
+        // The tiny test chat model in models/ is for wiki-local-model's
+        // Rust tests only; no APK needs it.
+        ignoreAssetsPatterns += "!test-stories260K.gguf"
+    }
+
+    signingConfigs {
+        releaseSigning?.let { props ->
+            create("release") {
+                storeFile = File(props.getProperty("storeFile"))
+                val password = File(props.getProperty("storePasswordFile")).readText().trim()
+                storePassword = password
+                keyAlias = props.getProperty("keyAlias")
+                keyPassword = password
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+            // REL-002: released for 64-bit ARM phones only (Android 8.0+).
+            ndk { abiFilters += "arm64-v8a" }
         }
     }
 
