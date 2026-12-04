@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -145,6 +146,15 @@ class AppAccessibilityUiTest {
 
     private val checked = mutableListOf<String>()
 
+    private fun keyboardOpen(): Boolean {
+        var open = false
+        compose.runOnUiThread {
+            open = androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+        }
+        return open
+    }
+
     private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
@@ -159,15 +169,18 @@ class AppAccessibilityUiTest {
         // and the search controls are compressed (a known limitation, see
         // the QA-001 evidence); screens are checked with it closed.
         compose.disableAccessibilityChecks()
-        compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("tide")
-        compose.onNodeWithText("Search").performClick()
-        compose.enableAccessibilityChecks()
+        val field = compose.onAllNodes(hasSetTextAction()).onFirst()
+        field.performTextReplacement("tide")
+        // The keyboard's own Search action, as a user would press it; the
+        // reader then closes the keyboard.
+        field.performImeAction()
         compose.waitUntil(timeoutMillis = 15_000) { shown("Tide") }
         compose.onAllNodesWithText("Tide").onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) {
             compose.onAllNodesWithContentDescription("Open reader actions")
-                .fetchSemanticsNodes().isNotEmpty()
+                .fetchSemanticsNodes().isNotEmpty() && !keyboardOpen()
         }
+        compose.enableAccessibilityChecks()
     }
 
     private fun openSettings() {
