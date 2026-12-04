@@ -1,0 +1,67 @@
+# REL-003 — cross-device acceptance (2026-12-04)
+
+A pack built in the packaged desktop app was installed on the owner's phone and used there with no network. The spec reconciliation (the fourth sub-box) is in [REL_003_SPEC_REQUIREMENTS_RECONCILIATION_2026-12-04.md](REL_003_SPEC_REQUIREMENTS_RECONCILIATION_2026-12-04.md).
+
+## 1. Desktop: snapshot import, build with images, export
+
+Done in REL-001's clean-install acceptance ([REL_001_DESKTOP_PACKAGES_2026-12-04.md](REL_001_DESKTOP_PACKAGES_2026-12-04.md)):
+- The packaged Linux app (AppImage) ran with an empty home folder.
+- Its Source Data screen imported a Simple English Wikipedia dump file. Its SHA-256 matched Wikimedia's published `SHA256SUMS`.
+- It built a pack of *Moon*, *Tide* and *Sun*: 3 articles, 13 images, 2.1 MB.
+- Export `.wpack` wrote a file byte-identical to the built pack, which reinstalled as "Custom — integrity verified".
+
+That exported file is the one used below. It came from the packaged app built from `efedb529`.
+
+## 2. Android: import, trust label, and use in airplane mode
+
+**Device:** the owner's Galaxy A54 (SM-A546E, Android 16), running the signed release APK from REL-002 (built at `c95c87e4`).
+
+**Driving the phone:** through the app's real screens and the system file picker, by accessibility names. The owner unlocked the phone; nothing was changed in system settings except airplane mode, with the owner's approval.
+
+| Check | Result |
+|---|---|
+| Import | Settings › Wikipedia & Offline Data › Import a .wpack file, then the desktop-built file in Downloads. The review: "Install custom pack?", **Custom — integrity verified**, pack `my-pack`, simplewiki, 3 articles, 2.0 MB, "13 images, each credited with its creator and licence". Installed, then activated. |
+| Airplane mode | `airplane_mode_on=1`; a ping failed. |
+| Search | "Tide" found *Tide* in the pack. |
+| Images and diagrams | *Tide* (revision 10845589, "offline copy") showed its two Bay of Fundy photographs and the tide schematic diagram, served from the pack, with captions. |
+| Maths | The sample pack already on the phone (`simplewiki-sample-images`), still in airplane mode: *Pythagorean theorem* drew a² + b² = c² from MathML. The desktop-built pack has no formulas. |
+| Local model and citations | Chat on *Tide* with the downloaded Qwen3.5 0.8B. The sheet said "Model qwen3.5-0.8b-q4_0 on this phone. Nothing is sent over the network." The request review listed the passages. **Send** answered in under two minutes: "…in most places, there are two tides a day", quoting the 12 hours 25.2 minutes period. It cited [1] and [2] *Two tides a day* and [3] *Introduction*. These are passages from article sections, the kind whose IDs broke desktop chat before REL-001's fix. Android accepted them. |
+
+**Afterwards:**
+- Airplane mode is off.
+- `simplewiki-sample-images` is active again.
+- `my-pack` stays installed (2 MB). The `.wpack` file stays in Downloads.
+
+### Found and fixed: images without alt text were named by their hash
+
+**The fault:**
+- Wikipedia gives many figures no alt text, only a caption; *Tide*'s photographs are an example.
+- The reader kept them without an `alt` attribute.
+- Android's WebView then names such an image by its URL. For a pack image that URL is a SHA-256 (`e0eee3ff…`), so TalkBack would read 64 hex digits.
+- The desktop reader and the online readers use the same sanitizer.
+
+**The fix:** both sanitizers in `crates/wiki-source/src/reader_document.rs` now give every image without alt text an empty one.
+- Screen readers skip the image itself; its caption still names it.
+- Alt text an article does provide is kept.
+- A `title` value containing `alt="…"` is not mistaken for an attribute.
+
+**The test:** `images_without_alt_text_get_an_empty_one_so_screen_readers_skip_the_hash` covers both the pack and online sanitizers. It fails without the fix and passes with it.
+
+The APK on the phone predates the fix; it reaches the phone with the next release build.
+
+## 3. Official pack, media, return state, rollback
+
+This box is **not ticked**. Evidence so far:
+
+| Part | Evidence | Where |
+|---|---|---|
+| Official signed pack shows Verified publisher | UPD-002's instrumented test downloads a signed pack from a catalog, and its review shows Verified publisher. TRUST-001 verifies the pinned key. | Emulator and CI, **not on a real device** |
+| Audio and video only with a connection | REL-002: refused on mobile data under "Wi-Fi only", streamed on Wi-Fi after the notice | A54, release build |
+| Settings and back keep the page and position | Android: `ReaderRestoreUiTest.leavingSettingsReturnsToTheSameArticleAtTheSameScrollPosition` (MOB-004). Desktop: REL-001, where focus and the article returned. | Emulator and CI; desktop package |
+| A failed update rolls back | UPD-002: a failed update leaves the earlier version active, and activating the earlier version rolls back | Tests and emulator |
+
+**What remains:** an official signed pack installed from the published catalog on the A54. The catalog is the test catalog, sequence 1. This needs Wi-Fi, and the owner's go-ahead to run it.
+
+## CI
+
+Recorded in the TODO once the exact head has passed.

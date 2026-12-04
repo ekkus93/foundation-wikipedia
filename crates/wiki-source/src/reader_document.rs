@@ -231,21 +231,66 @@ fn sanitize_with_images(html: &str, images: Option<&PackImageSources>) -> String
             Some(value.into())
         })
         .link_rel(Some("noopener noreferrer nofollow"));
-    let clean = builder
-        .clean(&without_interactive_maps(
-            &crate::av_preview::with_av_previews(html),
-            label.as_ref(),
-        ))
-        .to_string();
+    let clean = with_empty_alt(
+        builder
+            .clean(&without_interactive_maps(
+                &crate::av_preview::with_av_previews(html),
+                label.as_ref(),
+            ))
+            .to_string(),
+    );
     match &label {
         Some(images) if !images.stills.is_empty() => label_stills(clean, images),
         _ => clean,
     }
 }
 
+/// The byte range of the next `<img …>` tag in sanitized output. There
+/// every attribute value is double-quoted with `"` escaped, so the first
+/// `>` outside quotes ends the tag.
+fn next_img_tag(html: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    loop {
+        let start = from + html[from..].find("<img")?;
+        if !matches!(html.as_bytes().get(start + 4), Some(b' ' | b'>')) {
+            from = start + 4;
+            continue;
+        }
+        let mut quoted = false;
+        let end = html[start..]
+            .char_indices()
+            .find(|(_, c)| {
+                if *c == '"' {
+                    quoted = !quoted;
+                }
+                *c == '>' && !quoted
+            })
+            .map(|(at, _)| start + at + 1)?;
+        return Some((start, end));
+    }
+}
+
+/// Give each image that has no alt text an empty one. Screen readers then
+/// skip it (its caption, when it has one, names it) instead of reading its
+/// file name, or a pack image's content-hash URL (REL-003). Runs on
+/// sanitized output, where a literal ` alt="` can only be an attribute.
+fn with_empty_alt(html: String) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html.as_str();
+    while let Some((start, end)) = next_img_tag(rest) {
+        if rest[start..end].contains(" alt=\"") {
+            out.push_str(&rest[..end]);
+        } else {
+            out.push_str(&rest[..end - 1]);
+            out.push_str(" alt=\"\">");
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Insert [`STILL_IMAGE_NOTE`] after each image whose source is a still.
-/// Runs on sanitized output, where every attribute value is double-quoted
-/// with `"` escaped, so the first `>` outside quotes ends the tag.
 fn label_stills(html: String, images: &PackImageSources) -> String {
     let note = format!("<span class=\"foundation-still-note\">{STILL_IMAGE_NOTE}</span>");
     let sources: Vec<String> = images
@@ -255,20 +300,7 @@ fn label_stills(html: String, images: &PackImageSources) -> String {
         .collect();
     let mut out = String::with_capacity(html.len());
     let mut rest = html.as_str();
-    while let Some(start) = rest.find("<img ") {
-        let mut quoted = false;
-        let Some(end) = rest[start..]
-            .char_indices()
-            .find(|(_, c)| {
-                if *c == '"' {
-                    quoted = !quoted;
-                }
-                *c == '>' && !quoted
-            })
-            .map(|(at, _)| start + at + 1)
-        else {
-            break;
-        };
+    while let Some((start, end)) = next_img_tag(rest) {
         out.push_str(&rest[..end]);
         if sources
             .iter()
@@ -525,12 +557,14 @@ pub fn sanitize_online_article_html(html: &str) -> String {
             _ => Some(value.into()),
         })
         .link_rel(Some("noopener noreferrer nofollow"));
-    builder
-        .clean(&without_interactive_maps(
-            &crate::av_preview::with_av_previews(html),
-            None,
-        ))
-        .to_string()
+    with_empty_alt(
+        builder
+            .clean(&without_interactive_maps(
+                &crate::av_preview::with_av_previews(html),
+                None,
+            ))
+            .to_string(),
+    )
 }
 
 pub(crate) fn escape_text(text: &str) -> String {
@@ -1068,6 +1102,34 @@ mod tests {
         }
         // Without pack images nothing loads.
         assert!(!sanitize_article_html(html).contains("src="));
+    }
+
+    #[test]
+    fn images_without_alt_text_get_an_empty_one_so_screen_readers_skip_the_hash() {
+        let digest = "ef".repeat(32);
+        let html = concat!(
+            "<figure><img src=\"//upload.wikimedia.org/wikipedia/commons/a/ab/Fundy.jpg\" width=\"250\">",
+            "<figcaption>The Bay of Fundy at high tide</figcaption></figure>",
+            "<img src=\"//upload.wikimedia.org/wikipedia/commons/a/ab/Fundy.jpg\" alt=\"Harbour\">",
+            "<img src=\"//upload.wikimedia.org/wikipedia/commons/a/ab/Fundy.jpg\" title=\"x alt=&quot;y\">",
+        );
+        let images = PackImageSources {
+            base: READER_IMAGE_BASE.into(),
+            by_file: HashMap::from([("Fundy.jpg".to_owned(), digest.clone())]),
+            stills: HashSet::new(),
+        };
+        let clean = sanitize_pack_article_html(html, &images);
+        assert!(
+            clean.contains(&format!(
+                "<img src=\"{READER_IMAGE_BASE}{digest}\" width=\"250\" alt=\"\">"
+            )),
+            "{clean}"
+        );
+        assert!(clean.contains("alt=\"Harbour\">"), "{clean}");
+        assert_eq!(clean.matches(" alt=\"").count(), 3, "{clean}");
+        let online = sanitize_online_article_html(html);
+        assert!(online.contains("width=\"250\" alt=\"\">"), "{online}");
+        assert_eq!(online.matches(" alt=\"").count(), 3, "{online}");
     }
 
     #[test]
