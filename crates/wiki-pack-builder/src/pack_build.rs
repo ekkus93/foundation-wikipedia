@@ -23,8 +23,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::dump_categories::{
-    resolve_dump_topic_leaving_out, DumpCategoryTables, TopicProgress, TABLE_NAMES,
+    resolve_dump_topic_leaving_out, DumpCategoryTables, DumpTopic, DumpTopicError, TopicProgress,
+    TABLE_NAMES,
 };
+use crate::dump_related::{RelatedLinks, PAGELINKS};
 use crate::map_render::NaturalEarth;
 use crate::osm_extract::OsmSource;
 use crate::public_dump_pack::{
@@ -97,6 +99,10 @@ pub struct CategoryTopic {
     pub exclude_categories: Vec<String>,
     /// SHA-256 of each table file, by table name.
     pub tables: BTreeMap<String, String>,
+    /// PACK-002: also add the articles most linked from the selected ones
+    /// (from the `pagelinks` table, whose SHA-256 `tables` then gives too).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related: Option<RelatedLinks>,
 }
 
 /// Most subcategory levels a definition may follow.
@@ -118,7 +124,76 @@ impl CategoryTopic {
     pub fn tables_in(dir: &Path, project: &str, generation: &str) -> DumpCategoryTables {
         DumpCategoryTables::in_dir(dir, project, &generation.replace('-', ""))
     }
+
+    /// The names of the tables this topic reads: the five category tables,
+    /// and `pagelinks` with a related-articles rule.
+    pub fn table_names(&self) -> Vec<&'static str> {
+        let mut names = TABLE_NAMES.to_vec();
+        if self.related.is_some() {
+            names.push(PAGELINKS.name);
+        }
+        names
+    }
+
+    /// Resolve this topic against its tables in `dir`, checking each table
+    /// against its pinned SHA-256, and apply the related-articles rule.
+    /// `rules` are normally [`Self::rules`]; a preview may raise the limit.
+    pub fn resolve(
+        &self,
+        rules: &Rules,
+        dir: &Path,
+        project: &str,
+        generation: &str,
+        progress: &mut dyn FnMut(TopicProgress),
+    ) -> Result<DumpTopic, TopicResolveError> {
+        let tables = Self::tables_in(dir, project, generation);
+        let resolved =
+            resolve_dump_topic_leaving_out(&tables, rules, &self.exclude_categories, progress)
+                .map_err(TopicResolveError::Resolve)?;
+        for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
+            if self.tables.get(*name) != Some(found) {
+                return Err(TopicResolveError::Changed(name, found.clone()));
+            }
+        }
+        let Some(rule) = &self.related else {
+            return Ok(resolved);
+        };
+        let pagelinks =
+            DumpCategoryTables::pagelinks_in(dir, project, &generation.replace('-', ""));
+        let resolved = resolved
+            .with_related(&tables, &pagelinks, &rules.exclude, rule, progress)
+            .map_err(TopicResolveError::Resolve)?;
+        let found = resolved.pagelinks_sha256.clone().unwrap_or_default();
+        if self.tables.get(PAGELINKS.name) != Some(&found) {
+            return Err(TopicResolveError::Changed(PAGELINKS.name, found));
+        }
+        Ok(resolved)
+    }
 }
+
+/// Why [`CategoryTopic::resolve`] failed.
+#[derive(Debug)]
+pub enum TopicResolveError {
+    Resolve(DumpTopicError),
+    /// A table's SHA-256 is not the one the definition pins.
+    Changed(&'static str, String),
+}
+
+impl std::fmt::Display for TopicResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Resolve(error) => error.fmt(f),
+            Self::Changed(name, found) => {
+                write!(
+                    f,
+                    "the {name} table has SHA-256 {found}, not the definition's"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for TopicResolveError {}
 
 /// One checksum-pinned public dump member.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -309,8 +384,9 @@ impl PackDefinition {
             {
                 return Err(Invalid("category page IDs must be 1 to 4294967295"));
             }
-            if topic.tables.len() != TABLE_NAMES.len()
-                || TABLE_NAMES.iter().any(|name| {
+            let names = topic.table_names();
+            if topic.tables.len() != names.len()
+                || names.iter().any(|name| {
                     !topic
                         .tables
                         .get(*name)
@@ -318,7 +394,12 @@ impl PackDefinition {
                 })
             {
                 return Err(Invalid(
-                    "categories.tables must give the SHA-256 of page, linktarget, categorylinks, redirect and page_props",
+                    "categories.tables must give the SHA-256 of page, linktarget, categorylinks, redirect and page_props, and of pagelinks exactly when related articles are added",
+                ));
+            }
+            if topic.related.is_some_and(|rule| !rule.valid()) {
+                return Err(Invalid(
+                    "categories.related needs min_links 1 to 500 and max_pages 1 to 500",
                 ));
             }
         }
@@ -672,25 +753,21 @@ where
     let mut topic_manifest_sha256 = None;
     if let Some(topic) = &definition.categories {
         let dir = member.parent().unwrap_or(Path::new("."));
-        let tables =
-            CategoryTopic::tables_in(dir, &definition.project, &definition.source.generation);
-        let resolved = resolve_dump_topic_leaving_out(
-            &tables,
-            &topic.rules(),
-            &topic.exclude_categories,
-            &mut |step| {
-                let TopicProgress::Reading { table, pass } = step;
-                progress(BuildProgress::ResolvingTopic { table, pass });
-            },
-        )
-        .map_err(|e| DumpPackError::Dump(format!("categories: {e}")))?;
-        for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
-            if topic.tables.get(*name) != Some(found) {
-                return Err(DumpPackError::Dump(format!(
-                    "the {name} table has SHA-256 {found}, not the definition's"
-                )));
-            }
-        }
+        let resolved = topic
+            .resolve(
+                &topic.rules(),
+                dir,
+                &definition.project,
+                &definition.source.generation,
+                &mut |step| {
+                    let TopicProgress::Reading { table, pass } = step;
+                    progress(BuildProgress::ResolvingTopic { table, pass });
+                },
+            )
+            .map_err(|e| match e {
+                TopicResolveError::Resolve(e) => DumpPackError::Dump(format!("categories: {e}")),
+                changed => DumpPackError::Dump(changed.to_string()),
+            })?;
         let excluded: BTreeSet<String> = definition.exclude.iter().map(|t| title_key(t)).collect();
         let mut all: BTreeSet<String> = titles.into_iter().collect();
         all.extend(
@@ -924,6 +1001,7 @@ mod tests {
                 .iter()
                 .map(|name| ((*name).to_owned(), "ef".repeat(32)))
                 .collect(),
+            related: None,
         }
     }
 
@@ -1055,6 +1133,62 @@ mod tests {
         assert_eq!(read.len(), 2);
         assert!(read[0] >= SOURCE_PROGRESS_STEP && read[0] < 2 * SOURCE_PROGRESS_STEP);
         assert!(read[1] >= 2 * SOURCE_PROGRESS_STEP && read[1] < size as u64);
+    }
+
+    #[test]
+    fn a_related_rule_needs_the_pagelinks_digest_and_sensible_limits() {
+        let mut d = definition();
+        let mut t = topic();
+        t.related = Some(RelatedLinks {
+            min_links: 2,
+            max_pages: 20,
+            max_wiki_links: Some(2000),
+        });
+        d.categories = Some(t.clone());
+        assert!(d.validate().is_err(), "pagelinks digest missing");
+        t.tables.insert("pagelinks".into(), "ef".repeat(32));
+        d.categories = Some(t.clone());
+        d.validate().unwrap();
+        assert_eq!(
+            d.categories.as_ref().unwrap().table_names().last(),
+            Some(&"pagelinks")
+        );
+        let json = String::from_utf8(d.canonical_bytes()).unwrap();
+        assert!(json.contains(r#""related":{"min_links":2,"max_pages":20,"max_wiki_links":2000}"#));
+        for bad in [
+            (0, 20, None),
+            (2, 0, None),
+            (2, 501, None),
+            (2, 20, Some(0)),
+        ] {
+            let mut t = t.clone();
+            t.related = Some(RelatedLinks {
+                min_links: bad.0,
+                max_pages: bad.1,
+                max_wiki_links: bad.2,
+            });
+            d.categories = Some(t);
+            assert!(d.validate().is_err(), "{bad:?}");
+        }
+        // A pagelinks digest without a rule is refused too.
+        let mut t = topic();
+        t.tables.insert("pagelinks".into(), "ef".repeat(32));
+        d.categories = Some(t);
+        assert!(d.validate().is_err());
+        // A rule with an unknown field is refused.
+        let mut t = topic();
+        t.related = Some(RelatedLinks {
+            min_links: 2,
+            max_pages: 20,
+            max_wiki_links: None,
+        });
+        t.tables.insert("pagelinks".into(), "ef".repeat(32));
+        let mut d = definition();
+        d.categories = Some(t);
+        let mut value: serde_json::Value = serde_json::from_slice(&d.canonical_bytes()).unwrap();
+        assert!(serde_json::from_value::<PackDefinition>(value.clone()).is_ok());
+        value["categories"]["related"]["hops"] = serde_json::json!(2);
+        assert!(serde_json::from_value::<PackDefinition>(value).is_err());
     }
 
     #[test]

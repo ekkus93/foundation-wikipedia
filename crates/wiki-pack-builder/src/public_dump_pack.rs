@@ -1356,6 +1356,7 @@ mod tests {
                 exclude_page_ids: Vec::new(),
                 exclude_categories: Vec::new(),
                 tables: pinned.clone(),
+                related: None,
             }),
         };
         let mut steps = Vec::new();

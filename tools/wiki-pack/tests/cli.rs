@@ -528,6 +528,21 @@ fn sql_table(dir: &std::path::Path, table: &str, columns: &[&str], rows: &[&str]
     .unwrap();
 }
 
+/// The positional arguments of the category test topic.
+fn args(dir: &std::path::Path) -> Vec<std::ffi::OsString> {
+    [
+        "--depth",
+        "1",
+        dir.to_str().unwrap(),
+        "testwiki",
+        "20261101",
+        "physics",
+    ]
+    .iter()
+    .map(|a| a.into())
+    .collect()
+}
+
 #[test]
 fn cli_resolves_a_topic_from_public_dump_category_tables() {
     let (dir, _) = fixture(false);
@@ -565,6 +580,7 @@ fn cli_resolves_a_topic_from_public_dump_category_tables() {
             "(1,14,'Physics')",
             "(2,14,'Mechanics')",
             "(3,14,'Physics_stubs')",
+            "(4,0,'Kept_out')",
         ],
     );
     let link = [
@@ -656,6 +672,51 @@ fn cli_resolves_a_topic_from_public_dump_category_tables() {
         serde_json::json!([{"page_id": 1, "title": "Force"}, {"page_id": 2, "title": "Lever"}])
     );
     assert_eq!(value["tables"].as_object().unwrap().len(), 5);
+
+    // PACK-002: related articles from pagelinks. Force and Lever both link
+    // to Kept out (only in the hidden category); a talk page's link to it
+    // is not counted.
+    sql_table(
+        &dir,
+        "pagelinks",
+        &["pl_from", "pl_from_namespace", "pl_target_id"],
+        &["(1,0,4)", "(2,0,4)", "(7,1,4)"],
+    );
+    let related = |extra: &[&str]| {
+        let mut args: Vec<std::ffi::OsString> = vec!["--related".into(), "2".into(), "5".into()];
+        args.extend(extra.iter().map(|a| a.into()));
+        args.extend(self::args(&dir));
+        let refs: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+        invoke("resolve-dump-topic", &refs)
+    };
+    let added = related(&[]);
+    let stdout = String::from_utf8(added.stdout).unwrap();
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+    assert!(stdout.starts_with("3 articles"), "{stdout}");
+    assert!(
+        stdout.contains("  Kept out — linked from 2 selected articles (2 across the wiki)"),
+        "{stdout}"
+    );
+    let hub = related(&["--hub-limit", "1"]);
+    let stdout = String::from_utf8(hub.stdout).unwrap();
+    assert!(stdout.contains("Related articles added (0,"), "{stdout}");
+    let lone = invoke(
+        "resolve-dump-topic",
+        &[
+            std::ffi::OsStr::new("--hub-limit"),
+            std::ffi::OsStr::new("1"),
+            dir.as_os_str(),
+            std::ffi::OsStr::new("testwiki"),
+            std::ffi::OsStr::new("20261101"),
+            std::ffi::OsStr::new("physics"),
+        ],
+    );
+    assert!(!lone.status.success(), "--hub-limit needs --related");
+    fs::remove_file(dir.join("testwiki-20261101-pagelinks.sql.gz")).unwrap();
 
     // PACK-005: a definition pinning these tables resolves to the same
     // pages; a table it does not pin is refused.

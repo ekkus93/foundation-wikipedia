@@ -7,13 +7,13 @@ use std::path::Path;
 
 use serde_json::json;
 use wiki_pack_builder::dump_categories::{
-    resolve_dump_topic, resolve_dump_topic_leaving_out, DumpCategoryTables, DumpTopic,
-    TopicProgress, TABLE_NAMES,
+    resolve_dump_topic, DumpCategoryTables, DumpTopic, TopicProgress, TABLE_NAMES,
 };
-use wiki_pack_builder::pack_build::{CategoryTopic, PackDefinition};
+use wiki_pack_builder::dump_related::RelatedLinks;
+use wiki_pack_builder::pack_build::PackDefinition;
 use wiki_pack_builder::selection::Rules;
 
-pub const USAGE: &str = "       wiki-pack resolve-dump-topic [--json] [--depth <n>] [--limit <pages>] [--include <page-id>]... [--exclude <page-id>]... <tables-dir> <project> <YYYYMMDD> <Category:Root>...";
+pub const USAGE: &str = "       wiki-pack resolve-dump-topic [--json] [--depth <n>] [--limit <pages>] [--include <page-id>]... [--exclude <page-id>]... [--related <min-links> <max-pages> [--hub-limit <wiki-links>]] <tables-dir> <project> <YYYYMMDD> <Category:Root>...";
 
 /// Categories listed in the text report, largest first.
 const LISTED_CATEGORIES: usize = 20;
@@ -31,6 +31,8 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         .collect::<Option<_>>()
         .ok_or("arguments must be UTF-8")?;
     let mut json_output = false;
+    let mut related: Option<RelatedLinks> = None;
+    let mut hub_limit = None;
     let mut rules = Rules {
         roots: Vec::new(),
         include: Vec::new(),
@@ -47,6 +49,14 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
             "--limit" => rules.page_limit = number(rest.next(), "--limit")? as usize,
             "--include" => rules.include.push(number(rest.next(), "--include")?),
             "--exclude" => rules.exclude.push(number(rest.next(), "--exclude")?),
+            "--related" => {
+                related = Some(RelatedLinks {
+                    min_links: number(rest.next(), "--related")? as usize,
+                    max_pages: number(rest.next(), "--related")? as usize,
+                    max_wiki_links: None,
+                })
+            }
+            "--hub-limit" => hub_limit = Some(number(rest.next(), "--hub-limit")?),
             option if option.starts_with("--") => {
                 return Err(format!("unknown option {option}\n{USAGE}"))
             }
@@ -64,13 +74,25 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     if date.len() != 8 || !date.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!("the date must be YYYYMMDD\n{USAGE}"));
     }
+    if let Some(rule) = &mut related {
+        rule.max_wiki_links = hub_limit;
+    } else if hub_limit.is_some() {
+        return Err(format!("--hub-limit needs --related\n{USAGE}"));
+    }
     rules.roots = roots.iter().map(|root| (*root).to_owned()).collect();
     let tables = DumpCategoryTables::in_dir(Path::new(dir), project, date);
-    let topic = resolve_dump_topic(&tables, &rules, &mut |step| {
+    let mut progress = |step| {
         let TopicProgress::Reading { table, pass } = step;
         eprintln!("Reading {table} (pass {pass})…");
-    })
-    .map_err(|error| error.to_string())?;
+    };
+    let mut topic =
+        resolve_dump_topic(&tables, &rules, &mut progress).map_err(|error| error.to_string())?;
+    if let Some(rule) = &related {
+        let pagelinks = DumpCategoryTables::pagelinks_in(Path::new(dir), project, date);
+        topic = topic
+            .with_related(&tables, &pagelinks, &rules.exclude, rule, &mut progress)
+            .map_err(|error| error.to_string())?;
+    }
     report(&topic, &rules, project, date, json_output)
 }
 
@@ -102,24 +124,18 @@ pub fn run_definition(args: &[OsString]) -> Result<String, String> {
         .as_ref()
         .ok_or("this definition does not choose articles by category")?;
     let rules = topic.rules();
-    let tables = CategoryTopic::tables_in(
-        Path::new(dir),
-        &definition.project,
-        &definition.source.generation,
-    );
-    let resolved =
-        resolve_dump_topic_leaving_out(&tables, &rules, &topic.exclude_categories, &mut |step| {
-            let TopicProgress::Reading { table, pass } = step;
-            eprintln!("Reading {table} (pass {pass})…");
-        })
+    let resolved = topic
+        .resolve(
+            &rules,
+            Path::new(dir),
+            &definition.project,
+            &definition.source.generation,
+            &mut |step| {
+                let TopicProgress::Reading { table, pass } = step;
+                eprintln!("Reading {table} (pass {pass})…");
+            },
+        )
         .map_err(|error| error.to_string())?;
-    for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
-        if topic.tables.get(*name) != Some(found) {
-            return Err(format!(
-                "the {name} table has SHA-256 {found}, not the definition's"
-            ));
-        }
-    }
     if mode == "--manifest" {
         return Ok(resolved.manifest().trim_end().to_owned());
     }
@@ -169,6 +185,13 @@ fn report(
             "redirects_dropped": topic.redirects_dropped,
             "warnings": topic.warnings,
             "tables": tables,
+            "pagelinks_sha256": topic.pagelinks_sha256,
+            "related": topic.related.iter().map(|page| json!({
+                "page_id": page.page_id,
+                "title": page.title,
+                "links": page.links,
+                "wiki_links": page.wiki_links,
+            })).collect::<Vec<_>>(),
             "categories": topic.categories.iter().map(|c| json!({
                 "name": c.name,
                 "depth": c.depth,
@@ -199,6 +222,18 @@ fn report(
         topic.redirects_dropped.len(),
         topic.manifest_sha256(),
     );
+    if let Some(digest) = &topic.pagelinks_sha256 {
+        text.push_str(&format!(
+            "Related articles added ({}, pagelinks SHA-256 {digest}):\n",
+            topic.related.len()
+        ));
+        for page in &topic.related {
+            text.push_str(&format!(
+                "  {} — linked from {} selected articles ({} across the wiki)\n",
+                page.title, page.links, page.wiki_links
+            ));
+        }
+    }
     let mut largest: Vec<_> = topic.categories.iter().filter(|c| !c.hidden).collect();
     largest.sort_by(|a, b| b.articles.cmp(&a.articles).then(a.name.cmp(&b.name)));
     text.push_str("Largest categories:\n");

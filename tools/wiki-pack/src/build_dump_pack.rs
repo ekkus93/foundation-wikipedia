@@ -13,11 +13,11 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use wiki_pack_builder::dump_categories::TABLE_NAMES;
+use wiki_pack_builder::dump_categories::DumpCategoryTables;
 use wiki_pack_builder::map_render::NaturalEarth;
 use wiki_pack_builder::osm_extract::{OsmSource, PbfFile};
 use wiki_pack_builder::pack_build::{
-    build_pack, BuildProgress, BuildReport, CategoryTopic, DumpSource, MapSources, PackDefinition,
+    build_pack, BuildProgress, BuildReport, DumpSource, MapSources, PackDefinition,
     DEFINITION_SCHEMA,
 };
 use wiki_source::online_curl::CurlTransport;
@@ -306,26 +306,16 @@ pub fn import(args: &[OsString]) -> Result<String, String> {
     // Check every input exists before copying any.
     let tables = match (&definition.categories, tables_dir) {
         (Some(topic), Some(dir)) => {
-            let from = CategoryTopic::tables_in(dir, &definition.project, &definition.source.generation);
-            let into = CategoryTopic::tables_in(
-                &source_dir,
-                &definition.project,
-                &definition.source.generation,
-            );
-            let pairs = [
-                (from.page, into.page),
-                (from.linktarget, into.linktarget),
-                (from.categorylinks, into.categorylinks),
-                (from.redirect, into.redirect),
-                (from.page_props, into.page_props),
-            ];
+            // The five category tables, and pagelinks for a related rule.
+            let date = definition.source.generation.replace('-', "");
             let mut planned = Vec::new();
-            for (name, (from, into)) in TABLE_NAMES.iter().zip(pairs) {
+            for name in topic.table_names() {
+                let file = DumpCategoryTables::file_name(&definition.project, &date, name);
+                let from = dir.join(&file);
                 if !from.is_file() {
                     return Err(format!("{} is missing", from.display()));
                 }
-                let file = into.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_owned();
-                planned.push((from, file, topic.tables[*name].clone()));
+                planned.push((from, file, topic.tables[name].clone()));
             }
             planned
         }

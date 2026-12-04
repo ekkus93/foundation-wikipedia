@@ -24,10 +24,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::build_job::{BuildJob, JobRecord, JobState};
-use crate::dump_categories::{
-    resolve_dump_topic_leaving_out, DumpTopic, TopicProgress, TABLE_NAMES,
-};
-use crate::pack_build::{title_key, BuildReport, CategoryTopic, DumpSource, PackDefinition};
+use crate::dump_categories::{DumpCategoryTables, DumpTopic, TopicProgress};
+use crate::pack_build::{title_key, BuildReport, DumpSource, PackDefinition, TopicResolveError};
 use crate::rebuild_compare::{compare_packs, PackComparison};
 
 const SOURCES: &str = "sources";
@@ -508,24 +506,28 @@ impl Workspace {
         ))
     }
 
-    /// The five category tables `definition` pins, where the workspace keeps
+    /// The tables `definition` pins (the five category tables, and
+    /// `pagelinks` with a related-articles rule), where the workspace keeps
     /// them (beside the dump member, where a build reads them).
     pub fn table_paths(&self, definition: &PackDefinition) -> Vec<(&'static str, PathBuf)> {
-        let tables = CategoryTopic::tables_in(
-            &self.source_dir(definition),
-            &definition.project,
-            &definition.source.generation,
-        );
-        TABLE_NAMES
-            .iter()
-            .copied()
-            .zip([
-                tables.page,
-                tables.linktarget,
-                tables.categorylinks,
-                tables.redirect,
-                tables.page_props,
-            ])
+        let Some(topic) = &definition.categories else {
+            return Vec::new();
+        };
+        let dir = self.source_dir(definition);
+        let date = definition.source.generation.replace('-', "");
+        topic
+            .table_names()
+            .into_iter()
+            .map(|name| {
+                (
+                    name,
+                    dir.join(DumpCategoryTables::file_name(
+                        &definition.project,
+                        &date,
+                        name,
+                    )),
+                )
+            })
             .collect()
     }
 
@@ -650,25 +652,24 @@ impl Workspace {
                 "the definition's category tables are not imported into this workspace yet".into(),
             ));
         }
-        let tables = CategoryTopic::tables_in(
-            &self.source_dir(definition),
-            &definition.project,
-            &definition.source.generation,
-        );
         // Count past the definition's own limit, so a preview can say how
         // far over it a selection is instead of only that it is.
         let mut rules = topic.rules();
         rules.page_limit = rules.page_limit.max(PREVIEW_PAGE_LIMIT);
-        let mut resolved =
-            resolve_dump_topic_leaving_out(&tables, &rules, &topic.exclude_categories, progress)
-                .map_err(|e| WorkspaceError::Invalid(e.to_string()))?;
-        for (name, found) in TABLE_NAMES.iter().zip(&resolved.table_sha256) {
-            if topic.tables.get(*name) != Some(found) {
-                return Err(WorkspaceError::Invalid(format!(
+        let mut resolved = topic
+            .resolve(
+                &rules,
+                &self.source_dir(definition),
+                &definition.project,
+                &definition.source.generation,
+                progress,
+            )
+            .map_err(|e| match e {
+                TopicResolveError::Changed(name, _) => WorkspaceError::Invalid(format!(
                     "the {name} table changed since it was imported"
-                )));
-            }
-        }
+                )),
+                other => WorkspaceError::Invalid(other.to_string()),
+            })?;
         // The definition's title rules, as a build applies them: titles left
         // out are removed; named titles are added (matched against the dump
         // when building).
@@ -1040,16 +1041,15 @@ impl Workspace {
             member_sha256: chosen.sha256.to_ascii_lowercase(),
         };
         let tables = match (&previous.categories, tables_from) {
-            (Some(_), Some(dir)) => {
-                let names = CategoryTopic::tables_in(dir, &previous.project, generation);
+            (Some(topic), Some(dir)) => {
+                let date = generation.replace('-', "");
                 let mut pins = BTreeMap::new();
-                for (name, path) in TABLE_NAMES.iter().zip([
-                    names.page,
-                    names.linktarget,
-                    names.categorylinks,
-                    names.redirect,
-                    names.page_props,
-                ]) {
+                for name in topic.table_names() {
+                    let path = dir.join(DumpCategoryTables::file_name(
+                        &previous.project,
+                        &date,
+                        name,
+                    ));
                     let mut input = File::open(&path)
                         .map_err(|e| WorkspaceError::Invalid(format!("{}: {e}", path.display())))?;
                     let mut hasher = Sha256::new();
@@ -1168,6 +1168,8 @@ fn job_info(name: &str, record: JobRecord, artifact: Option<PathBuf>) -> JobInfo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dump_categories::TABLE_NAMES;
+    use crate::pack_build::CategoryTopic;
 
     struct Dir(PathBuf);
     impl Drop for Dir {
@@ -1427,6 +1429,7 @@ mod tests {
             exclude_page_ids: Vec::new(),
             exclude_categories: Vec::new(),
             tables: pinned,
+            related: None,
         });
         definition
     }

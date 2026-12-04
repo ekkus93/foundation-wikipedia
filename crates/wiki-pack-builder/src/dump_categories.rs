@@ -102,6 +102,11 @@ impl DumpCategoryTables {
         format!("{project}-{date}-{table}.sql.gz")
     }
 
+    /// The `pagelinks` table beside them, for a related-articles rule.
+    pub fn pagelinks_in(dir: &Path, project: &str, date: &str) -> PathBuf {
+        dir.join(Self::file_name(project, date, "pagelinks"))
+    }
+
     /// The tables in `dir` under the dump's own file names.
     pub fn in_dir(dir: &Path, project: &str, date: &str) -> Self {
         let path = |table| dir.join(Self::file_name(project, date, table));
@@ -273,6 +278,11 @@ pub struct DumpTopic {
     pub redirects_dropped: Vec<String>,
     /// SHA-256 of each table read, in [`TABLE_NAMES`] order.
     pub table_sha256: [String; 5],
+    /// Articles added by a related-articles rule, most linked first
+    /// (already in `page_ids` and `titles`).
+    pub related: Vec<crate::dump_related::RelatedPage>,
+    /// SHA-256 of the `pagelinks` table, when a related rule read it.
+    pub pagelinks_sha256: Option<String>,
 }
 
 impl DumpTopic {
@@ -288,6 +298,45 @@ impl DumpTopic {
     /// SHA-256 of [`Self::manifest`].
     pub fn manifest_sha256(&self) -> String {
         format!("{:x}", Sha256::digest(self.manifest().as_bytes()))
+    }
+
+    /// Add the articles a related rule found to the selection.
+    pub fn add_related(&mut self, related: crate::dump_related::RelatedPages) {
+        for page in &related.pages {
+            self.titles.insert(page.page_id, page.title.clone());
+            self.page_ids.push(page.page_id);
+        }
+        self.page_ids.sort_unstable();
+        self.page_ids.dedup();
+        self.related = related.pages;
+        self.pagelinks_sha256 = Some(related.pagelinks_sha256);
+    }
+
+    /// Run `rule` against this topic's articles (see
+    /// [`crate::dump_related::related_by_links`]) and add what it finds.
+    /// The `pagelinks` file sits beside the other tables under the dump's
+    /// own name.
+    pub fn with_related(
+        mut self,
+        tables: &DumpCategoryTables,
+        pagelinks: &Path,
+        excluded: &[u64],
+        rule: &crate::dump_related::RelatedLinks,
+        progress: &mut dyn FnMut(TopicProgress),
+    ) -> Result<Self, DumpTopicError> {
+        let selected: BTreeSet<u64> = self.page_ids.iter().copied().collect();
+        let excluded: BTreeSet<u64> = excluded.iter().copied().collect();
+        let related = crate::dump_related::related_by_links(
+            tables,
+            pagelinks,
+            &self.table_sha256,
+            &selected,
+            &excluded,
+            rule,
+            progress,
+        )?;
+        self.add_related(related);
+        Ok(self)
     }
 }
 
@@ -318,11 +367,11 @@ fn category_name(key: &[u8]) -> Option<String> {
         .map(|title| format!("Category:{}", title.replace('_', " ")))
 }
 
-fn field<T>(value: Option<T>, what: &str) -> Result<T, SqlDumpError> {
+pub(crate) fn field<T>(value: Option<T>, what: &str) -> Result<T, SqlDumpError> {
     value.ok_or_else(|| SqlDumpError::Row(format!("bad {what} value")))
 }
 
-fn read(
+pub(crate) fn read(
     path: &Path,
     table: &'static SqlTable,
     pass: usize,
@@ -711,6 +760,8 @@ pub fn resolve_dump_topic_leaving_out(
         redirects_resolved: redirects.len(),
         redirects_dropped,
         table_sha256: TABLE_NAMES.map(digest),
+        related: Vec::new(),
+        pagelinks_sha256: None,
     })
 }
 
