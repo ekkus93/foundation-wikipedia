@@ -34,6 +34,19 @@ macro_rules! debug_log {
     };
 }
 
+/// Foundation Library patch (REL-001): the directory holding clang's macOS
+/// runtime library (`libclang_rt.osx.a`), if Apple's clang reports one.
+fn macos_clang_runtime_dir() -> Option<PathBuf> {
+    let output = Command::new("xcrun")
+        .args(["clang", "--print-resource-dir"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let resource = String::from_utf8(output.stdout).ok()?;
+    let dir = Path::new(resource.trim()).join("lib").join("darwin");
+    dir.join("libclang_rt.osx.a").is_file().then_some(dir)
+}
+
 fn emit_compiler_static_archive_search_path(archive: &str) {
     let compiler = cc::Build::new().get_compiler();
     let Ok(output) = Command::new(compiler.path())
@@ -1525,6 +1538,17 @@ fn main() {
             }
             println!("cargo:rustc-link-lib=framework=Accelerate");
             println!("cargo:rustc-link-lib=c++");
+            // Foundation Library patch (REL-001): when the macOS deployment
+            // target is older than the SDK (`tauri build` sets one), clang
+            // turns ggml-metal's `@available` checks into calls to
+            // `__isPlatformVersionAtLeast`, which lives in clang's runtime
+            // library. rustc's link line does not include it, so link it.
+            if env::var("TARGET").is_ok_and(|t| t.ends_with("-apple-darwin")) {
+                if let Some(dir) = macos_clang_runtime_dir() {
+                    println!("cargo:rustc-link-search=native={}", dir.display());
+                    println!("cargo:rustc-link-lib=static=clang_rt.osx");
+                }
+            }
         }
         TargetOs::Android => {
             if cfg!(feature = "static-stdcxx") {
