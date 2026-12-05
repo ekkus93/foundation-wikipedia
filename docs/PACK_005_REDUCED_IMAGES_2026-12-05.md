@@ -146,6 +146,22 @@ The next run built up to article 134. It then stopped at *Actuarial science* wit
 
 Without the fix, the PDF case fails with `InvalidResponse`.
 
+## A seventh gap: a GIF's rendering can be large too
+
+The next run built up to article 184. It then stopped at *Alexander horned sphere* with `File:Construcción de esfera de Alexander con cuernos.gif: download failed: ProcessFailed`.
+
+**The cause:** the file is a 600 px animated GIF of 14.3 MB, so at 500 px the build asks for Wikimedia's rendering. That rendering is still an animation, of **10.3 MB**. The 32 MiB GIF allowance applied only to GIF *originals*, so the rendering got the usual 8 MiB limit. curl stopped at that limit with exit 63 (`--max-filesize`), which the transport reported only as `ProcessFailed`.
+
+**The fix:**
+- A GIF rendering gets the same 32 MiB download allowance as a GIF original. It is packed as a first-frame still under the owner's rule for animations over 2 MiB, and the pack-side 8 MiB limit still applies to what is packed. Other renderings keep 8 MiB.
+- curl's exit 63 is now reported as `ResponseTooLarge`, so a reply over a limit names itself. It is not retried.
+
+**Regression tests:**
+- `a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not`: a 500 px rendering of a 600 px, 14 MB GIF may be 32 MiB, and a 10.3 MB GIF body verifies; a JPEG rendering keeps 8 MiB.
+- `a_dropped_connection_is_retried_but_a_malformed_reply_is_not`: curl's exit 63 is `ResponseTooLarge`.
+
+Without the fix, they fail with an 8 MiB limit and `ProcessFailed`.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
@@ -181,3 +197,8 @@ Without the fix, the PDF case fails with `InvalidResponse`.
 - [Rust workspace 47548842327](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47548842327), which ran `a_dropped_connection_is_retried_but_a_malformed_reply_is_not`;
 - [Platform shells 47548842460](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47548842460);
 - [Android FFI bridge 47548842464](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47548842464), all 72 instrumented tests.
+
+**`aceefd7c`** (exact head, the PDF fix), all three workflows passed:
+- [Rust workspace 47551103086](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47551103086), which ran `missing_files_licences_and_foreign_urls_fail_closed` with the PDF cases;
+- [Platform shells 47551103210](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47551103210);
+- [Android FFI bridge 47551103216](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47551103216), all 72 instrumented tests.

@@ -291,6 +291,10 @@ impl CurlTransport {
         if !status.success() && http_status == 0 {
             return Err(CurlTransportError::Unreachable);
         }
+        // curl stopped at --max-filesize.
+        if status.code() == Some(63) {
+            return Err(CurlTransportError::ResponseTooLarge);
+        }
         if !status.success() || http_status != 200 {
             return Err(CurlTransportError::ProcessFailed);
         }
@@ -372,6 +376,15 @@ mod tests {
         assert_eq!(
             client.get_media(url, "image/png", 64),
             Err(CurlTransportError::Unreachable)
+        );
+        fs::remove_file(path).unwrap();
+
+        // curl stopping at --max-filesize (exit 63) says the reply was too
+        // large, and is not retried.
+        let (mut client, path) = fake_curl("printf 'FW_HTTP_CODE:200\\n' >&2; exit 63");
+        assert_eq!(
+            client.get_media(url, "image/png", 64),
+            Err(CurlTransportError::ResponseTooLarge)
         );
         fs::remove_file(path).unwrap();
 

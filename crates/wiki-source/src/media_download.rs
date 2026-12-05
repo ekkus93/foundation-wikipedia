@@ -83,12 +83,18 @@ pub struct Original {
 }
 
 impl ImageDownload {
-    /// Most bytes this download may be: a GIF original may be larger than
-    /// other images, because it is packed as a still.
+    /// Most bytes this download may be: a GIF, original or rendering, may
+    /// be larger than other images, because a large animation is packed as
+    /// a still.
     pub fn max_bytes(&self) -> usize {
-        match &self.expected {
-            Some(original) if original.mime == "image/gif" => MAX_GIF_SOURCE_BYTES,
-            _ => MAX_IMAGE_BYTES,
+        let gif = match &self.expected {
+            Some(original) => original.mime == "image/gif",
+            None => rendering_mime(&self.url) == Some("image/gif"),
+        };
+        if gif {
+            MAX_GIF_SOURCE_BYTES
+        } else {
+            MAX_IMAGE_BYTES
         }
     }
 
@@ -497,14 +503,27 @@ mod tests {
             parse_image_downloads_at(&reply(&png), &files, 500),
             Err(ImageDownloadError::TooLarge)
         );
-        // Renderings keep the usual cap.
-        let wide = r#"{"mime":"image/gif","width":4000,"size":5,"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+        // A GIF's rendering is an animation too (enwiki *Alexander horned
+        // sphere*: a 600 px, 14 MB GIF whose 500 px rendering is 10.3 MB),
+        // also packed as a still; other renderings keep the usual cap.
+        let wide = r#"{"mime":"image/gif","width":600,"size":14297871,"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
                "url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/A.gif",
                "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/A.gif/500px-A.gif"}"#;
         let rendering = parse_image_downloads_at(&reply(wide), &files, 500)
             .unwrap()
             .remove(0);
-        assert_eq!(rendering.max_bytes(), MAX_IMAGE_BYTES);
+        assert_eq!(rendering.expected, None);
+        assert_eq!(rendering.max_bytes(), MAX_GIF_SOURCE_BYTES);
+        let mut animation = b"GIF89a".to_vec();
+        animation.resize(10_272_546, 0);
+        assert_eq!(verify_image(&rendering, &animation), Ok("image/gif"));
+        let photo = wide
+            .replace(".gif", ".jpg")
+            .replace("image/gif", "image/jpeg");
+        let photo = parse_image_downloads_at(&reply(&photo), &files, 500)
+            .unwrap()
+            .remove(0);
+        assert_eq!(photo.max_bytes(), MAX_IMAGE_BYTES);
     }
 
     #[test]
