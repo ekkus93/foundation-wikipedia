@@ -136,3 +136,8 @@ The existing swapped-image check still refuses. Without the fix, the first spell
 - [Rust workspace 47542952336](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47542952336), which ran `a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not`;
 - [Platform shells 47542952266](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47542952266);
 - [Android FFI bridge 47542952267](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47542952267), `OK (72 tests)`.
+
+**`ac0c69a8`** (exact head, the curl ceiling fix):
+- [Rust workspace 47544636830](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47544636830) passed, including `an_image_may_be_as_large_as_a_gif_original_but_an_api_reply_may_not`.
+- [Platform shells 47544636794](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47544636794) passed.
+- [Android FFI bridge 47544636748](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47544636748) failed on its first attempt: 2 of 72 instrumented tests could not resolve `api.anthropic.com` from the CI emulator (`UnknownHostException`). The change touches only the desktop curl transport, which Android does not use. Re-running the failed job on the same commit passed all 72.
