@@ -68,4 +68,13 @@ All the element pages are gone and what is left is topical (rayleigh, lamps, wel
 
 `wiki-pack` CLI: `--skip-template-links` without `--related` is refused; with `--related` and no `templatelinks` file it fails naming the table; with the file the report has the left-out line.
 
-**Locally:** `cargo fmt --all -- --check`, `cargo clippy -p wiki-pack-builder -p wiki-pack --all-targets --locked -- -D warnings` and `cargo test -p wiki-pack-builder -p wiki-pack --locked` (366 tests) passed. Exact-head CI is not recorded yet.
+**Locally:** `cargo fmt --all -- --check`, `cargo clippy -p wiki-pack-builder -p wiki-pack --all-targets --locked -- -D warnings` and `cargo test -p wiki-pack-builder -p wiki-pack --locked` (366 tests) passed.
+
+## CI
+
+**`63cc2bae`** (exact head, containing `9415c268`, `2520e109` and `b5c6a3a8`), all five workflows passed:
+- [Rust workspace 47505616342](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47505616342), including the new tests;
+- [Platform shells 47505616435](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47505616435);
+- [Android FFI bridge 47505616287](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47505616287), `OK (72 tests)`;
+- [Desktop Windows and macOS 47505616480](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47505616480);
+- [Desktop launch smoke 47505616311](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47505616311).
