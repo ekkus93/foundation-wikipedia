@@ -51,16 +51,18 @@ The APK on the phone predates the fix; it reaches the phone with the next releas
 
 ## 3. Official pack, media, return state, rollback
 
-This box is **not ticked**. Evidence so far:
+This box is **not ticked**: a failed update has not been seen on the phone. The rest is now seen on the A54 too.
 
 | Part | Evidence | Where |
 |---|---|---|
-| Official signed pack shows Verified publisher | UPD-002's instrumented test downloads a signed pack from a catalog, and its review shows Verified publisher. TRUST-001 verifies the pinned key. | Emulator and CI, **not on a real device** |
+| Official signed pack shows Verified publisher | **A54, release build, Wi-Fi (2026-12-04, later session):** Settings › Wikipedia & Offline Data › Official packs › Check for official packs. The app first asked "Download from GitHub?", saying what GitHub sees. After Continue it showed "Pack list from foundation-wikipedia, published 20261116" with the signed test pack (`test-sample`, enwiki, 30,215 bytes) as "Not yet checked". Download opened "Install official pack?" with **Verified publisher**: "Signed by the official publisher, and every file matches that signature." Installed, it is listed with the same label. Your active pack was not changed. | A54 |
 | Audio and video only with a connection | REL-002: refused on mobile data under "Wi-Fi only", streamed on Wi-Fi after the notice | A54, release build |
-| Settings and back keep the page and position | Android: `ReaderRestoreUiTest.leavingSettingsReturnsToTheSameArticleAtTheSameScrollPosition` (MOB-004). Desktop: REL-001, where focus and the article returned. | Emulator and CI; desktop package |
-| A failed update rolls back | UPD-002: a failed update leaves the earlier version active, and activating the earlier version rolls back | Tests and emulator |
+| Settings and back keep the page and position | **A54:** *Water*, scrolled into the infobox (Solubility, Vapor pressure), then Actions › Settings › Appearance & Reading, then Back twice. The reader returned to *Water* at exactly the same position (screenshots identical in content). Also `ReaderRestoreUiTest` (MOB-004) in CI, and the desktop in REL-001. | A54; CI; desktop package |
+| A failed update rolls back | UPD-002: a failed or interrupted update leaves the earlier version active, and activating the earlier version rolls back. Tested with real signed packs and catalogs against a local TLS server standing in for GitHub. | Tests and emulator, **not on the phone** |
 
-**What remains:** an official signed pack installed from the published catalog on the A54. The catalog is the test catalog, sequence 1. This needs Wi-Fi, and the owner's go-ahead to run it.
+**What remains:** an update on the phone needs either of these:
+- a published catalog with sequence 2 offering a newer pack (UPD-001: publishing needs your approval);
+- a debug build on the A54 to run UPD-002's instrumented test. That means uninstalling the release build, which loses the phone's app data.
 
 ## CI
 

@@ -1048,7 +1048,8 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
     - **Spec reconciliation:** 28 normative spec lines: 21 met, 2 met with a recorded deviation or inconsistency for the owner, 4 partly met (STORE-002, STORE-003, the desktop snapshot list and SRC-005), 1 open (UPD-001).
     - Exact-head CI on `b9704038`: [Rust workspace 47432732216](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732216), [Platform shells 47432732232](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732232) and [Android FFI bridge 47432732236](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732236) `OK (72 tests)` passed.
     - [Cross-device evidence](REL_003_CROSS_DEVICE_ACCEPTANCE_2026-12-04.md); [reconciliation](REL_003_SPEC_REQUIREMENTS_RECONCILIATION_2026-12-04.md).
-    - **Not yet:** an official signed pack from the published catalog on the A54 (needs the owner's go-ahead), and the v0.1 gaps the reconciliation lists. **REL-003 remains unchecked.**
+    - **Later the same day (A54):** the signed `test-sample` pack from the published catalog (sequence 1) reviewed and installed as **Verified publisher**. *Water* kept its scroll position through Settings › Appearance & Reading and Back.
+    - **Not yet:** a failed update rolling back on the phone (needs a sequence-2 catalog, UPD-001, or a debug build on the A54), and the v0.1 gaps the reconciliation lists. **REL-003 remains unchecked.**
   - [x] Desktop imports authoritative Wikimedia snapshot, builds science pack with images and exports `.wpack`.
   - [x] Android imports custom pack; shows Custom — integrity verified; airplane mode: images, diagrams, math, search, citations and downloaded local model work.
   - [ ] Official signed pack shows Verified publisher; A/V play only with connection; Settings/back preserves page/position; update failure rolls back.
