@@ -801,9 +801,10 @@ pub fn assemble_article(
             .file_title
             .trim_start_matches("File:")
             .replace(' ', "_");
-        let encoded: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
-        let tail = asset.source_url.rsplit('/').next().unwrap_or_default();
-        if tail != name && tail != encoded && tail != encoded.replace("%2C", ",") {
+        // The URL's file name, percent-decoded: Wikimedia encodes some
+        // characters a name may hold (`*` as `%2A`, `,` sometimes as `%2C`).
+        let decoded = crate::media_download::media_file_name(&asset.source_url);
+        if decoded.as_deref() != Some(name.as_str()) {
             return Err(RenderedArticleError::MediaNotForFile(index));
         }
     }
@@ -987,6 +988,31 @@ mod tests {
         assert_eq!(article.revision.revision_id, 1383416967);
         assert_ne!(article.revision.content_sha256, "0".repeat(64));
         assert_eq!(article.media.len(), 3);
+
+        // Wikimedia percent-encodes some characters its file names may
+        // hold: `File:A* Search Example.gif` is `A%2A_Search_Example.gif`
+        // (enwiki *A* search algorithm*). Any encoding of the same name
+        // matches; another name does not.
+        let mut starred = extracted.clone();
+        starred.images[0].file_title = "File:A* Search Example (1,2).gif".into();
+        for (tail, matches) in [
+            ("A%2A_Search_Example_%281%2C2%29.gif", true),
+            ("A*_Search_Example_(1,2).gif", true),
+            ("A%2A_Search_Example_(1%2C2).gif", true),
+            ("A%2A_Other.gif", false),
+        ] {
+            let mut renamed = media.clone();
+            renamed[0].source_url =
+                format!("https://upload.wikimedia.org/wikipedia/commons/x/xx/{tail}");
+            let result = assemble_article(
+                &pinned(),
+                "en",
+                starred.clone(),
+                rendered.html.clone(),
+                renamed,
+            );
+            assert_eq!(result.is_ok(), matches, "{tail}");
+        }
 
         // Media must match the referenced files, one for one.
         assert_eq!(

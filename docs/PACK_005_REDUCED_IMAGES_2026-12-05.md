@@ -102,6 +102,20 @@ With the higher GIF cap, the next run stopped at the same image with `download f
 
 Without the fix, this test fails with the same `InvalidLimit` as the real build.
 
+## A fourth gap: a file name Wikimedia percent-encodes
+
+The next run built articles up to 87 (about 4 s an article once the member was checked). It then stopped at *A\* search algorithm* with `MediaNotForFile(5)`.
+
+**The cause:** the article shows `File:A* Search Example on North American Freight Train Network.gif`, whose URL Wikimedia writes as `A%2A_Search_Example_….gif`. `assemble_article` checks that each image record is for the file the article names, by comparing the URL's last segment with a few spellings of the name (raw, form-encoded, and form-encoded with `,`). Form encoding leaves `*` as it is, so no spelling matched.
+
+**The fix:** compare the URL's file name, **percent-decoded**, with the name (`media_download::media_file_name`, which also requires a Wikimedia media host and hash directories). So any encoding Wikimedia uses matches, and a different name still does not.
+
+**Regression test:** in `a_real_revision_reads_as_sections_with_math_and_required_images`, `File:A* Search Example (1,2).gif`:
+- matches as `A%2A_Search_Example_%281%2C2%29.gif`, as the raw name, and in a mixed spelling;
+- does not match as `A%2A_Other.gif`.
+
+The existing swapped-image check still refuses. Without the fix, the first spelling fails.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
