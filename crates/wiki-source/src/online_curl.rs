@@ -15,6 +15,8 @@ use crate::online_fetch::MediaWikiTransport;
 use crate::online_requests::WikipediaRequests;
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// Largest image download: a GIF original, packed as a still (PACK-005).
+const MAX_MEDIA_RESPONSE_BYTES: usize = crate::media_download::MAX_GIF_SOURCE_BYTES;
 const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
 
 /// A failed exec with ETXTBSY starts no child and is safe to retry. Keep
@@ -113,7 +115,7 @@ impl MediaWikiTransport for CurlTransport {
 
     fn get(&mut self, url: &str, max_bytes: usize) -> Result<Vec<u8>, Self::Error> {
         Self::checked_url(url)?;
-        self.fetch(url, max_bytes, "application/json")
+        self.fetch(url, max_bytes, MAX_RESPONSE_BYTES, "application/json")
     }
 }
 
@@ -137,7 +139,7 @@ impl MediaFileTransport for CurlTransport {
         if !media_url_allowed(url) || !safe_accept {
             return Err(CurlTransportError::InvalidRequest);
         }
-        self.fetch(url, max_bytes, accept)
+        self.fetch(url, max_bytes, MAX_MEDIA_RESPONSE_BYTES, accept)
     }
 }
 
@@ -148,11 +150,12 @@ impl CurlTransport {
         &self,
         url: &str,
         max_bytes: usize,
+        ceiling: usize,
         accept: &str,
     ) -> Result<Vec<u8>, CurlTransportError> {
         let mut delays = self.retry_delays.iter();
         loop {
-            match self.fetch_once(url, max_bytes, accept) {
+            match self.fetch_once(url, max_bytes, ceiling, accept) {
                 Err(CurlTransportError::HttpStatus(429 | 503)) if delays.len() > 0 => {
                     std::thread::sleep(*delays.next().expect("checked"));
                 }
@@ -165,9 +168,10 @@ impl CurlTransport {
         &self,
         url: &str,
         max_bytes: usize,
+        ceiling: usize,
         accept: &str,
     ) -> Result<Vec<u8>, CurlTransportError> {
-        if max_bytes == 0 || max_bytes > MAX_RESPONSE_BYTES {
+        if max_bytes == 0 || max_bytes > ceiling {
             return Err(CurlTransportError::InvalidLimit);
         }
 
@@ -308,6 +312,30 @@ mod tests {
             },
             path,
         )
+    }
+
+    #[test]
+    fn an_image_may_be_as_large_as_a_gif_original_but_an_api_reply_may_not() {
+        let (mut client, path) = fake_curl("printf 'GIF89a'; printf 'FW_HTTP_CODE:200\\n' >&2");
+        let url = "https://upload.wikimedia.org/wikipedia/commons/f/f9/120-cell.gif";
+        let gif = crate::media_download::MAX_GIF_SOURCE_BYTES;
+        assert_eq!(
+            client.get_media(url, "image/gif", gif),
+            Ok(b"GIF89a".to_vec())
+        );
+        assert_eq!(
+            client.get_media(url, "image/gif", gif + 1),
+            Err(CurlTransportError::InvalidLimit)
+        );
+        let api = WikipediaRequests::new("enwiki")
+            .unwrap()
+            .search("Physics", 2)
+            .unwrap();
+        assert_eq!(
+            client.get(&api, MAX_RESPONSE_BYTES + 1),
+            Err(CurlTransportError::InvalidLimit)
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

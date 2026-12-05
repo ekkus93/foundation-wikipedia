@@ -83,6 +83,25 @@ The resumed trial built articles 3–12 and stopped at *120-cell* with `image do
 - a PNG of the same size is refused;
 - a GIF rendering keeps the 8 MiB cap.
 
+## A third gap: the curl transport's own ceiling
+
+With the higher GIF cap, the next run stopped at the same image with `download failed: InvalidLimit`.
+
+**The cause:** the curl transport refuses any request whose limit is above its own 8 MiB ceiling, and it used one ceiling for API replies and image downloads alike. The build's replay test transport has no such ceiling, so the GIF fix's tests passed while the real transport refused the download.
+
+**The fix:**
+- **Image downloads** (`get_media`) are allowed up to `MAX_GIF_SOURCE_BYTES`.
+- **API replies** keep 8 MiB.
+- **Curl's own cap:** curl's `--max-filesize` and the read cap still use each call's own limit, so only a GIF original is ever allowed more than 8 MiB.
+- **The app's HTTPS transport** has no fixed ceiling, so it needed no change.
+
+**Regression test:** `an_image_may_be_as_large_as_a_gif_original_but_an_api_reply_may_not`, using the fake-curl harness:
+- an image request at the GIF cap is accepted;
+- one byte more is refused;
+- an API request above 8 MiB is refused.
+
+Without the fix, this test fails with the same `InvalidLimit` as the real build.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
@@ -98,3 +117,8 @@ The resumed trial built articles 3–12 and stopped at *120-cell* with `image do
 - [Rust workspace 47541007420](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47541007420), which ran `the_transport_accepts_image_metadata_at_each_standard_width_only` and `a_reduced_image_definition_builds_through_the_canonical_url_check`;
 - [Platform shells 47541007371](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47541007371);
 - [Android FFI bridge 47541007640](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47541007640), `OK (72 tests)`.
+
+**`4338fb8d`** (exact head, the GIF fix), all three workflows passed:
+- [Rust workspace 47542952336](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47542952336), which ran `a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not`;
+- [Platform shells 47542952266](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47542952266);
+- [Android FFI bridge 47542952267](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47542952267), `OK (72 tests)`.
