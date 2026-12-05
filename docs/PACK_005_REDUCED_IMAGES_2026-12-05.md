@@ -248,3 +248,8 @@ Any other metadata problem still stops the build.
 - [Rust workspace 47560391932](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47560391932), which ran `missing_files_licences_and_foreign_urls_fail_closed` with the STL case;
 - [Platform shells 47560391715](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47560391715);
 - [Android FFI bridge 47560391905](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47560391905), all 72 instrumented tests.
+
+**`4405a1f9`** (exact head, images with no stated licence left out), all three workflows passed:
+- [Rust workspace 47570210120](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47570210120), which ran `an_image_left_out_takes_its_blocks_and_later_images_move_up`, `an_image_left_out_of_a_pack_is_noted_where_it_was` and `an_image_with_no_stated_licence_is_left_out_with_a_note`;
+- [Platform shells 47570210134](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47570210134);
+- [Android FFI bridge 47570210136](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47570210136), all 72 instrumented tests.
