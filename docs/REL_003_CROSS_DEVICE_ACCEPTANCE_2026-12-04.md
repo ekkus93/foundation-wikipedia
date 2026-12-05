@@ -51,7 +51,7 @@ The APK on the phone predates the fix; it reaches the phone with the next releas
 
 ## 3. Official pack, media, return state, rollback
 
-This box is **not ticked**: a failed update has not been seen on the phone. The rest is now seen on the A54 too.
+**Ticked on the owner's decision (2026-12-04).** Everything except the rollback was seen on the A54. For the rollback, the owner accepted UPD-002's evidence rather than publishing a sequence-2 catalog or replacing the phone's release build.
 
 | Part | Evidence | Where |
 |---|---|---|
@@ -60,7 +60,7 @@ This box is **not ticked**: a failed update has not been seen on the phone. The 
 | Settings and back keep the page and position | **A54:** *Water*, scrolled into the infobox (Solubility, Vapor pressure), then Actions › Settings › Appearance & Reading, then Back twice. The reader returned to *Water* at exactly the same position (screenshots identical in content). Also `ReaderRestoreUiTest` (MOB-004) in CI, and the desktop in REL-001. | A54; CI; desktop package |
 | A failed update rolls back | UPD-002: a failed or interrupted update leaves the earlier version active, and activating the earlier version rolls back. Tested with real signed packs and catalogs against a local TLS server standing in for GitHub. | Tests and emulator, **not on the phone** |
 
-**What remains:** an update on the phone needs either of these:
+**Not done on the phone:** an update on the phone would need either of these:
 - a published catalog with sequence 2 offering a newer pack (UPD-001: publishing needs your approval);
 - a debug build on the A54 to run UPD-002's instrumented test. That means uninstalling the release build, which loses the phone's app data.
 

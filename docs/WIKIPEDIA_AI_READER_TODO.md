@@ -1049,10 +1049,11 @@ This is the **sole authoritative implementation checklist**. The SPEC is the sou
     - Exact-head CI on `b9704038`: [Rust workspace 47432732216](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732216), [Platform shells 47432732232](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732232) and [Android FFI bridge 47432732236](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732236) `OK (72 tests)` passed.
     - [Cross-device evidence](REL_003_CROSS_DEVICE_ACCEPTANCE_2026-12-04.md); [reconciliation](REL_003_SPEC_REQUIREMENTS_RECONCILIATION_2026-12-04.md).
     - **Later the same day (A54):** the signed `test-sample` pack from the published catalog (sequence 1) reviewed and installed as **Verified publisher**. *Water* kept its scroll position through Settings › Appearance & Reading and Back.
-    - **Not yet:** a failed update rolling back on the phone (needs a sequence-2 catalog, UPD-001, or a debug build on the A54), and the v0.1 gaps the reconciliation lists. **REL-003 remains unchecked.**
+    - **Rollback:** a failed update rolling back was not run on the phone (it needs a sequence-2 catalog, UPD-001, or a debug build on the A54). The owner accepted UPD-002's evidence (real signed packs and catalogs against a local TLS server standing in for GitHub) and had the third sub-box ticked on 2026-12-04.
+    - **Not yet:** the v0.1 gaps the reconciliation lists. The parent box is the owner's.
   - [x] Desktop imports authoritative Wikimedia snapshot, builds science pack with images and exports `.wpack`.
   - [x] Android imports custom pack; shows Custom — integrity verified; airplane mode: images, diagrams, math, search, citations and downloaded local model work.
-  - [ ] Official signed pack shows Verified publisher; A/V play only with connection; Settings/back preserves page/position; update failure rolls back.
+  - [x] Official signed pack shows Verified publisher; A/V play only with connection; Settings/back preserves page/position; update failure rolls back.
   - [x] Reconcile every SPEC MUST to implementation/test evidence and mark TODO only when true.
   - **Accept:** full exact-master-SHA release qualification report and no unacknowledged v0.1 blockers.
 
