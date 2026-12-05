@@ -40,3 +40,10 @@ A job that succeeds removes `resume`, as it removes its work directory: the pack
 `an_interrupted_build_job_resumes_and_never_offers_a_partial_pack` now also checks two things:
 - a crash mid-download leaves `resume/selection.json`;
 - the successful run removes `resume`.
+
+## CI
+
+**`96d0cb60`** (exact head), all three workflows passed:
+- [Rust workspace 47552730254](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47552730254), which ran `a_resumed_build_reuses_its_checked_selection_and_finished_articles` and `an_interrupted_build_job_resumes_and_never_offers_a_partial_pack`;
+- [Platform shells 47552730367](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47552730367);
+- [Android FFI bridge 47552730268](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47552730268), all 72 instrumented tests.
