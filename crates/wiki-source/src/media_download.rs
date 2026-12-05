@@ -39,6 +39,10 @@ pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_GIF_SOURCE_BYTES: usize = 32 * 1024 * 1024;
 /// Largest SVG original downloaded to be kept as a vector.
 pub const MAX_SVG_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
+/// Largest web-raster original packed in place of a rendering Wikimedia
+/// cannot serve (PACK-005): a small original costs little over its
+/// rendering.
+pub const MAX_ORIGINAL_FALLBACK_BYTES: u64 = 2 * 1024 * 1024;
 const SVG: &str = "image/svg+xml";
 
 /// Hosts Wikimedia serves file bytes from.
@@ -73,6 +77,10 @@ pub struct ImageDownload {
     /// For an SVG original: its rendering's URL, used if the SVG cannot be
     /// kept as a vector.
     pub fallback: Option<String>,
+    /// For a rendering of a small web-raster original: the original's URL
+    /// and expected format, size and SHA-1, packed if Wikimedia cannot
+    /// serve the rendering (its thumbnailer fails on some files).
+    pub original: Option<(String, Original)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +120,19 @@ impl ImageDownload {
             url: self.fallback.clone()?,
             expected: None,
             fallback: None,
+            original: None,
+        })
+    }
+
+    /// The original to download instead of a rendering that failed.
+    pub fn original_download(&self) -> Option<ImageDownload> {
+        let (url, original) = self.original.clone()?;
+        Some(ImageDownload {
+            file_title: self.file_title.clone(),
+            url,
+            expected: Some(original),
+            fallback: None,
+            original: None,
         })
     }
 
@@ -248,6 +269,7 @@ fn choose(file: &str, info: &Value, max_width: u32) -> Result<ImageDownload, Ima
                 url,
                 expected: Some(Original { mime, sha1, size }),
                 fallback: None,
+                original: None,
             });
         }
     }
@@ -276,14 +298,30 @@ fn choose(file: &str, info: &Value, max_width: u32) -> Result<ImageDownload, Ima
                     size,
                 }),
                 fallback: Some(rendering),
+                original: None,
             });
         }
     }
+    // A wide but small web raster: its original, if the rendering fails.
+    let original = web_raster(mime)
+        .filter(|_| size > 0 && size <= MAX_ORIGINAL_FALLBACK_BYTES)
+        .and_then(|mime| {
+            let url = info
+                .get("url")
+                .and_then(Value::as_str)
+                .and_then(canonical_media_url)?;
+            let sha1 = info
+                .get("sha1")
+                .and_then(Value::as_str)
+                .and_then(hex_sha1)?;
+            Some((url, Original { mime, sha1, size }))
+        });
     Ok(ImageDownload {
         file_title: file.to_owned(),
         url: rendering,
         expected: None,
         fallback: None,
+        original,
     })
 }
 
@@ -472,6 +510,56 @@ mod tests {
     }
 
     #[test]
+    fn a_rendering_of_a_small_raster_keeps_its_original_to_fall_back_on() {
+        // File:Kseg-en.png: 724 px, 28,097 bytes; Wikimedia's thumbnailer
+        // fails on it (HTTP 500, then 429 at every width).
+        let info = |mime: &str, name: &str, size: u64| {
+            format!(
+                r#"{{"mime":"{mime}","width":724,"size":{size},"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+                   "url":"https://upload.wikimedia.org/wikipedia/commons/f/fb/{name}",
+                   "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/{name}/500px-{name}{ext}"}}"#,
+                // A rendering of a TIFF or PDF is a JPEG.
+                ext = if name.ends_with(".png") { "" } else { ".jpg" }
+            )
+        };
+        let files = ["File:A.png".to_owned()];
+        let rendering = parse_image_downloads_at(
+            &reply(&info("image/png", "Kseg-en.png", 28097)),
+            &files,
+            500,
+        )
+        .unwrap()
+        .remove(0);
+        assert!(rendering.url.contains("/500px-"));
+        let original = rendering.original_download().unwrap();
+        assert_eq!(
+            original.url,
+            "https://upload.wikimedia.org/wikipedia/commons/f/fb/Kseg-en.png"
+        );
+        assert_eq!(
+            original.expected,
+            Some(Original {
+                mime: "image/png",
+                sha1: "abcdefabcdefabcdefabcdefabcdefabcdefabcd".into(),
+                size: 28097
+            })
+        );
+        assert_eq!(original.accept(), "image/png");
+        assert!(original.original_download().is_none());
+        // A large original, or one that is not a web raster, has none.
+        for (mime, name, size) in [
+            ("image/png", "Big.png", MAX_ORIGINAL_FALLBACK_BYTES + 1),
+            ("image/tiff", "Scan.tif", 28097),
+            ("application/pdf", "Table.pdf", 28097),
+        ] {
+            let rendering = parse_image_downloads_at(&reply(&info(mime, name, size)), &files, 500)
+                .unwrap()
+                .remove(0);
+            assert!(rendering.original_download().is_none(), "{name}");
+        }
+    }
+
+    #[test]
     fn a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not() {
         // File:120-cell.gif: 254 px wide, 9,099,792 bytes, narrower than any
         // rendering width, so only the original can be packed (as a still).
@@ -618,6 +706,7 @@ mod tests {
                 size: png.len() as u64,
             }),
             fallback: None,
+            original: None,
         };
         assert_eq!(verify_image(&original, &png), Ok("image/png"));
         let mut changed = png.clone();

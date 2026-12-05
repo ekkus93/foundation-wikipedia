@@ -963,6 +963,9 @@ where
             .iter()
             .map(|(title, why)| format!("{title}: {why}"))
             .collect();
+        notices.extend(media.original_fallbacks().iter().map(|(file, why)| {
+            format!("{file}: kept as its original; Wikimedia could not serve its rendering ({why})")
+        }));
         notices.extend(
             media
                 .images_left_out()

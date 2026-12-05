@@ -250,6 +250,9 @@ pub struct DumpMediaStore {
     /// Images left out of articles for having no stated licence (PACK-005),
     /// as (article title, file title).
     left_out: Vec<(String, String)>,
+    /// Images packed as their original because Wikimedia could not serve
+    /// the rendering: (file title, why).
+    original_fallbacks: Vec<(String, String)>,
     map_notices: Vec<(String, String)>,
     maps_drawn: usize,
     maps_with_openstreetmap: usize,
@@ -293,6 +296,7 @@ impl DumpMediaStore {
             fetched: HashMap::new(),
             svg_fallbacks: Vec::new(),
             left_out: Vec::new(),
+            original_fallbacks: Vec::new(),
             map_notices: Vec::new(),
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
@@ -329,6 +333,7 @@ impl DumpMediaStore {
             fetched: HashMap::new(),
             svg_fallbacks: Vec::new(),
             left_out: Vec::new(),
+            original_fallbacks: Vec::new(),
             map_notices: Vec::new(),
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
@@ -409,9 +414,33 @@ impl DumpMediaStore {
         if download.is_svg_original() {
             return self.fetch_svg(transport, download);
         }
-        let bytes = transport
-            .get_media(&download.url, download.accept(), download.max_bytes())
-            .map_err(|error| format!("{}: download failed: {error:?}", download.file_title))?;
+        let bytes =
+            match transport.get_media(&download.url, download.accept(), download.max_bytes()) {
+                Ok(bytes) => bytes,
+                // Wikimedia's thumbnailer fails on some files, and then refuses
+                // to try again for a while; a small original is packed instead,
+                // checked against its SHA-1 like any original.
+                Err(error) => match download.original_download() {
+                    Some(original) => {
+                        let found = self.fetch(transport, &original).map_err(|why| {
+                            format!(
+                                "{}: download failed: {error:?}; its original too: {why}",
+                                download.file_title
+                            )
+                        })?;
+                        self.original_fallbacks
+                            .push((download.file_title.clone(), format!("{error:?}")));
+                        self.remember(&download.url, &found)?;
+                        return Ok(found);
+                    }
+                    None => {
+                        return Err(format!(
+                            "{}: download failed: {error:?}",
+                            download.file_title
+                        ))
+                    }
+                },
+            };
         let mime = verify_image(download, &bytes)
             .map_err(|error| format!("{}: image refused: {error:?}", download.file_title))?;
         // Only verified bytes are re-encoded; see `image_reencode`.
@@ -492,6 +521,12 @@ impl DumpMediaStore {
 
     /// SVGs packed as their rendering because the sanitiser refused them:
     /// `(file title, reason)`.
+    /// Images packed as their original because the rendering could not be
+    /// fetched: (file, why).
+    pub fn original_fallbacks(&self) -> &[(String, String)] {
+        &self.original_fallbacks
+    }
+
     /// Images left out for having no stated licence: (article, file).
     pub fn images_left_out(&self) -> &[(String, String)] {
         &self.left_out
@@ -2060,6 +2095,92 @@ mod tests {
     }
 
     #[test]
+    fn a_small_original_is_packed_when_its_rendering_cannot_be_fetched() {
+        use wiki_source::media_download::{ImageDownload, Original};
+        /// Wikimedia's thumbnailer failing on one file: every rendering
+        /// is refused; originals are served.
+        struct NoThumbnails {
+            requests: Vec<String>,
+            original: Vec<u8>,
+        }
+        impl MediaFileTransport for NoThumbnails {
+            type Error = String;
+            fn get_media(
+                &mut self,
+                url: &str,
+                _accept: &str,
+                _max: usize,
+            ) -> Result<Vec<u8>, String> {
+                self.requests.push(url.to_owned());
+                if url.starts_with("https://thumb.wikimedia.org/") {
+                    Err("HttpStatus(429)".into())
+                } else {
+                    Ok(self.original.clone())
+                }
+            }
+        }
+        let png = diagram_png("Kseg-en.png");
+        let original = Original {
+            mime: "image/png",
+            sha1: format!("{:x}", sha1::Sha1::digest(&png)),
+            size: png.len() as u64,
+        };
+        let rendering = ImageDownload {
+            file_title: "File:Kseg-en.png".into(),
+            url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Kseg-en.png/500px-Kseg-en.png".into(),
+            expected: None,
+            fallback: None,
+            original: Some((
+                "https://upload.wikimedia.org/wikipedia/commons/f/fb/Kseg-en.png".into(),
+                original.clone(),
+            )),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let mut transport = NoThumbnails {
+            requests: Vec::new(),
+            original: png.clone(),
+        };
+        let stored = media.fetch(&mut transport, &rendering).unwrap();
+        assert_eq!(
+            transport.requests.len(),
+            2,
+            "the rendering, then the original"
+        );
+        // The verified original, packed as any PNG is (losslessly as WebP).
+        assert_eq!(stored.mime, "image/webp");
+        assert_eq!(stored.derivation, Some(MediaDerivation::LosslessWebp));
+        assert!(media.path().join(&stored.sha256).exists());
+        assert_eq!(
+            media.original_fallbacks(),
+            [(
+                "File:Kseg-en.png".to_owned(),
+                "\"HttpStatus(429)\"".to_owned()
+            )]
+        );
+        // Kept for the rendering's URL too: not asked for again.
+        media.fetch(&mut transport, &rendering).unwrap();
+        assert_eq!(transport.requests.len(), 2);
+
+        // An original that does not match Wikimedia's SHA-1 is refused.
+        let mut other = DumpMediaStore::create(&dir.path().join("other")).unwrap();
+        let mut changed = NoThumbnails {
+            requests: Vec::new(),
+            original: diagram_png("something else"),
+        };
+        let refused = other.fetch(&mut changed, &rendering).unwrap_err();
+        assert!(refused.contains("its original too"), "{refused}");
+        // Without an original to fall back on, the failure stands.
+        let bare = ImageDownload {
+            original: None,
+            ..rendering
+        };
+        let mut third = DumpMediaStore::create(&dir.path().join("third")).unwrap();
+        assert!(third.fetch(&mut changed, &bare).is_err());
+        assert!(third.original_fallbacks().is_empty());
+    }
+
+    #[test]
     fn a_reduced_image_definition_builds_through_the_canonical_url_check() {
         use crate::pack_build::{build_pack, DumpSource, MapSources, PackDefinition};
         // The replay refuses any URL the transport would refuse, as the
@@ -2387,6 +2508,7 @@ mod tests {
                 "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Hostile.svg/1280px-Hostile.svg.png"
                     .into(),
             ),
+            original: None,
         };
         let mut transport = replay();
         transport.svg.insert("Hostile.svg".into(), hostile.to_vec());

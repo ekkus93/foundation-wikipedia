@@ -198,6 +198,27 @@ Any other metadata problem still stops the build.
   - the page shows the note once and loads the 2 packed images;
   - a download failure still stops the build.
 
+## A tenth gap: a rendering Wikimedia cannot serve
+
+The series build stopped in pack 6 (`enwiki-maths-06`) at *KSEG (software)*. The first attempt failed with `File:Kseg-en.png: download failed: HttpStatus(500)`, and the retry with `HttpStatus(429)`.
+
+**The cause:** the file is a 724 px, 28 KB PNG, wider than 500 px, so the build asks for its 500 px rendering. Wikimedia's thumbnailer failed on it (500), then throttled further attempts (429) at every width: 330, 500 and 960 px. A control thumbnail on the same host loaded at the same time, and the original downloads normally.
+
+**The fix:**
+- A rendering of a web-raster original (PNG, JPEG, GIF or WebP) of at most 2 MiB (`MAX_ORIGINAL_FALLBACK_BYTES`) now carries that original's URL, format, size and SHA-1 (`ImageDownload::original`).
+- If the rendering cannot be fetched (after the transport's own retries), the media store downloads the original instead. It checks the original against Wikimedia's SHA-1 like any other original, and packs it as usual (a PNG losslessly as WebP).
+- The result is also kept under the rendering's URL, so it is not asked for again.
+- The build report says `<file>: kept as its original; Wikimedia could not serve its rendering (<error>)`.
+- Large originals, TIFFs, PDFs and other non-web formats have no fallback, and their failure stands. An original that fails its SHA-1 check is refused, and the error names both failures.
+
+**Regression tests:**
+- `a_rendering_of_a_small_raster_keeps_its_original_to_fall_back_on` (`media_download`): a 724 px, 28 KB PNG at 500 px keeps its original; a PNG over 2 MiB, a TIFF and a PDF do not.
+- `a_small_original_is_packed_when_its_rendering_cannot_be_fetched` (`public_dump_pack`), with a transport that refuses every rendering with 429:
+  - the original is fetched, verified and packed, and the fallback is reported;
+  - a second fetch asks for nothing;
+  - an original with the wrong SHA-1 is refused;
+  - without an original to fall back on, the failure stands.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
