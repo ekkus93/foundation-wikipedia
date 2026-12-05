@@ -202,3 +202,8 @@ Without the fix, they fail with an 8 MiB limit and `ProcessFailed`.
 - [Rust workspace 47551103086](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47551103086), which ran `missing_files_licences_and_foreign_urls_fail_closed` with the PDF cases;
 - [Platform shells 47551103210](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47551103210);
 - [Android FFI bridge 47551103216](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47551103216), all 72 instrumented tests.
+
+**`05de3cae`** (exact head, the GIF rendering fix), all three workflows passed:
+- [Rust workspace 47553557013](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47553557013), which ran `a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not` and `a_dropped_connection_is_retried_but_a_malformed_reply_is_not`;
+- [Platform shells 47553557022](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47553557022);
+- [Android FFI bridge 47553557089](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47553557089), all 72 instrumented tests.
