@@ -51,6 +51,15 @@ FOUNDATION_REAL_OFFICIAL_PACK=/abs/path/simplewiki-science.wpack \
 
 The test downloads nothing and is skipped in CI, which has no real pack.
 
+## CI
+
+**`de9e1ca2`** (exact head), all five workflows passed:
+- [Rust workspace 47484787940](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47484787940), where both opt-in real-pack tests are listed as ignored;
+- [Platform shells 47484787885](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47484787885);
+- [Android FFI bridge 47484787918](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47484787918), `OK (72 tests)`;
+- [Android Rust ABI qualification 47484787849](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47484787849);
+- [Pack inputs on Windows and macOS 47484787954](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47484787954).
+
 ## Not done
 
 - **Publishing:** not uploaded; no catalog with sequence 2 was signed. The pack and signature stay in `tmp/upd001b` (ignored by git).

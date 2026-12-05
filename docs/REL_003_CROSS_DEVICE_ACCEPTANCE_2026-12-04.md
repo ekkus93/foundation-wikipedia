@@ -70,3 +70,5 @@ The APK on the phone predates the fix; it reaches the phone with the next releas
 - [Rust workspace 47432732216](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732216), including the new sanitizer test;
 - [Platform shells 47432732232](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732232);
 - [Android FFI bridge 47432732236](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47432732236), `OK (72 tests)`.
+
+**`e7446f9d`** (the third sub-box ticked on the owner's decision; docs only), exact head: [Rust workspace 47477869138](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47477869138) and [Platform shells 47477868732](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47477868732) passed. The Android FFI bridge does not run for documentation-only changes.
