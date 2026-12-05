@@ -36,6 +36,10 @@ import {
   MAX_DEPTH,
   MAX_PAGE_LIMIT,
   TABLE_NAMES,
+  PAGELINKS,
+  MAX_RELATED_LINKS,
+  relatedProblems,
+  type DraftRelated,
   categoryRoot,
   definitionFromDraft,
   draftFromDefinition,
@@ -593,6 +597,7 @@ function SelectionPreview({ preview, reading, busy, onLeaveOut }: {
       <h4>Review before building</h4>
       {overLimit(preview) && <p role="alert" className="builder-problems">{overLimit(preview)}</p>}
       <p><strong>{preview.pages} articles</strong>: {preview.categoryPages} from {preview.categories.length} categories
+        {preview.related.length > 0 && <> + {preview.related.length} related</>}
         {preview.namedAdditions.length > 0 && <> + {preview.namedAdditions.length} named</>}
         {preview.leftOutByTitle.length > 0 && <> ({preview.leftOutByTitle.length} left out by title)</>}
         {preview.redirectsResolved > 0 && <> · {preview.redirectsResolved} redirects resolved</>}
@@ -615,6 +620,15 @@ function SelectionPreview({ preview, reading, busy, onLeaveOut }: {
       {preview.warnings.length > 0 && <>
         <h4>Warnings</h4>
         <ul>{groupedWarnings(preview.warnings).map((warning) => <li key={warning}>{warning}</li>)}</ul>
+      </>}
+      {preview.related.length > 0 && <>
+        <h4>Related articles added</h4>
+        <p><small>Linked from several of the topic's articles; most linked first. Check that each belongs in the pack.</small></p>
+        <ul className="builder-related-list" aria-label="Related articles added">
+          {preview.related.map((page) => (
+            <li key={page.title}>{page.title} — linked from {page.links} topic {page.links === 1 ? "article" : "articles"}, {page.wikiLinks} wiki-wide</li>
+          ))}
+        </ul>
       </>}
       <h4>Images, audio and video, search</h4>
       <ul>{PACK_POLICY.map((line) => <li key={line}>{line}</li>)}</ul>
@@ -715,6 +729,7 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
               <label>Most articles
                 <input type="number" min={1} max={MAX_PAGE_LIMIT} value={topic.pageLimit}
                   onChange={(e) => setTopic({ pageLimit: Number(e.target.value) })} /></label>
+              <RelatedField topic={topic} onChange={(related) => setTopic({ related })} onPin={(digest) => setTopic({ tables: { ...topic.tables, [PAGELINKS]: digest } })} />
             </>}
           </fieldset>
           {warnings.length > 0 && <ul className="builder-warnings" aria-label="Recursion warnings">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
@@ -735,7 +750,7 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
           <label>Dump file SHA-256<input value={draft.source.memberSha256} onChange={(e) => set({ source: { ...draft.source, memberSha256: e.target.value } })} /></label>
           <label>SHA256SUMS SHA-256<input value={draft.source.inventorySha256} onChange={(e) => set({ source: { ...draft.source, inventorySha256: e.target.value } })} /></label>
           <label><input type="checkbox" checked={topic !== null}
-            onChange={(e) => set({ categories: e.target.checked ? { roots: [], depth: 0, pageLimit: MAX_PAGE_LIMIT, includePageIds: [], excludePageIds: [], excludeCategories: [], tables: {} } : null })} />
+            onChange={(e) => set({ categories: e.target.checked ? { roots: [], depth: 0, pageLimit: MAX_PAGE_LIMIT, includePageIds: [], excludePageIds: [], excludeCategories: [], tables: {}, related: null } : null })} />
             Choose articles by category</label>
           {topic !== null && TABLE_NAMES.map((name) => (
             <label key={name}>{name}.sql.gz SHA-256
@@ -750,6 +765,42 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
       </div>
       <p><small>After saving, import the category tables and preview the selection to see its size and warnings before anything is downloaded.</small></p>
     </div>
+  );
+}
+
+/** PACK-002: add the articles most linked from the topic's own. Off by default. */
+function RelatedField({ topic, onChange, onPin }: {
+  topic: DraftCategories;
+  onChange: (related: DraftRelated | null) => void;
+  onPin: (digest: string) => void;
+}) {
+  const rule = topic.related;
+  const number = (value: string) => (value.trim() === "" ? Number.NaN : Number(value));
+  const problems = relatedProblems(topic);
+  return (
+    <fieldset className="builder-related">
+      <legend>Related articles</legend>
+      <label><input type="checkbox" checked={rule !== null}
+        onChange={(e) => onChange(e.target.checked ? { minLinks: 3, maxPages: 50, maxWikiLinks: null } : null)} />
+        Add related articles</label>
+      {rule === null ? (
+        <p><small>Off: only the chosen categories and named articles are packed.</small></p>
+      ) : <>
+        <p><small>Also adds articles that many of the topic's articles link to, most linked first. Needs the dump's <code>pagelinks</code> table.</small></p>
+        <label>Minimum topic articles linking to it
+          <input type="number" min={1} max={MAX_RELATED_LINKS} value={Number.isNaN(rule.minLinks) ? "" : rule.minLinks}
+            onChange={(e) => onChange({ ...rule, minLinks: number(e.target.value) })} /></label>
+        <label>Add at most
+          <input type="number" min={1} max={MAX_PAGE_LIMIT} value={Number.isNaN(rule.maxPages) ? "" : rule.maxPages}
+            onChange={(e) => onChange({ ...rule, maxPages: number(e.target.value) })} /></label>
+        <label>Leave out hubs linked more than this many times wiki-wide (optional)
+          <input type="number" min={1} value={rule.maxWikiLinks === null || Number.isNaN(rule.maxWikiLinks) ? "" : rule.maxWikiLinks}
+            onChange={(e) => onChange({ ...rule, maxWikiLinks: e.target.value.trim() === "" ? null : number(e.target.value) })} /></label>
+        <label>pagelinks.sql.gz SHA-256
+          <input value={topic.tables[PAGELINKS] ?? ""} onChange={(e) => onPin(e.target.value.trim())} /></label>
+        {problems.length > 0 && <ul className="builder-problems" aria-label="Related articles problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+      </>}
+    </fieldset>
   );
 }
 

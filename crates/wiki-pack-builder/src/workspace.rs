@@ -687,6 +687,7 @@ impl Workspace {
         });
         let kept: BTreeSet<u64> = resolved.page_ids.iter().copied().collect();
         resolved.titles.retain(|id, _| kept.contains(id));
+        resolved.related.retain(|page| kept.contains(&page.page_id));
         resolved.disambiguations.retain(|id| kept.contains(id));
         let selected: BTreeSet<String> = resolved.titles.values().map(|t| title_key(t)).collect();
         let named_additions = definition
@@ -1339,6 +1340,62 @@ mod tests {
     }
 
     #[test]
+    fn a_related_rule_pins_pagelinks_imports_it_and_its_pages_are_previewed() {
+        use crate::dump_categories::fixtures::gz;
+        use crate::dump_related::PAGELINKS;
+        let tmp = dir("related");
+        let downloads = tmp.0.join("downloads");
+        fs::create_dir(&downloads).unwrap();
+        let mut definition = category_definition(&downloads);
+        // Force and Lever (the topic) both link to Moon; one article
+        // outside it does too.
+        let links = DumpCategoryTables::pagelinks_in(&downloads, "simplewiki", "20261101");
+        gz(
+            &links,
+            &PAGELINKS,
+            &["(1,0,4)".into(), "(2,0,4)".into(), "(9,0,4)".into()],
+        );
+        let topic = definition.categories.as_mut().unwrap();
+        topic.related = Some(crate::dump_related::RelatedLinks {
+            min_links: 2,
+            max_pages: 5,
+            max_wiki_links: None,
+        });
+        let workspace = Workspace::open(&tmp.0.join("ws")).unwrap();
+        // Without the pagelinks digest the definition is not valid.
+        assert!(workspace
+            .import_tables(&definition, &downloads, &mut |_| {})
+            .is_err());
+        definition.categories.as_mut().unwrap().tables.insert(
+            "pagelinks".into(),
+            format!("{:x}", Sha256::digest(fs::read(&links).unwrap())),
+        );
+        workspace.save_definition(&definition).unwrap();
+        assert!(!workspace.tables_imported(&definition));
+        workspace
+            .import_tables(&definition, &downloads, &mut |_| {})
+            .unwrap();
+        assert!(workspace.tables_imported(&definition));
+        assert_eq!(workspace.table_paths(&definition).len(), 6);
+
+        let preview = workspace.preview(&definition, &mut |_| {}).unwrap();
+        assert_eq!(preview.topic.page_ids, [1, 2, 3]);
+        assert_eq!(preview.topic.related.len(), 1);
+        let moon = &preview.topic.related[0];
+        assert_eq!(
+            (moon.title.as_str(), moon.links, moon.wiki_links),
+            ("Moon", 2, 3)
+        );
+        assert_eq!(preview.articles(), 3);
+        // Leaving a related article out by title removes it from the list.
+        let mut ruled = definition.clone();
+        ruled.exclude = vec!["Moon".into()];
+        let ruled = workspace.preview(&ruled, &mut |_| {}).unwrap();
+        assert!(ruled.topic.related.is_empty());
+        assert_eq!(ruled.topic.page_ids, [1, 2]);
+    }
+
+    #[test]
     fn a_created_job_is_listed_as_queued_with_no_pack() {
         let tmp = dir("jobs");
         let workspace = Workspace::open(&tmp.0.join("ws")).unwrap();
@@ -1378,6 +1435,8 @@ mod tests {
                 page(2, 0, "Lever", false),
                 page(100, 14, "Mechanics", false),
                 page(101, 14, "Physics_stubs", false),
+                // In no category: only a related-articles rule reaches it.
+                page(3, 0, "Moon", false),
             ],
         );
         gz(
@@ -1387,6 +1446,7 @@ mod tests {
                 "(1,14,'Physics')".into(),
                 "(2,14,'Mechanics')".into(),
                 "(3,14,'Physics_stubs')".into(),
+                "(4,0,'Moon')".into(),
             ],
         );
         gz(

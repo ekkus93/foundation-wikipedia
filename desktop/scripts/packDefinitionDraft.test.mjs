@@ -175,3 +175,69 @@ test("the review states the media and search policy every pack follows", () => {
   assert.match(PACK_POLICY[1], /Audio and video are not packed.*online, on demand/);
   assert.match(PACK_POLICY[2], /semantic index.*not part of the pack and is never required/);
 });
+
+test("a related-articles rule round-trips in native field order and is absent when off (PACK-002)", () => {
+  const off = definitionFromDraft(draftFromDefinition(committed("physics")));
+  assert.equal("related" in off.categories, false);
+  assert.equal("pagelinks" in off.categories.tables, false);
+
+  const draft = draftFromDefinition(committed("physics"));
+  draft.categories.related = { minLinks: 3, maxPages: 40, maxWikiLinks: 2000 };
+  draft.categories.tables.pagelinks = "ef".repeat(32);
+  assert.deepEqual(draftProblems(draft), []);
+  const saved = JSON.parse(JSON.stringify(definitionFromDraft(draft)));
+  assert.deepEqual(Object.keys(saved.categories), ["roots", "depth", "page_limit", "tables", "related"]);
+  assert.deepEqual(saved.categories.related, { min_links: 3, max_pages: 40, max_wiki_links: 2000 });
+  assert.equal(Object.keys(saved.categories.tables).length, 6);
+  assert.equal(JSON.stringify(definitionFromDraft(draftFromDefinition(saved))), JSON.stringify(saved));
+  assert.deepEqual(draftFromDefinition(saved).categories.related, { minLinks: 3, maxPages: 40, maxWikiLinks: 2000 });
+
+  // Hubs are kept unless a limit is given; the key is then absent.
+  draft.categories.related.maxWikiLinks = null;
+  const keepHubs = definitionFromDraft(draft).categories.related;
+  assert.deepEqual(keepHubs, { min_links: 3, max_pages: 40 });
+  assert.equal(draftFromDefinition(JSON.parse(JSON.stringify(definitionFromDraft(draft)))).categories.related.maxWikiLinks, null);
+
+  // Turning the rule off drops it and the pagelinks pin: the definition is as before.
+  draft.categories.related = null;
+  assert.equal(JSON.stringify(definitionFromDraft(draft)), JSON.stringify(committed("physics")));
+  assert.deepEqual(draftProblems(draft), []);
+  // A fresh draft from a tile starts with the rule off.
+  assert.equal(newDraftFrom(draft, "x", "X").categories.related, null);
+});
+
+test("related-articles limits match the builder and pagelinks must be pinned (PACK-002)", () => {
+  const draft = () => {
+    const d = draftFromDefinition(committed("physics"));
+    d.categories.related = { minLinks: 2, maxPages: 20, maxWikiLinks: null };
+    d.categories.tables.pagelinks = "ab".repeat(32);
+    return d;
+  };
+  const problems = (change) => { const d = draft(); change(d.categories); return draftProblems(d); };
+  assert.deepEqual(problems(() => {}), []);
+  assert.ok(problems((c) => { c.related.minLinks = 0; }).some((p) => /minimum number.*1 to 500/.test(p)));
+  assert.ok(problems((c) => { c.related.minLinks = 501; }).some((p) => /minimum number/.test(p)));
+  assert.ok(problems((c) => { c.related.minLinks = Number.NaN; }).some((p) => /minimum number/.test(p)));
+  assert.ok(problems((c) => { c.related.maxPages = 0; }).some((p) => /at most 1 to 500/.test(p)));
+  assert.ok(problems((c) => { c.related.maxPages = 501; }).some((p) => /at most 1 to 500/.test(p)));
+  assert.ok(problems((c) => { c.related.maxWikiLinks = 0; }).some((p) => /wiki-wide link limit/.test(p)));
+  assert.deepEqual(problems((c) => { c.related.maxWikiLinks = 1; }), []);
+  assert.ok(problems((c) => { delete c.tables.pagelinks; }).some((p) => /pagelinks table/.test(p)));
+  assert.ok(problems((c) => { c.tables.pagelinks = "xyz"; }).some((p) => /pagelinks table/.test(p)));
+  // The five-table message is not repeated for a missing pagelinks pin.
+  assert.equal(problems((c) => { delete c.tables.pagelinks; }).some((p) => p.startsWith("Category tables")), false);
+  // A saved rule with an unknown shape is refused strictly.
+  const saved = JSON.parse(JSON.stringify(definitionFromDraft(draft())));
+  saved.categories.related.min_links = "2";
+  assert.throws(() => draftFromDefinition(saved));
+});
+
+test("the preview lists related articles with both counts and counts them in the total (PACK-002)", () => {
+  const base = { manifestSha256: "a".repeat(64), categories: [], warnings: [], disambiguations: [], redirectsResolved: 0, redirectsDropped: [], titles: ["Force", "Moon"], leftOutByTitle: [], namedAdditions: [], pageLimit: 500 };
+  const preview = parseDefinitionPreview({ ...base, pages: 2, categoryPages: 1, related: [{ title: "Moon", links: 2, wikiLinks: 3 }] });
+  assert.deepEqual(preview.related, [{ title: "Moon", links: 2, wikiLinks: 3 }]);
+  assert.equal(preview.pages, preview.categoryPages + preview.related.length);
+  // Older previews without the field read as no related articles.
+  assert.deepEqual(parseDefinitionPreview({ ...base, pages: 2, categoryPages: 2 }).related, []);
+  assert.throws(() => parseDefinitionPreview({ ...base, pages: 2, categoryPages: 1, related: [{ title: "Moon", links: -1, wikiLinks: 3 }] }));
+});

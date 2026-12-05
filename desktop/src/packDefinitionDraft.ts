@@ -6,10 +6,14 @@
  */
 
 export const TABLE_NAMES = ["page", "linktarget", "categorylinks", "redirect", "page_props"] as const;
+/** PACK-002: the sixth table a related-articles rule reads, pinned like the five. */
+export const PAGELINKS = "pagelinks";
 /** Builder limits, as `wiki_pack_builder::pack_build` enforces them. */
 export const MAX_PAGE_LIMIT = 500;
 export const MAX_DEPTH = 10;
 export const MAX_ROOTS = 64;
+/** Most topic articles that must link to a related article. */
+export const MAX_RELATED_LINKS = 500;
 
 export interface DraftSource {
   generation: string;
@@ -27,6 +31,17 @@ export interface DraftCategories {
   /** PUI-003: categories left out (`Category:Title`). */
   excludeCategories: string[];
   tables: Record<string, string>;
+  /** PACK-002: also add the articles most linked from the selection; null is off. */
+  related: DraftRelated | null;
+}
+
+export interface DraftRelated {
+  /** At least this many of the topic's articles link to an added article. */
+  minLinks: number;
+  /** At most this many articles are added. */
+  maxPages: number;
+  /** Leave out articles linked from more than this many articles wiki-wide; null keeps hubs. */
+  maxWikiLinks: number | null;
 }
 
 export interface DefinitionDraft {
@@ -48,6 +63,14 @@ export interface CuratedTile {
   draft: DefinitionDraft;
 }
 
+export interface PreviewRelated {
+  title: string;
+  /** Links to it from the topic's articles. */
+  links: number;
+  /** Links to it from articles across the wiki. */
+  wikiLinks: number;
+}
+
 export interface PreviewCategory {
   name: string;
   depth: number;
@@ -60,9 +83,11 @@ export interface PreviewCategory {
 }
 
 export interface DefinitionPreview {
-  /** Articles a build would select: the categories' plus named titles. */
+  /** Articles a build would select: the categories' (and related) plus named titles. */
   pages: number;
   categoryPages: number;
+  /** PACK-002: articles the related rule adds, already counted in `pages`. */
+  related: PreviewRelated[];
   leftOutByTitle: string[];
   namedAdditions: string[];
   /** The definition's own limit; a build stops above it. */
@@ -108,6 +133,16 @@ function counts(value: unknown): number[] {
   return value.map(count);
 }
 
+function relatedFromNative(value: unknown): DraftRelated | null {
+  if (value === undefined || value === null) return null;
+  const rule = record(value);
+  return {
+    minLinks: count(rule.min_links),
+    maxPages: count(rule.max_pages),
+    maxWikiLinks: rule.max_wiki_links === undefined || rule.max_wiki_links === null ? null : count(rule.max_wiki_links),
+  };
+}
+
 /** Read a saved definition (the native `PackDefinition` JSON). */
 export function draftFromDefinition(value: unknown): DefinitionDraft {
   const definition = record(value);
@@ -125,6 +160,7 @@ export function draftFromDefinition(value: unknown): DefinitionDraft {
       excludePageIds: counts(topic.exclude_page_ids),
       excludeCategories: texts(topic.exclude_categories),
       tables: Object.fromEntries(Object.entries(tables).map(([name, digest]) => [name, text(digest)])),
+      related: relatedFromNative(topic.related),
     };
   }
   return {
@@ -179,7 +215,17 @@ export function definitionFromDraft(draft: DefinitionDraft): Record<string, unkn
     const leftOut = cleanTitles(topic.excludeCategories);
     if (leftOut.length > 0) categories.exclude_categories = leftOut;
     // Sorted by name, as the native side keeps them.
-    categories.tables = Object.fromEntries(Object.entries(topic.tables).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    // `pagelinks` is pinned only while a related rule needs it.
+    categories.tables = Object.fromEntries(
+      Object.entries(topic.tables)
+        .filter(([name]) => name !== PAGELINKS || topic.related !== null)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+    if (topic.related !== null) {
+      const rule: Record<string, unknown> = { min_links: topic.related.minLinks, max_pages: topic.related.maxPages };
+      if (topic.related.maxWikiLinks !== null) rule.max_wiki_links = topic.related.maxWikiLinks;
+      categories.related = rule;
+    }
     definition.categories = categories;
   }
   return definition;
@@ -248,11 +294,37 @@ export function draftProblems(draft: DefinitionDraft): string[] {
     if (!Number.isInteger(topic.pageLimit) || topic.pageLimit < 1 || topic.pageLimit > MAX_PAGE_LIMIT) {
       problems.push(`Most articles: 1 to ${MAX_PAGE_LIMIT} (one pack's limit).`);
     }
-    if (TABLE_NAMES.some((name) => !SHA256.test(topic.tables[name] ?? "")) || Object.keys(topic.tables).length !== TABLE_NAMES.length) {
+    // `pagelinks` is checked with the related rule below.
+    const pinned = Object.keys(topic.tables).filter((name) => name !== PAGELINKS);
+    if (TABLE_NAMES.some((name) => !SHA256.test(topic.tables[name] ?? "")) || pinned.length !== TABLE_NAMES.length) {
       problems.push("Category tables: the SHA-256 of page, linktarget, categorylinks, redirect and page_props.");
     }
+    if (topic.related !== null) problems.push(...relatedProblems(topic));
   }
   if (titles.length > MAX_PAGE_LIMIT) problems.push(`Articles to add: at most ${MAX_PAGE_LIMIT}.`);
+  return problems;
+}
+
+/** The same limits as the builder's `RelatedLinks::valid()`, in plain words. */
+export function relatedProblems(topic: DraftCategories): string[] {
+  const rule = topic.related;
+  if (rule === null) return [];
+  const problems: string[] = [];
+  if (!Number.isInteger(rule.minLinks) || rule.minLinks < 1 || rule.minLinks > MAX_RELATED_LINKS) {
+    problems.push("Related articles: the minimum number of topic articles linking must be 1 to 500.");
+  }
+  if (!Number.isInteger(rule.maxPages) || rule.maxPages < 1 || rule.maxPages > MAX_PAGE_LIMIT) {
+    problems.push(`Related articles: add at most 1 to ${MAX_PAGE_LIMIT} articles.`);
+  }
+  if (rule.maxWikiLinks !== null && (!Number.isInteger(rule.maxWikiLinks) || rule.maxWikiLinks < 1)) {
+    problems.push("Related articles: the wiki-wide link limit for hubs must be at least 1, or empty to keep hubs.");
+  }
+  if (!SHA256.test(topic.tables[PAGELINKS] ?? "")) {
+    problems.push(
+      "Related articles need the dump's pagelinks table: enter the SHA-256 of its pagelinks.sql.gz (from the dump's checksums), " +
+        "then import it with the other category tables.",
+    );
+  }
   return problems;
 }
 
@@ -287,7 +359,7 @@ export function newDraftFrom(base: DefinitionDraft, id: string, name: string): D
     name,
     include: [],
     exclude: [],
-    categories: base.categories === null ? null : { ...base.categories, roots: [], includePageIds: [], excludePageIds: [], excludeCategories: [] },
+    categories: base.categories === null ? null : { ...base.categories, roots: [], includePageIds: [], excludePageIds: [], excludeCategories: [], related: null },
   };
 }
 
@@ -304,12 +376,22 @@ export function parseCuratedTiles(value: unknown): CuratedTile[] {
   });
 }
 
+function relatedPages(value: unknown): PreviewRelated[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_LIST) invalid();
+  return value.map((entry) => {
+    const page = record(entry);
+    return { title: text(page.title), links: count(page.links), wikiLinks: count(page.wikiLinks) };
+  });
+}
+
 export function parseDefinitionPreview(value: unknown): DefinitionPreview {
   const preview = record(value);
   if (!Array.isArray(preview.categories) || preview.categories.length > MAX_LIST) invalid();
   return {
     pages: count(preview.pages),
     categoryPages: count(preview.categoryPages),
+    related: relatedPages(preview.related),
     leftOutByTitle: texts(preview.leftOutByTitle),
     namedAdditions: texts(preview.namedAdditions),
     pageLimit: count(preview.pageLimit),

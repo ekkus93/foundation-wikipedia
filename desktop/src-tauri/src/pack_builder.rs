@@ -482,14 +482,28 @@ pub struct PreviewCategoryDto {
     possible_leak: Option<String>,
 }
 
+/// PACK-002: an article a related-articles rule adds.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelatedPageDto {
+    title: String,
+    /// How many of the topic's articles link to it.
+    links: usize,
+    /// Links to it from articles across the wiki.
+    wiki_links: u64,
+}
+
 /// What a category definition selects, before anything is downloaded.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DefinitionPreviewDto {
     /// Articles a build would select: the categories' plus named titles.
     pages: usize,
-    /// Of those, selected by the categories.
+    /// Of those, selected by the categories (not by a related rule).
     category_pages: usize,
+    /// Articles a related-articles rule adds (already counted in `pages`),
+    /// most linked first.
+    related: Vec<RelatedPageDto>,
     left_out_by_title: Vec<String>,
     named_additions: Vec<String>,
     /// The definition's own limit; a build stops above it.
@@ -536,7 +550,16 @@ pub async fn builder_preview_definition(
             .map_or(0, |topic| topic.page_limit);
         Ok(DefinitionPreviewDto {
             pages: preview.articles(),
-            category_pages: topic.page_ids.len(),
+            category_pages: topic.page_ids.len().saturating_sub(topic.related.len()),
+            related: topic
+                .related
+                .iter()
+                .map(|page| RelatedPageDto {
+                    title: page.title.clone(),
+                    links: page.links,
+                    wiki_links: page.wiki_links,
+                })
+                .collect(),
             left_out_by_title: preview.left_out_by_title.clone(),
             named_additions: preview.named_additions.clone(),
             page_limit,
