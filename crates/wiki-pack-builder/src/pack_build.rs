@@ -963,9 +963,12 @@ where
             .iter()
             .map(|(title, why)| format!("{title}: {why}"))
             .collect();
-        notices.extend(media.svg_fallbacks().iter().map(|(file, why)| {
-            format!("{file}: kept as its 1280 px rendering, not as a vector ({why})")
-        }));
+        notices.extend(
+            media
+                .svg_fallbacks()
+                .iter()
+                .map(|(file, why)| svg_fallback_notice(file, why, media.image_width())),
+        );
         Ok(BuildReport {
             pack_id: definition.pack_id.clone(),
             definition_id: definition.definition_id.clone(),
@@ -1030,6 +1033,12 @@ fn measure_images(
         })
         .sum();
     Ok((index.len(), distinct, referenced))
+}
+
+/// The report's note for an SVG packed as its rendering, at the pack's
+/// image width.
+fn svg_fallback_notice(file: &str, why: &str, width: u32) -> String {
+    format!("{file}: kept as its {width} px rendering, not as a vector ({why})")
 }
 
 /// What a build keeps between attempts (`BuildControl::resume`).
@@ -1243,6 +1252,14 @@ mod resume {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_svg_fallback_notice_names_the_width_packed() {
+        assert_eq!(
+            svg_fallback_notice("File:A.svg", "TooLarge", 500),
+            "File:A.svg: kept as its 500 px rendering, not as a vector (TooLarge)"
+        );
+    }
 
     #[test]
     fn a_definition_may_ask_for_reduced_images_at_a_standard_width() {
