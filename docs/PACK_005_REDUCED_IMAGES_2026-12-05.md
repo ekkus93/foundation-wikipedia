@@ -46,6 +46,17 @@ So images were already bounded, but at 1280 px. For hundreds of thousands of art
   - the media store starts at 1280, takes 500 and refuses 640.
 - **CLI:** `split-series --image-width 960` puts 960 in the definitions and in `series.json`.
 
+## The owner's width
+
+On 2026-12-05 the owner chose **500 px** for the maths series. That is about a seventh of 1280 px's pixels. Diagrams drawn as SVG stay vectors.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
+
+## CI
+
+**`850fdcea`** (exact head), all three workflows passed:
+- [Rust workspace 47534898097](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47534898097), which ran `a_reduced_width_packs_a_wider_raster_as_its_rendering` and `a_definition_may_ask_for_reduced_images_at_a_standard_width`;
+- [Platform shells 47534898155](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47534898155);
+- [Android FFI bridge 47534898183](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47534898183), `OK (72 tests)`.
