@@ -37,6 +37,8 @@ const LOG_FILE: &str = "log.jsonl";
 const CANCEL_FILE: &str = "cancel";
 const IMAGES_DIR: &str = "images";
 const WORK_DIR: &str = "work";
+/// The member's selection and finished articles, kept between attempts.
+const RESUME_DIR: &str = "resume";
 const PARTIAL_PACK: &str = "pack.wpack.part";
 const PACK: &str = "pack.wpack";
 /// A running job with no progress for this long is treated as interrupted.
@@ -404,6 +406,7 @@ impl BuildJob {
             },
             &BuildControl {
                 image_cache: Some(&images),
+                resume: Some(&self.dir.join(RESUME_DIR)),
                 cancelled: &cancelled,
             },
         );
@@ -415,6 +418,8 @@ impl BuildJob {
                     let _ = dir.sync_all();
                 }
                 let _ = fs::remove_dir_all(self.dir.join(WORK_DIR));
+                // The pack is verified and published: nothing to resume.
+                let _ = fs::remove_dir_all(self.dir.join(RESUME_DIR));
                 record.state = JobState::Succeeded;
                 record.stage = "done".into();
                 record.downloaded_bytes = report.downloaded_bytes;

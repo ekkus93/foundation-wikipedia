@@ -1140,6 +1140,10 @@ mod tests {
         );
         assert_eq!(job.artifact().unwrap(), None, "no pack is offered");
         assert!(!job.dir().join("pack.wpack").exists());
+        assert!(
+            job.dir().join("resume/selection.json").exists(),
+            "the member's selection is kept for the next attempt"
+        );
 
         // A fresh "running" job is not taken over by accident.
         let reopened = BuildJob::open(job.dir()).unwrap();
@@ -1177,6 +1181,10 @@ mod tests {
         assert_eq!(record.report.as_ref(), Some(&report));
         assert!(!reopened.dir().join("pack.wpack.part").exists());
         assert!(!reopened.dir().join("work").exists());
+        assert!(
+            !reopened.dir().join("resume").exists(),
+            "nothing is left to resume"
+        );
 
         // The artifact verifies and installs.
         let artifact = reopened.artifact().unwrap().unwrap();
@@ -1610,6 +1618,133 @@ mod tests {
         ));
         assert_eq!(fs::read(&output).unwrap(), pack);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Refuses every request: a build that needs the network fails.
+    struct Offline;
+    impl MediaWikiTransport for Offline {
+        type Error = String;
+        fn get(&mut self, url: &str, _max: usize) -> Result<Vec<u8>, String> {
+            Err(format!("offline: {url}"))
+        }
+    }
+    impl MediaFileTransport for Offline {
+        type Error = String;
+        fn get_media(&mut self, url: &str, _accept: &str, _max: usize) -> Result<Vec<u8>, String> {
+            Err(format!("offline: {url}"))
+        }
+    }
+
+    #[test]
+    fn a_resumed_build_reuses_its_checked_selection_and_finished_articles() {
+        use crate::pack_build::{
+            build_pack_with, BuildControl, DumpSource, MapSources, PackDefinition,
+        };
+        let (bytes, member) = dump(1383416967);
+        let dir = tempfile::tempdir().unwrap();
+        let member_path = dir.path().join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let definition = PackDefinition {
+            schema: 1,
+            definition_id: "geometry-resume".into(),
+            pack_id: "geometry-resume".into(),
+            name: "Geometry".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            include: vec!["Hypotenuses".into(), "hypotenuse".into()],
+            exclude: Vec::new(),
+            categories: None,
+            image_width: None,
+        };
+        let images = dir.path().join("images");
+        let resume = dir.path().join("resume");
+        let control = BuildControl {
+            image_cache: Some(&images),
+            resume: Some(&resume),
+            cancelled: &|| false,
+        };
+        let build =
+            |attempt: &str,
+             transport: &mut dyn FnMut(
+                &Path,
+                &Path,
+            )
+                -> Result<crate::pack_build::BuildReport, DumpPackError>| {
+                transport(
+                    &dir.path().join(format!("tree-{attempt}")),
+                    &dir.path().join(format!("{attempt}.wpack")),
+                )
+            };
+        let mut online = |tree: &Path, out: &Path| {
+            build_pack_with(
+                &definition,
+                &member_path,
+                tree,
+                out,
+                &mut replay(),
+                &MapSources::default(),
+                &mut |_| {},
+                &control,
+            )
+        };
+        let mut offline = |tree: &Path, out: &Path| {
+            build_pack_with(
+                &definition,
+                &member_path,
+                tree,
+                out,
+                &mut Offline,
+                &MapSources::default(),
+                &mut |_| {},
+                &control,
+            )
+        };
+
+        // A first attempt keeps the selection and the finished article.
+        assert_eq!(build("one", &mut online).unwrap().articles, 1);
+        let article = resume.join("articles/251366-1383416967.json");
+        assert!(resume.join("selection.json").exists() && article.exists());
+
+        // The next needs nothing from the network.
+        let again = build("two", &mut offline).unwrap();
+        assert_eq!((again.articles, again.images), (1, 3));
+
+        // The kept selection is what a resumed attempt uses: changed here,
+        // its change shows in the article rendered again from it.
+        fs::remove_dir_all(resume.join("articles")).unwrap();
+        let selection = fs::read_to_string(resume.join("selection.json")).unwrap();
+        assert!(selection.contains(r#""aliases":["Hypotenuses"]"#));
+        fs::write(
+            resume.join("selection.json"),
+            selection.replace(r#""aliases":["Hypotenuses"]"#, r#""aliases":[]"#),
+        )
+        .unwrap();
+        build("three", &mut online).unwrap();
+        let rendered: wiki_model::Article =
+            serde_json::from_slice(&fs::read(&article).unwrap()).unwrap();
+        assert!(rendered.aliases.is_empty());
+
+        // A kept article whose image is gone, or changed, is rendered again.
+        let digest = rendered.media[0].sha256.clone().unwrap();
+        fs::write(images.join(&digest), b"changed").unwrap();
+        assert!(
+            build("four", &mut offline).is_err(),
+            "the image must be fetched again"
+        );
+        build("five", &mut online).unwrap();
+
+        // A member whose bytes changed is decoded again, and refused.
+        let mut changed = bytes.clone();
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        fs::write(&member_path, &changed).unwrap();
+        assert!(build("six", &mut online).is_err());
     }
 
     #[test]

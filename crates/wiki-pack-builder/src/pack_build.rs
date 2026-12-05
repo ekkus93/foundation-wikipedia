@@ -678,6 +678,12 @@ pub struct BuildControl<'a> {
     /// attempt are reused, and it is kept afterwards. Without one, images
     /// wait in `<work_dir>-images`, which must not exist, and are removed.
     pub image_cache: Option<&'a Path>,
+    /// A persistent resume directory (PACK-005): the dump member's selection
+    /// and each finished article are kept there, so a later attempt skips
+    /// decoding the member (after checking its SHA-256 again) and the
+    /// articles it already rendered. Used with `image_cache`, which holds
+    /// those articles' images.
+    pub resume: Option<&'a Path>,
     /// Asked between steps; `true` stops the build with
     /// [`DumpPackError::Cancelled`].
     pub cancelled: &'a dyn Fn() -> bool,
@@ -687,6 +693,7 @@ impl Default for BuildControl<'_> {
     fn default() -> Self {
         Self {
             image_cache: None,
+            resume: None,
             cancelled: &|| false,
         }
     }
@@ -821,32 +828,50 @@ where
     }
     stop()?;
 
-    let file = File::open(member).map_err(|e| DumpPackError::Dump(e.to_string()))?;
-    let source_bytes = file
-        .metadata()
+    let source_bytes = fs::metadata(member)
         .map_err(|e| DumpPackError::Dump(e.to_string()))?
         .len();
-    progress(BuildProgress::ReadingSource {
-        compressed_bytes: source_bytes,
-        read_bytes: 0,
-    });
-    let selected = select_dump_pages(
-        BufReader::new(ReadProgress {
-            inner: file,
-            total: source_bytes,
-            read: 0,
-            reported: 0,
-            progress: &mut *progress,
-        }),
-        &DumpChecksum {
-            relative_path: definition.source.member.clone(),
-            sha256: definition.source.member_sha256.clone(),
-        },
-        &definition.project,
-        &titles,
-        source_bytes.max(1),
-        MAX_DECODED_BYTES,
-    )?;
+    let resume = control.resume.filter(|_| control.image_cache.is_some());
+    let titles_sha256 = resume::titles_sha256(&definition.project, &titles);
+    let saved = match resume {
+        Some(dir) => resume::saved_selection(dir, definition, &titles_sha256, member, progress)?,
+        None => None,
+    };
+    let selected = match saved {
+        Some(selected) => selected,
+        None => {
+            let file = File::open(member).map_err(|e| DumpPackError::Dump(e.to_string()))?;
+            let source_bytes = file
+                .metadata()
+                .map_err(|e| DumpPackError::Dump(e.to_string()))?
+                .len();
+            progress(BuildProgress::ReadingSource {
+                compressed_bytes: source_bytes,
+                read_bytes: 0,
+            });
+            let selected = select_dump_pages(
+                BufReader::new(ReadProgress {
+                    inner: file,
+                    total: source_bytes,
+                    read: 0,
+                    reported: 0,
+                    progress: &mut *progress,
+                }),
+                &DumpChecksum {
+                    relative_path: definition.source.member.clone(),
+                    sha256: definition.source.member_sha256.clone(),
+                },
+                &definition.project,
+                &titles,
+                source_bytes.max(1),
+                MAX_DECODED_BYTES,
+            )?;
+            if let Some(dir) = resume {
+                resume::save_selection(dir, definition, &titles_sha256, &selected)?;
+            }
+            selected
+        }
+    };
 
     stop()?;
     let mut media = match control.image_cache {
@@ -863,6 +888,9 @@ where
         };
         let mut planner = maps.base.map(|_| MapPlanner::default());
         let mut articles = Vec::with_capacity(selected.len());
+        // Articles kept by an earlier attempt are reused only without maps,
+        // whose planning needs every article's render.
+        let reuse = resume.filter(|_| planner.is_none());
         for (index, selection) in selected.iter().enumerate() {
             stop()?;
             progress(BuildProgress::Article {
@@ -871,14 +899,24 @@ where
                 title: selection.page.title.clone(),
                 downloaded_bytes: counting.bytes,
             });
-            articles.push(render_dump_article(
+            if let Some(article) =
+                reuse.and_then(|dir| resume::saved_article(dir, selection, &media))
+            {
+                articles.push(article);
+                continue;
+            }
+            let article = render_dump_article(
                 &mut counting,
                 &definition.project,
                 &definition.language,
                 selection,
                 &mut media,
                 planner.as_mut(),
-            )?);
+            )?;
+            if let Some(dir) = reuse {
+                resume::save_article(dir, &article)?;
+            }
+            articles.push(article);
         }
         if let (Some(planner), Some(base)) = (planner, maps.base) {
             progress(BuildProgress::Maps);
@@ -992,6 +1030,214 @@ fn measure_images(
         })
         .sum();
     Ok((index.len(), distinct, referenced))
+}
+
+/// What a build keeps between attempts (`BuildControl::resume`).
+mod resume {
+    use super::*;
+    use crate::public_dump_pack::DumpSelection;
+    use wiki_model::Article;
+    use wiki_source::public_dump_page_meta::PublicDumpPage;
+
+    const SELECTION_FILE: &str = "selection.json";
+    const ARTICLES_DIR: &str = "articles";
+    /// A saved selection or article is read only up to this size.
+    const MAX_SAVED_BYTES: u64 = 64 * 1024 * 1024;
+
+    #[derive(Serialize, Deserialize)]
+    struct SavedPage {
+        page_id: u64,
+        title: String,
+        namespace: i32,
+        revision_id: u64,
+        timestamp: String,
+        redirect_target: Option<String>,
+        aliases: Vec<String>,
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct SavedSelection {
+        project: String,
+        member: String,
+        member_sha256: String,
+        titles_sha256: String,
+        pages: Vec<SavedPage>,
+    }
+
+    /// The selection depends on the project and the requested titles.
+    pub(super) fn titles_sha256(project: &str, titles: &[String]) -> String {
+        let mut digest = Sha256::new();
+        digest.update(project.as_bytes());
+        for title in titles {
+            digest.update(b"\n");
+            digest.update(title.as_bytes());
+        }
+        format!("{:x}", digest.finalize())
+    }
+
+    fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), DumpPackError> {
+        let write = |e: std::io::Error| DumpPackError::Write(format!("resume: {e}"));
+        let partial = path.with_extension("part");
+        {
+            let mut file = File::create(&partial).map_err(write)?;
+            std::io::Write::write_all(&mut file, bytes).map_err(write)?;
+            file.sync_all().map_err(write)?;
+        }
+        fs::rename(&partial, path).map_err(write)
+    }
+
+    fn read_saved(path: &Path) -> Option<Vec<u8>> {
+        let file = File::open(path).ok()?;
+        let mut bytes = Vec::new();
+        file.take(MAX_SAVED_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        (bytes.len() as u64 <= MAX_SAVED_BYTES).then_some(bytes)
+    }
+
+    /// The selection an earlier attempt decoded from this member for these
+    /// titles, if the member file still has exactly the pinned SHA-256
+    /// (hashed again here: far quicker than decoding it).
+    pub(super) fn saved_selection(
+        dir: &Path,
+        definition: &PackDefinition,
+        titles_sha256: &str,
+        member: &Path,
+        progress: &mut dyn FnMut(BuildProgress),
+    ) -> Result<Option<Vec<DumpSelection>>, DumpPackError> {
+        let Some(saved) = read_saved(&dir.join(SELECTION_FILE))
+            .and_then(|bytes| serde_json::from_slice::<SavedSelection>(&bytes).ok())
+        else {
+            return Ok(None);
+        };
+        if saved.project != definition.project
+            || saved.member != definition.source.member
+            || saved.member_sha256 != definition.source.member_sha256
+            || saved.titles_sha256 != titles_sha256
+        {
+            return Ok(None);
+        }
+        let mut file = File::open(member).map_err(|e| DumpPackError::Dump(e.to_string()))?;
+        let total = file
+            .metadata()
+            .map_err(|e| DumpPackError::Dump(e.to_string()))?
+            .len();
+        let mut digest = Sha256::new();
+        let mut buffer = vec![0u8; 1 << 20];
+        let mut read = 0u64;
+        let mut reported = 0u64;
+        progress(BuildProgress::ReadingSource {
+            compressed_bytes: total,
+            read_bytes: 0,
+        });
+        loop {
+            let count = file
+                .read(&mut buffer)
+                .map_err(|e| DumpPackError::Dump(e.to_string()))?;
+            if count == 0 {
+                break;
+            }
+            digest.update(&buffer[..count]);
+            read += count as u64;
+            if read - reported >= 64 << 20 {
+                reported = read;
+                progress(BuildProgress::ReadingSource {
+                    compressed_bytes: total,
+                    read_bytes: read,
+                });
+            }
+        }
+        if format!("{:x}", digest.finalize()) != definition.source.member_sha256 {
+            // Decoding it again reports the mismatch.
+            return Ok(None);
+        }
+        Ok(Some(
+            saved
+                .pages
+                .into_iter()
+                .map(|page| DumpSelection {
+                    page: PublicDumpPage {
+                        page_id: page.page_id,
+                        title: page.title,
+                        namespace: page.namespace,
+                        revision_id: page.revision_id,
+                        timestamp: page.timestamp,
+                        redirect_target: page.redirect_target,
+                    },
+                    aliases: page.aliases,
+                })
+                .collect(),
+        ))
+    }
+
+    pub(super) fn save_selection(
+        dir: &Path,
+        definition: &PackDefinition,
+        titles_sha256: &str,
+        selected: &[DumpSelection],
+    ) -> Result<(), DumpPackError> {
+        fs::create_dir_all(dir).map_err(|e| DumpPackError::Write(format!("resume: {e}")))?;
+        let saved = SavedSelection {
+            project: definition.project.clone(),
+            member: definition.source.member.clone(),
+            member_sha256: definition.source.member_sha256.clone(),
+            titles_sha256: titles_sha256.to_owned(),
+            pages: selected
+                .iter()
+                .map(|selection| SavedPage {
+                    page_id: selection.page.page_id,
+                    title: selection.page.title.clone(),
+                    namespace: selection.page.namespace,
+                    revision_id: selection.page.revision_id,
+                    timestamp: selection.page.timestamp.clone(),
+                    redirect_target: selection.page.redirect_target.clone(),
+                    aliases: selection.aliases.clone(),
+                })
+                .collect(),
+        };
+        let bytes = serde_json::to_vec(&saved).map_err(|e| DumpPackError::Write(e.to_string()))?;
+        write_atomically(&dir.join(SELECTION_FILE), &bytes)
+    }
+
+    fn article_path(dir: &Path, page_id: u64, revision_id: u64) -> PathBuf {
+        dir.join(ARTICLES_DIR)
+            .join(format!("{page_id}-{revision_id}.json"))
+    }
+
+    /// An article an earlier attempt rendered from exactly this revision,
+    /// if it still validates and every image it names is in the image
+    /// cache with that SHA-256. Anything else is rendered again.
+    pub(super) fn saved_article(
+        dir: &Path,
+        selection: &DumpSelection,
+        media: &DumpMediaStore,
+    ) -> Option<Article> {
+        let bytes = read_saved(&article_path(
+            dir,
+            selection.page.page_id,
+            selection.page.revision_id,
+        ))?;
+        let article: Article = serde_json::from_slice(&bytes).ok()?;
+        let same = article.key.page_id == selection.page.page_id
+            && article.revision.revision_id == selection.page.revision_id
+            && article.validate().is_ok();
+        let images_intact = article.media.iter().all(|asset| {
+            asset.sha256.as_deref().is_some_and(|digest| {
+                fs::read(media.path().join(digest))
+                    .is_ok_and(|bytes| format!("{:x}", Sha256::digest(&bytes)) == digest)
+            })
+        });
+        (same && images_intact).then_some(article)
+    }
+
+    pub(super) fn save_article(dir: &Path, article: &Article) -> Result<(), DumpPackError> {
+        let path = article_path(dir, article.key.page_id, article.revision.revision_id);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| DumpPackError::Write(format!("resume: {e}")))?;
+        }
+        let bytes = serde_json::to_vec(article).map_err(|e| DumpPackError::Write(e.to_string()))?;
+        write_atomically(&path, &bytes)
+    }
 }
 
 #[cfg(test)]
