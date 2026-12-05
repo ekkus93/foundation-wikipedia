@@ -47,7 +47,7 @@ That exported file is the one used below. It came from the packaged app built fr
 
 **The test:** `images_without_alt_text_get_an_empty_one_so_screen_readers_skip_the_hash` covers both the pack and online sanitizers. It fails without the fix and passes with it.
 
-The APK on the phone predates the fix; it reaches the phone with the next release build.
+The APK used above predates the fix. **On 2026-12-05** a new release APK built from `b13c6990` (signed with the release key, certificate SHA-256 `4b4687ed…8889`; APK SHA-256 `f28e9348…70bf`, 89.5 MB) was installed over it with `adb install -r`. The app's data was kept: the installed packs were still listed afterwards. A TalkBack listen (QA-001, MOB-003) now runs on code with the fix.
 
 ## 3. Official pack, media, return state, rollback
 
