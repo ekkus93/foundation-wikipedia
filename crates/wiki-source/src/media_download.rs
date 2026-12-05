@@ -32,6 +32,11 @@ use crate::rendered_media::{image_infos, MediaMetadataError};
 
 /// Largest image accepted into a pack.
 pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Largest GIF original downloaded. An animation that large is packed as
+/// its first frame (`wiki_pack_builder::image_reencode`), well under the
+/// pack's own image limit; some, such as `File:120-cell.gif` (254 px, 9 MB),
+/// are narrower than any rendering, so only the original can be packed.
+pub const MAX_GIF_SOURCE_BYTES: usize = 32 * 1024 * 1024;
 /// Largest SVG original downloaded to be kept as a vector.
 pub const MAX_SVG_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
 const SVG: &str = "image/svg+xml";
@@ -78,6 +83,15 @@ pub struct Original {
 }
 
 impl ImageDownload {
+    /// Most bytes this download may be: a GIF original may be larger than
+    /// other images, because it is packed as a still.
+    pub fn max_bytes(&self) -> usize {
+        match &self.expected {
+            Some(original) if original.mime == "image/gif" => MAX_GIF_SOURCE_BYTES,
+            _ => MAX_IMAGE_BYTES,
+        }
+    }
+
     /// The `Accept` value to request this download with.
     pub fn accept(&self) -> &'static str {
         self.expected
@@ -214,7 +228,14 @@ fn choose(file: &str, info: &Value, max_width: u32) -> Result<ImageDownload, Ima
             let size = info
                 .get("size")
                 .and_then(Value::as_u64)
-                .filter(|size| *size > 0 && *size <= MAX_IMAGE_BYTES as u64)
+                .filter(|size| {
+                    let cap = if mime == "image/gif" {
+                        MAX_GIF_SOURCE_BYTES
+                    } else {
+                        MAX_IMAGE_BYTES
+                    };
+                    *size > 0 && *size <= cap as u64
+                })
                 .ok_or(ImageDownloadError::TooLarge)?;
             return Ok(ImageDownload {
                 file_title: file.to_owned(),
@@ -288,7 +309,7 @@ pub fn verify_image(
     download: &ImageDownload,
     bytes: &[u8],
 ) -> Result<&'static str, ImageDownloadError> {
-    if bytes.len() > MAX_IMAGE_BYTES {
+    if bytes.len() > download.max_bytes() {
         return Err(ImageDownloadError::TooLarge);
     }
     // An SVG has no signature; its hash identifies it, and the pack
@@ -442,6 +463,48 @@ mod tests {
 
     fn one(info: &str) -> Result<ImageDownload, ImageDownloadError> {
         parse_image_downloads(&reply(info), &["File:A.png".to_owned()]).map(|mut d| d.remove(0))
+    }
+
+    #[test]
+    fn a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not() {
+        // File:120-cell.gif: 254 px wide, 9,099,792 bytes, narrower than any
+        // rendering width, so only the original can be packed (as a still).
+        let mut bytes = b"GIF89a".to_vec();
+        bytes.resize(9_099_792, 0);
+        let sha1 = format!("{:x}", Sha1::digest(&bytes));
+        let info = format!(
+            r#"{{"mime":"image/gif","width":254,"size":9099792,"sha1":"{sha1}",
+               "url":"https://upload.wikimedia.org/wikipedia/commons/f/f9/120-cell.gif",
+               "thumburl":"https://upload.wikimedia.org/wikipedia/commons/f/f9/120-cell.gif"}}"#
+        );
+        let files = ["File:A.png".to_owned()];
+        let gif = parse_image_downloads_at(&reply(&info), &files, 500)
+            .unwrap()
+            .remove(0);
+        assert_eq!(gif.max_bytes(), MAX_GIF_SOURCE_BYTES);
+        assert_eq!(verify_image(&gif, &bytes), Ok("image/gif"));
+        let mut over = bytes.clone();
+        over.resize(MAX_GIF_SOURCE_BYTES + 1, 0);
+        assert_eq!(verify_image(&gif, &over), Err(ImageDownloadError::TooLarge));
+        // A GIF above the higher cap, or a PNG above the usual one, is refused.
+        let huge = info.replace("9099792", &(MAX_GIF_SOURCE_BYTES as u64 + 1).to_string());
+        assert_eq!(
+            parse_image_downloads_at(&reply(&huge), &files, 500),
+            Err(ImageDownloadError::TooLarge)
+        );
+        let png = info.replace("image/gif", "image/png");
+        assert_eq!(
+            parse_image_downloads_at(&reply(&png), &files, 500),
+            Err(ImageDownloadError::TooLarge)
+        );
+        // Renderings keep the usual cap.
+        let wide = r#"{"mime":"image/gif","width":4000,"size":5,"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+               "url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/A.gif",
+               "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/A.gif/500px-A.gif"}"#;
+        let rendering = parse_image_downloads_at(&reply(wide), &files, 500)
+            .unwrap()
+            .remove(0);
+        assert_eq!(rendering.max_bytes(), MAX_IMAGE_BYTES);
     }
 
     #[test]

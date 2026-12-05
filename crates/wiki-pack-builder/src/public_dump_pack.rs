@@ -54,8 +54,8 @@ use wiki_source::rendered_media::parse_image_metadata;
 use wiki_store::catalog::SnapshotCatalog;
 use wiki_store::pack_install::snapshot_pack_metadata;
 use wiki_store::pack_media::{
-    encode_media_index, media_object_path, required_images, PackImage, MEDIA_DIR,
-    MEDIA_INDEX_OBJECT,
+    encode_media_index, media_object_path, required_images, PackImage, MAX_PACK_IMAGE_BYTES,
+    MEDIA_DIR, MEDIA_INDEX_OBJECT,
 };
 use wiki_store::pack_svg::sanitize_svg;
 use wiki_store::record_codec::append_record_frame;
@@ -366,12 +366,21 @@ impl DumpMediaStore {
             return self.fetch_svg(transport, download);
         }
         let bytes = transport
-            .get_media(&download.url, download.accept(), MAX_IMAGE_BYTES)
+            .get_media(&download.url, download.accept(), download.max_bytes())
             .map_err(|error| format!("{}: download failed: {error:?}", download.file_title))?;
         let mime = verify_image(download, &bytes)
             .map_err(|error| format!("{}: image refused: {error:?}", download.file_title))?;
         // Only verified bytes are re-encoded; see `image_reencode`.
         let packed = pack_image(bytes, mime);
+        // A large GIF original is packed as a still; anything still above
+        // the pack's image limit would be refused when installed.
+        if packed.bytes.len() as u64 > MAX_PACK_IMAGE_BYTES {
+            return Err(format!(
+                "{}: {} bytes after packing, above the pack image limit of {MAX_PACK_IMAGE_BYTES}",
+                download.file_title,
+                packed.bytes.len()
+            ));
+        }
         let digest = hex_sha256(&packed.bytes);
         store_object(&self.dir, &digest, &packed.bytes)?;
         let found = StoredImage {

@@ -62,6 +62,27 @@ The first trial build of `enwiki-maths-01` at 500 px stopped at its third articl
 - `the_transport_accepts_image_metadata_at_each_standard_width_only` (`wiki-source`): each standard width is accepted; 640, 1920, 0, `abc` and a missing width are refused.
 - `a_reduced_image_definition_builds_through_the_canonical_url_check` (`wiki-pack-builder`): a whole `build_pack` at 500 px runs through the replay transport, which refuses non-canonical URLs as the real one does. Every image-metadata request asks `iiurlwidth=500`. Without the fix, this test fails with the same refusal as the real build.
 
+## A second gap: an animated GIF narrower than any rendering
+
+The resumed trial built articles 3–12 and stopped at *120-cell* with `image download rejected: TooLarge`.
+
+**The image:** `File:120-cell.gif` is an animation 254 px wide and 9,099,792 bytes, above the 8 MiB download cap.
+- Being narrower than 500 px, it is downloaded as the original.
+- Wikimedia's next smaller standard rendering (250 px) is still an animated GIF of 8,968,523 bytes, so it is no way round the cap.
+- The gap predates reduced images: the image is narrower than 1280 px too.
+
+**The fix:**
+- **A higher download cap for GIF originals only:** `MAX_GIF_SOURCE_BYTES`, 32 MiB, through `ImageDownload::max_bytes`. Such a GIF is still checked against Wikimedia's size and SHA-1.
+- **It is packed as a still:** the owner's rule of 2026-11-17 packs an animated GIF over 2 MiB as its first frame, in lossless WebP.
+- **Other images keep the 8 MiB cap:** other originals, renderings and SVGs.
+- **A new build check:** a packed image above the pack image limit (`MAX_PACK_IMAGE_BYTES`, 8 MiB, which installs enforce) now stops the build with a clear message. Before, the build would have written a pack the phone would refuse.
+
+**Regression test:** `a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not`:
+- the 120-cell GIF's exact size passes and verifies;
+- one byte over 32 MiB is refused;
+- a PNG of the same size is refused;
+- a GIF rendering keeps the 8 MiB cap.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
@@ -72,3 +93,8 @@ The first trial build of `enwiki-maths-01` at 500 px stopped at its third articl
 - [Rust workspace 47534898097](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47534898097), which ran `a_reduced_width_packs_a_wider_raster_as_its_rendering` and `a_definition_may_ask_for_reduced_images_at_a_standard_width`;
 - [Platform shells 47534898155](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47534898155);
 - [Android FFI bridge 47534898183](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47534898183), `OK (72 tests)`.
+
+**`56849380`** (exact head, the transport fix), all three workflows passed:
+- [Rust workspace 47541007420](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47541007420), which ran `the_transport_accepts_image_metadata_at_each_standard_width_only` and `a_reduced_image_definition_builds_through_the_canonical_url_check`;
+- [Platform shells 47541007371](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47541007371);
+- [Android FFI bridge 47541007640](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47541007640), `OK (72 tests)`.
