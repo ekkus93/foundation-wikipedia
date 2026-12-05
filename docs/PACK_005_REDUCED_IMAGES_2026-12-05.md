@@ -217,3 +217,8 @@ The series build stopped in pack 2 (`enwiki-maths-02`) at *Boy's surface*, with 
 - [Rust workspace 47553557013](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47553557013), which ran `a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not` and `a_dropped_connection_is_retried_but_a_malformed_reply_is_not`;
 - [Platform shells 47553557022](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47553557022);
 - [Android FFI bridge 47553557089](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47553557089), all 72 instrumented tests.
+
+**`e33eea4e`** (exact head, the STL fix), all three workflows passed:
+- [Rust workspace 47560391932](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47560391932), which ran `missing_files_licences_and_foreign_urls_fail_closed` with the STL case;
+- [Platform shells 47560391715](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47560391715);
+- [Android FFI bridge 47560391905](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47560391905), all 72 instrumented tests.
