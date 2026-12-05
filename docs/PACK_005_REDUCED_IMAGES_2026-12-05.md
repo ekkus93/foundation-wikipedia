@@ -162,3 +162,8 @@ The next run built up to article 95. It then stopped at *Abel (crater)* with `Fi
 - [Rust workspace 47546887806](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47546887806), which ran `a_real_revision_reads_as_sections_with_math_and_required_images` with the encoded-name cases;
 - [Platform shells 47546887811](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47546887811);
 - [Android FFI bridge 47546887878](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47546887878), all 72 instrumented tests.
+
+**`5c1f6526`** (exact head, the retry fix), all three workflows passed:
+- [Rust workspace 47548842327](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47548842327), which ran `a_dropped_connection_is_retried_but_a_malformed_reply_is_not`;
+- [Platform shells 47548842460](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47548842460);
+- [Android FFI bridge 47548842464](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47548842464), all 72 instrumented tests.
