@@ -716,6 +716,51 @@ fn cli_resolves_a_topic_from_public_dump_category_tables() {
         ],
     );
     assert!(!lone.status.success(), "--hub-limit needs --related");
+    // --skip-template-links needs --related and the templatelinks table.
+    let alone = invoke(
+        "resolve-dump-topic",
+        &[
+            std::ffi::OsStr::new("--skip-template-links"),
+            dir.as_os_str(),
+            std::ffi::OsStr::new("testwiki"),
+            std::ffi::OsStr::new("20261101"),
+            std::ffi::OsStr::new("physics"),
+        ],
+    );
+    assert!(
+        !alone.status.success(),
+        "--skip-template-links needs --related"
+    );
+    assert!(
+        String::from_utf8_lossy(&alone.stderr).contains("--skip-template-links needs --related")
+    );
+    let missing = related(&["--skip-template-links"]);
+    assert!(!missing.status.success(), "templatelinks is not there");
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("templatelinks"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+    sql_table(
+        &dir,
+        "templatelinks",
+        &["tl_from", "tl_from_namespace", "tl_target_id"],
+        &["(1,0,9)", "(2,0,9)"],
+    );
+    let skipped = related(&["--skip-template-links"]);
+    let stdout = String::from_utf8(skipped.stdout).unwrap();
+    assert!(
+        skipped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&skipped.stderr)
+    );
+    // Template 9 is not a known page, so nothing is left out.
+    assert!(
+        stdout.contains("0 links from templates the articles transclude left out"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("  Kept out — linked from 2 selected articles"));
+    fs::remove_file(dir.join("testwiki-20261101-templatelinks.sql.gz")).unwrap();
     fs::remove_file(dir.join("testwiki-20261101-pagelinks.sql.gz")).unwrap();
 
     // PACK-005: a definition pinning these tables resolves to the same

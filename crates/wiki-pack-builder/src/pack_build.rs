@@ -26,7 +26,7 @@ use crate::dump_categories::{
     resolve_dump_topic_leaving_out, DumpCategoryTables, DumpTopic, DumpTopicError, TopicProgress,
     TABLE_NAMES,
 };
-use crate::dump_related::{RelatedLinks, PAGELINKS};
+use crate::dump_related::{RelatedLinks, PAGELINKS, TEMPLATELINKS};
 use crate::map_render::NaturalEarth;
 use crate::osm_extract::OsmSource;
 use crate::public_dump_pack::{
@@ -100,7 +100,8 @@ pub struct CategoryTopic {
     /// SHA-256 of each table file, by table name.
     pub tables: BTreeMap<String, String>,
     /// PACK-002: also add the articles most linked from the selected ones
-    /// (from the `pagelinks` table, whose SHA-256 `tables` then gives too).
+    /// (from the `pagelinks` table, whose SHA-256 `tables` then gives too;
+    /// with `skip_template_links`, also `templatelinks`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub related: Option<RelatedLinks>,
 }
@@ -126,11 +127,15 @@ impl CategoryTopic {
     }
 
     /// The names of the tables this topic reads: the five category tables,
-    /// and `pagelinks` with a related-articles rule.
+    /// `pagelinks` with a related-articles rule, and `templatelinks` when
+    /// that rule skips template links.
     pub fn table_names(&self) -> Vec<&'static str> {
         let mut names = TABLE_NAMES.to_vec();
         if self.related.is_some() {
             names.push(PAGELINKS.name);
+        }
+        if self.related.is_some_and(|rule| rule.skip_template_links) {
+            names.push(TEMPLATELINKS.name);
         }
         names
     }
@@ -160,12 +165,27 @@ impl CategoryTopic {
         };
         let pagelinks =
             DumpCategoryTables::pagelinks_in(dir, project, &generation.replace('-', ""));
+        let templatelinks =
+            DumpCategoryTables::templatelinks_in(dir, project, &generation.replace('-', ""));
         let resolved = resolved
-            .with_related(&tables, &pagelinks, &rules.exclude, rule, progress)
+            .with_related(
+                &tables,
+                &pagelinks,
+                &templatelinks,
+                &rules.exclude,
+                rule,
+                progress,
+            )
             .map_err(TopicResolveError::Resolve)?;
         let found = resolved.pagelinks_sha256.clone().unwrap_or_default();
         if self.tables.get(PAGELINKS.name) != Some(&found) {
             return Err(TopicResolveError::Changed(PAGELINKS.name, found));
+        }
+        if rule.skip_template_links {
+            let found = resolved.templatelinks_sha256.clone().unwrap_or_default();
+            if self.tables.get(TEMPLATELINKS.name) != Some(&found) {
+                return Err(TopicResolveError::Changed(TEMPLATELINKS.name, found));
+            }
         }
         Ok(resolved)
     }
@@ -394,7 +414,7 @@ impl PackDefinition {
                 })
             {
                 return Err(Invalid(
-                    "categories.tables must give the SHA-256 of page, linktarget, categorylinks, redirect and page_props, and of pagelinks exactly when related articles are added",
+                    "categories.tables must give the SHA-256 of page, linktarget, categorylinks, redirect and page_props, of pagelinks exactly when related articles are added, and of templatelinks exactly when they skip template links",
                 ));
             }
             if topic.related.is_some_and(|rule| !rule.valid()) {
@@ -1143,6 +1163,7 @@ mod tests {
             min_links: 2,
             max_pages: 20,
             max_wiki_links: Some(2000),
+            skip_template_links: false,
         });
         d.categories = Some(t.clone());
         assert!(d.validate().is_err(), "pagelinks digest missing");
@@ -1166,6 +1187,7 @@ mod tests {
                 min_links: bad.0,
                 max_pages: bad.1,
                 max_wiki_links: bad.2,
+                skip_template_links: false,
             });
             d.categories = Some(t);
             assert!(d.validate().is_err(), "{bad:?}");
@@ -1181,6 +1203,7 @@ mod tests {
             min_links: 2,
             max_pages: 20,
             max_wiki_links: None,
+            skip_template_links: false,
         });
         t.tables.insert("pagelinks".into(), "ef".repeat(32));
         let mut d = definition();
@@ -1189,6 +1212,58 @@ mod tests {
         assert!(serde_json::from_value::<PackDefinition>(value.clone()).is_ok());
         value["categories"]["related"]["hops"] = serde_json::json!(2);
         assert!(serde_json::from_value::<PackDefinition>(value).is_err());
+    }
+
+    #[test]
+    fn skipping_template_links_needs_the_templatelinks_pin_and_changes_nothing_otherwise() {
+        let mut d = definition();
+        let mut t = topic();
+        t.tables.insert("pagelinks".into(), "ef".repeat(32));
+        let rule = |skip| RelatedLinks {
+            min_links: 2,
+            max_pages: 20,
+            max_wiki_links: None,
+            skip_template_links: skip,
+        };
+        t.related = Some(rule(false));
+        d.categories = Some(t.clone());
+        d.validate().unwrap();
+        let before = d.canonical_bytes();
+        assert!(!String::from_utf8_lossy(&before).contains("skip_template_links"));
+
+        // With the option, templatelinks must be pinned too.
+        t.related = Some(rule(true));
+        d.categories = Some(t.clone());
+        assert!(d.validate().is_err(), "templatelinks pin missing");
+        t.tables.insert("templatelinks".into(), "ab".repeat(32));
+        d.categories = Some(t.clone());
+        d.validate().unwrap();
+        assert_eq!(
+            d.categories.as_ref().unwrap().table_names().last(),
+            Some(&"templatelinks")
+        );
+        let json = String::from_utf8(d.canonical_bytes()).unwrap();
+        assert!(
+            json.contains(r#""related":{"min_links":2,"max_pages":20,"skip_template_links":true}"#)
+        );
+        let back: PackDefinition = serde_json::from_str(&json).unwrap();
+        assert!(
+            back.categories
+                .unwrap()
+                .related
+                .unwrap()
+                .skip_template_links
+        );
+
+        // A templatelinks pin without the option is refused.
+        t.related = Some(rule(false));
+        d.categories = Some(t.clone());
+        assert!(d.validate().is_err(), "unneeded templatelinks pin");
+        // And a malformed digest.
+        t.related = Some(rule(true));
+        t.tables.insert("templatelinks".into(), "xyz".into());
+        d.categories = Some(t);
+        assert!(d.validate().is_err());
     }
 
     #[test]

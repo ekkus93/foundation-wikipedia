@@ -13,7 +13,7 @@ use wiki_pack_builder::dump_related::RelatedLinks;
 use wiki_pack_builder::pack_build::PackDefinition;
 use wiki_pack_builder::selection::Rules;
 
-pub const USAGE: &str = "       wiki-pack resolve-dump-topic [--json] [--depth <n>] [--limit <pages>] [--include <page-id>]... [--exclude <page-id>]... [--related <min-links> <max-pages> [--hub-limit <wiki-links>]] <tables-dir> <project> <YYYYMMDD> <Category:Root>...";
+pub const USAGE: &str = "       wiki-pack resolve-dump-topic [--json] [--depth <n>] [--limit <pages>] [--include <page-id>]... [--exclude <page-id>]... [--related <min-links> <max-pages> [--hub-limit <wiki-links>] [--skip-template-links]] <tables-dir> <project> <YYYYMMDD> <Category:Root>...";
 
 /// Categories listed in the text report, largest first.
 const LISTED_CATEGORIES: usize = 20;
@@ -33,6 +33,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     let mut json_output = false;
     let mut related: Option<RelatedLinks> = None;
     let mut hub_limit = None;
+    let mut skip_template_links = false;
     let mut rules = Rules {
         roots: Vec::new(),
         include: Vec::new(),
@@ -54,9 +55,11 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
                     min_links: number(rest.next(), "--related")? as usize,
                     max_pages: number(rest.next(), "--related")? as usize,
                     max_wiki_links: None,
+                    skip_template_links: false,
                 })
             }
             "--hub-limit" => hub_limit = Some(number(rest.next(), "--hub-limit")?),
+            "--skip-template-links" => skip_template_links = true,
             option if option.starts_with("--") => {
                 return Err(format!("unknown option {option}\n{USAGE}"))
             }
@@ -76,8 +79,11 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     }
     if let Some(rule) = &mut related {
         rule.max_wiki_links = hub_limit;
+        rule.skip_template_links = skip_template_links;
     } else if hub_limit.is_some() {
         return Err(format!("--hub-limit needs --related\n{USAGE}"));
+    } else if skip_template_links {
+        return Err(format!("--skip-template-links needs --related\n{USAGE}"));
     }
     rules.roots = roots.iter().map(|root| (*root).to_owned()).collect();
     let tables = DumpCategoryTables::in_dir(Path::new(dir), project, date);
@@ -89,8 +95,16 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         resolve_dump_topic(&tables, &rules, &mut progress).map_err(|error| error.to_string())?;
     if let Some(rule) = &related {
         let pagelinks = DumpCategoryTables::pagelinks_in(Path::new(dir), project, date);
+        let templatelinks = DumpCategoryTables::templatelinks_in(Path::new(dir), project, date);
         topic = topic
-            .with_related(&tables, &pagelinks, &rules.exclude, rule, &mut progress)
+            .with_related(
+                &tables,
+                &pagelinks,
+                &templatelinks,
+                &rules.exclude,
+                rule,
+                &mut progress,
+            )
             .map_err(|error| error.to_string())?;
     }
     report(&topic, &rules, project, date, json_output)
@@ -186,6 +200,8 @@ fn report(
             "warnings": topic.warnings,
             "tables": tables,
             "pagelinks_sha256": topic.pagelinks_sha256,
+            "templatelinks_sha256": topic.templatelinks_sha256,
+            "template_links_left_out": topic.template_links_left_out,
             "related": topic.related.iter().map(|page| json!({
                 "page_id": page.page_id,
                 "title": page.title,
@@ -227,6 +243,12 @@ fn report(
             "Related articles added ({}, pagelinks SHA-256 {digest}):\n",
             topic.related.len()
         ));
+        if let Some(digest) = &topic.templatelinks_sha256 {
+            text.push_str(&format!(
+                "  {} links from templates the articles transclude left out (templatelinks SHA-256 {digest})\n",
+                topic.template_links_left_out
+            ));
+        }
         for page in &topic.related {
             text.push_str(&format!(
                 "  {} — linked from {} selected articles ({} across the wiki)\n",

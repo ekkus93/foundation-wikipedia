@@ -107,6 +107,11 @@ impl DumpCategoryTables {
         dir.join(Self::file_name(project, date, "pagelinks"))
     }
 
+    /// The `templatelinks` table, for a rule that skips template links.
+    pub fn templatelinks_in(dir: &Path, project: &str, date: &str) -> PathBuf {
+        dir.join(Self::file_name(project, date, "templatelinks"))
+    }
+
     /// The tables in `dir` under the dump's own file names.
     pub fn in_dir(dir: &Path, project: &str, date: &str) -> Self {
         let path = |table| dir.join(Self::file_name(project, date, table));
@@ -283,6 +288,11 @@ pub struct DumpTopic {
     pub related: Vec<crate::dump_related::RelatedPage>,
     /// SHA-256 of the `pagelinks` table, when a related rule read it.
     pub pagelinks_sha256: Option<String>,
+    /// Links from the selected articles left out because a template they
+    /// transclude links to the same target (`skip_template_links`).
+    pub template_links_left_out: usize,
+    /// SHA-256 of the `templatelinks` table, when a related rule read it.
+    pub templatelinks_sha256: Option<String>,
 }
 
 impl DumpTopic {
@@ -310,6 +320,8 @@ impl DumpTopic {
         self.page_ids.dedup();
         self.related = related.pages;
         self.pagelinks_sha256 = Some(related.pagelinks_sha256);
+        self.template_links_left_out = related.template_links_left_out;
+        self.templatelinks_sha256 = related.templatelinks_sha256;
     }
 
     /// Run `rule` against this topic's articles (see
@@ -320,6 +332,7 @@ impl DumpTopic {
         mut self,
         tables: &DumpCategoryTables,
         pagelinks: &Path,
+        templatelinks: &Path,
         excluded: &[u64],
         rule: &crate::dump_related::RelatedLinks,
         progress: &mut dyn FnMut(TopicProgress),
@@ -329,6 +342,7 @@ impl DumpTopic {
         let related = crate::dump_related::related_by_links(
             tables,
             pagelinks,
+            templatelinks,
             &self.table_sha256,
             &selected,
             &excluded,
@@ -762,6 +776,8 @@ pub fn resolve_dump_topic_leaving_out(
         table_sha256: TABLE_NAMES.map(digest),
         related: Vec::new(),
         pagelinks_sha256: None,
+        template_links_left_out: 0,
+        templatelinks_sha256: None,
     })
 }
 

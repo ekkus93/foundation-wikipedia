@@ -21,6 +21,15 @@
 //! twice), resolved through `linktarget`, `page` and `redirect`.
 //! Disambiguation pages (`page_props`) are never added. Memory follows the
 //! topic's own links, not the wiki.
+//!
+//! Navigation boxes: `pagelinks` records a template's links as links of every
+//! article that transcludes it, so a periodic-table box makes each element
+//! "linked" from every other element. With `skip_template_links`, a link
+//! from a topic article is left out when the article transcludes a template
+//! (`templatelinks`) and that template's own page links to the same target
+//! (`pagelinks` rows from namespace 10). `pagelinks` cannot tell a link that
+//! is both in the article text and in a transcluded template from a
+//! template-only one, so such a link is left out too.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -34,6 +43,10 @@ use crate::dump_categories::{
 use crate::dump_sql::{SqlDumpError, SqlTable, SqlValue};
 
 const NS_ARTICLE: i64 = 0;
+const NS_TEMPLATE: i64 = 10;
+/// Most (template, article) pairs the topic's articles may have while
+/// looking for template links.
+const MAX_TOPIC_TEMPLATES: usize = 1_000_000;
 /// Most links from the topic's articles kept while counting.
 const MAX_TOPIC_LINKS: usize = 5_000_000;
 /// Most articles a topic may have when looking for related ones.
@@ -46,6 +59,15 @@ pub const PAGELINKS: SqlTable = SqlTable {
     columns: &["pl_from", "pl_from_namespace", "pl_target_id"],
 };
 
+pub const TEMPLATELINKS: SqlTable = SqlTable {
+    name: "templatelinks",
+    columns: &["tl_from", "tl_from_namespace", "tl_target_id"],
+};
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// The rule: add articles linked from at least `min_links` of the topic's
 /// articles, most linked first, at most `max_pages` of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +79,10 @@ pub struct RelatedLinks {
     /// the wiki (hubs such as identifiers and countries).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_wiki_links: Option<u64>,
+    /// Leave out links that come from templates the article transcludes
+    /// (navigation boxes); needs the `templatelinks` table.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skip_template_links: bool,
 }
 
 impl RelatedLinks {
@@ -95,15 +121,23 @@ pub struct RelatedPages {
     pub hubs_left_out: usize,
     /// SHA-256 of the `pagelinks` file.
     pub pagelinks_sha256: String,
+    /// With `skip_template_links`: links from the topic's articles left out
+    /// because a template they transclude links to the same target.
+    pub template_links_left_out: usize,
+    /// SHA-256 of the `templatelinks` file, when it was read.
+    pub templatelinks_sha256: Option<String>,
 }
 
 /// Find the articles `rule` adds to `selected` (the topic's article page
 /// IDs). `known_sha256` are the digests of the five category tables from
 /// the topic's own resolve, in [`TABLE_NAMES`] order: a table that changed
 /// since is refused. Pages in `selected` or `excluded` are never added.
+/// `templatelinks` is read only when the rule skips template links.
+#[allow(clippy::too_many_arguments)]
 pub fn related_by_links(
     tables: &DumpCategoryTables,
     pagelinks: &Path,
+    templatelinks: &Path,
     known_sha256: &[String; 5],
     selected: &BTreeSet<u64>,
     excluded: &BTreeSet<u64>,
@@ -163,8 +197,49 @@ pub fn related_by_links(
         .cloned()
         .expect("a read table has a digest");
 
-    // linktarget: the article titles those targets name.
+    // templatelinks: which templates each topic article transcludes.
+    let mut transcluders: HashMap<u64, HashSet<u32>> = HashMap::new();
+    if rule.skip_template_links {
+        let mut kept = 0usize;
+        read(
+            templatelinks,
+            &TEMPLATELINKS,
+            1,
+            progress,
+            &mut digests,
+            |row| {
+                let from = field(
+                    row[0].as_u64().and_then(|v| u32::try_from(v).ok()),
+                    "tl_from",
+                )?;
+                if field(row[1].as_i64(), "tl_from_namespace")? != NS_ARTICLE
+                    || !sources.contains(&from)
+                {
+                    return Ok(());
+                }
+                transcluders
+                    .entry(field(row[2].as_u64(), "tl_target_id")?)
+                    .or_default()
+                    .insert(from);
+                kept += 1;
+                if kept > MAX_TOPIC_TEMPLATES {
+                    return Err(SqlDumpError::Row("too many templates".into()));
+                }
+                Ok(())
+            },
+        )
+        .map_err(|error| match error {
+            DumpTopicError::Sql(_, SqlDumpError::Row(why)) if why == "too many templates" => {
+                DumpTopicError::TooLarge("templates used by the topic's articles")
+            }
+            other => other,
+        })?;
+    }
+    let templatelinks_sha256 = digests.get(TEMPLATELINKS.name).cloned();
+
+    // linktarget: the article titles those targets name, and the templates'.
     let mut by_title: HashMap<Box<[u8]>, u64> = HashMap::new();
+    let mut template_title: HashMap<Box<[u8]>, u64> = HashMap::new();
     read(
         &tables.linktarget,
         &LINKTARGET,
@@ -173,8 +248,11 @@ pub fn related_by_links(
         &mut digests,
         |row| {
             let id = field(row[0].as_u64(), "lt_id")?;
-            if targets.contains_key(&id) && field(row[1].as_i64(), "lt_namespace")? == NS_ARTICLE {
+            let namespace = field(row[1].as_i64(), "lt_namespace")?;
+            if namespace == NS_ARTICLE && targets.contains_key(&id) {
                 by_title.insert(field(row[2].as_bytes(), "lt_title")?.into(), id);
+            } else if namespace == NS_TEMPLATE && transcluders.contains_key(&id) {
+                template_title.insert(field(row[2].as_bytes(), "lt_title")?.into(), id);
             }
             Ok(())
         },
@@ -183,7 +261,19 @@ pub fn related_by_links(
     // page: each title's page ID, and whether it is a redirect.
     let mut pages: HashMap<Box<[u8]>, (u32, bool)> = HashMap::new();
     let mut titles: HashMap<u32, Box<[u8]>> = HashMap::new();
+    let mut template_page: HashMap<u32, u64> = HashMap::new();
     read(&tables.page, &PAGE, 3, progress, &mut digests, |row| {
+        if row[1].as_i64() == Some(NS_TEMPLATE) && !template_title.is_empty() {
+            let title = field(row[2].as_bytes(), "page_title")?;
+            if let Some(target) = template_title.get(title) {
+                let id = field(
+                    row[0].as_u64().and_then(|v| u32::try_from(v).ok()),
+                    "page_id",
+                )?;
+                template_page.insert(id, *target);
+            }
+            return Ok(());
+        }
         if row[1].as_i64() != Some(NS_ARTICLE) {
             return Ok(());
         }
@@ -199,6 +289,36 @@ pub fn related_by_links(
         }
         Ok(())
     })?;
+
+    // pagelinks: what those templates link to; a topic article that
+    // transcludes one does not count that link.
+    let mut template_links_left_out = 0usize;
+    if !template_page.is_empty() {
+        let mut from_templates: Vec<(u64, u64)> = Vec::new();
+        read(pagelinks, &PAGELINKS, 3, progress, &mut digests, |row| {
+            if field(row[1].as_i64(), "pl_from_namespace")? != NS_TEMPLATE {
+                return Ok(());
+            }
+            let from = field(
+                row[0].as_u64().and_then(|v| u32::try_from(v).ok()),
+                "pl_from",
+            )?;
+            if let Some(template) = template_page.get(&from) {
+                let target = field(row[2].as_u64(), "pl_target_id")?;
+                if targets.contains_key(&target) {
+                    from_templates.push((*template, target));
+                }
+            }
+            Ok(())
+        })?;
+        for (template, target) in from_templates {
+            if let Some(from) = targets.get_mut(&target) {
+                let before = from.len();
+                from.retain(|source| !transcluders[&template].contains(source));
+                template_links_left_out += before - from.len();
+            }
+        }
+    }
 
     // redirect: where each linked redirect leads (articles only).
     let redirect_ids: HashSet<u32> = pages
@@ -276,11 +396,16 @@ pub fn related_by_links(
         } else {
             id
         };
-        linked_from
-            .entry(article)
-            .or_default()
-            .extend(targets[target].iter().copied());
+        // Counted wiki-wide even when every link from the topic came from a
+        // template, so a left-out link does not make a page look specific.
         article_of_target.insert(*target, article);
+        let from = &targets[target];
+        if !from.is_empty() {
+            linked_from
+                .entry(article)
+                .or_default()
+                .extend(from.iter().copied());
+        }
     }
     linked_from.retain(|id, from| {
         let id = u64::from(*id);
@@ -355,6 +480,8 @@ pub fn related_by_links(
         qualified,
         hubs_left_out,
         pagelinks_sha256,
+        template_links_left_out,
+        templatelinks_sha256,
     })
 }
 
@@ -374,6 +501,9 @@ mod tests {
     ///   Talk page link (ns 1 source 50) to Mars -> not counted
     ///   2 links to 3 (a topic article) -> never added
     ///   Wiki-wide: Moon 5 links (two from outside the topic), Sun 3, Earth 2
+    ///   Template Nav (page 100, namespace 10; linktarget 30) is transcluded
+    ///   by articles 1 and 2 and links to Earth, Mars and Sun (not Moon).
+    ///   Pagelinks counts Nav's links as links of 1 and 2 already.
     fn fixture(dir: &Path) -> (DumpCategoryTables, std::path::PathBuf) {
         let tables = DumpCategoryTables::in_dir(dir, "testwiki", "20261101");
         gz(
@@ -391,6 +521,8 @@ mod tests {
                 page(15, 0, "Mercury", false),
                 page(16, 0, "Nowhere", true),
                 page(50, 1, "Tide", false),
+                page(100, 10, "Nav", false),
+                page(101, 10, "Unused", false),
                 page(200, 14, "Tides", false),
             ],
         );
@@ -409,6 +541,8 @@ mod tests {
                 "(9,0,'Orbit')".into(),
                 "(10,14,'Moon')".into(),
                 "(20,14,'Tides')".into(),
+                "(30,10,'Nav')".into(),
+                "(31,10,'Unused')".into(),
             ],
         );
         gz(
@@ -455,6 +589,12 @@ mod tests {
             (50, 1, 5),
             (1, 0, 10),
             (2, 0, 10),
+            // The template's own links (they are also in 1 and 2 above).
+            (100, 10, 4),
+            (100, 10, 5),
+            (100, 10, 2),
+            // A template nobody in the topic transcludes links to Moon.
+            (101, 10, 1),
             // Two articles outside the topic also link to Moon.
             (60, 0, 1),
             (61, 0, 1),
@@ -463,7 +603,24 @@ mod tests {
         .map(|(from, ns, target)| format!("({from},{ns},{target})"))
         .collect();
         gz(&links, &PAGELINKS, &rows);
+        // Articles 1 and 2 transclude Nav. Article 60, a talk page and the
+        // unrelated template's only user are outside the topic.
+        gz(
+            &templatelinks(dir),
+            &TEMPLATELINKS,
+            &[
+                "(1,0,30)".into(),
+                "(2,0,30)".into(),
+                "(60,0,30)".into(),
+                "(50,1,30)".into(),
+                "(60,0,31)".into(),
+            ],
+        );
         (tables, links)
+    }
+
+    fn templatelinks(dir: &Path) -> std::path::PathBuf {
+        dir.join("testwiki-20261101-templatelinks.sql.gz")
     }
 
     fn run(
@@ -475,6 +632,7 @@ mod tests {
         related_by_links(
             &tables,
             &links,
+            &templatelinks(dir),
             &Default::default(),
             &BTreeSet::from([1, 2, 3]),
             &excluded.iter().copied().collect(),
@@ -507,6 +665,7 @@ mod tests {
                 min_links: 2,
                 max_pages: 10,
                 max_wiki_links: None,
+                skip_template_links: false,
             },
             &[],
         )
@@ -535,6 +694,7 @@ mod tests {
                 min_links: 1,
                 max_pages: 2,
                 max_wiki_links: None,
+                skip_template_links: false,
             },
             &[],
         )
@@ -547,6 +707,7 @@ mod tests {
                 min_links: 3,
                 max_pages: 10,
                 max_wiki_links: None,
+                skip_template_links: false,
             },
             &[11],
         )
@@ -559,6 +720,7 @@ mod tests {
                 min_links: 2,
                 max_pages: 10,
                 max_wiki_links: Some(4),
+                skip_template_links: false,
             },
             &[],
         )
@@ -571,6 +733,7 @@ mod tests {
                 min_links: 1,
                 max_pages: 10,
                 max_wiki_links: Some(0),
+                skip_template_links: false,
             },
             &[],
         )
@@ -581,6 +744,7 @@ mod tests {
                 min_links: 0,
                 max_pages: 10,
                 max_wiki_links: None,
+                skip_template_links: false,
             },
             &[],
         )
@@ -591,6 +755,7 @@ mod tests {
                 min_links: 1,
                 max_pages: 501,
                 max_wiki_links: None,
+                skip_template_links: false,
             },
             &[],
         )
@@ -605,6 +770,7 @@ mod tests {
             min_links: 1,
             max_pages: 10,
             max_wiki_links: None,
+            skip_template_links: false,
         };
         let first = run(&dir, rule, &[]).unwrap();
         assert_eq!(run(&dir, rule, &[]).unwrap(), first);
@@ -614,6 +780,7 @@ mod tests {
         let changed = related_by_links(
             &tables,
             &links,
+            &templatelinks(&dir),
             &known,
             &BTreeSet::from([1, 2, 3]),
             &BTreeSet::new(),
@@ -642,6 +809,7 @@ mod tests {
         let result = related_by_links(
             &tables,
             &links,
+            &templatelinks(&dir),
             &Default::default(),
             &BTreeSet::from([1]),
             &BTreeSet::new(),
@@ -649,6 +817,7 @@ mod tests {
                 min_links: 1,
                 max_pages: 1,
                 max_wiki_links: None,
+                skip_template_links: false,
             },
             &mut |_| {},
         );
@@ -656,6 +825,107 @@ mod tests {
             matches!(result, Err(DumpTopicError::Sql("pagelinks", _))),
             "{result:?}"
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn skipping(min_links: usize) -> RelatedLinks {
+        RelatedLinks {
+            min_links,
+            max_pages: 10,
+            max_wiki_links: None,
+            skip_template_links: true,
+        }
+    }
+
+    #[test]
+    fn links_that_come_from_transcluded_templates_can_be_left_out() {
+        let dir = dir("templates");
+        let plain = run(
+            &dir,
+            RelatedLinks {
+                skip_template_links: false,
+                ..skipping(1)
+            },
+            &[],
+        )
+        .unwrap();
+        // Without the option the navigation box counts like the text, and
+        // templatelinks is not read: no digest, nothing left out.
+        assert_eq!(
+            ids(&plain),
+            vec![(11, 3), (10, 3), (13, 2), (14, 1)],
+            "unchanged from before the option"
+        );
+        assert_eq!(plain.template_links_left_out, 0);
+        assert_eq!(plain.templatelinks_sha256, None);
+
+        let skipped = run(&dir, skipping(1), &[]).unwrap();
+        // Nav, transcluded by articles 1 and 2, links to Earth, Mars and Sun:
+        //  - Earth (from 1, 2) and Mars (from 1) were only linked through
+        //    the box, so they go;
+        //  - Sun was linked from 1 and 2 (the box, which we cannot tell from
+        //    their text) and, through the redirect Sol, from 3 (not
+        //    transcluding Nav): it keeps 1 link;
+        //  - Moon is not in the box, and the other template, used only
+        //    outside the topic, changes nothing.
+        assert_eq!(ids(&skipped), vec![(10, 3), (11, 1)]);
+        assert_eq!(skipped.template_links_left_out, 5);
+        assert_eq!(
+            skipped.templatelinks_sha256.as_ref().map(String::len),
+            Some(64)
+        );
+        // Wiki-wide counts still include the templates' and other links.
+        assert_eq!(skipped.pages[1].wiki_links, 3);
+        let strict = run(&dir, skipping(2), &[]).unwrap();
+        assert_eq!(ids(&strict), vec![(10, 3)]);
+        // The same tables give the same result.
+        assert_eq!(run(&dir, skipping(1), &[]).unwrap(), skipped);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn without_the_option_templatelinks_is_not_needed_and_a_changed_layout_is_refused_with_it() {
+        let dir = dir("templatelinks-layout");
+        let (tables, links) = fixture(&dir);
+        let call = |rule: RelatedLinks| {
+            related_by_links(
+                &tables,
+                &links,
+                &templatelinks(&dir),
+                &Default::default(),
+                &BTreeSet::from([1, 2, 3]),
+                &BTreeSet::new(),
+                &rule,
+                &mut |_| {},
+            )
+        };
+        // An old layout (a namespace and title instead of a target ID).
+        gz(
+            &templatelinks(&dir),
+            &SqlTable {
+                name: "templatelinks",
+                columns: &["tl_from", "tl_namespace", "tl_title", "tl_from_namespace"],
+            },
+            &[],
+        );
+        let refused = call(skipping(1));
+        assert!(
+            matches!(refused, Err(DumpTopicError::Sql("templatelinks", _))),
+            "{refused:?}"
+        );
+        assert!(call(RelatedLinks {
+            skip_template_links: false,
+            ..skipping(1)
+        })
+        .is_ok());
+        // A missing file is only an error when the option asks for it.
+        std::fs::remove_file(templatelinks(&dir)).unwrap();
+        assert!(matches!(call(skipping(1)), Err(DumpTopicError::Open(..))));
+        assert!(call(RelatedLinks {
+            skip_template_links: false,
+            ..skipping(1)
+        })
+        .is_ok());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -690,6 +960,7 @@ mod tests {
                 min_links: 2,
                 max_pages: 10,
                 max_wiki_links: None,
+                skip_template_links: false,
             }),
         };
         let resolve = |topic: &CategoryTopic| {
@@ -713,6 +984,30 @@ mod tests {
         assert!(matches!(
             resolve(&wrong),
             Err(TopicResolveError::Changed("pagelinks", _))
+        ));
+        // Skipping template links: templatelinks is pinned and checked too.
+        let mut skipping = topic.clone();
+        skipping.related = Some(RelatedLinks {
+            min_links: 1,
+            max_pages: 10,
+            max_wiki_links: None,
+            skip_template_links: true,
+        });
+        skipping
+            .tables
+            .insert("templatelinks".into(), digest(&templatelinks(&dir)));
+        let resolved = resolve(&skipping).unwrap();
+        assert_eq!(resolved.page_ids, vec![1, 2, 3, 10, 11]);
+        assert_eq!(resolved.template_links_left_out, 5);
+        assert_eq!(
+            resolved.templatelinks_sha256.as_deref(),
+            Some(&*skipping.tables["templatelinks"])
+        );
+        let mut wrong = skipping.clone();
+        wrong.tables.insert("templatelinks".into(), "cd".repeat(32));
+        assert!(matches!(
+            resolve(&wrong),
+            Err(TopicResolveError::Changed("templatelinks", _))
         ));
         // Without the rule, pagelinks is not read at all.
         let mut plain = topic.clone();
