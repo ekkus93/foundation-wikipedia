@@ -49,6 +49,14 @@ Both come per question kind too, with the list of unbacked sentences.
 - scoring counts, including framing that is not counted;
 - an empty judgement or a wrong schema is refused.
 
+## CI
+
+**`6a1f4b28`** (exact head), all four workflows passed:
+- [Rust workspace 47503863131](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47503863131), which ran the new example's tests (`an_answer_splits_into_sentences_with_the_markers_they_hold` and the others);
+- [Platform shells 47503863125](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47503863125);
+- [Android FFI bridge 47503863142](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47503863142), `OK (72 tests)`;
+- [Android Rust ABI qualification 47503863129](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47503863129).
+
 ## For the owner
 
 1. Read `tmp/rag003-review/sheet/review.md`.
