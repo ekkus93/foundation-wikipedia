@@ -176,6 +176,33 @@ test("the review states the media and search policy every pack follows", () => {
   assert.match(PACK_POLICY[2], /semantic index.*not part of the pack and is never required/);
 });
 
+test("leaving out navigation-box links round-trips, needs the templatelinks pin, and drops it when off (PACK-002)", () => {
+  const draft = draftFromDefinition(committed("physics"));
+  draft.categories.related = { minLinks: 2, maxPages: 15, maxWikiLinks: 2000, skipTemplateLinks: true };
+  draft.categories.tables.pagelinks = "ef".repeat(32);
+  assert.ok(draftProblems(draft).some((p) => /templatelinks/.test(p)));
+  draft.categories.tables.templatelinks = "ab".repeat(32);
+  assert.deepEqual(draftProblems(draft), []);
+  const saved = JSON.parse(JSON.stringify(definitionFromDraft(draft)));
+  assert.deepEqual(Object.keys(saved.categories.related), ["min_links", "max_pages", "max_wiki_links", "skip_template_links"]);
+  assert.equal(saved.categories.related.skip_template_links, true);
+  assert.equal(Object.keys(saved.categories.tables).length, 7);
+  assert.equal(JSON.stringify(definitionFromDraft(draftFromDefinition(saved))), JSON.stringify(saved));
+  assert.equal(draftFromDefinition(saved).categories.related.skipTemplateLinks, true);
+
+  // Off again: the flag and the templatelinks pin go, pagelinks stays.
+  draft.categories.related.skipTemplateLinks = undefined;
+  const plain = definitionFromDraft(draft);
+  assert.equal("skip_template_links" in plain.categories.related, false);
+  assert.equal("templatelinks" in plain.categories.tables, false);
+  assert.equal("pagelinks" in plain.categories.tables, true);
+
+  // A value other than true or false is refused when reading.
+  const bad = JSON.parse(JSON.stringify(saved));
+  bad.categories.related.skip_template_links = "yes";
+  assert.throws(() => draftFromDefinition(bad));
+});
+
 test("a related-articles rule round-trips in native field order and is absent when off (PACK-002)", () => {
   const off = definitionFromDraft(draftFromDefinition(committed("physics")));
   assert.equal("related" in off.categories, false);

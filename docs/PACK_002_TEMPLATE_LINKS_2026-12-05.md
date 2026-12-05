@@ -51,7 +51,7 @@ All the element pages are gone and what is left is topical (rayleigh, lamps, wel
 - **A template's page links are over-approximate:** links in its `<noinclude>` documentation, or ones a template shows only for some parameters, are treated as links of the box (a rare over-drop). A template that links conditionally and was transcluded without that link is the opposite case (under-drop, rare).
 - Matching is by link target ID: a box linking through a redirect and a text link straight to the article are different targets, so only the redirect's is dropped.
 - The extra `pagelinks` pass costs time on a large wiki (enwiki not run; its `pagelinks` is tens of GB, read three times).
-- Only simplewiki was run. Real-data results were not turned into a pack, so the signed-pack and desktop paths were not exercised (the desktop Pack Builder cannot edit related rules yet).
+- Only simplewiki was run. Real-data results were not turned into a pack, so the signed-pack path was not exercised. The desktop wizard can set the option ([PUI_002_RELATED_RULE_2026-12-05.md](PUI_002_RELATED_RULE_2026-12-05.md)), but a build with it was not run there.
 
 ## Tests
 

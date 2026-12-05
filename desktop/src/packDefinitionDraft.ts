@@ -8,6 +8,8 @@
 export const TABLE_NAMES = ["page", "linktarget", "categorylinks", "redirect", "page_props"] as const;
 /** PACK-002: the sixth table a related-articles rule reads, pinned like the five. */
 export const PAGELINKS = "pagelinks";
+/** PACK-002: the table the related rule reads to leave out navigation-box links. */
+export const TEMPLATELINKS = "templatelinks";
 /** Builder limits, as `wiki_pack_builder::pack_build` enforces them. */
 export const MAX_PAGE_LIMIT = 500;
 export const MAX_DEPTH = 10;
@@ -42,6 +44,8 @@ export interface DraftRelated {
   maxPages: number;
   /** Leave out articles linked from more than this many articles wiki-wide; null keeps hubs. */
   maxWikiLinks: number | null;
+  /** Leave out links that come from templates (navigation boxes); needs `templatelinks`. */
+  skipTemplateLinks?: boolean;
 }
 
 export interface DefinitionDraft {
@@ -140,7 +144,14 @@ function relatedFromNative(value: unknown): DraftRelated | null {
     minLinks: count(rule.min_links),
     maxPages: count(rule.max_pages),
     maxWikiLinks: rule.max_wiki_links === undefined || rule.max_wiki_links === null ? null : count(rule.max_wiki_links),
+    ...skipTemplateLinksFromNative(rule.skip_template_links),
   };
+}
+
+function skipTemplateLinksFromNative(value: unknown): { skipTemplateLinks?: true } {
+  if (value === undefined || value === false) return {};
+  if (value !== true) invalid();
+  return { skipTemplateLinks: true };
 }
 
 /** Read a saved definition (the native `PackDefinition` JSON). */
@@ -219,11 +230,13 @@ export function definitionFromDraft(draft: DefinitionDraft): Record<string, unkn
     categories.tables = Object.fromEntries(
       Object.entries(topic.tables)
         .filter(([name]) => name !== PAGELINKS || topic.related !== null)
+        .filter(([name]) => name !== TEMPLATELINKS || topic.related?.skipTemplateLinks === true)
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     );
     if (topic.related !== null) {
       const rule: Record<string, unknown> = { min_links: topic.related.minLinks, max_pages: topic.related.maxPages };
       if (topic.related.maxWikiLinks !== null) rule.max_wiki_links = topic.related.maxWikiLinks;
+      if (topic.related.skipTemplateLinks === true) rule.skip_template_links = true;
       categories.related = rule;
     }
     definition.categories = categories;
@@ -294,8 +307,8 @@ export function draftProblems(draft: DefinitionDraft): string[] {
     if (!Number.isInteger(topic.pageLimit) || topic.pageLimit < 1 || topic.pageLimit > MAX_PAGE_LIMIT) {
       problems.push(`Most articles: 1 to ${MAX_PAGE_LIMIT} (one pack's limit).`);
     }
-    // `pagelinks` is checked with the related rule below.
-    const pinned = Object.keys(topic.tables).filter((name) => name !== PAGELINKS);
+    // `pagelinks` and `templatelinks` are checked with the related rule below.
+    const pinned = Object.keys(topic.tables).filter((name) => name !== PAGELINKS && name !== TEMPLATELINKS);
     if (TABLE_NAMES.some((name) => !SHA256.test(topic.tables[name] ?? "")) || pinned.length !== TABLE_NAMES.length) {
       problems.push("Category tables: the SHA-256 of page, linktarget, categorylinks, redirect and page_props.");
     }
@@ -322,6 +335,12 @@ export function relatedProblems(topic: DraftCategories): string[] {
   if (!SHA256.test(topic.tables[PAGELINKS] ?? "")) {
     problems.push(
       "Related articles need the dump's pagelinks table: enter the SHA-256 of its pagelinks.sql.gz (from the dump's checksums), " +
+        "then import it with the other category tables.",
+    );
+  }
+  if (rule.skipTemplateLinks === true && !SHA256.test(topic.tables[TEMPLATELINKS] ?? "")) {
+    problems.push(
+      "Leaving out navigation-box links needs the dump's templatelinks table: enter the SHA-256 of its templatelinks.sql.gz, " +
         "then import it with the other category tables.",
     );
   }

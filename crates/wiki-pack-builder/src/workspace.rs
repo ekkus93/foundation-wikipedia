@@ -1360,6 +1360,7 @@ mod tests {
             min_links: 2,
             max_pages: 5,
             max_wiki_links: None,
+            skip_template_links: false,
         });
         let workspace = Workspace::open(&tmp.0.join("ws")).unwrap();
         // Without the pagelinks digest the definition is not valid.

@@ -37,6 +37,7 @@ import {
   MAX_PAGE_LIMIT,
   TABLE_NAMES,
   PAGELINKS,
+  TEMPLATELINKS,
   MAX_RELATED_LINKS,
   relatedProblems,
   type DraftRelated,
@@ -729,7 +730,7 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
               <label>Most articles
                 <input type="number" min={1} max={MAX_PAGE_LIMIT} value={topic.pageLimit}
                   onChange={(e) => setTopic({ pageLimit: Number(e.target.value) })} /></label>
-              <RelatedField topic={topic} onChange={(related) => setTopic({ related })} onPin={(digest) => setTopic({ tables: { ...topic.tables, [PAGELINKS]: digest } })} />
+              <RelatedField topic={topic} onChange={(related) => setTopic({ related })} onPin={(table, digest) => setTopic({ tables: { ...topic.tables, [table]: digest } })} />
             </>}
           </fieldset>
           {warnings.length > 0 && <ul className="builder-warnings" aria-label="Recursion warnings">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>}
@@ -772,7 +773,7 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
 function RelatedField({ topic, onChange, onPin }: {
   topic: DraftCategories;
   onChange: (related: DraftRelated | null) => void;
-  onPin: (digest: string) => void;
+  onPin: (table: string, digest: string) => void;
 }) {
   const rule = topic.related;
   const number = (value: string) => (value.trim() === "" ? Number.NaN : Number(value));
@@ -797,7 +798,15 @@ function RelatedField({ topic, onChange, onPin }: {
           <input type="number" min={1} value={rule.maxWikiLinks === null || Number.isNaN(rule.maxWikiLinks) ? "" : rule.maxWikiLinks}
             onChange={(e) => onChange({ ...rule, maxWikiLinks: e.target.value.trim() === "" ? null : number(e.target.value) })} /></label>
         <label>pagelinks.sql.gz SHA-256
-          <input value={topic.tables[PAGELINKS] ?? ""} onChange={(e) => onPin(e.target.value.trim())} /></label>
+          <input value={topic.tables[PAGELINKS] ?? ""} onChange={(e) => onPin(PAGELINKS, e.target.value.trim())} /></label>
+        <label><input type="checkbox" checked={rule.skipTemplateLinks === true}
+          onChange={(e) => onChange({ ...rule, skipTemplateLinks: e.target.checked ? true : undefined })} />
+          Leave out links from navigation boxes</label>
+        {rule.skipTemplateLinks === true && <>
+          <p><small>A link that is also in a navigation box the article uses is left out too, so some genuinely related articles can go.</small></p>
+          <label>templatelinks.sql.gz SHA-256
+            <input value={topic.tables[TEMPLATELINKS] ?? ""} onChange={(e) => onPin(TEMPLATELINKS, e.target.value.trim())} /></label>
+        </>}
         {problems.length > 0 && <ul className="builder-problems" aria-label="Related articles problems">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
       </>}
     </fieldset>
