@@ -837,3 +837,137 @@ fn cli_resolves_a_topic_from_public_dump_category_tables() {
     assert!(String::from_utf8_lossy(&missing.stderr).contains("does not exist"));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn cli_lists_wikiproject_tagged_articles_with_a_manifest() {
+    let (dir, _) = fixture(false);
+    let page = [
+        "page_id",
+        "page_namespace",
+        "page_title",
+        "page_is_redirect",
+        "page_is_new",
+        "page_random",
+        "page_touched",
+        "page_links_updated",
+        "page_latest",
+        "page_len",
+        "page_content_model",
+        "page_lang",
+    ];
+    let row = |id: u32, ns: i32, title: &str| {
+        format!("({id},{ns},'{title}',0,0,0.5,'20261101000000',NULL,{id}0,5,'wikitext',NULL)")
+    };
+    let rows = [
+        row(1, 0, "Algebra"),
+        row(2, 0, "Force"),
+        row(50, 1, "Algebra"),
+        row(51, 1, "Force"),
+    ];
+    let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+    sql_table(&dir, "page", &page, &refs);
+    sql_table(
+        &dir,
+        "linktarget",
+        &["lt_id", "lt_namespace", "lt_title"],
+        &[
+            "(1,14,'Start-Class_mathematics_articles')",
+            "(2,14,'GA-Class_physics_articles')",
+        ],
+    );
+    sql_table(
+        &dir,
+        "categorylinks",
+        &[
+            "cl_from",
+            "cl_sortkey",
+            "cl_timestamp",
+            "cl_sortkey_prefix",
+            "cl_type",
+            "cl_collation_id",
+            "cl_target_id",
+        ],
+        &[
+            "(50,'A','2026-01-01 00:00:00','','page',1,1)",
+            "(50,'A','2026-01-01 00:00:00','','page',1,2)",
+            "(51,'F','2026-01-01 00:00:00','','page',1,2)",
+        ],
+    );
+    sql_table(
+        &dir,
+        "redirect",
+        &[
+            "rd_from",
+            "rd_namespace",
+            "rd_title",
+            "rd_interwiki",
+            "rd_fragment",
+        ],
+        &["(9,0,'Force','','')"],
+    );
+    let manifest = dir.join("tagged.tsv");
+    let run = |extra: &[&str]| {
+        let mut args: Vec<std::ffi::OsString> = extra.iter().map(|a| a.into()).collect();
+        for value in [
+            dir.to_str().unwrap(),
+            "testwiki",
+            "20261101",
+            "mathematics",
+            "physics",
+        ] {
+            args.push(value.into());
+        }
+        let refs: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+        invoke("resolve-project-tags", &refs)
+    };
+    let text = run(&["--manifest", manifest.to_str().unwrap()]);
+    assert!(
+        text.status.success(),
+        "{}",
+        String::from_utf8_lossy(&text.stderr)
+    );
+    let report = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        report.contains("mathematics: 1 articles (talk pages by class: Start 1)"),
+        "{report}"
+    );
+    assert!(
+        report.contains("physics: 2 articles (talk pages by class: GA 2)"),
+        "{report}"
+    );
+    assert!(
+        report.contains("All subjects together: 2 articles"),
+        "{report}"
+    );
+    assert!(
+        report.contains("Tagged by how many subjects: 1 by 1, 1 by 2"),
+        "{report}"
+    );
+    assert_eq!(
+        fs::read_to_string(&manifest).unwrap(),
+        "1\tAlgebra\n2\tForce\n"
+    );
+
+    // An existing manifest is never overwritten.
+    let again = run(&["--manifest", manifest.to_str().unwrap()]);
+    assert_eq!(again.status.code(), Some(1));
+
+    let json = run(&["--json"]);
+    assert!(json.status.success());
+    let parsed: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(parsed["articles"], 2);
+    assert_eq!(parsed["subjects"][1]["articles"], 2);
+    assert_eq!(parsed["tagged_by_n_subjects"], serde_json::json!([1, 1]));
+
+    // No subject is a usage error.
+    let none = invoke(
+        "resolve-project-tags",
+        &[
+            dir.as_os_str(),
+            std::ffi::OsStr::new("testwiki"),
+            std::ffi::OsStr::new("20261101"),
+        ],
+    );
+    assert_eq!(none.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&none.stderr).contains("subject"));
+}

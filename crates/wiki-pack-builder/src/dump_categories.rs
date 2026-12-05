@@ -138,6 +138,8 @@ pub enum DumpTopicError {
     Resolve(ResolveError),
     /// The tables changed between two reads of the same file.
     ChangedDuringRead(&'static str),
+    /// A request the resolver refuses before reading (what is wrong).
+    Invalid(&'static str),
 }
 
 impl fmt::Display for DumpTopicError {
@@ -150,6 +152,7 @@ impl fmt::Display for DumpTopicError {
             }
             Self::BadTitle(id) => write!(f, "page {id} has a title that is not UTF-8"),
             Self::TooLarge(what) => write!(f, "the topic reaches too many {what}"),
+            Self::Invalid(what) => write!(f, "invalid {what}"),
             Self::Resolve(error) => f.write_str(match error {
                 ResolveError::TooManyPages => {
                     "the categories select more articles than the page limit allows; \

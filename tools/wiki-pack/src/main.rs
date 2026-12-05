@@ -8,6 +8,7 @@ mod curated_catalog;
 mod fetch_public_dump;
 mod media_maintenance;
 mod preview_topic;
+mod project_tags;
 mod resolve_topic;
 mod signing;
 mod visual_diagnostic;
@@ -49,6 +50,7 @@ fn usage() {
     println!("       wiki-pack preview-topic [--json] <local-category-graph.json>");
     println!("{}", resolve_topic::USAGE);
     println!("{}", resolve_topic::DEFINITION_USAGE);
+    println!("{}", project_tags::USAGE);
     println!("       wiki-pack list-curated [--json]");
     println!("       wiki-pack inventory-visuals <rendered.html> <document-url>");
     println!("       wiki-pack inventory-css-graph <supplied-css-graph.json>");
@@ -1524,6 +1526,16 @@ fn main() {
         Some("resolve-definition") => {
             let supplied: Vec<OsString> = args.collect();
             match resolve_topic::run_definition(&supplied) {
+                Ok(summary) => println!("{summary}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("resolve-project-tags") => {
+            let supplied: Vec<OsString> = args.collect();
+            match project_tags::run(&supplied) {
                 Ok(summary) => println!("{summary}"),
                 Err(error) => {
                     eprintln!("{error}");
