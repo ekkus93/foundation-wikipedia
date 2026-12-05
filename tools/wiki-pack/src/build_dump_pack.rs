@@ -483,7 +483,7 @@ fn run_job(
     Ok(describe(&report, &artifact, free_bytes(&artifact)))
 }
 
-pub const JOB_USAGE: &str = "       wiki-pack job create <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>";
+pub const JOB_USAGE: &str = "       wiki-pack job create <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job prepare <job-dir>...\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>";
 
 /// `wiki-pack job …` (PACK-006): durable builds that survive cancellation,
 /// failures and a killed process.
@@ -528,6 +528,23 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
                 &extracts,
                 &format!("wiki-pack job run {dir}"),
             )
+        }
+        "prepare" => {
+            if fields.is_empty() {
+                return Err(format!("expected job directories\n{JOB_USAGE}"));
+            }
+            let jobs = fields
+                .iter()
+                .map(|dir| BuildJob::open(Path::new(dir)))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            let prepared =
+                BuildJob::prepare(&jobs, &mut show_progress).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "Prepared {prepared} of {} jobs from one read of their dump member; \
+                 each run now only checks the member's SHA-256 again.",
+                jobs.len()
+            ))
         }
         "status" => {
             let json = fields.first() == Some(&"--json");

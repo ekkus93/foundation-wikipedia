@@ -259,6 +259,58 @@ impl BuildJob {
         )
     }
 
+    /// Decode the dump member that `jobs` share once, and keep each job's
+    /// selection for its first run (PACK-005): a series has several packs
+    /// per member, and each build would otherwise decode it again. Jobs
+    /// that already succeeded are skipped; a running job is refused.
+    /// Returns how many jobs were prepared.
+    pub fn prepare(
+        jobs: &[BuildJob],
+        progress: &mut dyn FnMut(BuildProgress),
+    ) -> Result<usize, JobError> {
+        let mut records = Vec::new();
+        for job in jobs {
+            let record = job.record()?;
+            match record.state {
+                JobState::Succeeded => continue,
+                JobState::Running => {
+                    return Err(JobError::InvalidRequest(format!(
+                        "{} is running",
+                        record.job_id
+                    )))
+                }
+                _ => records.push((job, record)),
+            }
+        }
+        let Some((_, first)) = records.first() else {
+            return Ok(0);
+        };
+        let member = first.member.clone();
+        if let Some((_, other)) = records.iter().find(|(_, r)| r.member != member) {
+            return Err(JobError::InvalidRequest(format!(
+                "{} reads {}, not {}",
+                other.job_id,
+                other.member.display(),
+                member.display()
+            )));
+        }
+        let dirs: Vec<PathBuf> = records
+            .iter()
+            .map(|(job, _)| job.dir.join(RESUME_DIR))
+            .collect();
+        let pairs: Vec<(&PackDefinition, &Path)> = records
+            .iter()
+            .zip(&dirs)
+            .map(|((_, record), dir)| (&record.definition, dir.as_path()))
+            .collect();
+        crate::pack_build::preselect_member(&pairs, &member, progress)
+            .map_err(|e| JobError::Build(e.to_string()))?;
+        for (job, _) in &records {
+            job.log("prepared", &serde_json::json!({ "member": member }));
+        }
+        Ok(records.len())
+    }
+
     /// Ask a running build to stop at its next step (another process may
     /// be running it). A job that is not running is marked cancelled.
     pub fn cancel(&self) -> Result<(), JobError> {

@@ -156,6 +156,16 @@ fn job_status_tells_an_interrupted_job_from_a_finished_one() {
     assert!(out.contains("wiki-pack job run"), "{out}");
     let job = jobs.join("physics-1");
 
+    // PACK-005: preparing reads the member once for its jobs; a member that
+    // is not a real dump keeps nothing, and naming no job is an error.
+    let (ok, _, err) = wiki_pack(&["job".as_ref(), "prepare".as_ref(), job.as_os_str()]);
+    assert!(!ok);
+    assert!(!err.is_empty());
+    assert!(!job.join("resume").exists());
+    let (ok, _, err) = wiki_pack(&["job".as_ref(), "prepare".as_ref()]);
+    assert!(!ok);
+    assert!(err.contains("expected job directories"), "{err}");
+
     let status = |json: bool| {
         let mut args: Vec<&std::ffi::OsStr> = vec!["job".as_ref(), "status".as_ref()];
         if json {

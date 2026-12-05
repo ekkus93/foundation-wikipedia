@@ -126,11 +126,41 @@ pub fn select_dump_pages<R: Read>(
     max_compressed_bytes: u64,
     max_decoded_bytes: u64,
 ) -> Result<Vec<DumpSelection>, DumpPackError> {
+    check_title_count(titles)?;
+    index_dump_pages(
+        input,
+        member,
+        project,
+        max_compressed_bytes,
+        max_decoded_bytes,
+    )?
+    .select(titles)
+}
+
+fn check_title_count(titles: &[String]) -> Result<(), DumpPackError> {
     if titles.is_empty() || titles.len() > MAX_DUMP_PACK_ARTICLES {
         return Err(DumpPackError::InvalidRequest(format!(
             "between 1 and {MAX_DUMP_PACK_ARTICLES} titles are required"
         )));
     }
+    Ok(())
+}
+
+/// A dump member's articles (namespace 0, redirects included) by title,
+/// read once so that several packs can select from it (PACK-005).
+pub struct DumpPageIndex {
+    pages: HashMap<String, PublicDumpPage>,
+}
+
+/// Read a whole member into a [`DumpPageIndex`]. It is returned only after
+/// the member matched its checksum.
+pub fn index_dump_pages<R: Read>(
+    input: R,
+    member: &DumpChecksum,
+    project: &str,
+    max_compressed_bytes: u64,
+    max_decoded_bytes: u64,
+) -> Result<DumpPageIndex, DumpPackError> {
     let mut pages: HashMap<String, PublicDumpPage> = HashMap::new();
     decode_bzip2_xml_page_metadata_for_project(
         input,
@@ -150,41 +180,50 @@ pub fn select_dump_pages<R: Read>(
     )
     .map_err(|error| DumpPackError::Dump(format!("{error:?}")))?;
     // Only now, after the whole member matched its checksum, use its pages.
-    let mut selected: BTreeMap<u64, DumpSelection> = BTreeMap::new();
-    let mut order = Vec::new();
-    let mut missing = Vec::new();
-    for title in titles {
-        let mut page = pages.get(&title_key(title));
-        let mut alias = None;
-        if let Some(target) = page.and_then(|found| found.redirect_target.as_ref()) {
-            alias = page.map(|found| found.title.clone());
-            page = pages.get(&title_key(target));
-        }
-        match page.filter(|found| found.redirect_target.is_none()) {
-            Some(found) => {
-                let entry = selected.entry(found.page_id).or_insert_with(|| {
-                    order.push(found.page_id);
-                    DumpSelection {
-                        page: found.clone(),
-                        aliases: Vec::new(),
-                    }
-                });
-                if let Some(alias) = alias {
-                    if !entry.aliases.contains(&alias) {
-                        entry.aliases.push(alias);
+    Ok(DumpPageIndex { pages })
+}
+
+impl DumpPageIndex {
+    /// The articles `titles` name, as [`select_dump_pages`] selects them.
+    pub fn select(&self, titles: &[String]) -> Result<Vec<DumpSelection>, DumpPackError> {
+        check_title_count(titles)?;
+        let pages = &self.pages;
+        let mut selected: BTreeMap<u64, DumpSelection> = BTreeMap::new();
+        let mut order = Vec::new();
+        let mut missing = Vec::new();
+        for title in titles {
+            let mut page = pages.get(&title_key(title));
+            let mut alias = None;
+            if let Some(target) = page.and_then(|found| found.redirect_target.as_ref()) {
+                alias = page.map(|found| found.title.clone());
+                page = pages.get(&title_key(target));
+            }
+            match page.filter(|found| found.redirect_target.is_none()) {
+                Some(found) => {
+                    let entry = selected.entry(found.page_id).or_insert_with(|| {
+                        order.push(found.page_id);
+                        DumpSelection {
+                            page: found.clone(),
+                            aliases: Vec::new(),
+                        }
+                    });
+                    if let Some(alias) = alias {
+                        if !entry.aliases.contains(&alias) {
+                            entry.aliases.push(alias);
+                        }
                     }
                 }
+                None => missing.push(title.clone()),
             }
-            None => missing.push(title.clone()),
         }
+        if !missing.is_empty() {
+            return Err(DumpPackError::NotInDump(missing));
+        }
+        Ok(order
+            .into_iter()
+            .filter_map(|id| selected.remove(&id))
+            .collect())
     }
-    if !missing.is_empty() {
-        return Err(DumpPackError::NotInDump(missing));
-    }
-    Ok(order
-        .into_iter()
-        .filter_map(|id| selected.remove(&id))
-        .collect())
 }
 
 fn get<T: MediaWikiTransport>(
@@ -1745,6 +1784,154 @@ mod tests {
         changed[last] ^= 1;
         fs::write(&member_path, &changed).unwrap();
         assert!(build("six", &mut online).is_err());
+    }
+
+    #[test]
+    fn one_read_of_a_member_selects_for_each_pack_as_its_own_read_would() {
+        let xml = "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>\
+             <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>11</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+             <page><title>Hypotenuses</title><ns>0</ns><id>99</id><redirect title=\"Hypotenuse\" /><revision><id>5</id><timestamp>2020-01-01T00:00:00Z</timestamp><text>#REDIRECT</text></revision></page>\
+             <page><title>Cathetus</title><ns>0</ns><id>300</id><revision><id>12</id><timestamp>2026-10-03T00:00:00Z</timestamp><text>c</text></revision></page>\
+             <page><title>Catheti</title><ns>0</ns><id>301</id><redirect title=\"Cathetus\" /><revision><id>13</id><timestamp>2020-01-01T00:00:00Z</timestamp><text>#REDIRECT</text></revision></page>\
+             <page><title>Triangle</title><ns>0</ns><id>400</id><revision><id>14</id><timestamp>2026-10-04T00:00:00Z</timestamp><text>t</text></revision></page>\
+             </mediawiki>";
+        let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+        encoder.write_all(xml.as_bytes()).unwrap();
+        let bytes = encoder.finish().unwrap();
+        let member = DumpChecksum {
+            relative_path: "enwiki-2026-11-01-p1p2.xml.bz2".into(),
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        let index =
+            index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20).unwrap();
+        for titles in [
+            vec!["Hypotenuses", "cathetus"],
+            vec!["Catheti", "Triangle", "Cathetus"],
+            vec!["Hypotenuse", "Hypotenuses"],
+            vec!["Triangle", "Nowhere"],
+            vec![],
+        ] {
+            assert_eq!(
+                format!(
+                    "{:?}",
+                    index.select(&titles.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>())
+                ),
+                format!("{:?}", select(&bytes, &member, &titles)),
+                "{titles:?}"
+            );
+        }
+        // The index exists only for a member that matched its checksum.
+        let wrong = DumpChecksum {
+            sha256: "0".repeat(64),
+            ..member
+        };
+        assert!(index_dump_pages(Cursor::new(&bytes), &wrong, "enwiki", 1 << 20, 1 << 20).is_err());
+    }
+
+    #[test]
+    fn prepared_jobs_share_one_read_of_their_member() {
+        use crate::build_job::{BuildJob, JobState, Takeover};
+        use crate::pack_build::MapSources;
+        let (bytes, member) = dump(1383416967);
+        let dir = tempfile::tempdir().unwrap();
+        let member_path = dir.path().join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let jobs_root = dir.path().join("jobs");
+        let plain = geometry_definition(&member);
+        let mut aliased = geometry_definition(&member);
+        aliased.definition_id = "geometry-aliased".into();
+        aliased.pack_id = "geometry-aliased".into();
+        aliased.include = vec!["Hypotenuses".into()];
+        let one = BuildJob::create(&jobs_root, "one", &plain, &member_path).unwrap();
+        let two = BuildJob::create(&jobs_root, "two", &aliased, &member_path).unwrap();
+        let mut reads = 0;
+        let prepared = BuildJob::prepare(&[one, two], &mut |step| {
+            if matches!(
+                step,
+                crate::pack_build::BuildProgress::ReadingSource { read_bytes: 0, .. }
+            ) {
+                reads += 1;
+            }
+        })
+        .unwrap();
+        assert_eq!((prepared, reads), (2, 1), "one read for both jobs");
+        let one = BuildJob::open(&jobs_root.join("one")).unwrap();
+        let two = BuildJob::open(&jobs_root.join("two")).unwrap();
+        // Each keeps its own selection: the alias only where it was asked.
+        let saved =
+            |job: &BuildJob| fs::read_to_string(job.dir().join("resume/selection.json")).unwrap();
+        assert!(saved(&one).contains(r#""aliases":[]"#));
+        assert!(saved(&two).contains(r#""aliases":["Hypotenuses"]"#));
+        assert!(one
+            .log_lines()
+            .iter()
+            .any(|line| line["event"] == "prepared"));
+
+        // A prepared job builds, and its selection is what it used.
+        let report = two
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(report.articles, 1);
+        assert_eq!(two.record().unwrap().state, JobState::Succeeded);
+        let pack = fs::read(two.artifact().unwrap().unwrap()).unwrap();
+        let root = dir.path().join("library");
+        fs::create_dir(&root).unwrap();
+        wiki_store::pack_install::install_custom_pack(
+            &root,
+            &mut Cursor::new(&pack),
+            pack.len() as u64,
+            |_| true,
+        )
+        .unwrap();
+
+        // A finished job is skipped.
+        let again = [
+            BuildJob::open(one.dir()).unwrap(),
+            BuildJob::open(two.dir()).unwrap(),
+        ];
+        assert_eq!(BuildJob::prepare(&again, &mut |_| {}).unwrap(), 1);
+
+        // Jobs on different members, or with categories, are refused.
+        let (other_bytes, other_member) = dump(1383416968);
+        let other_dir = dir.path().join("other");
+        fs::create_dir(&other_dir).unwrap();
+        let other_path = other_dir.join(&other_member.relative_path);
+        fs::write(&other_path, &other_bytes).unwrap();
+        let three = BuildJob::create(
+            &jobs_root,
+            "three",
+            &geometry_definition(&other_member),
+            &other_path,
+        )
+        .unwrap();
+        assert!(
+            BuildJob::prepare(&[BuildJob::open(one.dir()).unwrap(), three], &mut |_| {}).is_err()
+        );
+        let mut topic = plain.clone();
+        topic.categories = Some(crate::pack_build::CategoryTopic {
+            roots: vec!["Category:Geometry".into()],
+            depth: 0,
+            page_limit: 10,
+            include_page_ids: Vec::new(),
+            exclude_page_ids: Vec::new(),
+            exclude_categories: Vec::new(),
+            tables: crate::dump_categories::TABLE_NAMES
+                .iter()
+                .map(|name| ((*name).to_owned(), "a".repeat(64)))
+                .collect(),
+            related: None,
+        });
+        let refused =
+            crate::pack_build::preselect_member(&[(&topic, dir.path())], &member_path, &mut |_| {});
+        assert!(
+            matches!(&refused, Err(DumpPackError::InvalidRequest(why)) if why.contains("selects categories")),
+            "{refused:?}"
+        );
     }
 
     #[test]

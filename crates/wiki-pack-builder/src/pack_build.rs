@@ -30,8 +30,8 @@ use crate::dump_related::{RelatedLinks, PAGELINKS, TEMPLATELINKS};
 use crate::map_render::NaturalEarth;
 use crate::osm_extract::OsmSource;
 use crate::public_dump_pack::{
-    attach_maps, render_dump_article, select_dump_pages, write_dump_pack, DumpMediaStore,
-    DumpPackError, DumpPackIdentity, MapPlanner, MAX_DUMP_PACK_ARTICLES,
+    attach_maps, index_dump_pages, render_dump_article, select_dump_pages, write_dump_pack,
+    DumpMediaStore, DumpPackError, DumpPackIdentity, MapPlanner, MAX_DUMP_PACK_ARTICLES,
 };
 use crate::selection::Rules;
 use wiki_source::media_download::MediaFileTransport;
@@ -1033,6 +1033,85 @@ fn measure_images(
         })
         .sum();
     Ok((index.len(), distinct, referenced))
+}
+
+/// Decode the dump member once for several definitions that share it, and
+/// keep each one's selection in its resume directory, as its own first
+/// attempt would have (PACK-005). Their builds then only hash the member
+/// again. Each pair is a definition and its `BuildControl::resume`
+/// directory. Definitions with categories resolve their own titles and are
+/// refused.
+pub fn preselect_member(
+    definitions: &[(&PackDefinition, &Path)],
+    member: &Path,
+    progress: &mut dyn FnMut(BuildProgress),
+) -> Result<usize, DumpPackError> {
+    let invalid = |reason: String| Err(DumpPackError::InvalidRequest(reason));
+    let Some((first, _)) = definitions.first() else {
+        return invalid("no definitions to prepare".into());
+    };
+    for (definition, _) in definitions {
+        definition
+            .validate()
+            .map_err(|e| DumpPackError::InvalidRequest(e.to_string()))?;
+        if definition.categories.is_some() {
+            return invalid(format!(
+                "{} selects categories; build it on its own",
+                definition.pack_id
+            ));
+        }
+        if definition.project != first.project || definition.source != first.source {
+            return invalid(format!(
+                "{} is not from the same dump member as {}",
+                definition.pack_id, first.pack_id
+            ));
+        }
+    }
+    if member.file_name().and_then(|n| n.to_str()) != Some(first.source.member.as_str()) {
+        return invalid(format!(
+            "the dump member must be named {}",
+            first.source.member
+        ));
+    }
+    let file = File::open(member).map_err(|e| DumpPackError::Dump(e.to_string()))?;
+    let source_bytes = file
+        .metadata()
+        .map_err(|e| DumpPackError::Dump(e.to_string()))?
+        .len();
+    progress(BuildProgress::ReadingSource {
+        compressed_bytes: source_bytes,
+        read_bytes: 0,
+    });
+    let index = index_dump_pages(
+        BufReader::new(ReadProgress {
+            inner: file,
+            total: source_bytes,
+            read: 0,
+            reported: 0,
+            progress: &mut *progress,
+        }),
+        &DumpChecksum {
+            relative_path: first.source.member.clone(),
+            sha256: first.source.member_sha256.clone(),
+        },
+        &first.project,
+        source_bytes.max(1),
+        MAX_DECODED_BYTES,
+    )?;
+    // Every selection first, so a missing title leaves nothing half-kept.
+    let mut chosen = Vec::with_capacity(definitions.len());
+    for (definition, _) in definitions {
+        let titles = definition.titles();
+        let selected = index.select(&titles)?;
+        chosen.push((
+            resume::titles_sha256(&definition.project, &titles),
+            selected,
+        ));
+    }
+    for ((definition, dir), (titles_sha256, selected)) in definitions.iter().zip(&chosen) {
+        resume::save_selection(dir, definition, titles_sha256, selected)?;
+    }
+    Ok(definitions.len())
 }
 
 /// The report's note for an SVG packed as its rendering, at the pack's
