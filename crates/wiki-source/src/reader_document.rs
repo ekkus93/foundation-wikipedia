@@ -245,6 +245,44 @@ fn sanitize_with_images(html: &str, images: Option<&PackImageSources>) -> String
     }
 }
 
+/// Shown where a pack article's image was left out of the pack (PACK-005:
+/// no licence was stated for it, so it was never packed).
+pub const IMAGE_LEFT_OUT_NOTE: &str = "Image not included: no licence stated.";
+
+/// In stored (sanitized) article HTML, take the source off each image of
+/// the file named `name` (as [`crate::media_download::media_file_name`]
+/// gives it) and put [`IMAGE_LEFT_OUT_NOTE`] after it. A pack build does
+/// this for an image it leaves out; readers load nothing for an image with
+/// no source, so the note stands in its place.
+pub fn leave_out_image_html(html: &str, name: &str) -> String {
+    let note = format!("<span class=\"foundation-image-note\">{IMAGE_LEFT_OUT_NOTE}</span>");
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some((start, end)) = next_img_tag(rest) {
+        out.push_str(&rest[..start]);
+        let tag = &rest[start..end];
+        // In sanitized output every attribute value is double-quoted.
+        let source = tag.find(" src=\"").and_then(|at| {
+            let value = at + " src=\"".len();
+            let close = value + tag[value..].find('"')?;
+            Some((at, close + 1, tag[value..close].replace("&amp;", "&")))
+        });
+        match source {
+            Some((from, to, url))
+                if crate::media_download::media_file_name(&url).as_deref() == Some(name) =>
+            {
+                out.push_str(&tag[..from]);
+                out.push_str(&tag[to..]);
+                out.push_str(&note);
+            }
+            _ => out.push_str(tag),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The byte range of the next `<img …>` tag in sanitized output. There
 /// every attribute value is double-quoted with `"` escaped, so the first
 /// `>` outside quotes ends the tag.
@@ -1058,6 +1096,34 @@ mod tests {
                 "{clean}"
             );
         }
+    }
+
+    #[test]
+    fn an_image_left_out_of_a_pack_is_noted_where_it_was() {
+        let stored = sanitize_online_article_html(concat!(
+            "<figure><img src=\"//thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/EdwardLorenz.jpg/",
+            "250px-EdwardLorenz.jpg?a=1&amp;b=2\" alt=\"Lorenz\"><figcaption>Edward Lorenz</figcaption></figure>",
+            "<p><img src=\"//upload.wikimedia.org/wikipedia/commons/9/94/Cycle.png\" alt=\"c\"></p>",
+            "<p><img alt=\"logo\"></p>",
+        ));
+        let html = leave_out_image_html(&stored, "EdwardLorenz.jpg");
+        let note = format!("<span class=\"foundation-image-note\">{IMAGE_LEFT_OUT_NOTE}</span>");
+        assert_eq!(html.matches(&note).count(), 1, "{html}");
+        assert!(!html.contains("EdwardLorenz"), "{html}");
+        assert!(html.contains("Cycle.png"), "{html}");
+        assert_eq!(leave_out_image_html(&stored, "Nowhere.png"), stored);
+        // In a pack, the note shows, the other image loads, nothing else.
+        let images = PackImageSources {
+            base: READER_IMAGE_BASE.into(),
+            by_file: HashMap::from([("Cycle.png".to_owned(), "cc".repeat(32))]),
+            stills: HashSet::new(),
+        };
+        let page = sanitize_pack_article_html(&html, &images);
+        assert!(
+            page.contains(&format!("<img alt=\"Lorenz\">{note}<figcaption>")),
+            "{page}"
+        );
+        assert_eq!(page.matches(READER_IMAGE_BASE).count(), 1, "{page}");
     }
 
     #[test]

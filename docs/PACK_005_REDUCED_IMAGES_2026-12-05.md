@@ -172,6 +172,32 @@ The series build stopped in pack 2 (`enwiki-maths-02`) at *Boy's surface*, with 
 
 **Regression test:** `missing_files_licences_and_foreign_urls_fail_closed` now has an `application/sla` reply. Without the fix, it fails with `InvalidResponse`.
 
+## A ninth gap: an image with no stated licence
+
+The series build stopped in pack 3 (`enwiki-maths-03`) at *Crafoord Prize*, with `image metadata rejected: MissingLicense("File:EdwardLorenz.jpg")`. The Commons file states no licence in its metadata: there is no `LicenseShortName`, only an "Attribution only license" category and a credit to AGU / AIP Emilio Segrè Visual Archives. Refusing to pack it is right. Stopping a 500-article pack for it is not.
+
+**The owner's decision (2026-12-05):** leave the figure out, keep the article, show a short note in its place, and list every image left out in the build report.
+
+**What the build now does:**
+- **In `render_dump_article`:** when a metadata reply says a file has no licence, that file leaves the request and the metadata for the rest is asked for again. The file is never downloaded.
+- **`ExtractedArticle::leave_out_image`** removes the file from the article's images and drops its media blocks. Later images move up one place, and other blocks keep their ordinals, so their citation IDs do not change.
+- **`reader_document::leave_out_image_html`** takes the source off that file's `<img>` in the stored (sanitized) HTML and puts "Image not included: no licence stated." after it. Readers load nothing for an image with no source, so the note stands in its place. No reader change is needed, and other unpacked images such as sister-project logos are untouched.
+- **The build report** lists each one as `<article>: <file> left out: no licence stated`.
+
+Any other metadata problem still stops the build.
+
+**What was tried first and dropped:** first I made readers note every pack image with no source. On the Hypotenuse fixture that noted four images: the left-out one, plus sister-project logos and an icon that packs never held. So the note is put only on the file that was left out.
+
+**Regression tests:**
+- `an_image_left_out_takes_its_blocks_and_later_images_move_up` (`rendered_article`).
+- `an_image_left_out_of_a_pack_is_noted_where_it_was` (`reader_document`): one note, at that image only; the other image still loads in a pack; an unknown name changes nothing.
+- `an_image_with_no_stated_licence_is_left_out_with_a_note` (`public_dump_pack`). The test transport serves `File:Pythagorean.svg` with no licence:
+  - the article keeps its other 2 images;
+  - the metadata is asked for again without the file, and the file is never downloaded;
+  - the article validates;
+  - the page shows the note once and loads the 2 packed images;
+  - a download failure still stops the build.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.

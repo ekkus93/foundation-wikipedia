@@ -50,7 +50,7 @@ use wiki_source::public_dump::DumpChecksum;
 use wiki_source::public_dump_bzip2::decode_bzip2_xml_page_metadata_for_project;
 use wiki_source::public_dump_page_meta::PublicDumpPage;
 use wiki_source::rendered_article::{assemble_article, extract_rendered_article};
-use wiki_source::rendered_media::parse_image_metadata;
+use wiki_source::rendered_media::{parse_image_metadata, MediaMetadataError};
 use wiki_store::catalog::SnapshotCatalog;
 use wiki_store::pack_install::snapshot_pack_metadata;
 use wiki_store::pack_media::{
@@ -247,6 +247,9 @@ pub struct DumpMediaStore {
     /// Download URL → what was stored, so a shared image is fetched once.
     fetched: HashMap<String, StoredImage>,
     svg_fallbacks: Vec<(String, String)>,
+    /// Images left out of articles for having no stated licence (PACK-005),
+    /// as (article title, file title).
+    left_out: Vec<(String, String)>,
     map_notices: Vec<(String, String)>,
     maps_drawn: usize,
     maps_with_openstreetmap: usize,
@@ -289,6 +292,7 @@ impl DumpMediaStore {
             dir: dir.to_owned(),
             fetched: HashMap::new(),
             svg_fallbacks: Vec::new(),
+            left_out: Vec::new(),
             map_notices: Vec::new(),
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
@@ -324,6 +328,7 @@ impl DumpMediaStore {
             dir: dir.to_owned(),
             fetched: HashMap::new(),
             svg_fallbacks: Vec::new(),
+            left_out: Vec::new(),
             map_notices: Vec::new(),
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
@@ -487,6 +492,11 @@ impl DumpMediaStore {
 
     /// SVGs packed as their rendering because the sanitiser refused them:
     /// `(file title, reason)`.
+    /// Images left out for having no stated licence: (article, file).
+    pub fn images_left_out(&self) -> &[(String, String)] {
+        &self.left_out
+    }
+
     pub fn svg_fallbacks(&self) -> &[(String, String)] {
         &self.svg_fallbacks
     }
@@ -554,7 +564,7 @@ where
     let body = get(transport, &url, RENDERED_BYTES).map_err(fail)?;
     let (rendered, raw) = parse_rendered_revision_with_source(&body, &pinned)
         .map_err(|e| fail(format!("rendered revision rejected: {e:?}")))?;
-    let extracted = extract_rendered_article(&raw).map_err(|e| fail(format!("{e:?}")))?;
+    let mut extracted = extract_rendered_article(&raw).map_err(|e| fail(format!("{e:?}")))?;
     let files: Vec<String> = extracted
         .images
         .iter()
@@ -562,14 +572,32 @@ where
         .collect();
     let mut images = Vec::with_capacity(files.len());
     for batch in files.chunks(MAX_IMAGE_TITLES) {
-        let url = requests
-            .image_metadata_at(batch, media.image_width)
-            .map_err(|e| fail(format!("{e:?}")))?;
-        let body = get(transport, &url, METADATA_BYTES).map_err(fail)?;
-        let assets = parse_image_metadata(&body, batch)
-            .map_err(|e| fail(format!("image metadata rejected: {e:?}")))?;
-        let downloads = parse_image_downloads_at(&body, batch, media.image_width)
-            .map_err(|e| fail(format!("image download rejected: {e:?}")))?;
+        let mut batch = batch.to_vec();
+        // An image with no stated licence is never packed: it is left out
+        // of the article (the owner's choice, 2026-12-05) and the rest of
+        // the batch is asked for again.
+        let (assets, downloads) = loop {
+            if batch.is_empty() {
+                break (Vec::new(), Vec::new());
+            }
+            let url = requests
+                .image_metadata_at(&batch, media.image_width)
+                .map_err(|e| fail(format!("{e:?}")))?;
+            let body = get(transport, &url, METADATA_BYTES).map_err(fail)?;
+            match parse_image_metadata(&body, &batch) {
+                Err(MediaMetadataError::MissingLicense(file)) if batch.contains(&file) => {
+                    batch.retain(|name| *name != file);
+                    extracted.leave_out_image(&file);
+                    media.left_out.push((page.title.clone(), file));
+                }
+                Err(e) => return Err(fail(format!("image metadata rejected: {e:?}"))),
+                Ok(assets) => {
+                    let downloads = parse_image_downloads_at(&body, &batch, media.image_width)
+                        .map_err(|e| fail(format!("image download rejected: {e:?}")))?;
+                    break (assets, downloads);
+                }
+            }
+        };
         for (mut asset, download) in assets.into_iter().zip(downloads) {
             let stored = media.fetch(transport, &download).map_err(fail)?;
             // The asset now describes the stored bytes; `source_url` still
@@ -589,7 +617,14 @@ where
             &raw, planner,
         )?;
     }
-    let mut article = assemble_article(&pinned, language, extracted, rendered.html, images)
+    let mut html = rendered.html;
+    for (title, file) in &media.left_out {
+        if *title == page.title {
+            let name = file.trim_start_matches("File:").replace(' ', "_");
+            html = wiki_source::reader_document::leave_out_image_html(&html, &name);
+        }
+    }
+    let mut article = assemble_article(&pinned, language, extracted, html, images)
         .map_err(|e| fail(format!("{e:?}")))?;
     if !selection.aliases.is_empty() {
         article.aliases = selection.aliases.clone();
@@ -950,6 +985,8 @@ mod tests {
         diagrams: bool,
         /// SVG originals served instead of the committed ones, by file name.
         svg: HashMap<String, Vec<u8>>,
+        /// A file whose image metadata states no licence.
+        unlicensed: Option<&'static str>,
     }
 
     fn replay() -> Replay {
@@ -958,6 +995,7 @@ mod tests {
             broken: None,
             diagrams: false,
             svg: HashMap::new(),
+            unlicensed: None,
         }
     }
 
@@ -1034,6 +1072,26 @@ mod tests {
                     .replace("\"size\":531", "\"size\":4194305")
                     .replace("\"size\":16278", "\"size\":4194305")
                     .into_bytes())
+            } else if url.contains("prop=imageinfo") && self.unlicensed.is_some() {
+                // Only the files asked for, one of them with no licence.
+                let asked: Vec<String> = url::Url::parse(url)
+                    .unwrap()
+                    .query_pairs()
+                    .find(|(key, _)| key == "titles")
+                    .map(|(_, titles)| titles.split('|').map(str::to_owned).collect())
+                    .unwrap();
+                let mut reply: serde_json::Value = serde_json::from_str(IMAGES).unwrap();
+                let pages = reply["query"]["pages"].as_array_mut().unwrap();
+                pages.retain(|page| asked.iter().any(|title| page["title"] == title.as_str()));
+                for page in pages {
+                    if Some(page["title"].as_str().unwrap()) == self.unlicensed {
+                        page["imageinfo"][0]["extmetadata"]
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("LicenseShortName");
+                    }
+                }
+                Ok(reply.to_string().into_bytes())
             } else if url.contains("prop=imageinfo") {
                 Ok(IMAGES.as_bytes().to_vec())
             } else {
@@ -1931,6 +1989,73 @@ mod tests {
         assert!(
             matches!(&refused, Err(DumpPackError::InvalidRequest(why)) if why.contains("selects categories")),
             "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn an_image_with_no_stated_licence_is_left_out_with_a_note() {
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let mut transport = replay();
+        transport.unlicensed = Some("File:Pythagorean.svg");
+        let article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        // The other images are packed; this one is not, nor asked for again.
+        assert_eq!(article.media.len(), 2);
+        assert!(article
+            .media
+            .iter()
+            .all(|asset| !asset.source_url.contains("Pythagorean")));
+        assert!(transport
+            .requests
+            .iter()
+            .all(|url| !url.contains("upload.wikimedia.org") || !url.contains("Pythagorean")));
+        let metadata: Vec<&String> = transport
+            .requests
+            .iter()
+            .filter(|url| url.contains("prop=imageinfo"))
+            .collect();
+        assert_eq!(metadata.len(), 2, "asked again without it");
+        assert!(!metadata[1].contains("Pythagorean"));
+        assert_eq!(
+            media.images_left_out(),
+            [("Hypotenuse".to_owned(), "File:Pythagorean.svg".to_owned())]
+        );
+        // Its media block is gone, and the rest still point at their images.
+        article.validate().unwrap();
+        // The page notes it where it was, and loads nothing for it.
+        let sources = wiki_source::reader_document::PackImageSources::for_article(
+            &article,
+            "packimage://localhost/",
+        );
+        let page = wiki_source::reader_document::sanitize_pack_article_html(
+            &article.rendered_html,
+            &sources,
+        );
+        assert_eq!(
+            page.matches(wiki_source::reader_document::IMAGE_LEFT_OUT_NOTE)
+                .count(),
+            1,
+            "{page}"
+        );
+        assert_eq!(page.matches("packimage://localhost/").count(), 2, "{page}");
+
+        // A reply that is otherwise wrong still stops the build.
+        let mut media = DumpMediaStore::create(&dir.path().join("other")).unwrap();
+        let mut broken = replay();
+        broken.broken = Some("Hypotenuse.svg");
+        assert!(
+            render_dump_article(&mut broken, "enwiki", "en", &selected[0], &mut media, None)
+                .is_err()
         );
     }
 

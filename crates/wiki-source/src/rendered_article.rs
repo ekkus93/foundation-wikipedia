@@ -91,6 +91,43 @@ pub struct ExtractedArticle {
     pub images: Vec<ImageReference>,
 }
 
+impl ExtractedArticle {
+    /// Leave `file_title` out of the article (PACK-005: an image with no
+    /// stated licence is never packed): its media blocks go, later images
+    /// move up one place, and other blocks keep their ordinals. The stored
+    /// page then shows a note where it was ([`crate::reader_document`]).
+    /// Returns whether the article named the file.
+    pub fn leave_out_image(&mut self, file_title: &str) -> bool {
+        let Some(gone) = self
+            .images
+            .iter()
+            .position(|image| image.file_title == file_title)
+        else {
+            return false;
+        };
+        self.images.remove(gone);
+        fn renumber(blocks: &mut Vec<Block>, gone: usize) {
+            blocks.retain(|block| block.content != BlockContent::Media { media_index: gone });
+            for block in blocks {
+                if let BlockContent::Media { media_index } = &mut block.content {
+                    if *media_index > gone {
+                        *media_index -= 1;
+                    }
+                }
+            }
+        }
+        fn sections(list: &mut [Section], gone: usize) {
+            for section in list {
+                renumber(&mut section.blocks, gone);
+                sections(&mut section.subsections, gone);
+            }
+        }
+        renumber(&mut self.lead, gone);
+        sections(&mut self.sections, gone);
+        true
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RenderedArticleError {
     TooLarge,
@@ -894,6 +931,68 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn an_image_left_out_takes_its_blocks_and_later_images_move_up() {
+        let media = |media_index| Block {
+            ordinal: media_index as u32 + 10,
+            content: BlockContent::Media { media_index },
+        };
+        let image = |title: &str| ImageReference {
+            file_title: title.into(),
+            caption: None,
+            av_preview: false,
+        };
+        let mut article = ExtractedArticle {
+            lead: vec![
+                media(0),
+                Block {
+                    ordinal: 1,
+                    content: BlockContent::Paragraph("text".into()),
+                },
+                media(1),
+            ],
+            sections: vec![Section {
+                ordinal: 0,
+                heading: "H".into(),
+                blocks: vec![media(2)],
+                subsections: vec![Section {
+                    ordinal: 0,
+                    heading: "S".into(),
+                    blocks: vec![media(1), media(2)],
+                    subsections: Vec::new(),
+                }],
+            }],
+            images: vec![
+                image("File:A.png"),
+                image("File:Lorenz.jpg"),
+                image("File:C.svg"),
+            ],
+        };
+        assert!(!article.leave_out_image("File:Nowhere.png"));
+        assert!(article.leave_out_image("File:Lorenz.jpg"));
+        assert_eq!(article.images, [image("File:A.png"), image("File:C.svg")]);
+        let contents = |blocks: &[Block]| -> Vec<(u32, BlockContent)> {
+            blocks
+                .iter()
+                .map(|b| (b.ordinal, b.content.clone()))
+                .collect()
+        };
+        assert_eq!(
+            contents(&article.lead),
+            [
+                (10, BlockContent::Media { media_index: 0 }),
+                (1, BlockContent::Paragraph("text".into()))
+            ]
+        );
+        assert_eq!(
+            contents(&article.sections[0].blocks),
+            [(12, BlockContent::Media { media_index: 1 })]
+        );
+        assert_eq!(
+            contents(&article.sections[0].subsections[0].blocks),
+            [(12, BlockContent::Media { media_index: 1 })]
+        );
+    }
     #[test]
     fn a_real_revision_reads_as_sections_with_math_and_required_images() {
         let (rendered, raw) = parse_rendered_revision_with_source(HYPOTENUSE, &pinned()).unwrap();

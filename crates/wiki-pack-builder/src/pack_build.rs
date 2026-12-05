@@ -965,6 +965,12 @@ where
             .collect();
         notices.extend(
             media
+                .images_left_out()
+                .iter()
+                .map(|(title, file)| format!("{title}: {file} left out: no licence stated")),
+        );
+        notices.extend(
+            media
                 .svg_fallbacks()
                 .iter()
                 .map(|(file, why)| svg_fallback_notice(file, why, media.image_width())),
