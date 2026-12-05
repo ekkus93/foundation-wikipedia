@@ -91,13 +91,14 @@ pub(crate) fn upload_url(raw: &str) -> Option<String> {
     Some(url.into())
 }
 
-/// The type of a file an article shows: an image, or a video whose still
-/// is what a pack keeps (MOBPACK-003; Ogg video is `application/ogg`).
+/// The type of a file an article shows: an image, a video whose still is
+/// what a pack keeps (MOBPACK-003; Ogg video is `application/ogg`), or a PDF
+/// shown as Wikimedia's rendering of its page (PACK-005).
 fn mime(value: &str) -> bool {
     let Some((kind, subtype)) = value.split_once('/') else {
         return false;
     };
-    (matches!(kind, "image" | "video") || value == "application/ogg")
+    (matches!(kind, "image" | "video") || matches!(value, "application/ogg" | "application/pdf"))
         && value.len() <= 64
         && !subtype.is_empty()
         && subtype
@@ -335,6 +336,23 @@ mod tests {
             parse_image_metadata(&more_pages, &files),
             Err(MediaMetadataError::InvalidResponse)
         );
+        // A PDF an article shows (enwiki *Actuarial science*: `File:Excerpt
+        // from CDC 2003 Table 1.pdf`) is shown, and packed, as Wikimedia's
+        // rendering of its page; its metadata is accepted. Other document or
+        // executable types are not media.
+        let png = body(&info("https://upload.wikimedia.org/a/A.png", licence));
+        let pdf = png.replace("image/png", "application/pdf");
+        assert_eq!(
+            parse_image_metadata(&pdf, &files).unwrap()[0].mime_type,
+            "application/pdf"
+        );
+        for other in ["application/zip", "application/x-msdownload", "text/html"] {
+            assert_eq!(
+                parse_image_metadata(&png.replace("image/png", other), &files),
+                Err(MediaMetadataError::InvalidResponse),
+                "{other}"
+            );
+        }
     }
 
     #[test]

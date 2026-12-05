@@ -132,6 +132,20 @@ The next run built up to article 95. It then stopped at *Abel (crater)* with `Fi
 - a connection that never succeeds ends as `Unreachable`;
 - exit 23 after a 200 marker stays `ProcessFailed`.
 
+## A sixth gap: a PDF an article shows
+
+The next run built up to article 134. It then stopped at *Actuarial science* with `image metadata rejected: InvalidResponse`.
+
+**The cause:** the article shows `File:Excerpt from CDC 2003 Table 1.pdf` (`application/pdf`). Wikipedia displays it as a rendering of its first page. The download side already handles that: a PDF is packed as Wikimedia's rendering (here `page1-500px-….pdf.jpg`). But the image-metadata parser accepted only `image/*`, `video/*` and `application/ogg`, so it refused the whole reply first.
+
+**The fix:** the parser also accepts `application/pdf`. Other document and executable types are still refused. In a pack, the stored image's type is that of the rendering, as for TIFF and video stills.
+
+**Regression test:** in `missing_files_licences_and_foreign_urls_fail_closed`:
+- a reply naming `application/pdf` parses;
+- `application/zip`, `application/x-msdownload` and `text/html` are refused.
+
+Without the fix, the PDF case fails with `InvalidResponse`.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
