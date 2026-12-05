@@ -1604,6 +1604,54 @@ mod tests {
     }
 
     #[test]
+    fn a_reduced_image_definition_builds_through_the_canonical_url_check() {
+        use crate::pack_build::{build_pack, DumpSource, MapSources, PackDefinition};
+        // The replay refuses any URL the transport would refuse, as the
+        // curl transport does: image metadata at 500 px must be canonical.
+        let (bytes, member) = dump(1383416967);
+        let dir = tempfile::tempdir().unwrap();
+        let member_path = dir.path().join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let definition = PackDefinition {
+            schema: 1,
+            definition_id: "geometry-small".into(),
+            pack_id: "geometry-small".into(),
+            name: "Geometry, small images".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            include: vec!["Hypotenuse".into()],
+            exclude: Vec::new(),
+            categories: None,
+            image_width: Some(500),
+        };
+        let mut transport = replay();
+        let report = build_pack(
+            &definition,
+            &member_path,
+            &dir.path().join("tree"),
+            &dir.path().join("small.wpack"),
+            &mut transport,
+            &MapSources::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.articles, 1);
+        let metadata: Vec<&String> = transport
+            .requests
+            .iter()
+            .filter(|url| url.contains("prop=imageinfo"))
+            .collect();
+        assert!(!metadata.is_empty());
+        assert!(metadata.iter().all(|url| url.contains("iiurlwidth=500")));
+    }
+
+    #[test]
     fn a_dump_named_revision_becomes_an_installable_pack() {
         let (bytes, member) = dump(1383416967);
         let selected = select(&bytes, &member, &["Hypotenuses", "hypotenuse"]).unwrap();

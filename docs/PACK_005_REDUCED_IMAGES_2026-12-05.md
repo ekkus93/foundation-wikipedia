@@ -50,6 +50,18 @@ So images were already bounded, but at 1280 px. For hundreds of thousands of art
 
 On 2026-12-05 the owner chose **500 px** for the maths series. That is about a seventh of 1280 px's pixels. Diagrams drawn as SVG stay vectors.
 
+## A gap the first trial build found
+
+The first trial build of `enwiki-maths-01` at 500 px stopped at its third article, *0*, with `request failed: InvalidRequest`. The first two articles have no images.
+
+**The cause:** the network transport only lets through Action API URLs it can rebuild exactly from the request builder. For image metadata, it rebuilt them at the fixed 1280 px width. So a 500 px request did not match and was refused before it left the machine. The fail-closed check worked as designed, but the earlier tests never sent a reduced-width request through it.
+
+**The fix:** the transport now rebuilds an image-metadata URL at the width the URL names, with `image_metadata_at`. Only the four standard widths rebuild, so any other width, or a URL without one, is still refused.
+
+**Regression tests:**
+- `the_transport_accepts_image_metadata_at_each_standard_width_only` (`wiki-source`): each standard width is accepted; 640, 1920, 0, `abc` and a missing width are refused.
+- `a_reduced_image_definition_builds_through_the_canonical_url_check` (`wiki-pack-builder`): a whole `build_pack` at 500 px runs through the replay transport, which refuses non-canonical URLs as the real one does. Every image-metadata request asks `iiurlwidth=500`. Without the fix, this test fails with the same refusal as the real build.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.

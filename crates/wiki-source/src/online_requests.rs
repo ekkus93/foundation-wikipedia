@@ -156,9 +156,12 @@ impl WikipediaRequests {
                     let groups: Vec<String> = groups.split('|').map(str::to_owned).collect();
                     self.map_data(id, &groups).ok()
                 }),
+            // Rebuilt at the width the URL asks; only the standard widths
+            // rebuild, so any other width or form is refused.
             Some("query") if value("prop") == Some("imageinfo") => value("titles")
                 .map(|titles| titles.split('|').map(str::to_owned).collect::<Vec<_>>())
-                .and_then(|files| self.image_metadata(&files).ok()),
+                .zip(value("iiurlwidth").and_then(|width| width.parse::<u32>().ok()))
+                .and_then(|(files, width)| self.image_metadata_at(&files, width).ok()),
             Some("query") if value("titles").is_some() => {
                 value("titles").and_then(|title| self.resolve_title(title).ok())
             }
@@ -347,6 +350,23 @@ mod tests {
                 Err(OnlineRequestError::InvalidLimit)
             );
         }
+    }
+
+    #[test]
+    fn the_transport_accepts_image_metadata_at_each_standard_width_only() {
+        let requests = WikipediaRequests::new("enwiki").unwrap();
+        let files = ["File:A.png".to_owned()];
+        for width in OFFLINE_IMAGE_WIDTHS {
+            let url = requests.image_metadata_at(&files, width).unwrap();
+            assert!(requests.accepts_transport_url(&url), "{width}");
+        }
+        let usual = requests.image_metadata(&files).unwrap();
+        for other in ["640", "1920", "0", "abc"] {
+            let changed = usual.replace("iiurlwidth=1280", &format!("iiurlwidth={other}"));
+            assert!(!requests.accepts_transport_url(&changed), "{other}");
+        }
+        let missing = usual.replace("&iiurlwidth=1280", "");
+        assert!(!requests.accepts_transport_url(&missing));
     }
     use std::collections::BTreeMap;
 
