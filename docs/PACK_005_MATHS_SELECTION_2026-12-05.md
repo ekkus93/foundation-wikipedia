@@ -72,7 +72,7 @@ The manifest's SHA-256 is `2566aa0a…4431`. It is on the build card, not in git
 
 ## Not settled yet
 
-- **Owner review:** the owner reviews the added articles, grouped by admitting category, and decides on biographies.
+- **Owner review:** the owner reviews the added articles, grouped by admitting category. On 2026-12-05 the owner confirmed that biographies stay out, so maths is 29,368 articles.
 - **Reproducibility:** the selection becomes reproducible from a definition (tags, roots, depth, share rule and biography exclusion, with table pins) before building.
 - **Next steps:** splitting into packs, reduced images, cross-pack search and the bulk import on Android.
 
@@ -89,3 +89,10 @@ The manifest's SHA-256 is `2566aa0a…4431`. It is on the build card, not in git
   - the report, the combined manifest and the JSON lists;
   - the default `--min-tagged 3`;
   - a malformed manifest and a share of 300 are refused.
+
+## CI
+
+**`c181193e`** (exact head), all three workflows passed:
+- [Rust workspace 47527016228](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47527016228), which ran `untagged_articles_of_mostly_tagged_categories_are_added` and `cli_adds_untagged_articles_of_mostly_tagged_categories`;
+- [Platform shells 47527016291](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47527016291);
+- [Android FFI bridge 47527016227](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47527016227), `OK (72 tests)`.
