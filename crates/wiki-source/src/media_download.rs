@@ -177,20 +177,30 @@ pub fn parse_image_downloads(
     body: &str,
     files: &[String],
 ) -> Result<Vec<ImageDownload>, ImageDownloadError> {
+    parse_image_downloads_at(body, files, OFFLINE_IMAGE_WIDTH)
+}
+
+/// [`parse_image_downloads`] for a reply requested at `width`: a raster
+/// wider than `width` is downloaded as its rendering.
+pub fn parse_image_downloads_at(
+    body: &str,
+    files: &[String],
+    width: u32,
+) -> Result<Vec<ImageDownload>, ImageDownloadError> {
     let infos = image_infos(body, files).map_err(ImageDownloadError::Metadata)?;
     files
         .iter()
         .zip(&infos)
-        .map(|(file, info)| choose(file, info))
+        .map(|(file, info)| choose(file, info, width))
         .collect()
 }
 
-fn choose(file: &str, info: &Value) -> Result<ImageDownload, ImageDownloadError> {
+fn choose(file: &str, info: &Value, max_width: u32) -> Result<ImageDownload, ImageDownloadError> {
     let unusable = || ImageDownloadError::NoUsableUrl(file.to_owned());
     let mime = info.get("mime").and_then(Value::as_str).unwrap_or("");
     let width = info.get("width").and_then(Value::as_u64).unwrap_or(0);
     if let Some(mime) = web_raster(mime) {
-        if width > 0 && width <= u64::from(OFFLINE_IMAGE_WIDTH) {
+        if width > 0 && width <= u64::from(max_width) {
             let url = info
                 .get("url")
                 .and_then(Value::as_str)
@@ -432,6 +442,28 @@ mod tests {
 
     fn one(info: &str) -> Result<ImageDownload, ImageDownloadError> {
         parse_image_downloads(&reply(info), &["File:A.png".to_owned()]).map(|mut d| d.remove(0))
+    }
+
+    #[test]
+    fn a_reduced_width_packs_a_wider_raster_as_its_rendering() {
+        // 1000 px wide: the original at the usual 1280, the rendering at 960.
+        let info = r#"{"mime":"image/png","width":1000,"size":5,"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+               "url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/A.png",
+               "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/A.png/960px-A.png"}"#;
+        let files = ["File:A.png".to_owned()];
+        let usual = parse_image_downloads(&reply(info), &files).unwrap();
+        assert!(usual[0].expected.is_some());
+        let reduced = parse_image_downloads_at(&reply(info), &files, 960).unwrap();
+        assert_eq!(reduced[0].expected, None);
+        assert!(reduced[0].url.ends_with("/960px-A.png"));
+        assert_eq!(reduced[0].accept(), RENDERING_ACCEPT);
+        // An image as narrow as the width stays the verified original.
+        let narrow = info.replace("\"width\":1000", "\"width\":960");
+        assert!(
+            parse_image_downloads_at(&reply(&narrow), &files, 960).unwrap()[0]
+                .expected
+                .is_some()
+        );
     }
 
     #[test]

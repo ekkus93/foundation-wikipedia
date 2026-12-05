@@ -437,6 +437,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         include: read_titles(&PathBuf::from(titles_path))?,
         exclude: Vec::new(),
         categories: None,
+        image_width: None,
     };
     definition.validate().map_err(|e| e.to_string())?;
     let output = PathBuf::from(output);

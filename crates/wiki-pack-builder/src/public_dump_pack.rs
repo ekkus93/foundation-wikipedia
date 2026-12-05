@@ -39,11 +39,13 @@ use wiki_pack_format::manifest::{SourceKind, SourceSnapshot};
 use wiki_source::map_data::MapFrame;
 use wiki_source::map_data::{interactive_maps, parse_map_data, MapDataError};
 use wiki_source::media_download::{
-    parse_image_downloads, verify_image, MediaFileTransport, MAX_IMAGE_BYTES,
+    parse_image_downloads_at, verify_image, MediaFileTransport, MAX_IMAGE_BYTES,
 };
 use wiki_source::online_article::{parse_rendered_revision_with_source, OnlineRevision};
 use wiki_source::online_fetch::MediaWikiTransport;
-use wiki_source::online_requests::{WikipediaRequests, MAX_IMAGE_TITLES};
+use wiki_source::online_requests::{
+    WikipediaRequests, MAX_IMAGE_TITLES, OFFLINE_IMAGE_WIDTH, OFFLINE_IMAGE_WIDTHS,
+};
 use wiki_source::public_dump::DumpChecksum;
 use wiki_source::public_dump_bzip2::decode_bzip2_xml_page_metadata_for_project;
 use wiki_source::public_dump_page_meta::PublicDumpPage;
@@ -212,6 +214,8 @@ pub struct DumpMediaStore {
     /// Keep `fetched` in [`DOWNLOADS_FILE`] so a resumed build reuses what
     /// an earlier attempt downloaded and verified (PACK-006).
     persistent: bool,
+    /// Width of renderings asked for, one of `OFFLINE_IMAGE_WIDTHS`.
+    image_width: u32,
 }
 
 /// The download cache's index in a persistent image directory.
@@ -250,7 +254,25 @@ impl DumpMediaStore {
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
             persistent: false,
+            image_width: OFFLINE_IMAGE_WIDTH,
         })
+    }
+
+    /// Download rasters wider than `width` (one of [`OFFLINE_IMAGE_WIDTHS`])
+    /// as Wikimedia's rendering at that width: reduced-image packs.
+    pub fn set_image_width(&mut self, width: u32) -> Result<(), DumpPackError> {
+        if !OFFLINE_IMAGE_WIDTHS.contains(&width) {
+            return Err(DumpPackError::InvalidRequest(format!(
+                "image width must be one of {OFFLINE_IMAGE_WIDTHS:?}"
+            )));
+        }
+        self.image_width = width;
+        Ok(())
+    }
+
+    /// The width renderings are asked for.
+    pub fn image_width(&self) -> u32 {
+        self.image_width
     }
 
     /// A persistent image directory, created if missing. Downloads an
@@ -267,6 +289,7 @@ impl DumpMediaStore {
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
             persistent: true,
+            image_width: OFFLINE_IMAGE_WIDTH,
         };
         let index = dir.join(DOWNLOADS_FILE);
         if index.exists() {
@@ -492,12 +515,12 @@ where
     let mut images = Vec::with_capacity(files.len());
     for batch in files.chunks(MAX_IMAGE_TITLES) {
         let url = requests
-            .image_metadata(batch)
+            .image_metadata_at(batch, media.image_width)
             .map_err(|e| fail(format!("{e:?}")))?;
         let body = get(transport, &url, METADATA_BYTES).map_err(fail)?;
         let assets = parse_image_metadata(&body, batch)
             .map_err(|e| fail(format!("image metadata rejected: {e:?}")))?;
-        let downloads = parse_image_downloads(&body, batch)
+        let downloads = parse_image_downloads_at(&body, batch, media.image_width)
             .map_err(|e| fail(format!("image download rejected: {e:?}")))?;
         for (mut asset, download) in assets.into_iter().zip(downloads) {
             let stored = media.fetch(transport, &download).map_err(fail)?;
@@ -1022,6 +1045,7 @@ mod tests {
             include: vec!["Hypotenuse".into()],
             exclude: Vec::new(),
             categories: None,
+            image_width: None,
         }
     }
 
@@ -1358,6 +1382,7 @@ mod tests {
                 tables: pinned.clone(),
                 related: None,
             }),
+            image_width: None,
         };
         let mut steps = Vec::new();
         let report = build_pack(
@@ -1477,6 +1502,7 @@ mod tests {
             include: vec!["Hypotenuses".into(), "hypotenuse".into(), "Cathetus".into()],
             exclude: vec!["Cathetus".into()],
             categories: None,
+            image_width: None,
         };
         let mut steps = Vec::new();
         let output = dir.join("geometry.wpack");
@@ -2917,5 +2943,16 @@ mod tests {
         assert_eq!(bad_job.artifact().unwrap(), None);
         assert!(!dir.join("bad.wpack").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_media_store_takes_only_standard_rendering_widths() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        assert_eq!(media.image_width(), 1280);
+        media.set_image_width(500).unwrap();
+        assert_eq!(media.image_width(), 500);
+        assert!(media.set_image_width(640).is_err());
+        assert_eq!(media.image_width(), 500);
     }
 }

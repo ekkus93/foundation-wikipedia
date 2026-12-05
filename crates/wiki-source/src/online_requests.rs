@@ -61,6 +61,10 @@ pub fn map_group_id(group: &str) -> bool {
 /// Width of the stored rendering of an SVG or a wider raster (PACK-003):
 /// enough for diagram labels to stay legible when zoomed on a phone.
 pub const OFFLINE_IMAGE_WIDTH: u32 = 1280;
+/// Widths a pack may ask renderings at instead (owner's reduced-image packs,
+/// 2026-12-05): Wikimedia's standard thumbnail steps, which its media
+/// servers keep and serve without throttling.
+pub const OFFLINE_IMAGE_WIDTHS: [u32; 4] = [330, 500, 960, 1280];
 
 /// A deliberately restricted Wikipedia endpoint. This does not accept a
 /// caller-controlled host, port, scheme, credentials, or URL path.
@@ -249,6 +253,19 @@ impl WikipediaRequests {
     /// [`MAX_IMAGE_TITLES`] `File:` pages (SRC-003 media metadata). The
     /// response is untrusted; see `rendered_media::parse_image_metadata`.
     pub fn image_metadata(&self, files: &[String]) -> Result<String, OnlineRequestError> {
+        self.image_metadata_at(files, OFFLINE_IMAGE_WIDTH)
+    }
+
+    /// [`Self::image_metadata`] with renderings `width` pixels wide, one of
+    /// [`OFFLINE_IMAGE_WIDTHS`].
+    pub fn image_metadata_at(
+        &self,
+        files: &[String],
+        width: u32,
+    ) -> Result<String, OnlineRequestError> {
+        if !OFFLINE_IMAGE_WIDTHS.contains(&width) {
+            return Err(OnlineRequestError::InvalidLimit);
+        }
         if files.is_empty() || files.len() > MAX_IMAGE_TITLES {
             return Err(OnlineRequestError::InvalidLimit);
         }
@@ -266,7 +283,7 @@ impl WikipediaRequests {
             // size and sha1 verify an original download; iiurlwidth asks for
             // the bounded rendering used for SVG and large rasters (PACK-003).
             ("iiprop", "url|mime|size|sha1|extmetadata".to_owned()),
-            ("iiurlwidth", OFFLINE_IMAGE_WIDTH.to_string()),
+            ("iiurlwidth", width.to_string()),
             (
                 "iiextmetadatafilter",
                 "LicenseShortName|Artist|Attribution|Credit|AttributionRequired".to_owned(),
@@ -311,6 +328,26 @@ impl WikipediaRequests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_metadata_asks_renderings_at_a_standard_width_only() {
+        let requests = WikipediaRequests::new("enwiki").unwrap();
+        let files = ["File:A.png".to_owned()];
+        assert!(requests
+            .image_metadata(&files)
+            .unwrap()
+            .contains("iiurlwidth=1280"));
+        assert!(requests
+            .image_metadata_at(&files, 960)
+            .unwrap()
+            .contains("iiurlwidth=960"));
+        for width in [0, 640, 1920] {
+            assert_eq!(
+                requests.image_metadata_at(&files, width),
+                Err(OnlineRequestError::InvalidLimit)
+            );
+        }
+    }
     use std::collections::BTreeMap;
 
     fn query(url: &str) -> BTreeMap<String, String> {

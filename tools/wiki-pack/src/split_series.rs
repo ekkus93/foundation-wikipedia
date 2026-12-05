@@ -12,7 +12,7 @@ use wiki_pack_builder::series::{split_series, SeriesSource};
 
 use crate::mostly_tagged::{read_manifest, read_small};
 
-pub const USAGE: &str = "       wiki-pack split-series [--pack-size <n>] <manifest.tsv> <SHA256SUMS> <project> <language> <YYYY-MM-DD> <id-prefix> <name> <new-dir>";
+pub const USAGE: &str = "       wiki-pack split-series [--pack-size <n>] [--image-width <330|500|960|1280>] <manifest.tsv> <SHA256SUMS> <project> <language> <YYYY-MM-DD> <id-prefix> <name> <new-dir>";
 
 pub fn run(args: &[OsString]) -> Result<String, String> {
     let fields: Vec<&str> = args
@@ -21,6 +21,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         .collect::<Option<_>>()
         .ok_or("arguments must be UTF-8")?;
     let mut pack_size = MAX_DUMP_PACK_ARTICLES;
+    let mut image_width = None;
     let mut rest = Vec::new();
     let mut fields = fields.into_iter();
     while let Some(field) = fields.next() {
@@ -30,6 +31,14 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
                     .next()
                     .and_then(|v| v.parse().ok())
                     .ok_or(format!("--pack-size needs a whole number\n{USAGE}"))?
+            }
+            "--image-width" => {
+                image_width = Some(
+                    fields
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or(format!("--image-width needs a whole number\n{USAGE}"))?,
+                )
             }
             other if other.starts_with("--") => {
                 return Err(format!("unknown option {other}\n{USAGE}"))
@@ -52,7 +61,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     let source =
         SeriesSource::from_inventory(&inventory, &inventory_sha256, project, language, generation)
             .map_err(|error| format!("{inventory_path}: {error}"))?;
-    let series = split_series(&articles, &source, prefix, name, pack_size)
+    let series = split_series(&articles, &source, prefix, name, pack_size, image_width)
         .map_err(|error| error.to_string())?;
     let out = Path::new(out);
     std::fs::create_dir(out).map_err(|error| format!("{}: {error}", out.display()))?;
@@ -80,6 +89,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         "inventory_sha256": inventory_sha256,
         "articles": articles.len() - series.outside.len(),
         "pack_size": pack_size,
+        "image_width": image_width,
         "packs": index,
         "outside_every_member": series.outside.iter().map(|(id, title)| json!({
             "page_id": id, "title": title,

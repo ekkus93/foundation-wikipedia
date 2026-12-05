@@ -1100,6 +1100,8 @@ fn cli_splits_a_manifest_into_a_series_of_definitions_one_member_each() {
         let args: Vec<std::ffi::OsString> = [
             "--pack-size",
             "2",
+            "--image-width",
+            "960",
             manifest.to_str().unwrap(),
             inventory.to_str().unwrap(),
             "enwiki",
@@ -1144,6 +1146,8 @@ fn cli_splits_a_manifest_into_a_series_of_definitions_one_member_each() {
     assert_eq!(parsed["name"], "Mathematics 3 of 3");
     assert_eq!(parsed["include"], serde_json::json!(["Knot"]));
     assert_eq!(parsed["source"]["member_sha256"], b);
+    assert_eq!(parsed["image_width"], 960);
+    assert_eq!(series["image_width"], 960);
     // The output directory is never reused.
     assert_eq!(run().status.code(), Some(1));
 }

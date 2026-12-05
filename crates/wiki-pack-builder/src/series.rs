@@ -154,13 +154,15 @@ impl SeriesSource {
 }
 
 /// Split `articles` (page ID → title) into packs of at most `pack_size`,
-/// each from one member: `<id_prefix>-NN`, named `<name> N of M`.
+/// each from one member: `<id_prefix>-NN`, named `<name> N of M`, with
+/// `image_width` for reduced images.
 pub fn split_series(
     articles: &BTreeMap<u64, String>,
     source: &SeriesSource,
     id_prefix: &str,
     name: &str,
     pack_size: usize,
+    image_width: Option<u32>,
 ) -> Result<Series, SeriesError> {
     if pack_size == 0 || pack_size > MAX_DUMP_PACK_ARTICLES {
         return Err(SeriesError::BadPackSize);
@@ -217,6 +219,7 @@ pub fn split_series(
             include,
             exclude: Vec::new(),
             categories: None,
+            image_width,
         };
         definition
             .validate()
@@ -299,7 +302,8 @@ mod tests {
         ] {
             articles.insert(id, title.to_owned());
         }
-        let series = split_series(&articles, &source(), "enwiki-maths", "Mathematics", 3).unwrap();
+        let series =
+            split_series(&articles, &source(), "enwiki-maths", "Mathematics", 3, None).unwrap();
         let packs: Vec<(&str, &str, &str, Vec<&str>)> = series
             .packs
             .iter()
@@ -353,19 +357,26 @@ mod tests {
         );
         // The same input gives the same series.
         assert_eq!(
-            split_series(&articles, &source(), "enwiki-maths", "Mathematics", 3).unwrap(),
+            split_series(&articles, &source(), "enwiki-maths", "Mathematics", 3, None).unwrap(),
             series
         );
         assert_eq!(
-            split_series(&articles, &source(), "enwiki-maths", "Mathematics", 0),
+            split_series(&articles, &source(), "enwiki-maths", "Mathematics", 0, None),
             Err(SeriesError::BadPackSize)
         );
         assert_eq!(
-            split_series(&articles, &source(), "enwiki-maths", "Mathematics", 501),
+            split_series(
+                &articles,
+                &source(),
+                "enwiki-maths",
+                "Mathematics",
+                501,
+                None
+            ),
             Err(SeriesError::BadPackSize)
         );
         assert!(matches!(
-            split_series(&articles, &source(), "Bad Prefix", "Mathematics", 3),
+            split_series(&articles, &source(), "Bad Prefix", "Mathematics", 3, None),
             Err(SeriesError::Invalid(_))
         ));
     }

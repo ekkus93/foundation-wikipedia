@@ -74,6 +74,12 @@ pub struct PackDefinition {
     /// that do not use it, so their hash is unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub categories: Option<CategoryTopic>,
+    /// Reduced images: rasters wider than this many pixels are packed as
+    /// Wikimedia's rendering at this width, one of
+    /// `wiki_source::online_requests::OFFLINE_IMAGE_WIDTHS`. Absent means the
+    /// usual 1280, so older definitions keep their hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_width: Option<u32>,
 }
 
 /// Category roots resolved against the same dump generation's SQL tables
@@ -422,6 +428,11 @@ impl PackDefinition {
                     "categories.related needs min_links 1 to 500 and max_pages 1 to 500",
                 ));
             }
+        }
+        if self.image_width.is_some_and(|width| {
+            !wiki_source::online_requests::OFFLINE_IMAGE_WIDTHS.contains(&width)
+        }) {
+            return Err(Invalid("image_width must be 330, 500, 960 or 1280"));
         }
         let titles = self.titles();
         if titles.is_empty() && self.categories.is_none() {
@@ -842,6 +853,9 @@ where
         Some(dir) => DumpMediaStore::open_cache(dir)?,
         None => DumpMediaStore::create(&image_dir)?,
     };
+    if let Some(width) = definition.image_width {
+        media.set_image_width(width)?;
+    }
     let result = (|| {
         let mut counting = Counting {
             inner: transport,
@@ -984,6 +998,29 @@ fn measure_images(
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_definition_may_ask_for_reduced_images_at_a_standard_width() {
+        let usual = definition();
+        let text = serde_json::to_string(&usual).unwrap();
+        assert!(
+            !text.contains("image_width"),
+            "older definitions keep their form and hash"
+        );
+        let mut reduced = usual.clone();
+        reduced.image_width = Some(960);
+        assert_eq!(reduced.validate(), Ok(()));
+        let round =
+            PackDefinition::parse(serde_json::to_string(&reduced).unwrap().as_bytes()).unwrap();
+        assert_eq!(round.image_width, Some(960));
+        for width in [0, 640, 2000] {
+            reduced.image_width = Some(width);
+            assert!(matches!(
+                reduced.validate(),
+                Err(DefinitionError::Invalid(_))
+            ));
+        }
+    }
+
     fn definition() -> PackDefinition {
         PackDefinition {
             schema: 1,
@@ -1006,6 +1043,7 @@ mod tests {
             ],
             exclude: vec!["photon".into()],
             categories: None,
+            image_width: None,
         }
     }
 
