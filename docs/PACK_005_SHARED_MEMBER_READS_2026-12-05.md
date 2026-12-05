@@ -32,3 +32,13 @@ So a member with four packs costs one 13-minute decode and four one-minute hashe
   - a finished job is skipped;
   - jobs on different members, and a category definition, are refused.
 - **`job_status_tells_an_interrupted_job_from_a_finished_one` (CLI):** `job prepare` on a member that is not a real dump fails and keeps nothing, and `job prepare` with no job is an error.
+
+## CI
+
+**`bcf6bce2`** (exact head):
+- [Rust workspace 47557816194](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47557816194) passed. It ran `one_read_of_a_member_selects_for_each_pack_as_its_own_read_would`, `prepared_jobs_share_one_read_of_their_member` and the CLI test.
+- [Platform shells 47557816196](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47557816196) passed.
+- [Android FFI bridge 47557816218](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47557816218) **failed on its first attempt**, then passed all 72 instrumented tests on a re-run of the same commit.
+  - **The first attempt:** two figure tests in `PackImagesUiTest` failed (`anArticleFigureIsDrawnFromThePack` and `aTappedFigureOpensFullScreenSurvivesRotationAndCloses`).
+  - **The evidence of an emulator fault:** the emulator had logged `Unable to connect to adb daemon on port: 5037` at start-up. The failing screenshots' colours were the test figure's red and blue dimmed under a dark overlay (`#500000`, `#000050`, background `#606060`), as a system dialog over the app shows. So the figure was drawn but covered.
+  - **The re-run passed,** with no change.
