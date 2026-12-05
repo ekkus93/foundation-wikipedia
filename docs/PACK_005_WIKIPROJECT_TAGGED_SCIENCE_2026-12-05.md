@@ -97,3 +97,10 @@ It writes the page-ID manifest (`page_id<TAB>title`) to a new file and never ove
   - the text report, the JSON and the manifest;
   - an existing manifest never overwritten;
   - a call without subjects refused.
+
+## CI
+
+**`e39ce346`** (exact head), all three workflows passed:
+- [Rust workspace 47509043145](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47509043145), which ran `tagged_talk_pages_give_their_articles_per_subject` and `cli_lists_wikiproject_tagged_articles_with_a_manifest`;
+- [Platform shells 47509043277](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47509043277);
+- [Android FFI bridge 47509043159](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47509043159), `OK (72 tests)`.
