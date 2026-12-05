@@ -971,3 +971,109 @@ fn cli_lists_wikiproject_tagged_articles_with_a_manifest() {
     assert_eq!(none.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&none.stderr).contains("subject"));
 }
+
+#[test]
+fn cli_adds_untagged_articles_of_mostly_tagged_categories() {
+    let (dir, _) = fixture(false);
+    let page = [
+        "page_id",
+        "page_namespace",
+        "page_title",
+        "page_is_redirect",
+        "page_is_new",
+        "page_random",
+        "page_touched",
+        "page_links_updated",
+        "page_latest",
+        "page_len",
+        "page_content_model",
+        "page_lang",
+    ];
+    let row = |id: u32, title: &str| {
+        format!("({id},0,'{title}',0,0,0.5,'20261101000000',NULL,{id}0,5,'wikitext',NULL)")
+    };
+    let rows = [
+        row(1, "Graph"),
+        row(2, "Tree"),
+        row(3, "Planar_cover"),
+        row(4, "Die_Hard"),
+    ];
+    let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+    sql_table(&dir, "page", &page, &refs);
+    sql_table(
+        &dir,
+        "linktarget",
+        &["lt_id", "lt_namespace", "lt_title"],
+        &["(1,14,'Graph_theory')", "(2,14,'Films')"],
+    );
+    let link = [
+        "cl_from",
+        "cl_sortkey",
+        "cl_timestamp",
+        "cl_sortkey_prefix",
+        "cl_type",
+        "cl_collation_id",
+        "cl_target_id",
+    ];
+    sql_table(
+        &dir,
+        "categorylinks",
+        &link,
+        &[
+            "(1,'G','2026-01-01 00:00:00','','page',1,1)",
+            "(2,'T','2026-01-01 00:00:00','','page',1,1)",
+            "(3,'P','2026-01-01 00:00:00','','page',1,1)",
+            "(4,'D','2026-01-01 00:00:00','','page',1,2)",
+            "(1,'G','2026-01-01 00:00:00','','page',1,2)",
+        ],
+    );
+    let tagged = dir.join("tagged.tsv");
+    fs::write(&tagged, "1\tGraph\n2\tTree\n").unwrap();
+    let categories = dir.join("categories.txt");
+    fs::write(&categories, "Category:Graph theory\nCategory:Films\n").unwrap();
+    let out = dir.join("combined.tsv");
+    let run = |extra: &[&str]| {
+        let mut args: Vec<std::ffi::OsString> = extra.iter().map(|a| a.into()).collect();
+        for value in [
+            tagged.to_str().unwrap(),
+            categories.to_str().unwrap(),
+            dir.to_str().unwrap(),
+            "testwiki",
+            "20261101",
+        ] {
+            args.push(value.into());
+        }
+        let refs: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+        invoke("add-mostly-tagged", &refs)
+    };
+    let text = run(&["--min-tagged", "2", "--manifest", out.to_str().unwrap()]);
+    assert!(
+        text.status.success(),
+        "{}",
+        String::from_utf8_lossy(&text.stderr)
+    );
+    let report = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        report.contains("1 of 2 categories are at least 50% tagged"),
+        "{report}"
+    );
+    assert!(report.contains("Added 1 untagged articles"), "{report}");
+    assert!(report.contains("left out 1 untagged"), "{report}");
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        "1\tGraph\n2\tTree\n3\tPlanar cover\n"
+    );
+    let json = run(&["--json", "--min-tagged", "2"]);
+    let parsed: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(parsed["added"][0]["category"], "Category:Graph theory");
+    assert_eq!(parsed["left_out"][0]["title"], "Die Hard");
+    // With the default of three tagged articles, no category counts.
+    let strict = run(&["--json"]);
+    let parsed: serde_json::Value = serde_json::from_slice(&strict.stdout).unwrap();
+    assert_eq!(parsed["added"], serde_json::json!([]));
+    // A malformed manifest and a bad share are refused.
+    fs::write(&tagged, "Graph\n").unwrap();
+    assert_eq!(run(&[]).status.code(), Some(1));
+    fs::write(&tagged, "1\tGraph\n").unwrap();
+    assert_eq!(run(&["--share", "300"]).status.code(), Some(1));
+}
