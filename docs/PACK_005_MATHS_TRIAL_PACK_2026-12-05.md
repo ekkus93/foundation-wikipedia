@@ -55,3 +55,10 @@ About 15 of those hours are decoding: each of the 19 members is decoded once for
 - **The other 68 packs:** not built yet.
 - **Apps:** cross-pack search and bulk import on Android.
 - **Owner review:** checking named-after articles such as *Abel (crater)*, which the share rule admitted, in the built packs.
+
+## CI
+
+**`73ee36c9`** (exact head), all three workflows passed:
+- [Rust workspace 47556890813](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47556890813), which ran `an_svg_fallback_notice_names_the_width_packed`;
+- [Platform shells 47556890830](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47556890830);
+- [Android FFI bridge 47556890767](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47556890767), all 72 instrumented tests.
