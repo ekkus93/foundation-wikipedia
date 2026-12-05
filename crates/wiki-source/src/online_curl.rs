@@ -44,6 +44,9 @@ pub enum CurlTransportError {
     DiagnosticTooLarge,
     HttpStatus(u16),
     ProcessFailed,
+    /// curl got no HTTP reply at all (status `000` and a failed exit):
+    /// refused, reset or timed out. Retried, as a busy reply is.
+    Unreachable,
 }
 
 /// Host-only transport; no Android curl executable is assumed.
@@ -156,7 +159,9 @@ impl CurlTransport {
         let mut delays = self.retry_delays.iter();
         loop {
             match self.fetch_once(url, max_bytes, ceiling, accept) {
-                Err(CurlTransportError::HttpStatus(429 | 503)) if delays.len() > 0 => {
+                Err(
+                    CurlTransportError::HttpStatus(429 | 503) | CurlTransportError::Unreachable,
+                ) if delays.len() > 0 => {
                     std::thread::sleep(*delays.next().expect("checked"));
                 }
                 other => return other,
@@ -283,6 +288,9 @@ impl CurlTransport {
         if http_status != 200 && http_status != 0 {
             return Err(CurlTransportError::HttpStatus(http_status));
         }
+        if !status.success() && http_status == 0 {
+            return Err(CurlTransportError::Unreachable);
+        }
         if !status.success() || http_status != 200 {
             return Err(CurlTransportError::ProcessFailed);
         }
@@ -334,6 +342,45 @@ mod tests {
         assert_eq!(
             client.get(&api, MAX_RESPONSE_BYTES + 1),
             Err(CurlTransportError::InvalidLimit)
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_dropped_connection_is_retried_but_a_malformed_reply_is_not() {
+        // curl exits 56 (receive failure) with status 000 twice, then answers.
+        let counter = std::env::temp_dir().join(format!(
+            "foundation-wiki-curl-drop-{}-{}",
+            std::process::id(),
+            TEST_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let script = format!(
+            "n=$(cat '{c}' 2>/dev/null || echo 0); echo $((n+1)) > '{c}'\n\
+             if [ \"$n\" -lt 2 ]; then printf 'FW_HTTP_CODE:000\\n' >&2; exit 56; fi\n\
+             printf 'ok'; printf 'FW_HTTP_CODE:200\\n' >&2",
+            c = counter.display()
+        );
+        let url = "https://upload.wikimedia.org/wikipedia/commons/a/ab/A.png";
+        let (mut client, path) = fake_curl(&script);
+        assert_eq!(client.get_media(url, "image/png", 64), Ok(b"ok".to_vec()));
+        assert_eq!(fs::read_to_string(&counter).unwrap().trim(), "3");
+        fs::remove_file(&counter).unwrap();
+        fs::remove_file(path).unwrap();
+
+        // Never reachable: given up after the retries, as unreachable.
+        let (mut client, path) = fake_curl("printf 'FW_HTTP_CODE:000\\n' >&2; exit 7");
+        assert_eq!(
+            client.get_media(url, "image/png", 64),
+            Err(CurlTransportError::Unreachable)
+        );
+        fs::remove_file(path).unwrap();
+
+        // A failed exit with a real status, or no status marker, is not a
+        // network fault and is not retried.
+        let (mut client, path) = fake_curl("printf 'FW_HTTP_CODE:200\\n' >&2; exit 23");
+        assert_eq!(
+            client.get_media(url, "image/png", 64),
+            Err(CurlTransportError::ProcessFailed)
         );
         fs::remove_file(path).unwrap();
     }

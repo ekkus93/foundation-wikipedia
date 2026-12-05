@@ -116,6 +116,22 @@ The next run built articles up to 87 (about 4 s an article once the member was c
 
 The existing swapped-image check still refuses. Without the fix, the first spelling fails.
 
+## A fifth gap: a dropped connection stopped the build
+
+The next run built up to article 95. It then stopped at *Abel (crater)* with `File:Abel crater AS15-M-2507.jpg: download failed: ProcessFailed`.
+
+**The cause:** the same 500 px rendering downloaded at once by hand (HTTP 200, 29,175 bytes), so this was a passing network fault. The curl transport retried only Wikimedia's "slow down" replies (HTTP 429 and 503). A connection refused, reset or timed out made curl exit with an error and status `000`. That counted as `ProcessFailed` and ended the build. Weeks of building cannot stop at every network hiccup.
+
+**The fix:**
+- A failed curl exit with **no HTTP reply** (status `000`) is now `CurlTransportError::Unreachable`.
+- `Unreachable` is retried with the same backoff as a busy reply: 5, 15, 45 and 120 s, all GET requests.
+- A failed exit after a real reply, or malformed or ambiguous status markers, are still `ProcessFailed` and are never retried.
+
+**Regression test:** `a_dropped_connection_is_retried_but_a_malformed_reply_is_not`:
+- two drops (exit 56, status 000) and then an answer succeed, after three attempts;
+- a connection that never succeeds ends as `Unreachable`;
+- exit 23 after a 200 marker stays `ProcessFailed`.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
@@ -141,3 +157,8 @@ The existing swapped-image check still refuses. Without the fix, the first spell
 - [Rust workspace 47544636830](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47544636830) passed, including `an_image_may_be_as_large_as_a_gif_original_but_an_api_reply_may_not`.
 - [Platform shells 47544636794](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47544636794) passed.
 - [Android FFI bridge 47544636748](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47544636748) failed on its first attempt: 2 of 72 instrumented tests could not resolve `api.anthropic.com` from the CI emulator (`UnknownHostException`). The change touches only the desktop curl transport, which Android does not use. Re-running the failed job on the same commit passed all 72.
+
+**`510e652f`** (exact head, the file-name fix), all three workflows passed:
+- [Rust workspace 47546887806](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47546887806), which ran `a_real_revision_reads_as_sections_with_math_and_required_images` with the encoded-name cases;
+- [Platform shells 47546887811](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47546887811);
+- [Android FFI bridge 47546887878](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47546887878), all 72 instrumented tests.
