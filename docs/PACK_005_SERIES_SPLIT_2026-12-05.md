@@ -68,3 +68,10 @@ The definitions name their articles in `include` rather than as a category topic
   - `series.json` and the definitions;
   - the articles in no member;
   - an existing output directory is refused.
+
+## CI
+
+**`22c618ca`** (exact head), all three workflows passed:
+- [Rust workspace 47532417820](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47532417820), which ran `each_pack_comes_from_one_member_with_even_title_ordered_shares` and `cli_splits_a_manifest_into_a_series_of_definitions_one_member_each`;
+- [Platform shells 47532417828](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47532417828);
+- [Android FFI bridge 47532417880](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47532417880), `OK (72 tests)`.
