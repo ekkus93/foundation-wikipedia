@@ -93,12 +93,16 @@ pub(crate) fn upload_url(raw: &str) -> Option<String> {
 
 /// The type of a file an article shows: an image, a video whose still is
 /// what a pack keeps (MOBPACK-003; Ogg video is `application/ogg`), or a PDF
-/// shown as Wikimedia's rendering of its page (PACK-005).
+/// or STL 3D model shown as Wikimedia's rendering of it (PACK-005).
 fn mime(value: &str) -> bool {
     let Some((kind, subtype)) = value.split_once('/') else {
         return false;
     };
-    (matches!(kind, "image" | "video") || matches!(value, "application/ogg" | "application/pdf"))
+    (matches!(kind, "image" | "video")
+        || matches!(
+            value,
+            "application/ogg" | "application/pdf" | "application/sla"
+        ))
         && value.len() <= 64
         && !subtype.is_empty()
         && subtype
@@ -345,6 +349,13 @@ mod tests {
         assert_eq!(
             parse_image_metadata(&pdf, &files).unwrap()[0].mime_type,
             "application/pdf"
+        );
+        // So is an STL 3D model (enwiki *Boy's surface*: `File:Surface de
+        // Boy.stl`, `application/sla`), shown as Wikimedia's still of it.
+        let stl = png.replace("image/png", "application/sla");
+        assert_eq!(
+            parse_image_metadata(&stl, &files).unwrap()[0].mime_type,
+            "application/sla"
         );
         for other in ["application/zip", "application/x-msdownload", "text/html"] {
             assert_eq!(

@@ -162,6 +162,16 @@ The next run built up to article 184. It then stopped at *Alexander horned spher
 
 Without the fix, they fail with an 8 MiB limit and `ProcessFailed`.
 
+## An eighth gap: an STL 3D model an article shows
+
+The series build stopped in pack 2 (`enwiki-maths-02`) at *Boy's surface*, with `image metadata rejected: InvalidResponse`. This was its first run after `job prepare`. It went straight to articles, with no member decode.
+
+**The cause:** the article shows `File:Surface de Boy.stl`, an STL 3D model (`application/sla`). Wikipedia displays it as a still rendering (`500px-Surface_de_Boy.stl.png`). The download side packs any non-raster file as Wikimedia's rendering, but the metadata parser refused the type, as it had refused PDFs (the sixth gap).
+
+**The fix:** the parser also accepts `application/sla`. Zip, executable and HTML types are still refused.
+
+**Regression test:** `missing_files_licences_and_foreign_urls_fail_closed` now has an `application/sla` reply. Without the fix, it fails with `InvalidResponse`.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
