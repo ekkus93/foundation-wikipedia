@@ -12,6 +12,7 @@ mod preview_topic;
 mod project_tags;
 mod resolve_topic;
 mod signing;
+mod split_series;
 mod visual_diagnostic;
 
 use std::env;
@@ -53,6 +54,7 @@ fn usage() {
     println!("{}", resolve_topic::DEFINITION_USAGE);
     println!("{}", project_tags::USAGE);
     println!("{}", mostly_tagged::USAGE);
+    println!("{}", split_series::USAGE);
     println!("       wiki-pack list-curated [--json]");
     println!("       wiki-pack inventory-visuals <rendered.html> <document-url>");
     println!("       wiki-pack inventory-css-graph <supplied-css-graph.json>");
@@ -1528,6 +1530,16 @@ fn main() {
         Some("resolve-definition") => {
             let supplied: Vec<OsString> = args.collect();
             match resolve_topic::run_definition(&supplied) {
+                Ok(summary) => println!("{summary}"),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some("split-series") => {
+            let supplied: Vec<OsString> = args.collect();
+            match split_series::run(&supplied) {
                 Ok(summary) => println!("{summary}"),
                 Err(error) => {
                     eprintln!("{error}");

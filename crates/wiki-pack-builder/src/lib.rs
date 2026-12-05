@@ -33,6 +33,7 @@ pub mod rendered_dependencies;
 pub mod rendered_local_urls;
 pub mod rendered_objects;
 pub mod selection;
+pub mod series;
 pub mod visual_discovery;
 pub mod webp_preflight;
 pub mod workspace;

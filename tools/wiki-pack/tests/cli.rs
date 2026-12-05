@@ -1077,3 +1077,73 @@ fn cli_adds_untagged_articles_of_mostly_tagged_categories() {
     fs::write(&tagged, "1\tGraph\n").unwrap();
     assert_eq!(run(&["--share", "300"]).status.code(), Some(1));
 }
+
+#[test]
+fn cli_splits_a_manifest_into_a_series_of_definitions_one_member_each() {
+    let (dir, _) = fixture(false);
+    let a = "a".repeat(64);
+    let b = "b".repeat(64);
+    let inventory = dir.join("SHA256SUMS");
+    fs::write(
+        &inventory,
+        format!("{a}  enwiki-2026-11-01-p1p100.xml.bz2\n{b}  enwiki-2026-11-01-p101p200.xml.bz2\n"),
+    )
+    .unwrap();
+    let manifest = dir.join("maths.tsv");
+    fs::write(
+        &manifest,
+        "1\tRing\n2\tAlgebra\n3\tGroup\n150\tKnot\n500\tNewer\n",
+    )
+    .unwrap();
+    let out = dir.join("series");
+    let run = || {
+        let args: Vec<std::ffi::OsString> = [
+            "--pack-size",
+            "2",
+            manifest.to_str().unwrap(),
+            inventory.to_str().unwrap(),
+            "enwiki",
+            "en",
+            "2026-11-01",
+            "enwiki-maths",
+            "Mathematics",
+            out.to_str().unwrap(),
+        ]
+        .iter()
+        .map(|a| a.into())
+        .collect();
+        let refs: Vec<&std::ffi::OsStr> = args.iter().map(|a| a.as_os_str()).collect();
+        invoke("split-series", &refs)
+    };
+    let first = run();
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let report = String::from_utf8(first.stdout).unwrap();
+    assert!(
+        report.contains(
+            "3 packs of at most 2 from 2 dump members, 4 articles; 1 articles are in no member"
+        ),
+        "{report}"
+    );
+    let series: serde_json::Value =
+        serde_json::from_slice(&fs::read(out.join("series.json")).unwrap()).unwrap();
+    assert_eq!(series["packs"][0]["pack_id"], "enwiki-maths-01");
+    assert_eq!(series["packs"][0]["first"], "Algebra");
+    assert_eq!(
+        series["packs"][2]["member"],
+        "enwiki-2026-11-01-p101p200.xml.bz2"
+    );
+    assert_eq!(series["outside_every_member"][0]["title"], "Newer");
+    // The split checks each definition before writing it.
+    let definition = out.join("enwiki-maths-03.json");
+    let text = fs::read_to_string(&definition).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(parsed["name"], "Mathematics 3 of 3");
+    assert_eq!(parsed["include"], serde_json::json!(["Knot"]));
+    assert_eq!(parsed["source"]["member_sha256"], b);
+    // The output directory is never reused.
+    assert_eq!(run().status.code(), Some(1));
+}

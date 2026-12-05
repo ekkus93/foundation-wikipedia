@@ -16,7 +16,7 @@ pub const USAGE: &str = "       wiki-pack add-mostly-tagged [--json] [--share <p
 /// Largest manifest or category list read.
 const MAX_INPUT_BYTES: u64 = 256 * 1024 * 1024;
 
-fn read_small(path: &str) -> Result<String, String> {
+pub(crate) fn read_small(path: &str) -> Result<String, String> {
     let size = std::fs::metadata(path)
         .map_err(|error| format!("{path}: {error}"))?
         .len();
@@ -27,7 +27,7 @@ fn read_small(path: &str) -> Result<String, String> {
 }
 
 /// A `page_id<TAB>title` manifest, as `resolve-project-tags` writes it.
-fn read_manifest(path: &str) -> Result<BTreeMap<u64, String>, String> {
+pub(crate) fn read_manifest(path: &str) -> Result<BTreeMap<u64, String>, String> {
     let mut pages = BTreeMap::new();
     for (number, line) in read_small(path)?.lines().enumerate() {
         let (id, title) = line
