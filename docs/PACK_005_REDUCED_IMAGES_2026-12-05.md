@@ -392,3 +392,10 @@ With this fix the series build read member 2 to the end (13 minutes, 2026-12-06 
 - [Android Rust ABI qualification 47660949684](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949684);
 - [Android record codec probe 47660949646](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949646);
 - [Pack inputs on Windows and macOS 47660949739](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949739).
+
+**`a19ec578`** (exact head, redirects with unusable titles), all three workflows passed:
+- [Rust workspace 47666657587](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47666657587), which ran the two extended regression tests;
+- [Platform shells 47666657470](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47666657470);
+- [Android FFI bridge 47666657495](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47666657495).
+
+Before the restart, the diagnostic in the build's lenient mode read all of member 4 (12,254,897,813 decoded bytes) to its last page with no error.
