@@ -154,12 +154,32 @@ pub fn sanitize_svg(source: &[u8]) -> Result<Vec<u8>, SvgRejected> {
     if element_nesting_exceeds(text.as_bytes(), MAX_DEPTH) {
         return Err(SvgRejected::TooDeep);
     }
-    let options = roxmltree::ParsingOptions {
-        allow_dtd: false,
-        nodes_limit: MAX_NODES,
+    // Some editors' exports use their own attribute prefixes without
+    // declaring them, which no XML parser accepts. For the well-known editor
+    // prefixes only, declare them on the root and parse again; the allowlist
+    // below then drops those attributes like any other editor metadata.
+    let mut repaired: Option<String> = None;
+    let document = loop {
+        let current = repaired.as_deref().unwrap_or(text);
+        let options = roxmltree::ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: MAX_NODES,
+        };
+        match roxmltree::Document::parse_with_options(current, options) {
+            Ok(document) => break document,
+            Err(roxmltree::Error::UnknownNamespace(prefix, at)) => {
+                match declare_editor_prefix(current, &prefix) {
+                    Some(fixed) => repaired = Some(fixed),
+                    None => {
+                        return Err(SvgRejected::Malformed(
+                            roxmltree::Error::UnknownNamespace(prefix, at).to_string(),
+                        ))
+                    }
+                }
+            }
+            Err(error) => return Err(SvgRejected::Malformed(error.to_string())),
+        }
     };
-    let document = roxmltree::Document::parse_with_options(text, options)
-        .map_err(|error| SvgRejected::Malformed(error.to_string()))?;
     for node in document.root().children() {
         if let Some(pi) = node.pi() {
             return Err(SvgRejected::Instruction(pi.target.to_owned()));
@@ -175,6 +195,65 @@ pub fn sanitize_svg(source: &[u8]) -> Result<Vec<u8>, SvgRejected> {
         return Err(SvgRejected::TooLarge);
     }
     Ok(out.into_bytes())
+}
+
+/// Editor namespaces whose prefixes some exports use undeclared.
+const EDITOR_NAMESPACES: [(&str, &str); 2] = [
+    (
+        "sodipodi",
+        "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd",
+    ),
+    ("inkscape", "http://www.inkscape.org/namespaces/inkscape"),
+];
+
+/// `markup` with `prefix` declared on its root `svg` start tag, if `prefix`
+/// is a known editor prefix not yet declared there. `None` otherwise, so
+/// each prefix is added at most once and the repair always ends.
+fn declare_editor_prefix(markup: &str, prefix: &str) -> Option<String> {
+    let (_, namespace) = EDITOR_NAMESPACES
+        .iter()
+        .find(|(known, _)| *known == prefix)?;
+    let start = root_start_tag(markup.as_bytes())?;
+    let tag = &markup[start..];
+    let name_end = tag.find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')?;
+    if &tag[1..name_end] != "svg" {
+        return None;
+    }
+    let declaration = format!(" xmlns:{prefix}=");
+    let tag_end = tag.find('>')?;
+    if tag[..tag_end].contains(&declaration) {
+        return None;
+    }
+    let at = start + name_end;
+    Some(format!(
+        "{}{declaration}\"{namespace}\"{}",
+        &markup[..at],
+        &markup[at..]
+    ))
+}
+
+/// Where the first element's start tag begins, past the prolog's
+/// declaration, processing instructions and comments.
+fn root_start_tag(markup: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    while at < markup.len() {
+        if markup[at] != b'<' {
+            at += 1;
+            continue;
+        }
+        let rest = &markup[at..];
+        let end: &[u8] = if rest.starts_with(b"<!--") {
+            b"-->"
+        } else if rest.starts_with(b"<?") {
+            b"?>"
+        } else if rest.starts_with(b"<!") {
+            b">"
+        } else {
+            return rest.get(1).filter(|c| c.is_ascii_alphabetic()).map(|_| at);
+        };
+        at += rest.windows(end.len()).position(|window| window == end)? + end.len();
+    }
+    None
 }
 
 /// Whether the markup nests elements deeper than `limit`, counted without
@@ -566,6 +645,41 @@ mod tests {
   <switch><text systemLanguage="de" x="1" y="1">Hypotenuse</text><text x="1" y="1">Hypotenuse</text></switch>
 </svg>
 "##;
+
+    #[test]
+    fn undeclared_editor_prefixes_are_declared_and_dropped_but_no_others() {
+        // Commons `File:Smoothing Filter Pole Zero Plot.svg` (CorelDRAW X6,
+        // 2,927 bytes) uses `sodipodi:` attributes without declaring the
+        // prefix. Wikimedia cannot render it, so the vector is the only copy.
+        let corel = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<!-- <svg in a comment> -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 669000 279855">
+ <defs><style type="text/css"><![CDATA[ .fil0 {fill:none} ]]></style></defs>
+ <g id="Слой_x0020_1">
+  <path class="fil0" d="M0 0l10 10z" sodipodi:type="arc" sodipodi:cx="90" inkscape:label="x"/>
+ </g>
+</svg>"#;
+        let out = clean(corel);
+        assert!(
+            out.contains("<path class=\"fil0\" d=\"M0 0l10 10z\"/>"),
+            "{out}"
+        );
+        assert!(
+            !out.contains("sodipodi") && !out.contains("inkscape"),
+            "{out}"
+        );
+        // Any other undeclared prefix is still malformed.
+        let other = corel.replace("sodipodi:type", "evil:type");
+        assert!(matches!(
+            sanitize_svg(other.as_bytes()),
+            Err(SvgRejected::Malformed(_))
+        ));
+        // The repair touches only an `svg` root.
+        let not_svg =
+            "<html xmlns=\"http://www.w3.org/2000/svg\"><path sodipodi:type=\"arc\"/></html>";
+        assert!(sanitize_svg(not_svg.as_bytes()).is_err());
+    }
 
     #[test]
     fn a_drawing_keeps_everything_drawn_and_loses_editor_metadata() {

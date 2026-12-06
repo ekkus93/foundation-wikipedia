@@ -273,6 +273,28 @@ The pack keeps the dump's title, which matches the series definitions and redire
 - `a_dump_revision_may_be_rendered_under_a_newer_title_and_nothing_else` (`wiki-source`): the online check still refuses the rename; the dump check accepts it, keeps the pinned title and returns the new one. A different revision or page, a non-zero namespace, and an empty, bidi-marked or missing title are all still refused.
 - `a_page_renamed_after_the_dump_is_packed_under_its_dump_title` (`wiki-pack-builder`): a renamed page is packed under its dump title and reported; an unrenamed one reports nothing; a different revision is still refused.
 
+## A fourteenth gap: an SVG nobody can render
+
+Member 2's last packs (18–21) were built, verified and the member deleted. Member 3 built packs 22–25. Pack 26 (`enwiki-maths-26`) then stopped twice at *Scale space implementation*: `File:Smoothing Filter Pole Zero Plot.svg: download failed`, HTTP 500, then 400.
+
+**The cause:** the file is a 2,927-byte CorelDRAW X6 SVG that uses Inkscape's `sodipodi:` attributes without declaring the `sodipodi` namespace. It is not well-formed namespaced XML, so:
+- the pack's SVG sanitiser refused it (`Malformed("an unknown namespace prefix 'sodipodi'")`) and the build asked for Wikimedia's rendering instead;
+- Wikimedia's renderer fails on it too: the thumbnail answers `Too many thumbnail requests for failing image`.
+
+With both paths closed, the article could not be built.
+
+**The fix:** when the parser reports an undeclared prefix that is one of the two well-known editor prefixes (`sodipodi`, `inkscape`), the sanitiser declares it on the root `svg` start tag and parses again. Each prefix is added at most once, so the repair always ends. The allowlist then drops those attributes like any other editor metadata, so nothing of them reaches the pack. What is unchanged:
+- any other undeclared prefix is still `Malformed`;
+- a root that is not `svg` is never repaired;
+- the DOCTYPE, node, depth, element, attribute and CSS checks are unchanged.
+
+The real file now sanitises to a 2,552-byte vector.
+
+**Regression test:** `undeclared_editor_prefixes_are_declared_and_dropped_but_no_others` (`wiki-store`), on a reduced copy of the file:
+- the drawing is kept and no `sodipodi`/`inkscape` is left;
+- an `evil:` prefix is still refused;
+- a non-`svg` root is still refused.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
