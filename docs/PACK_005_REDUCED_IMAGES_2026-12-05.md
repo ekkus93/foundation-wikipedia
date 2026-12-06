@@ -315,6 +315,30 @@ Member 3's last packs (26, 27) were built, verified and the member deleted. Memb
 - `a_reader_of_articles_passes_over_non_articles_with_unusable_labels` (`wiki-source`): ns 0 redirects with a U+FEFF title or a zero-width target are skipped; an ns 0 article with a C1 control still fails.
 - `a_non_article_page_with_an_unusable_title_does_not_stop_the_member` (`wiki-pack-builder`): a member holding such redirects indexes; the target is selected without the unusable alias; an article with such a title is still refused.
 
+## Articles deleted after the dump
+
+Packs 28–31 were built and verified from member 4. Pack 32 then stopped at its 87th article, `could not build "Society for Quantitative Analysis of Behavior": rendered revision rejected: ApiError`, on both tries. The dump holds page 12846728 at revision 1371091066, but the Action API now answers `nosuchrevid` for that revision and `missing` for the page. The deletion log shows it was deleted on 2026-11-28 after a deletion discussion, 27 days after the dump. A deleted article cannot be rendered, and Wikipedia has removed it, so it is not packed.
+
+So that this does not stop the build pack by pack, every title still to be built (packs 32–69) was checked against the live wiki by title in batches of 50. Seven are now missing, and the deletion log shows each was deleted after 2026-11-01:
+
+| Pack | Article | Deleted |
+|---|---|---|
+| 32 | Society for Quantitative Analysis of Behavior | 2026-11-28 |
+| 69 | Continuous binomial distribution | 2026-11-24 |
+| 69 | Snapology | 2026-11-25 |
+| 69 | Agentive logic | 2026-11-26 |
+| 69 | Viterbi semiring | 2026-11-26 |
+| 69 | Prevalence threshold | 2026-12-02 |
+| 69 | Quantum geometry (condensed matter) | 2026-12-06 |
+
+They were handled as the articles the dump does not hold:
+- added to the `exclude` lists of `enwiki-maths-32.json` (400 articles, SHA-256 `187c2150…`) and `enwiki-maths-69.json` (480 articles, SHA-256 `989a8045…`);
+- the series index updated. The series total is now 29,354, and the index's top-level total, which the two earlier exclusions had left at 29,363, now matches the sum of its packs;
+- the earlier files kept as `enwiki-maths-32.json.before-deleted`, `enwiki-maths-69.json.orig` and `series.json.before-deleted`;
+- job 32 set aside (`jobs-set-aside/`) and recreated, with its 297 verified image downloads moved into the new job. Job 69 had not been created yet.
+
+A page deleted between this check and its pack's build will still stop the build in the same way.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
