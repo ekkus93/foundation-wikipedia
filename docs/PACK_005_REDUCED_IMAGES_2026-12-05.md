@@ -349,6 +349,36 @@ Pack 32 was then built (400 articles) and member 4 deleted. Member 5 (`enwiki-20
 
 **Regression test:** `an_svg_that_does_not_match_its_stated_hash_is_packed_only_as_its_rendering` (`wiki-pack-builder`). An SVG that does not match its stated hash is packed as its rendering, with the notice. No stored object contains the unmatched bytes, and without a rendering the SVG is refused with `DigestMismatch`.
 
+## Unavailable articles left out automatically
+
+Two articles missing from the dump and seven deleted since it each stopped the build until they were excluded by hand. Each cost about 25 minutes: a full read of the member to find the title, then a check of every title. On 2026-12-06 the owner chose to have such articles left out automatically and listed in the build report.
+
+**The change:** a build **job** (`wiki-pack job prepare` and `job run`, which the series driver uses) now leaves out two kinds of requested article that cannot be packed:
+- **not in the dump:** a title the member does not hold as an article. The job selects the rest and keeps the missing titles with its saved selection (`not_in_dump` in `resume/selection.json`), so a resumed run lists them again;
+- **deleted since the dump:** an article whose pinned revision the Action API answers with `nosuchrevid`. Only that exact error code counts. Any other error reply, a transport failure or an oversized reply still stops the build as before.
+
+The report lists each one:
+- `<title>: article left out: not in the dump`
+- `<title>: article left out: deleted from the wiki since the dump`
+
+The driver now copies these lines into `build-maths.log`.
+
+**Limits:**
+- At most 10 articles (`MAX_LEFT_OUT_ARTICLES`) may be left out of one pack. More than that points to something other than a few missing or deleted pages, and stops the build as before. So does a pack with nothing left to build.
+- A one-shot build (`BuildControl::default()`, `preselect_member(…, false, …)`) is unchanged: either case still stops it, with `NotInDump` or the new `RevisionGone`.
+- A selection kept by a job that left titles out is never reused by a build that may not.
+
+The series index's article counts stay as the definitions give them; a pack's report gives the number actually packed. The nine titles already excluded by hand stay excluded.
+
+**Regression tests:**
+- `only_a_nosuchrevid_reply_says_a_pinned_revision_is_gone` (`wiki-source`): enwiki's real reply for revision 1371091066 counts. Other error codes, a code in the wrong place, a duplicated key, a non-error reply and an oversized reply do not.
+- `a_job_leaves_out_and_lists_articles_missing_from_the_dump_or_deleted_since` (`wiki-pack-builder`):
+  - a job packs the rest and lists both kinds, and lists them again when resumed from its kept selection;
+  - `preselect_member` keeps the missing title;
+  - outside a job, each case stops the build, and a job's selection is not reused there;
+  - 11 missing titles, or nothing left to build, still stop a job.
+  - Disabling the deleted-article handling makes this test fail.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
@@ -448,3 +478,10 @@ Before the restart, the diagnostic in the build's lenient mode read all of membe
 - [Android FFI bridge 47684198395](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47684198395).
 
 After the restart, pack 34 resumed and was built (420 articles, 587 images). Its build report says `File:Freshman's Dream.svg: kept as its 500 px rendering, not as a vector (its original did not match the size and SHA-1 the wiki states)`.
+
+**`16c5529f`** (exact head, unavailable articles left out by jobs), all three workflows passed:
+- [Rust workspace 47695510154](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47695510154), which ran `only_a_nosuchrevid_reply_says_a_pinned_revision_is_gone` and `a_job_leaves_out_and_lists_articles_missing_from_the_dump_or_deleted_since`;
+- [Platform shells 47695510168](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47695510168);
+- [Android FFI bridge 47695510111](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47695510111).
+
+The release binary was rebuilt from `16c5529f` while the driver was downloading member 7, so member 7's packs (41–43) are the first prepared and built with it.
