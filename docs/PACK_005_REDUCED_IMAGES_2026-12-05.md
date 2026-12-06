@@ -274,3 +274,8 @@ The series build stopped in pack 6 (`enwiki-maths-06`) at *KSEG (software)*. The
 - [Rust workspace 47570210120](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47570210120), which ran `an_image_left_out_takes_its_blocks_and_later_images_move_up`, `an_image_left_out_of_a_pack_is_noted_where_it_was` and `an_image_with_no_stated_licence_is_left_out_with_a_note`;
 - [Platform shells 47570210134](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47570210134);
 - [Android FFI bridge 47570210136](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47570210136), all 72 instrumented tests.
+
+**`65a8e589`** (exact head, the original fallback), all three workflows passed:
+- [Rust workspace 47581275138](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47581275138), which ran `a_rendering_of_a_small_raster_keeps_its_original_to_fall_back_on` and `a_small_original_is_packed_when_its_rendering_cannot_be_fetched`;
+- [Platform shells 47581275175](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47581275175);
+- [Android FFI bridge 47581275164](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47581275164), all 72 instrumented tests.
