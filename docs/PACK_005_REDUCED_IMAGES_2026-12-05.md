@@ -339,6 +339,16 @@ They were handled as the articles the dump does not hold:
 
 A page deleted between this check and its pack's build will still stop the build in the same way.
 
+## A sixteenth gap: a wiki's stated hash names another upload
+
+Pack 32 was then built (400 articles) and member 4 deleted. Member 5 (`enwiki-2026-11-01-p13004135p18449442.xml.bz2`) downloaded and verified, and pack 33 was built. Pack 34 stopped on both tries at `could not build "Freshman's dream": File:Freshman's Dream.svg: image refused: DigestMismatch`.
+
+**The cause:** the file is on Commons, uploaded twice on 2012-05-02, 4 seconds apart (18:02:06, 7,396 bytes, SHA-1 `913ffade…`; 18:02:10, 7,813 bytes, SHA-1 `9515fee5…`). Commons' own `imageinfo` lists the 18:02:06 upload as current, and the media host serves its bytes (7,396 bytes, `913ffade…`). enwiki's `imageinfo` for the same shared file lists the 18:02:10 upload as current. The builder checks the original against enwiki's stated size and SHA-1, so it refused bytes that Commons itself says are current. Wikimedia's two records disagree; neither set of bytes was tampered with.
+
+**The fix:** when an SVG original does not match the stated size and SHA-1, its bytes are still never packed in any form. Instead, Wikimedia's rendering of the file is packed, as for an SVG the sanitiser refuses. The rendering is downloaded separately and checked as every rendering is: no hash, but TLS to the fixed media hosts, the size cap and the file signature. The build report says so: `File:…: kept as its 500 px rendering, not as a vector (its original did not match the size and SHA-1 the wiki states)`. An SVG with no rendering URL is still refused, and so is any raster original that does not match its hash.
+
+**Regression test:** `an_svg_that_does_not_match_its_stated_hash_is_packed_only_as_its_rendering` (`wiki-pack-builder`). An SVG that does not match its stated hash is packed as its rendering, with the notice. No stored object contains the unmatched bytes, and without a rendering the SVG is refused with `DigestMismatch`.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
@@ -431,3 +441,10 @@ With this fix the series build read member 2 to the end (13 minutes, 2026-12-06 
 - [Android FFI bridge 47666657495](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47666657495).
 
 Before the restart, the diagnostic in the build's lenient mode read all of member 4 (12,254,897,813 decoded bytes) to its last page with no error.
+
+**`3cd9180e`** (exact head, an SVG that does not match its stated hash), all three workflows passed:
+- [Rust workspace 47684198412](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47684198412), which ran `an_svg_that_does_not_match_its_stated_hash_is_packed_only_as_its_rendering`;
+- [Platform shells 47684198485](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47684198485);
+- [Android FFI bridge 47684198395](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47684198395).
+
+After the restart, pack 34 resumed and was built (420 articles, 587 images). Its build report says `File:Freshman's Dream.svg: kept as its 500 px rendering, not as a vector (its original did not match the size and SHA-1 the wiki states)`.
