@@ -47,7 +47,7 @@ use wiki_source::online_requests::{
     WikipediaRequests, MAX_IMAGE_TITLES, OFFLINE_IMAGE_WIDTH, OFFLINE_IMAGE_WIDTHS,
 };
 use wiki_source::public_dump::DumpChecksum;
-use wiki_source::public_dump_bzip2::decode_bzip2_xml_page_metadata_for_project;
+use wiki_source::public_dump_bzip2::decode_bzip2_xml_article_metadata_for_project;
 use wiki_source::public_dump_page_meta::PublicDumpPage;
 use wiki_source::rendered_article::{assemble_article, extract_rendered_article};
 use wiki_source::rendered_media::{parse_image_metadata, MediaMetadataError};
@@ -162,7 +162,9 @@ pub fn index_dump_pages<R: Read>(
     max_decoded_bytes: u64,
 ) -> Result<DumpPageIndex, DumpPackError> {
     let mut pages: HashMap<String, PublicDumpPage> = HashMap::new();
-    decode_bzip2_xml_page_metadata_for_project(
+    // Packs take only articles, so a project or talk page with an unusable
+    // title (real dumps have a few) is passed over; articles stay strict.
+    decode_bzip2_xml_article_metadata_for_project(
         input,
         member,
         project,
@@ -1919,6 +1921,51 @@ mod tests {
             ..member
         };
         assert!(index_dump_pages(Cursor::new(&bytes), &wrong, "enwiki", 1 << 20, 1 << 20).is_err());
+    }
+
+    #[test]
+    fn a_non_article_page_with_an_unusable_title_does_not_stop_the_member() {
+        // enwiki 2026-11-01 member p1108872p3856167 holds page 3112900, a 2005
+        // deletion discussion (ns 4) whose title has a C1 control (U+008D).
+        let member_of = |pages: &str| {
+            let xml = format!(
+                "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>\
+                 <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>11</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+                 {pages}</mediawiki>"
+            );
+            let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+            encoder.write_all(xml.as_bytes()).unwrap();
+            let bytes = encoder.finish().unwrap();
+            let member = DumpChecksum {
+                relative_path: "enwiki-2026-11-01-p1p2.xml.bz2".into(),
+                sha256: format!("{:x}", Sha256::digest(&bytes)),
+            };
+            (bytes, member)
+        };
+        let (bytes, member) = member_of(
+            "<page><title>Wikipedia:Articles for deletion/D\u{c5}\u{8d} itashimashite</title><ns>4</ns><id>3112900</id><revision><id>27769803</id><timestamp>2005-11-08T23:59:44Z</timestamp><text>d</text></revision></page>\
+             <page><title>Wikipedia:Shortcut</title><ns>4</ns><id>3112901</id><redirect title=\"Wikipedia:Bad\u{8d}target\" /><revision><id>27769804</id><timestamp>2005-11-08T23:59:45Z</timestamp><text>#REDIRECT</text></revision></page>\
+             <page><title>Cathetus</title><ns>0</ns><id>300</id><revision><id>12</id><timestamp>2026-10-03T00:00:00Z</timestamp><text>c</text></revision></page>",
+        );
+        let index =
+            index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20).unwrap();
+        let picked = index
+            .select(&["Hypotenuse".to_owned(), "Cathetus".to_owned()])
+            .unwrap();
+        assert_eq!(picked.len(), 2);
+
+        // An article with such a title or redirect still stops the read.
+        for page in [
+            "<page><title>D\u{c5}\u{8d} itashimashite</title><ns>0</ns><id>3112900</id><revision><id>27769803</id><timestamp>2005-11-08T23:59:44Z</timestamp><text>d</text></revision></page>",
+            "<page><title>Shortcut</title><ns>0</ns><id>3112901</id><redirect title=\"Bad\u{8d}target\" /><revision><id>27769804</id><timestamp>2005-11-08T23:59:45Z</timestamp><text>#REDIRECT</text></revision></page>",
+        ] {
+            let (bytes, member) = member_of(page);
+            assert!(
+                index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20)
+                    .is_err(),
+                "{page}"
+            );
+        }
     }
 
     #[test]

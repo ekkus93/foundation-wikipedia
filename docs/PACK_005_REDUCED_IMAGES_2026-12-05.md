@@ -233,6 +233,22 @@ The series build stopped in pack 7 (`enwiki-maths-07`) at *Mandelbrot set*, with
 - a small 480 px original is still packed as the original;
 - a 300 px, 80.7 MB original is still `TooLarge`.
 
+## A twelfth gap: a project page's title stopped a whole dump member
+
+Dump member 1 finished (all 12 packs built and verified, then deleted). Member 2 (`enwiki-2026-11-01-p1108872p3856167.xml.bz2`, 2,807,168,214 bytes) downloaded and matched its SHA-256, but reading it stopped with `dump member rejected: OutputFailure` before any of its 9 packs could start.
+
+**The cause:** a throwaway diagnostic (in `./tmp`, not committed) fed the decoded member through the same page reader and reported the page. It is page 3112900, a 2005 deletion discussion in the project namespace (ns 4). Its title is `Wikipedia:Articles for deletion/DÅ itashimashite` with an invisible C1 control, U+008D, after the `Å`: an old encoding error that is still in the dump. The page reader rejects control characters in every title, and a rejected title fails the whole member. That is right for articles but stops a 2.8 GB member over a page no pack uses. The real error was hidden because the reader's failure surfaced only as `OutputFailure`.
+
+**The fix:** a reader that only uses articles (`decode_bzip2_xml_article_metadata_for_project`, used by the pack builder's member index) now passes over a **non-article** page whose title or redirect target fails the label checks. The page is counted as skipped, not reported. What still holds:
+- an article (ns 0) with such a title or redirect still stops the read;
+- empty or oversized labels are never tolerated;
+- every structural, size, identity and checksum check still applies;
+- all other dump readers (census, ingest) keep the strict behaviour, unchanged.
+
+**Regression tests:**
+- `a_reader_of_articles_passes_over_non_articles_with_unusable_labels` (`wiki-source`): the ns 4 title and a ns 4 redirect with a bidi control are skipped and the next page is read; ns 0 pages with the same faults fail; empty and oversized titles fail; the strict reader still rejects the project page.
+- `a_non_article_page_with_an_unusable_title_does_not_stop_the_member` (`wiki-pack-builder`): a member holding those project pages indexes and selects its articles, and one where an article has the fault is refused.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.

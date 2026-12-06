@@ -98,6 +98,19 @@ impl<F: FnMut(PublicDumpPage) -> io::Result<()>> XmlPageMetadataWriter<F> {
         Ok(writer)
     }
 
+    /// Pass over non-article pages whose labels are unusable instead of
+    /// failing (see [`PageMetadataCollector::skipping_unusable_non_articles`]).
+    /// Call before any bytes are written.
+    pub fn skipping_unusable_non_articles(mut self) -> Self {
+        self.collector = PageMetadataCollector::skipping_unusable_non_articles();
+        self
+    }
+
+    /// Non-article pages passed over so far.
+    pub fn skipped_pages(&self) -> u64 {
+        self.collector.skipped_pages()
+    }
+
     fn invalid(&mut self) -> io::Error {
         self.failed = true;
         io::Error::new(

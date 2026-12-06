@@ -58,6 +58,9 @@ pub struct PageMetadataCollector {
     redirect: Option<String>,
     revision_id: Option<u64>,
     timestamp: Option<String>,
+    skip_unusable_non_articles: bool,
+    unusable: bool,
+    skipped: u64,
 }
 
 impl Default for PageMetadataCollector {
@@ -77,7 +80,33 @@ impl PageMetadataCollector {
             redirect: None,
             revision_id: None,
             timestamp: None,
+            skip_unusable_non_articles: false,
+            unusable: false,
+            skipped: 0,
         }
+    }
+
+    /// Like [`Self::new`], but a page outside the article namespace (ns 0)
+    /// whose title or redirect target fails the label checks is passed over
+    /// instead of stopping the read. Such pages exist in real dumps (e.g. a
+    /// 2005 project page whose title holds a C1 control). Articles stay
+    /// strict, and every structural, size and identity check still applies.
+    pub fn skipping_unusable_non_articles() -> Self {
+        Self {
+            skip_unusable_non_articles: true,
+            ..Self::new()
+        }
+    }
+
+    /// Non-article pages passed over by [`Self::skipping_unusable_non_articles`].
+    pub fn skipped_pages(&self) -> u64 {
+        self.skipped
+    }
+
+    /// A label that fails [`valid_text`] but may belong to a page that will
+    /// be passed over: bounded, and only allowed in the skipping mode.
+    fn tolerable_label(&self, value: &str) -> bool {
+        self.skip_unusable_non_articles && !value.is_empty() && value.len() <= MAX_TITLE_BYTES
     }
 
     fn invalid(
@@ -105,6 +134,7 @@ impl PageMetadataCollector {
                 self.redirect = None;
                 self.revision_id = None;
                 self.timestamp = None;
+                self.unusable = false;
                 self.state = State::Page;
             }
             (State::Page, PageEvent::Title(value)) => {
@@ -112,7 +142,10 @@ impl PageMetadataCollector {
                     return self.invalid(PageMetadataError::DuplicateField);
                 }
                 if !valid_text(value, MAX_TITLE_BYTES) {
-                    return self.invalid(PageMetadataError::InvalidField);
+                    if !self.tolerable_label(value) {
+                        return self.invalid(PageMetadataError::InvalidField);
+                    }
+                    self.unusable = true;
                 }
                 self.title = Some(value.to_owned());
             }
@@ -139,13 +172,20 @@ impl PageMetadataCollector {
                     return self.invalid(PageMetadataError::DuplicateField);
                 }
                 if !valid_text(value, MAX_TITLE_BYTES) {
-                    return self.invalid(PageMetadataError::InvalidField);
+                    if !self.tolerable_label(value) {
+                        return self.invalid(PageMetadataError::InvalidField);
+                    }
+                    self.unusable = true;
                 }
                 self.redirect = Some(value.to_owned());
             }
             (State::Page, PageEvent::BeginRevision) => {
                 if self.page_id.is_none() || self.title.is_none() || self.namespace.is_none() {
                     return self.invalid(PageMetadataError::MissingField);
+                }
+                // An article's labels must always be usable.
+                if self.unusable && self.namespace == Some(0) {
+                    return self.invalid(PageMetadataError::InvalidField);
                 }
                 self.state = State::Revision;
             }
@@ -174,6 +214,17 @@ impl PageMetadataCollector {
                     return self.invalid(PageMetadataError::MissingField);
                 }
                 self.state = State::AfterRevision;
+            }
+            (State::AfterRevision, PageEvent::EndPage) if self.unusable => {
+                self.title = None;
+                self.namespace = None;
+                self.page_id = None;
+                self.redirect = None;
+                self.revision_id = None;
+                self.timestamp = None;
+                self.unusable = false;
+                self.skipped = self.skipped.saturating_add(1);
+                self.state = State::Outside;
             }
             (State::AfterRevision, PageEvent::EndPage) => {
                 let result = PublicDumpPage {
@@ -444,6 +495,77 @@ mod tests {
         persian.push(PageEvent::BeginPage).unwrap();
         assert_eq!(persian.push(PageEvent::Title("می‌روم")), Ok(None));
         assert_eq!(persian.push(PageEvent::RedirectTarget("क्‍ष")), Ok(None));
+    }
+
+    fn page(
+        collector: &mut PageMetadataCollector,
+        title: &str,
+        namespace: i32,
+        redirect: Option<&str>,
+    ) -> Result<Option<PublicDumpPage>, PageMetadataError> {
+        collector.push(PageEvent::BeginPage)?;
+        collector.push(PageEvent::Title(title))?;
+        collector.push(PageEvent::Namespace(namespace))?;
+        collector.push(PageEvent::PageId(3112900))?;
+        if let Some(target) = redirect {
+            collector.push(PageEvent::RedirectTarget(target))?;
+        }
+        collector.push(PageEvent::BeginRevision)?;
+        collector.push(PageEvent::RevisionId(27769803))?;
+        collector.push(PageEvent::Timestamp("2005-11-08T23:59:44Z"))?;
+        collector.push(PageEvent::EndRevision)?;
+        collector.push(PageEvent::EndPage)
+    }
+
+    #[test]
+    fn a_reader_of_articles_passes_over_non_articles_with_unusable_labels() {
+        // enwiki 2026-11-01 page 3112900 (ns 4): "D\u{c5}\u{8d} itashimashite".
+        let bad = "Wikipedia:Articles for deletion/D\u{c5}\u{8d} itashimashite";
+        let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
+        assert_eq!(page(&mut collector, bad, 4, None), Ok(None));
+        assert_eq!(
+            page(
+                &mut collector,
+                "Wikipedia:Shortcut",
+                4,
+                Some("Bad\u{202e}target")
+            ),
+            Ok(None)
+        );
+        assert_eq!(collector.skipped_pages(), 2);
+        // The next page is read as usual.
+        assert_eq!(
+            page(&mut collector, "Physics", 0, None)
+                .unwrap()
+                .unwrap()
+                .title,
+            "Physics"
+        );
+        assert_eq!(collector.finish(), Ok(()));
+
+        // Articles stay strict: a bad title or redirect fails the read.
+        for (title, redirect) in [("D\u{c5}\u{8d}", None), ("Physics", Some("\u{200b}x"))] {
+            let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
+            assert_eq!(
+                page(&mut collector, title, 0, redirect),
+                Err(PageMetadataError::InvalidField)
+            );
+            assert_eq!(collector.finish(), Err(PageMetadataError::InvalidState));
+        }
+        // Empty or oversized labels are never tolerated.
+        for title in [String::new(), "X".repeat(MAX_TITLE_BYTES + 1)] {
+            let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
+            assert_eq!(
+                page(&mut collector, &title, 4, None),
+                Err(PageMetadataError::InvalidField)
+            );
+        }
+        // Without the mode, the same project page fails as before.
+        let mut strict = PageMetadataCollector::new();
+        assert_eq!(
+            page(&mut strict, bad, 4, None),
+            Err(PageMetadataError::InvalidField)
+        );
     }
 
     #[test]
