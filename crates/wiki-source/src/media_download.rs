@@ -191,6 +191,29 @@ fn canonical_media_url(raw: &str) -> Option<String> {
     media_url_allowed(&url).then_some(url)
 }
 
+/// A web-raster original's rendering at the largest standard width below
+/// `width`, by Wikimedia's thumbnail path for `original`.
+fn narrower_rendering(file: &str, original: &str, width: u64) -> Option<ImageDownload> {
+    let render = crate::online_requests::OFFLINE_IMAGE_WIDTHS
+        .into_iter()
+        .rev()
+        .find(|standard| u64::from(*standard) < width)?;
+    let path = original.strip_prefix("https://upload.wikimedia.org/wikipedia/")?;
+    let (wiki, rest) = path.split_once('/')?;
+    let name = rest.rsplit('/').next()?;
+    let url = canonical_media_url(&format!(
+        "https://thumb.wikimedia.org/wikipedia/{wiki}/thumb/{rest}/{render}px-{name}"
+    ))?;
+    rendering_mime(&url)?;
+    Some(ImageDownload {
+        file_title: file.to_owned(),
+        url,
+        expected: None,
+        fallback: None,
+        original: None,
+    })
+}
+
 fn web_raster(mime: &str) -> Option<&'static str> {
     ["image/png", "image/jpeg", "image/gif", "image/webp"]
         .into_iter()
@@ -252,18 +275,21 @@ fn choose(file: &str, info: &Value, max_width: u32) -> Result<ImageDownload, Ima
                 .and_then(Value::as_str)
                 .and_then(hex_sha1)
                 .ok_or_else(unusable)?;
-            let size = info
-                .get("size")
-                .and_then(Value::as_u64)
-                .filter(|size| {
-                    let cap = if mime == "image/gif" {
-                        MAX_GIF_SOURCE_BYTES
-                    } else {
-                        MAX_IMAGE_BYTES
-                    };
-                    *size > 0 && *size <= cap as u64
-                })
-                .ok_or(ImageDownloadError::TooLarge)?;
+            let size = info.get("size").and_then(Value::as_u64).filter(|size| {
+                let cap = if mime == "image/gif" {
+                    MAX_GIF_SOURCE_BYTES
+                } else {
+                    MAX_IMAGE_BYTES
+                };
+                *size > 0 && *size <= cap as u64
+            });
+            let Some(size) = size else {
+                // Too large to pack as it is: its largest standard rendering
+                // narrower than it, if any (enwiki *Mandelbrot set*: a
+                // 480 px, 80.7 MB animation, rendered at 330 px as a 33 KB
+                // still).
+                return narrower_rendering(file, &url, width).ok_or(ImageDownloadError::TooLarge);
+            };
             return Ok(ImageDownload {
                 file_title: file.to_owned(),
                 url,
@@ -507,6 +533,45 @@ mod tests {
 
     fn one(info: &str) -> Result<ImageDownload, ImageDownloadError> {
         parse_image_downloads(&reply(info), &["File:A.png".to_owned()]).map(|mut d| d.remove(0))
+    }
+
+    #[test]
+    fn an_original_too_large_to_pack_uses_a_narrower_standard_rendering() {
+        let info = |width: u32, size: u64| {
+            format!(
+                r#"{{"mime":"image/gif","width":{width},"size":{size},"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+                   "url":"https://upload.wikimedia.org/wikipedia/commons/b/b9/Mandelbrot_gradient_iterations.gif",
+                   "thumburl":"https://upload.wikimedia.org/wikipedia/commons/b/b9/Mandelbrot_gradient_iterations.gif"}}"#
+            )
+        };
+        let files = ["File:A.png".to_owned()];
+        // enwiki *Mandelbrot set*: 480 px, 80,704,906 bytes.
+        let download = parse_image_downloads_at(&reply(&info(480, 80_704_906)), &files, 500)
+            .unwrap()
+            .remove(0);
+        assert_eq!(
+            download.url,
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/Mandelbrot_gradient_iterations.gif/330px-Mandelbrot_gradient_iterations.gif"
+        );
+        assert_eq!(download.expected, None, "a rendering");
+        assert!(media_url_allowed(&download.url));
+        // At 1280 px a 1000 px original renders at 960.
+        let wide = parse_image_downloads_at(&reply(&info(1000, 80_704_906)), &files, 1280)
+            .unwrap()
+            .remove(0);
+        assert!(wide
+            .url
+            .ends_with("/960px-Mandelbrot_gradient_iterations.gif"));
+        // Within the limit, the original itself; narrower than any
+        // standard width, still too large.
+        let small = parse_image_downloads_at(&reply(&info(480, 1_000_000)), &files, 500)
+            .unwrap()
+            .remove(0);
+        assert!(small.url.starts_with("https://upload.wikimedia.org/"));
+        assert_eq!(
+            parse_image_downloads_at(&reply(&info(300, 80_704_906)), &files, 500),
+            Err(ImageDownloadError::TooLarge)
+        );
     }
 
     #[test]

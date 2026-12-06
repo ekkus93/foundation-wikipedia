@@ -219,6 +219,20 @@ The series build stopped in pack 6 (`enwiki-maths-06`) at *KSEG (software)*. The
   - an original with the wrong SHA-1 is refused;
   - without an original to fall back on, the failure stands.
 
+## An eleventh gap: an original too large to pack, narrower than the pack width
+
+The series build stopped in pack 7 (`enwiki-maths-07`) at *Mandelbrot set*, with `image download rejected: TooLarge`.
+
+**The cause:** `File:Mandelbrot gradient iterations.gif` is 480 px wide, narrower than the pack's 500 px, so the build asks for the original. The original is **80.7 MB**, far above even the 32 MiB GIF allowance. Wikimedia's 330 px rendering of it is a single-frame still of 33 KB.
+
+**The fix:** when a web-raster original is narrow enough to pack as it is but too large, the build asks for its rendering at the largest standard width below its own (330 px here; a 1000 px original in a 1280 px pack renders at 960). The rendering's URL is built on Wikimedia's thumbnail path and passes the canonical media URL check. An original narrower than every standard width is still refused as too large.
+
+**Regression test:** `an_original_too_large_to_pack_uses_a_narrower_standard_rendering`:
+- the 480 px, 80.7 MB GIF at 500 px becomes the 330 px rendering;
+- a 1000 px original at 1280 px renders at 960;
+- a small 480 px original is still packed as the original;
+- a 300 px, 80.7 MB original is still `TooLarge`.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
