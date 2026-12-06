@@ -249,6 +249,14 @@ Dump member 1 finished (all 12 packs built and verified, then deleted). Member 2
 - `a_reader_of_articles_passes_over_non_articles_with_unusable_labels` (`wiki-source`): the ns 4 title and a ns 4 redirect with a bidi control are skipped and the next page is read; ns 0 pages with the same faults fail; empty and oversized titles fail; the strict reader still rejects the project page.
 - `a_non_article_page_with_an_unusable_title_does_not_stop_the_member` (`wiki-pack-builder`): a member holding those project pages indexes and selects its articles, and one where an article has the fault is refused.
 
+## An article the dump does not hold
+
+After the twelfth fix, member 2 read to the end, but the build stopped with `not articles in this dump: Financial econometrics` (pack `enwiki-maths-15`).
+
+**The cause:** the 2026-11-01 `page` table lists page 1626747, *Financial econometrics*, as an ordinary article (ns 0, not a redirect, latest revision 1325750522). The content dump member that covers its page range has neither its title nor its page ID. The page is missing from Wikimedia's dump; the builder's refusal was correct.
+
+**What was done (data, no code change):** all 1,627,305 titles in member 2 were compared with the 4,025 titles its 9 packs ask for. *Financial econometrics* is the only one missing. It was added to the existing `exclude` list of `enwiki-maths-15.json`. The series index (`series.json`) was updated: definition SHA-256 `d8e652c9…`, 446 articles (series total 29,362). The originals are kept beside them as `.orig`. Job 15 was still queued with no work done, so it was removed and recreated from the new definition. The build report lists the article as left out because the dump lacks it. Missing titles still stop the build, so each one is seen and decided on.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
