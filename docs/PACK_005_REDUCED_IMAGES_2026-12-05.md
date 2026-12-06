@@ -372,3 +372,11 @@ With this fix the series build read member 2 to the end (13 minutes, 2026-12-06 
 - [Rust workspace 47644901204](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47644901204), which ran `a_dump_revision_may_be_rendered_under_a_newer_title_and_nothing_else` and `a_page_renamed_after_the_dump_is_packed_under_its_dump_title`;
 - [Platform shells 47644901224](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47644901224);
 - [Android FFI bridge 47644901180](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47644901180).
+
+**`1f3a139d`** (exact head, undeclared editor prefixes in an SVG), all six workflows passed. The `wiki-store` change also ran the path-filtered workflows:
+- [Rust workspace 47660949713](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949713), which ran `undeclared_editor_prefixes_are_declared_and_dropped_but_no_others`;
+- [Platform shells 47660949710](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949710);
+- [Android FFI bridge 47660949657](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949657);
+- [Android Rust ABI qualification 47660949684](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949684);
+- [Android record codec probe 47660949646](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949646);
+- [Pack inputs on Windows and macOS 47660949739](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47660949739).
