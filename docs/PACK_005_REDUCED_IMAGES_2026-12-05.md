@@ -293,3 +293,8 @@ The series build stopped in pack 7 (`enwiki-maths-07`) at *Mandelbrot set*, with
 - [Rust workspace 47581275138](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47581275138), which ran `a_rendering_of_a_small_raster_keeps_its_original_to_fall_back_on` and `a_small_original_is_packed_when_its_rendering_cannot_be_fetched`;
 - [Platform shells 47581275175](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47581275175);
 - [Android FFI bridge 47581275164](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47581275164), all 72 instrumented tests.
+
+**`c0d05dd8`** (exact head, the narrower rendering), all three workflows passed:
+- [Rust workspace 47618385339](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47618385339), which ran `an_original_too_large_to_pack_uses_a_narrower_standard_rendering`;
+- [Platform shells 47618385351](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47618385351);
+- [Android FFI bridge 47618385324](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47618385324), all 72 instrumented tests.
