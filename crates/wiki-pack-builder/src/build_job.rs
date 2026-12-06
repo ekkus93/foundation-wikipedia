@@ -303,7 +303,7 @@ impl BuildJob {
             .zip(&dirs)
             .map(|((_, record), dir)| (&record.definition, dir.as_path()))
             .collect();
-        crate::pack_build::preselect_member(&pairs, &member, progress)
+        crate::pack_build::preselect_member(&pairs, &member, true, progress)
             .map_err(|e| JobError::Build(e.to_string()))?;
         for (job, _) in &records {
             job.log("prepared", &serde_json::json!({ "member": member }));
@@ -460,6 +460,7 @@ impl BuildJob {
                 image_cache: Some(&images),
                 resume: Some(&self.dir.join(RESUME_DIR)),
                 cancelled: &cancelled,
+                leave_out_unavailable: true,
             },
         );
         match result {

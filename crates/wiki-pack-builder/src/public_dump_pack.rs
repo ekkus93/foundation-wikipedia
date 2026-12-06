@@ -42,7 +42,9 @@ use wiki_source::map_data::{interactive_maps, parse_map_data, MapDataError};
 use wiki_source::media_download::{
     parse_image_downloads_at, verify_image, ImageDownloadError, MediaFileTransport, MAX_IMAGE_BYTES,
 };
-use wiki_source::online_article::{parse_dump_rendered_revision_with_source, OnlineRevision};
+use wiki_source::online_article::{
+    parse_dump_rendered_revision_with_source, reply_says_revision_is_gone, OnlineRevision,
+};
 use wiki_source::online_fetch::MediaWikiTransport;
 use wiki_source::online_requests::{
     WikipediaRequests, MAX_IMAGE_TITLES, OFFLINE_IMAGE_WIDTH, OFFLINE_IMAGE_WIDTHS,
@@ -75,6 +77,9 @@ pub enum DumpPackError {
     Dump(String),
     /// Requested titles that the dump does not contain as articles.
     NotInDump(Vec<String>),
+    /// The pinned revision of a selected article is no longer on the wiki
+    /// (the Action API's `nosuchrevid`): deleted since the dump.
+    RevisionGone(String),
     /// A title could not be rendered or read; names the title.
     Render {
         title: String,
@@ -93,6 +98,10 @@ impl std::fmt::Display for DumpPackError {
             Self::NotInDump(titles) => {
                 write!(f, "not articles in this dump: {}", titles.join(", "))
             }
+            Self::RevisionGone(title) => write!(
+                f,
+                "could not build \"{title}\": its revision is no longer on the wiki (deleted since the dump)"
+            ),
             Self::Render { title, reason } => write!(f, "could not build \"{title}\": {reason}"),
             Self::Write(reason) => write!(f, "could not write the pack: {reason}"),
             Self::Cancelled => write!(f, "the build was cancelled"),
@@ -188,6 +197,32 @@ pub fn index_dump_pages<R: Read>(
 }
 
 impl DumpPageIndex {
+    /// Like [`DumpPageIndex::select`], but up to `max_left_out` titles the
+    /// member does not hold as articles are left out and returned, in the
+    /// order asked for, instead of failing the selection (PACK-005: the
+    /// `page` table can list an article that the content dump lacks). More
+    /// than that, or none at all to select, fails as `select` does.
+    pub fn select_available(
+        &self,
+        titles: &[String],
+        max_left_out: usize,
+    ) -> Result<(Vec<DumpSelection>, Vec<String>), DumpPackError> {
+        match self.select(titles) {
+            Ok(selected) => Ok((selected, Vec::new())),
+            Err(DumpPackError::NotInDump(missing))
+                if missing.len() <= max_left_out && missing.len() < titles.len() =>
+            {
+                let rest: Vec<String> = titles
+                    .iter()
+                    .filter(|title| !missing.contains(title))
+                    .cloned()
+                    .collect();
+                Ok((self.select(&rest)?, missing))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// The articles `titles` name, as [`select_dump_pages`] selects them.
     pub fn select(&self, titles: &[String]) -> Result<Vec<DumpSelection>, DumpPackError> {
         check_title_count(titles)?;
@@ -629,6 +664,9 @@ where
         .rendered_revision(page.revision_id)
         .map_err(|e| fail(format!("{e:?}")))?;
     let body = get(transport, &url, RENDERED_BYTES).map_err(fail)?;
+    if reply_says_revision_is_gone(&body) {
+        return Err(DumpPackError::RevisionGone(page.title.clone()));
+    }
     // The same page and revision, perhaps under a newer title: the pack
     // keeps the dump's title, and the rename is reported.
     let (rendered, raw, renamed) = parse_dump_rendered_revision_with_source(&body, &pinned)
@@ -1061,6 +1099,8 @@ mod tests {
         unlicensed: Option<&'static str>,
         /// The page's title now, if it was renamed after the dump.
         renamed: Option<&'static str>,
+        /// A revision deleted from the wiki since the dump.
+        gone: Option<u64>,
     }
 
     fn replay() -> Replay {
@@ -1071,6 +1111,7 @@ mod tests {
             svg: HashMap::new(),
             unlicensed: None,
             renamed: None,
+            gone: None,
         }
     }
 
@@ -1137,6 +1178,17 @@ mod tests {
             self.requests.push(url.to_owned());
             let api = WikipediaRequests::new("enwiki").unwrap();
             assert!(api.accepts_transport_url(url), "non-canonical URL {url}");
+            if let Some(gone) = self.gone.filter(|_| url.contains("action=parse")) {
+                if url.contains(&format!("oldid={gone}&"))
+                    || url.ends_with(&format!("oldid={gone}"))
+                {
+                    // As enwiki answered for a page deleted since the dump.
+                    return Ok(format!(
+                        "{{\"error\":{{\"code\":\"nosuchrevid\",\"info\":\"There is no revision with ID {gone}.\"}},\"servedby\":\"mw-api-ext\"}}"
+                    )
+                    .into_bytes());
+                }
+            }
             if url.contains("action=parse") {
                 // The recorded reply, whatever revision is asked for.
                 Ok(match self.renamed {
@@ -1848,6 +1900,7 @@ mod tests {
             image_cache: Some(&images),
             resume: Some(&resume),
             cancelled: &|| false,
+            leave_out_unavailable: false,
         };
         let build =
             |attempt: &str,
@@ -1925,6 +1978,163 @@ mod tests {
         changed[last] ^= 1;
         fs::write(&member_path, &changed).unwrap();
         assert!(build("six", &mut online).is_err());
+    }
+
+    #[test]
+    fn a_job_leaves_out_and_lists_articles_missing_from_the_dump_or_deleted_since() {
+        use crate::pack_build::{
+            build_pack_with, preselect_member, BuildControl, DumpSource, MapSources,
+            PackDefinition, MAX_LEFT_OUT_ARTICLES,
+        };
+        // enwiki 2026-11-01: the `page` table listed *Singapore math* as an
+        // article the content dump did not hold; *Society for Quantitative
+        // Analysis of Behavior* was in the dump but deleted on 2026-11-28.
+        let xml = "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>\
+             <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>1383416967</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+             <page><title>Society for Quantitative Analysis of Behavior</title><ns>0</ns><id>12846728</id><revision><id>1371091066</id><timestamp>2026-08-24T14:38:51Z</timestamp><text>s</text></revision></page>\
+             </mediawiki>";
+        let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+        encoder.write_all(xml.as_bytes()).unwrap();
+        let bytes = encoder.finish().unwrap();
+        let member = DumpChecksum {
+            relative_path: "enwiki-2026-11-01-p1p2.xml.bz2".into(),
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let member_path = dir.path().join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let definition = |include: Vec<String>| PackDefinition {
+            schema: 1,
+            definition_id: "maths-left-out".into(),
+            pack_id: "maths-left-out".into(),
+            name: "Maths".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            include,
+            exclude: Vec::new(),
+            categories: None,
+            image_width: None,
+        };
+        let asked = definition(vec![
+            "Hypotenuse".into(),
+            "Singapore math".into(),
+            "Society for Quantitative Analysis of Behavior".into(),
+        ]);
+        let deleted = || Replay {
+            gone: Some(1371091066),
+            ..replay()
+        };
+        let build = |definition: &PackDefinition, attempt: &str, leave_out: bool| {
+            let images = dir.path().join(format!("images-{attempt}"));
+            let resume = dir.path().join(format!("resume-{attempt}"));
+            build_pack_with(
+                definition,
+                &member_path,
+                &dir.path().join(format!("tree-{attempt}")),
+                &dir.path().join(format!("{attempt}.wpack")),
+                &mut deleted(),
+                &MapSources::default(),
+                &mut |_| {},
+                &BuildControl {
+                    image_cache: Some(&images),
+                    resume: Some(&resume),
+                    cancelled: &|| false,
+                    leave_out_unavailable: leave_out,
+                },
+            )
+        };
+        let listed = [
+            "Singapore math: article left out: not in the dump",
+            "Society for Quantitative Analysis of Behavior: article left out: deleted from the wiki since the dump",
+        ];
+
+        // A job packs the rest and lists both.
+        let report = build(&asked, "job", true).unwrap();
+        assert_eq!(report.articles, 1);
+        for line in listed {
+            assert!(
+                report.notices.iter().any(|n| n == line),
+                "{:?}",
+                report.notices
+            );
+        }
+        // A resumed job, from its kept selection, lists them again.
+        let saved = fs::read_to_string(dir.path().join("resume-job/selection.json")).unwrap();
+        assert!(
+            saved.contains(r#""not_in_dump":["Singapore math"]"#),
+            "{saved}"
+        );
+        let again = build(&asked, "job", true);
+        assert!(again.is_err(), "the earlier outputs are still there");
+        fs::remove_dir_all(dir.path().join("tree-job")).unwrap();
+        fs::remove_file(dir.path().join("job.wpack")).unwrap();
+        let again = build(&asked, "job", true).unwrap();
+        assert_eq!(again.articles, 1);
+        for line in listed {
+            assert!(
+                again.notices.iter().any(|n| n == line),
+                "{:?}",
+                again.notices
+            );
+        }
+
+        // One job preparing the member for itself leaves the same title out.
+        let prepared = dir.path().join("resume-prepared");
+        preselect_member(&[(&asked, &prepared)], &member_path, true, &mut |_| {}).unwrap();
+        let kept = fs::read_to_string(prepared.join("selection.json")).unwrap();
+        assert!(
+            kept.contains(r#""not_in_dump":["Singapore math"]"#),
+            "{kept}"
+        );
+        assert!(matches!(
+            preselect_member(&[(&asked, &prepared)], &member_path, false, &mut |_| {}),
+            Err(DumpPackError::NotInDump(missing)) if missing == ["Singapore math"]
+        ));
+
+        // Outside a job, either still stops the build.
+        assert!(matches!(
+            build(&asked, "strict", false),
+            Err(DumpPackError::NotInDump(missing)) if missing == ["Singapore math"]
+        ));
+        let present = definition(vec![
+            "Hypotenuse".into(),
+            "Society for Quantitative Analysis of Behavior".into(),
+        ]);
+        assert!(matches!(
+            build(&present, "strict-deleted", false),
+            Err(DumpPackError::RevisionGone(title))
+                if title == "Society for Quantitative Analysis of Behavior"
+        ));
+        // A selection kept by a job is not used by a build that may not
+        // leave titles out: it decodes the member and stops.
+        assert!(matches!(
+            build(&asked, "job", false),
+            Err(DumpPackError::InvalidRequest(_))
+        ));
+        fs::remove_dir_all(dir.path().join("tree-job")).unwrap();
+        fs::remove_file(dir.path().join("job.wpack")).unwrap();
+        assert!(matches!(
+            build(&asked, "job", false),
+            Err(DumpPackError::NotInDump(_))
+        ));
+
+        // More than a few missing titles still stops a job.
+        let mut many: Vec<String> = (0..=MAX_LEFT_OUT_ARTICLES)
+            .map(|n| format!("Missing {n}"))
+            .collect();
+        many.push("Hypotenuse".into());
+        assert!(matches!(
+            build(&definition(many), "many", true),
+            Err(DumpPackError::NotInDump(missing)) if missing.len() == MAX_LEFT_OUT_ARTICLES + 1
+        ));
+        // And a pack with nothing left to build is refused.
+        assert!(build(&definition(vec!["Singapore math".into()]), "none", true).is_err());
     }
 
     #[test]
@@ -2120,8 +2330,12 @@ mod tests {
                 .collect(),
             related: None,
         });
-        let refused =
-            crate::pack_build::preselect_member(&[(&topic, dir.path())], &member_path, &mut |_| {});
+        let refused = crate::pack_build::preselect_member(
+            &[(&topic, dir.path())],
+            &member_path,
+            false,
+            &mut |_| {},
+        );
         assert!(
             matches!(&refused, Err(DumpPackError::InvalidRequest(why)) if why.contains("selects categories")),
             "{refused:?}"

@@ -221,6 +221,26 @@ pub fn parse_rendered_revision_with_source(
     check_rendered_revision(body, pinned, false).map(|(rendered, raw, _)| (rendered, raw))
 }
 
+/// Whether a rendering reply says the revision no longer exists: the Action
+/// API's `nosuchrevid`, which it gives for a revision of a page deleted (or
+/// a revision hidden) since it was pinned. Any other reply, error or not, is
+/// `false`; a public-dump build may leave such an article out (PACK-005).
+pub fn reply_says_revision_is_gone(body: &str) -> bool {
+    if body.len() > MAX_GONE_REPLY_BYTES {
+        return false;
+    }
+    crate::strict_json::parse(body).is_ok_and(|value: Value| {
+        value
+            .get("error")
+            .and_then(|error| error.get("code"))
+            .and_then(Value::as_str)
+            == Some("nosuchrevid")
+    })
+}
+
+/// An error reply is small; anything larger is not one.
+const MAX_GONE_REPLY_BYTES: usize = 64 * 1024;
+
 /// Like [`parse_rendered_revision_with_source`], for a revision pinned by a
 /// public dump. A dump is weeks older than the renderer and pages are renamed
 /// in between, so the reply may carry a newer (valid) title. Page and revision
@@ -553,6 +573,32 @@ mod tests {
         assert_eq!(
             parse_current_revision(r#"{"query":{"pages":[]}}"#, "frwiki", 42),
             Err(OnlineArticleError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn only_a_nosuchrevid_reply_says_a_pinned_revision_is_gone() {
+        // enwiki, 2026-12-06: *Society for Quantitative Analysis of
+        // Behavior* (page 12846728) was deleted on 2026-11-28; the dump of
+        // 2026-11-01 pins revision 1371091066.
+        let gone = r#"{"error":{"code":"nosuchrevid","info":"There is no revision with ID 1371091066.","docref":"See https://en.wikipedia.org/w/api.php for API usage."},"servedby":"mw-api-ext.codfw.main"}"#;
+        assert!(reply_says_revision_is_gone(gone));
+        for other in [
+            r#"{"error":{"code":"ratelimited","info":"slow down"}}"#,
+            r#"{"error":{"code":"internal_api_error_DBQueryError","info":"x"}}"#,
+            r#"{"error":{"info":"nosuchrevid"}}"#,
+            r#"{"error":"nosuchrevid"}"#,
+            r#"{"parse":{"title":"X","pageid":1,"revid":2,"text":"<p>x</p>"}}"#,
+            r#"{"error":{"code":"nosuchrevid"},"error":{"code":"x"}}"#,
+            "nosuchrevid",
+            "",
+        ] {
+            assert!(!reply_says_revision_is_gone(other), "{other}");
+        }
+        let padded = format!("{}{}", gone, " ".repeat(64 * 1024));
+        assert!(
+            !reply_says_revision_is_gone(&padded),
+            "too large for an error"
         );
     }
 

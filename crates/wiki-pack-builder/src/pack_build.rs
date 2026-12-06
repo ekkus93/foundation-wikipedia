@@ -687,7 +687,19 @@ pub struct BuildControl<'a> {
     /// Asked between steps; `true` stops the build with
     /// [`DumpPackError::Cancelled`].
     pub cancelled: &'a dyn Fn() -> bool,
+    /// Leave out, and list in the report, up to [`MAX_LEFT_OUT_ARTICLES`]
+    /// requested articles that cannot be packed: titles the dump member
+    /// does not hold as articles, and articles whose pinned revision is no
+    /// longer on the wiki (deleted since the dump). Without it, either
+    /// stops the build. Build jobs set it (PACK-005, the owner's choice,
+    /// 2026-12-06).
+    pub leave_out_unavailable: bool,
 }
+
+/// Most requested articles one pack may leave out as unavailable
+/// ([`BuildControl::leave_out_unavailable`]); more suggests something other
+/// than a few pages missing or deleted, and stops the build.
+pub const MAX_LEFT_OUT_ARTICLES: usize = 10;
 
 impl Default for BuildControl<'_> {
     fn default() -> Self {
@@ -695,6 +707,7 @@ impl Default for BuildControl<'_> {
             image_cache: None,
             resume: None,
             cancelled: &|| false,
+            leave_out_unavailable: false,
         }
     }
 }
@@ -833,12 +846,15 @@ where
         .len();
     let resume = control.resume.filter(|_| control.image_cache.is_some());
     let titles_sha256 = resume::titles_sha256(&definition.project, &titles);
+    let leave_out = control.leave_out_unavailable;
     let saved = match resume {
         Some(dir) => resume::saved_selection(dir, definition, &titles_sha256, member, progress)?,
         None => None,
-    };
-    let selected = match saved {
-        Some(selected) => selected,
+    }
+    // A selection that left titles out is used only by a build that may.
+    .filter(|(_, not_in_dump)| leave_out || not_in_dump.is_empty());
+    let (selected, not_in_dump) = match saved {
+        Some(saved) => saved,
         None => {
             let file = File::open(member).map_err(|e| DumpPackError::Dump(e.to_string()))?;
             let source_bytes = file
@@ -849,27 +865,41 @@ where
                 compressed_bytes: source_bytes,
                 read_bytes: 0,
             });
-            let selected = select_dump_pages(
-                BufReader::new(ReadProgress {
-                    inner: file,
-                    total: source_bytes,
-                    read: 0,
-                    reported: 0,
-                    progress: &mut *progress,
-                }),
-                &DumpChecksum {
-                    relative_path: definition.source.member.clone(),
-                    sha256: definition.source.member_sha256.clone(),
-                },
-                &definition.project,
-                &titles,
-                source_bytes.max(1),
-                MAX_DECODED_BYTES,
-            )?;
+            let input = BufReader::new(ReadProgress {
+                inner: file,
+                total: source_bytes,
+                read: 0,
+                reported: 0,
+                progress: &mut *progress,
+            });
+            let member = DumpChecksum {
+                relative_path: definition.source.member.clone(),
+                sha256: definition.source.member_sha256.clone(),
+            };
+            let chosen = if leave_out {
+                index_dump_pages(
+                    input,
+                    &member,
+                    &definition.project,
+                    source_bytes.max(1),
+                    MAX_DECODED_BYTES,
+                )?
+                .select_available(&titles, MAX_LEFT_OUT_ARTICLES)?
+            } else {
+                let selected = select_dump_pages(
+                    input,
+                    &member,
+                    &definition.project,
+                    &titles,
+                    source_bytes.max(1),
+                    MAX_DECODED_BYTES,
+                )?;
+                (selected, Vec::new())
+            };
             if let Some(dir) = resume {
-                resume::save_selection(dir, definition, &titles_sha256, &selected)?;
+                resume::save_selection(dir, definition, &titles_sha256, &chosen.0, &chosen.1)?;
             }
-            selected
+            chosen
         }
     };
 
@@ -888,6 +918,7 @@ where
         };
         let mut planner = maps.base.map(|_| MapPlanner::default());
         let mut articles = Vec::with_capacity(selected.len());
+        let mut deleted = Vec::new();
         // Articles kept by an earlier attempt are reused only without maps,
         // whose planning needs every article's render.
         let reuse = resume.filter(|_| planner.is_none());
@@ -905,14 +936,22 @@ where
                 articles.push(article);
                 continue;
             }
-            let article = render_dump_article(
+            let article = match render_dump_article(
                 &mut counting,
                 &definition.project,
                 &definition.language,
                 selection,
                 &mut media,
                 planner.as_mut(),
-            )?;
+            ) {
+                Err(DumpPackError::RevisionGone(title))
+                    if leave_out && not_in_dump.len() + deleted.len() < MAX_LEFT_OUT_ARTICLES =>
+                {
+                    deleted.push(title);
+                    continue;
+                }
+                rendered => rendered?,
+            };
             if let Some(dir) = reuse {
                 resume::save_article(dir, &article)?;
             }
@@ -958,11 +997,19 @@ where
         let (images, media_bytes, referenced_bytes) = measure_images(work_dir, &articles)?;
         let index_bytes = file_bytes(&work_dir.join("catalog.sqlite"))
             + file_bytes(&work_dir.join(MEDIA_INDEX_OBJECT));
-        let mut notices: Vec<String> = media
-            .map_notices()
+        let mut notices: Vec<String> = not_in_dump
             .iter()
-            .map(|(title, why)| format!("{title}: {why}"))
+            .map(|title| format!("{title}: article left out: not in the dump"))
+            .chain(deleted.iter().map(|title| {
+                format!("{title}: article left out: deleted from the wiki since the dump")
+            }))
             .collect();
+        notices.extend(
+            media
+                .map_notices()
+                .iter()
+                .map(|(title, why)| format!("{title}: {why}")),
+        );
         notices.extend(media.original_fallbacks().iter().map(|(file, why)| {
             format!("{file}: kept as its original; Wikimedia could not serve its rendering ({why})")
         }));
@@ -1056,6 +1103,7 @@ fn measure_images(
 pub fn preselect_member(
     definitions: &[(&PackDefinition, &Path)],
     member: &Path,
+    leave_out_unavailable: bool,
     progress: &mut dyn FnMut(BuildProgress),
 ) -> Result<usize, DumpPackError> {
     let invalid = |reason: String| Err(DumpPackError::InvalidRequest(reason));
@@ -1114,14 +1162,21 @@ pub fn preselect_member(
     let mut chosen = Vec::with_capacity(definitions.len());
     for (definition, _) in definitions {
         let titles = definition.titles();
-        let selected = index.select(&titles)?;
+        let (selected, not_in_dump) = if leave_out_unavailable {
+            index.select_available(&titles, MAX_LEFT_OUT_ARTICLES)?
+        } else {
+            (index.select(&titles)?, Vec::new())
+        };
         chosen.push((
             resume::titles_sha256(&definition.project, &titles),
             selected,
+            not_in_dump,
         ));
     }
-    for ((definition, dir), (titles_sha256, selected)) in definitions.iter().zip(&chosen) {
-        resume::save_selection(dir, definition, titles_sha256, selected)?;
+    for ((definition, dir), (titles_sha256, selected, not_in_dump)) in
+        definitions.iter().zip(&chosen)
+    {
+        resume::save_selection(dir, definition, titles_sha256, selected, not_in_dump)?;
     }
     Ok(definitions.len())
 }
@@ -1162,7 +1217,14 @@ mod resume {
         member_sha256: String,
         titles_sha256: String,
         pages: Vec<SavedPage>,
+        /// Requested titles the member does not hold, left out
+        /// (`BuildControl::leave_out_unavailable`).
+        #[serde(default)]
+        not_in_dump: Vec<String>,
     }
+
+    /// A kept selection: the articles, and the titles the member lacked.
+    pub(super) type KeptSelection = (Vec<DumpSelection>, Vec<String>);
 
     /// The selection depends on the project and the requested titles.
     pub(super) fn titles_sha256(project: &str, titles: &[String]) -> String {
@@ -1204,7 +1266,7 @@ mod resume {
         titles_sha256: &str,
         member: &Path,
         progress: &mut dyn FnMut(BuildProgress),
-    ) -> Result<Option<Vec<DumpSelection>>, DumpPackError> {
+    ) -> Result<Option<KeptSelection>, DumpPackError> {
         let Some(saved) = read_saved(&dir.join(SELECTION_FILE))
             .and_then(|bytes| serde_json::from_slice::<SavedSelection>(&bytes).ok())
         else {
@@ -1251,7 +1313,7 @@ mod resume {
             // Decoding it again reports the mismatch.
             return Ok(None);
         }
-        Ok(Some(
+        Ok(Some((
             saved
                 .pages
                 .into_iter()
@@ -1267,7 +1329,8 @@ mod resume {
                     aliases: page.aliases,
                 })
                 .collect(),
-        ))
+            saved.not_in_dump,
+        )))
     }
 
     pub(super) fn save_selection(
@@ -1275,6 +1338,7 @@ mod resume {
         definition: &PackDefinition,
         titles_sha256: &str,
         selected: &[DumpSelection],
+        not_in_dump: &[String],
     ) -> Result<(), DumpPackError> {
         fs::create_dir_all(dir).map_err(|e| DumpPackError::Write(format!("resume: {e}")))?;
         let saved = SavedSelection {
@@ -1294,6 +1358,7 @@ mod resume {
                     aliases: selection.aliases.clone(),
                 })
                 .collect(),
+            not_in_dump: not_in_dump.to_vec(),
         };
         let bytes = serde_json::to_vec(&saved).map_err(|e| DumpPackError::Write(e.to_string()))?;
         write_atomically(&dir.join(SELECTION_FILE), &bytes)
