@@ -163,8 +163,9 @@ pub fn index_dump_pages<R: Read>(
     max_decoded_bytes: u64,
 ) -> Result<DumpPageIndex, DumpPackError> {
     let mut pages: HashMap<String, PublicDumpPage> = HashMap::new();
-    // Packs take only articles, so a project or talk page with an unusable
-    // title (real dumps have a few) is passed over; articles stay strict.
+    // Packs take only articles, so a project page or redirect with an
+    // unusable title (real dumps have a few) is passed over; articles stay
+    // strict.
     decode_bzip2_xml_article_metadata_for_project(
         input,
         member,
@@ -1981,18 +1982,26 @@ mod tests {
             .unwrap();
         assert_eq!(picked.len(), 2);
 
-        // An article with such a title or redirect still stops the read.
-        for page in [
-            "<page><title>D\u{c5}\u{8d} itashimashite</title><ns>0</ns><id>3112900</id><revision><id>27769803</id><timestamp>2005-11-08T23:59:44Z</timestamp><text>d</text></revision></page>",
-            "<page><title>Shortcut</title><ns>0</ns><id>3112901</id><redirect title=\"Bad\u{8d}target\" /><revision><id>27769804</id><timestamp>2005-11-08T23:59:45Z</timestamp><text>#REDIRECT</text></revision></page>",
-        ] {
-            let (bytes, member) = member_of(page);
-            assert!(
-                index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20)
-                    .is_err(),
-                "{page}"
-            );
-        }
+        // A redirect in the article namespace with such a title or target is
+        // passed over too (member p7952928p13004134 holds page 10616330,
+        // "Q\u{feff}: Are We Not Men? A: We Are Devo!"); its target is kept.
+        let (bytes, member) = member_of(
+            "<page><title>Q\u{feff}: Are We Not Men?</title><ns>0</ns><id>10616330</id><redirect title=\"Hypotenuse\" /><revision><id>1355800168</id><timestamp>2026-05-24T00:27:14Z</timestamp><text>#REDIRECT</text></revision></page>\
+             <page><title>Shortcut</title><ns>0</ns><id>3112901</id><redirect title=\"Bad\u{8d}target\" /><revision><id>27769804</id><timestamp>2005-11-08T23:59:45Z</timestamp><text>#REDIRECT</text></revision></page>",
+        );
+        let index =
+            index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20).unwrap();
+        let picked = index.select(&["Hypotenuse".to_owned()]).unwrap();
+        assert!(
+            picked[0].aliases.is_empty(),
+            "the unusable title is no alias"
+        );
+        // An article with such a title still stops the read.
+        let page = "<page><title>D\u{c5}\u{8d} itashimashite</title><ns>0</ns><id>3112900</id><revision><id>27769803</id><timestamp>2005-11-08T23:59:44Z</timestamp><text>d</text></revision></page>";
+        let (bytes, member) = member_of(page);
+        assert!(
+            index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20).is_err()
+        );
     }
 
     #[test]

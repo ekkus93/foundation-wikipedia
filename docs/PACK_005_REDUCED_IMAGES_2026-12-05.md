@@ -295,6 +295,18 @@ The real file now sanitises to a 2,552-byte vector.
 - an `evil:` prefix is still refused;
 - a non-`svg` root is still refused.
 
+## A fifteenth gap: a redirect kept with a zero-width character
+
+Member 3's last packs (26, 27) were built, verified and the member deleted. Member 4 (`enwiki-2026-11-01-p7952928p13004134.xml.bz2`) downloaded and matched its SHA-256, but reading it stopped with `dump member rejected: OutputFailure`.
+
+**The cause:** the diagnostic, now run in the build's own lenient mode, found page 10616330 in the article namespace: `Q<U+FEFF>: Are We Not Men? A: We Are Devo!`, a **redirect** to *Q. Are We Not Men? A: We Are Devo!*. Its title holds U+FEFF, an invisible zero-width character that the label checks refuse. It is there on purpose: its last edit closed a redirects-for-discussion on zero-width characters as keep. The twelfth fix only passed over pages outside ns 0, so this ns 0 redirect still failed the member.
+
+**The fix:** a redirect is never packed as an article, only used as an alias of its target. The lenient reader now also passes over a **redirect** whose title or target fails the label checks, in any namespace. Its target is unaffected; only that unusable alias is dropped. An article (ns 0, not a redirect) with an unusable title still stops the read, and all other checks are unchanged.
+
+**Regression tests (extended):**
+- `a_reader_of_articles_passes_over_non_articles_with_unusable_labels` (`wiki-source`): ns 0 redirects with a U+FEFF title or a zero-width target are skipped; an ns 0 article with a C1 control still fails.
+- `a_non_article_page_with_an_unusable_title_does_not_stop_the_member` (`wiki-pack-builder`): a member holding such redirects indexes; the target is selected without the unusable alias; an article with such a title is still refused.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.

@@ -89,9 +89,9 @@ where
 }
 
 /// As [`decode_bzip2_xml_page_metadata_for_project`], for readers that only
-/// use articles: a non-article page whose title or redirect target fails the
-/// label checks is passed over instead of failing the member. Articles stay
-/// strict. Returns the decoded byte count, the pages reported and the pages
+/// use articles: a page that is not an article (outside ns 0, or a redirect)
+/// whose title or redirect target fails the label checks is passed over
+/// instead of failing the member. Articles stay strict. Returns the decoded byte count, the pages reported and the pages
 /// passed over.
 pub fn decode_bzip2_xml_article_metadata_for_project<R: Read, F>(
     input: R,

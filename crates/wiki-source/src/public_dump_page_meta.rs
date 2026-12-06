@@ -86,11 +86,13 @@ impl PageMetadataCollector {
         }
     }
 
-    /// Like [`Self::new`], but a page outside the article namespace (ns 0)
-    /// whose title or redirect target fails the label checks is passed over
-    /// instead of stopping the read. Such pages exist in real dumps (e.g. a
-    /// 2005 project page whose title holds a C1 control). Articles stay
-    /// strict, and every structural, size and identity check still applies.
+    /// Like [`Self::new`], but a page that is not an article (outside ns 0,
+    /// or a redirect) whose title or redirect target fails the label checks
+    /// is passed over instead of stopping the read. Such pages exist in real
+    /// dumps: a 2005 project page whose title holds a C1 control, and a
+    /// redirect kept on purpose with a zero-width character in its title.
+    /// Articles (ns 0, not redirects) stay strict, and every structural, size
+    /// and identity check still applies.
     pub fn skipping_unusable_non_articles() -> Self {
         Self {
             skip_unusable_non_articles: true,
@@ -183,8 +185,9 @@ impl PageMetadataCollector {
                 if self.page_id.is_none() || self.title.is_none() || self.namespace.is_none() {
                     return self.invalid(PageMetadataError::MissingField);
                 }
-                // An article's labels must always be usable.
-                if self.unusable && self.namespace == Some(0) {
+                // An article's labels must always be usable. A redirect is
+                // never packed, only an alias of its target, so it may go.
+                if self.unusable && self.namespace == Some(0) && self.redirect.is_none() {
                     return self.invalid(PageMetadataError::InvalidField);
                 }
                 self.state = State::Revision;
@@ -543,15 +546,29 @@ mod tests {
         );
         assert_eq!(collector.finish(), Ok(()));
 
-        // Articles stay strict: a bad title or redirect fails the read.
-        for (title, redirect) in [("D\u{c5}\u{8d}", None), ("Physics", Some("\u{200b}x"))] {
-            let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
-            assert_eq!(
-                page(&mut collector, title, 0, redirect),
-                Err(PageMetadataError::InvalidField)
-            );
-            assert_eq!(collector.finish(), Err(PageMetadataError::InvalidState));
+        // A redirect is never packed, only an alias of its target, so one in
+        // the article namespace is passed over too. enwiki 2026-11-01 page
+        // 10616330 is "Q\u{feff}: Are We Not Men? A: We Are Devo!", kept on
+        // purpose after a discussion of zero-width characters in redirects.
+        let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
+        for (title, target) in [
+            (
+                "Q\u{feff}: Are We Not Men? A: We Are Devo!",
+                "Q. Are We Not Men? A: We Are Devo!",
+            ),
+            ("Physics history", "Physics\u{200b}history"),
+        ] {
+            assert_eq!(page(&mut collector, title, 0, Some(target)), Ok(None));
         }
+        assert_eq!(collector.skipped_pages(), 2);
+        assert_eq!(collector.finish(), Ok(()));
+        // An article stays strict: a bad title fails the read.
+        let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
+        assert_eq!(
+            page(&mut collector, "D\u{c5}\u{8d}", 0, None),
+            Err(PageMetadataError::InvalidField)
+        );
+        assert_eq!(collector.finish(), Err(PageMetadataError::InvalidState));
         // Empty or oversized labels are never tolerated.
         for title in [String::new(), "X".repeat(MAX_TITLE_BYTES + 1)] {
             let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
