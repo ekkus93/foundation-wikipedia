@@ -295,6 +295,14 @@ The real file now sanitises to a 2,552-byte vector.
 - an `evil:` prefix is still refused;
 - a non-`svg` root is still refused.
 
+### A second article the dump does not hold
+
+Member 4 then stopped the same way at `not articles in this dump: Singapore math` (pack `enwiki-maths-32`). The 2026-11-01 `page` table lists page 9237855 as an ordinary article (ns 0, not a redirect, latest revision 1384146019), but member 4 does not hold it. All 3,117,474 titles in member 4 were compared with the 2,014 its 5 packs ask for; *Singapore math* is the only one missing. It was handled as *Financial econometrics* was:
+- added to the `exclude` list of `enwiki-maths-32.json`;
+- the series index updated: definition SHA-256 `bb28ef02…`, 401 articles, series total 29,361;
+- the originals kept as `enwiki-maths-32.json.orig` and `series.json.before-32`;
+- the still-queued job recreated.
+
 ## A fifteenth gap: a redirect kept with a zero-width character
 
 Member 3's last packs (26, 27) were built, verified and the member deleted. Member 4 (`enwiki-2026-11-01-p7952928p13004134.xml.bz2`) downloaded and matched its SHA-256, but reading it stopped with `dump member rejected: OutputFailure`.
