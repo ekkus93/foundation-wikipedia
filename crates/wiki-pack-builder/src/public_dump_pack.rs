@@ -40,7 +40,7 @@ use wiki_pack_format::manifest::{SourceKind, SourceSnapshot};
 use wiki_source::map_data::MapFrame;
 use wiki_source::map_data::{interactive_maps, parse_map_data, MapDataError};
 use wiki_source::media_download::{
-    parse_image_downloads_at, verify_image, MediaFileTransport, MAX_IMAGE_BYTES,
+    parse_image_downloads_at, verify_image, ImageDownloadError, MediaFileTransport, MAX_IMAGE_BYTES,
 };
 use wiki_source::online_article::{parse_dump_rendered_revision_with_source, OnlineRevision};
 use wiki_source::online_fetch::MediaWikiTransport;
@@ -487,8 +487,26 @@ impl DumpMediaStore {
         let bytes = transport
             .get_media(&download.url, download.accept(), MAX_IMAGE_BYTES)
             .map_err(|error| format!("{}: download failed: {error:?}", download.file_title))?;
-        verify_image(download, &bytes)
-            .map_err(|error| format!("{}: image refused: {error:?}", download.file_title))?;
+        let refused = |error| format!("{}: image refused: {error:?}", download.file_title);
+        match verify_image(download, &bytes) {
+            Ok(_) => {}
+            // The wiki's stated hash can name another upload than the one
+            // the media host serves (enwiki `File:Freshman's Dream.svg`:
+            // two 2012 uploads 4 seconds apart, ordered differently by
+            // enwiki and Commons). The unmatched bytes are never packed;
+            // Wikimedia's rendering is, checked as any rendering is.
+            Err(error @ ImageDownloadError::DigestMismatch) => {
+                let rendering = download.fallback_download().ok_or_else(|| refused(error))?;
+                self.svg_fallbacks.push((
+                    download.file_title.clone(),
+                    "its original did not match the size and SHA-1 the wiki states".into(),
+                ));
+                let found = self.fetch(transport, &rendering)?;
+                self.remember(&download.url, &found)?;
+                return Ok(found);
+            }
+            Err(error) => return Err(refused(error)),
+        }
         let found = match sanitize_svg(&bytes) {
             Ok(clean) => {
                 let digest = hex_sha256(&clean);
@@ -2659,14 +2677,64 @@ mod tests {
         assert_eq!(transport.requests.len(), 2, "original, then rendering");
         assert_eq!(media.svg_fallbacks().len(), 1);
         assert!(media.svg_fallbacks()[0].1.contains("script"));
-        // Changed bytes are never packed in any form.
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_svg_that_does_not_match_its_stated_hash_is_packed_only_as_its_rendering() {
+        let dir = std::env::temp_dir().join(format!(
+            "dump-pack-svg-hash-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut media = DumpMediaStore::create(&dir).unwrap();
+        // enwiki *Freshman's dream*: enwiki's imageinfo for
+        // `File:Freshman's Dream.svg` names one of two 2012 uploads made
+        // 4 seconds apart, Commons and the media host the other.
+        let stated = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><rect/></svg>";
+        let served = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><circle/></svg>";
+        let download = wiki_source::media_download::ImageDownload {
+            file_title: "File:Freshman's Dream.svg".into(),
+            url: "https://upload.wikimedia.org/wikipedia/commons/f/f0/Freshman%27s_Dream.svg"
+                .into(),
+            expected: Some(wiki_source::media_download::Original {
+                mime: "image/svg+xml",
+                sha1: format!("{:x}", sha1::Sha1::digest(stated)),
+                size: stated.len() as u64,
+            }),
+            fallback: Some(
+                "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Freshman%27s_Dream.svg/500px-Freshman%27s_Dream.svg.png"
+                    .into(),
+            ),
+            original: None,
+        };
+        let mut transport = replay();
+        transport
+            .svg
+            .insert("Freshman%27s_Dream.svg".into(), served.to_vec());
+        let stored = media.fetch(&mut transport, &download).unwrap();
+        // The unmatched bytes are never packed, in any form: only the
+        // rendering, which no hash covers, as for any rendering.
+        assert_eq!(stored.mime, "image/png", "the rendering");
+        assert_eq!(stored.derivation, None);
+        assert_eq!(transport.requests.len(), 2, "original, then rendering");
+        assert_eq!(media.svg_fallbacks().len(), 1);
+        assert!(media.svg_fallbacks()[0].1.contains("SHA-1"));
+        for object in fs::read_dir(&dir).unwrap() {
+            let bytes = fs::read(object.unwrap().path()).unwrap();
+            assert!(!bytes.windows(served.len()).any(|w| w == served));
+        }
+        // An SVG with no rendering to fall back on is still refused.
         let mut other = DumpMediaStore::create(&dir.join("other")).unwrap();
-        transport.svg.insert(
-            "Hostile.svg".into(),
-            b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec(),
-        );
+        let no_rendering = wiki_source::media_download::ImageDownload {
+            fallback: None,
+            ..download
+        };
         assert!(other
-            .fetch(&mut transport, &download)
+            .fetch(&mut transport, &no_rendering)
             .unwrap_err()
             .contains("DigestMismatch"));
         fs::remove_dir_all(&dir).unwrap();
