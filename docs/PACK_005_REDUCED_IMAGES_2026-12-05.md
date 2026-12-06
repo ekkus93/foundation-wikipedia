@@ -314,3 +314,10 @@ Dump member 1 finished (all 12 packs built and verified, then deleted). Member 2
 - [Rust workspace 47618385339](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47618385339), which ran `an_original_too_large_to_pack_uses_a_narrower_standard_rendering`;
 - [Platform shells 47618385351](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47618385351);
 - [Android FFI bridge 47618385324](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47618385324), all 72 instrumented tests.
+
+**`63058212`** (exact head, non-article pages with unusable titles), all three workflows passed:
+- [Rust workspace 47632839397](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47632839397), which ran `a_reader_of_articles_passes_over_non_articles_with_unusable_labels` and `a_non_article_page_with_an_unusable_title_does_not_stop_the_member`;
+- [Platform shells 47632839333](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47632839333);
+- [Android FFI bridge 47632839496](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47632839496).
+
+With this fix the series build read member 2 to the end (13 minutes, 2026-12-06 01:24–01:38); the read now gets past page 3112900.
