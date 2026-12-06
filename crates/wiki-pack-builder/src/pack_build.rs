@@ -972,6 +972,9 @@ where
                 .iter()
                 .map(|(title, file)| format!("{title}: {file} left out: no licence stated")),
         );
+        notices.extend(media.renamed_since_dump().iter().map(|(then, now)| {
+            format!("{then}: renamed since the dump to \"{now}\"; packed under its dump title")
+        }));
         notices.extend(
             media
                 .svg_fallbacks()

@@ -5,7 +5,8 @@
 //!    revision (redirects resolve one hop to their target and become aliases).
 //! 2. [`render_dump_article`] renders that exact revision with the free public
 //!    Action API (`action=parse&oldid=`), refuses any reply whose page,
-//!    revision or title differs from the dump, reads it into blocks, and
+//!    revision or namespace differs from the dump (a page renamed since the
+//!    dump keeps its dump title and is reported), reads it into blocks, and
 //!    resolves its required images to real Commons metadata. Each image's
 //!    bytes are downloaded into a [`DumpMediaStore`] and checked (PACK-003,
 //!    see `wiki_source::media_download`); a single image that cannot be
@@ -41,7 +42,7 @@ use wiki_source::map_data::{interactive_maps, parse_map_data, MapDataError};
 use wiki_source::media_download::{
     parse_image_downloads_at, verify_image, MediaFileTransport, MAX_IMAGE_BYTES,
 };
-use wiki_source::online_article::{parse_rendered_revision_with_source, OnlineRevision};
+use wiki_source::online_article::{parse_dump_rendered_revision_with_source, OnlineRevision};
 use wiki_source::online_fetch::MediaWikiTransport;
 use wiki_source::online_requests::{
     WikipediaRequests, MAX_IMAGE_TITLES, OFFLINE_IMAGE_WIDTH, OFFLINE_IMAGE_WIDTHS,
@@ -255,6 +256,9 @@ pub struct DumpMediaStore {
     /// Images packed as their original because Wikimedia could not serve
     /// the rendering: (file title, why).
     original_fallbacks: Vec<(String, String)>,
+    /// Articles renamed after the dump, packed under their dump title:
+    /// (title in the dump, title now).
+    renamed: Vec<(String, String)>,
     map_notices: Vec<(String, String)>,
     maps_drawn: usize,
     maps_with_openstreetmap: usize,
@@ -299,6 +303,7 @@ impl DumpMediaStore {
             svg_fallbacks: Vec::new(),
             left_out: Vec::new(),
             original_fallbacks: Vec::new(),
+            renamed: Vec::new(),
             map_notices: Vec::new(),
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
@@ -336,6 +341,7 @@ impl DumpMediaStore {
             svg_fallbacks: Vec::new(),
             left_out: Vec::new(),
             original_fallbacks: Vec::new(),
+            renamed: Vec::new(),
             map_notices: Vec::new(),
             maps_drawn: 0,
             maps_with_openstreetmap: 0,
@@ -534,6 +540,11 @@ impl DumpMediaStore {
         &self.left_out
     }
 
+    /// Articles renamed after the dump: (title in the dump, title now).
+    pub fn renamed_since_dump(&self) -> &[(String, String)] {
+        &self.renamed
+    }
+
     pub fn svg_fallbacks(&self) -> &[(String, String)] {
         &self.svg_fallbacks
     }
@@ -599,7 +610,9 @@ where
         .rendered_revision(page.revision_id)
         .map_err(|e| fail(format!("{e:?}")))?;
     let body = get(transport, &url, RENDERED_BYTES).map_err(fail)?;
-    let (rendered, raw) = parse_rendered_revision_with_source(&body, &pinned)
+    // The same page and revision, perhaps under a newer title: the pack
+    // keeps the dump's title, and the rename is reported.
+    let (rendered, raw, renamed) = parse_dump_rendered_revision_with_source(&body, &pinned)
         .map_err(|e| fail(format!("rendered revision rejected: {e:?}")))?;
     let mut extracted = extract_rendered_article(&raw).map_err(|e| fail(format!("{e:?}")))?;
     let files: Vec<String> = extracted
@@ -669,6 +682,9 @@ where
         article.revision.content_sha256 =
             wiki_source::enterprise_verified::enterprise_normalize::digest_article(&article)
                 .map_err(|e| fail(format!("{e:?}")))?;
+    }
+    if let Some(now) = renamed {
+        media.renamed.push((page.title.clone(), now));
     }
     Ok(article)
 }
@@ -1024,6 +1040,8 @@ mod tests {
         svg: HashMap<String, Vec<u8>>,
         /// A file whose image metadata states no licence.
         unlicensed: Option<&'static str>,
+        /// The page's title now, if it was renamed after the dump.
+        renamed: Option<&'static str>,
     }
 
     fn replay() -> Replay {
@@ -1033,6 +1051,7 @@ mod tests {
             diagrams: false,
             svg: HashMap::new(),
             unlicensed: None,
+            renamed: None,
         }
     }
 
@@ -1101,7 +1120,15 @@ mod tests {
             assert!(api.accepts_transport_url(url), "non-canonical URL {url}");
             if url.contains("action=parse") {
                 // The recorded reply, whatever revision is asked for.
-                Ok(PARSE.as_bytes().to_vec())
+                Ok(match self.renamed {
+                    Some(now) => PARSE.replacen(
+                        "\"title\":\"Hypotenuse\"",
+                        &format!("\"title\":{}", serde_json::to_string(now).unwrap()),
+                        1,
+                    ),
+                    None => PARSE.to_owned(),
+                }
+                .into_bytes())
             } else if url.contains("prop=imageinfo") && self.diagrams {
                 // SVGs too large to keep as vectors: packed as renderings.
                 Ok(IMAGES
@@ -2072,6 +2099,64 @@ mod tests {
             matches!(&refused, Err(DumpPackError::InvalidRequest(why)) if why.contains("selects categories")),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn a_page_renamed_after_the_dump_is_packed_under_its_dump_title() {
+        // enwiki page 2506864, revision 1380400268: "List of fractals by
+        // Hausdorff dimension" in the 2026-11-01 dump, "List of fractals" when
+        // rendered on 2026-12-06. Page and revision IDs never change.
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let mut transport = replay();
+        transport.renamed = Some("Hypotenuse (geometry)");
+        let article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        assert_eq!(article.title, "Hypotenuse");
+        assert_eq!(
+            media.renamed_since_dump(),
+            [("Hypotenuse".to_owned(), "Hypotenuse (geometry)".to_owned())]
+        );
+        // Same title: nothing to report.
+        let mut media = DumpMediaStore::create(&dir.path().join("again")).unwrap();
+        render_dump_article(
+            &mut replay(),
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        assert!(media.renamed_since_dump().is_empty());
+        // A different revision is still refused, renamed or not.
+        let (older, member) = dump(1375841497);
+        let selected = select(&older, &member, &["Hypotenuse"]).unwrap();
+        let mut transport = replay();
+        transport.renamed = Some("Hypotenuse (geometry)");
+        let mut media = DumpMediaStore::create(&dir.path().join("older")).unwrap();
+        match render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        ) {
+            Err(DumpPackError::Render { reason, .. }) => {
+                assert!(reason.contains("RevisionMismatch"), "{reason}")
+            }
+            other => panic!("expected a revision mismatch, got {other:?}"),
+        }
     }
 
     #[test]

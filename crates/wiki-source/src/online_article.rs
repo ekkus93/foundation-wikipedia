@@ -218,6 +218,27 @@ pub fn parse_rendered_revision_with_source(
     body: &str,
     pinned: &OnlineRevision,
 ) -> Result<(OnlineRenderedRevision, String), OnlineArticleError> {
+    check_rendered_revision(body, pinned, false).map(|(rendered, raw, _)| (rendered, raw))
+}
+
+/// Like [`parse_rendered_revision_with_source`], for a revision pinned by a
+/// public dump. A dump is weeks older than the renderer and pages are renamed
+/// in between, so the reply may carry a newer (valid) title. Page and revision
+/// IDs never change and must still match, as must the namespace. The returned
+/// revision keeps the dump's title; the title the page has now is returned
+/// when it differs.
+pub fn parse_dump_rendered_revision_with_source(
+    body: &str,
+    pinned: &OnlineRevision,
+) -> Result<(OnlineRenderedRevision, String, Option<String>), OnlineArticleError> {
+    check_rendered_revision(body, pinned, true)
+}
+
+fn check_rendered_revision(
+    body: &str,
+    pinned: &OnlineRevision,
+    renamed_ok: bool,
+) -> Result<(OnlineRenderedRevision, String, Option<String>), OnlineArticleError> {
     pinned
         .key
         .validate()
@@ -235,12 +256,17 @@ pub fn parse_rendered_revision_with_source(
     let parsed = value
         .get("parse")
         .ok_or(OnlineArticleError::InvalidResponse)?;
+    let title = parsed.get("title").and_then(Value::as_str);
     if parsed.get("pageid").and_then(Value::as_u64) != Some(pinned.key.page_id)
         || parsed.get("revid").and_then(Value::as_u64) != Some(pinned.revision_id)
-        || parsed.get("title").and_then(Value::as_str) != Some(pinned.title.as_str())
     {
         return Err(OnlineArticleError::RevisionMismatch);
     }
+    let renamed = match title {
+        Some(title) if title == pinned.title => None,
+        Some(title) if renamed_ok && valid_title(title) => Some(title.to_owned()),
+        _ => return Err(OnlineArticleError::RevisionMismatch),
+    };
     // Some MediaWiki parse responses include an explicit namespace. Never
     // accept rendered content claiming a different namespace than the pinned
     // mainspace revision, even if page ID, title and revision match.
@@ -265,6 +291,7 @@ pub fn parse_rendered_revision_with_source(
             html,
         },
         raw_html.to_owned(),
+        renamed,
     ))
 }
 
@@ -527,6 +554,40 @@ mod tests {
             parse_current_revision(r#"{"query":{"pages":[]}}"#, "frwiki", 42),
             Err(OnlineArticleError::InvalidResponse)
         );
+    }
+
+    #[test]
+    fn a_dump_revision_may_be_rendered_under_a_newer_title_and_nothing_else() {
+        let revision = parse_current_revision(META, "frwiki", 42).unwrap();
+        let renamed = RENDER.replace("Énergie", "Énergie (physique)");
+        // The online reader stays strict.
+        assert_eq!(
+            parse_rendered_revision(&renamed, &revision),
+            Err(OnlineArticleError::RevisionMismatch)
+        );
+        let (rendered, _, now) =
+            parse_dump_rendered_revision_with_source(&renamed, &revision).unwrap();
+        assert_eq!(rendered.revision, revision, "keeps the dump's title");
+        assert_eq!(now.as_deref(), Some("Énergie (physique)"));
+        let (_, _, now) = parse_dump_rendered_revision_with_source(RENDER, &revision).unwrap();
+        assert_eq!(now, None);
+        for bad in [
+            renamed.replace(r#""revid":300"#, r#""revid":301"#),
+            renamed.replace(r#""pageid":42"#, r#""pageid":43"#),
+            RENDER.replace(
+                r#""title":"Énergie""#,
+                r#""ns":1,"title":"Énergie (physique)""#,
+            ),
+            RENDER.replace("Énergie", ""),
+            RENDER.replace("Énergie", "Bad\u{202e}title"),
+            RENDER.replace(r#""title":"Énergie","#, ""),
+        ] {
+            assert_eq!(
+                parse_dump_rendered_revision_with_source(&bad, &revision).map(|_| ()),
+                Err(OnlineArticleError::RevisionMismatch),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

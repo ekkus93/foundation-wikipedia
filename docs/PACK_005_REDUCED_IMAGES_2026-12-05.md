@@ -257,6 +257,22 @@ After the twelfth fix, member 2 read to the end, but the build stopped with `not
 
 **What was done (data, no code change):** all 1,627,305 titles in member 2 were compared with the 4,025 titles its 9 packs ask for. *Financial econometrics* is the only one missing. It was added to the existing `exclude` list of `enwiki-maths-15.json`. The series index (`series.json`) was updated: definition SHA-256 `d8e652c9…`, 446 articles (series total 29,362). The originals are kept beside them as `.orig`. Job 15 was still queued with no work done, so it was removed and recreated from the new definition. The build report lists the article as left out because the dump lacks it. Missing titles still stop the build, so each one is seen and decided on.
 
+## A thirteenth gap: an article renamed after the dump
+
+Packs 13–16 built from member 2. Pack 17 (`enwiki-maths-17`) then stopped twice at *List of fractals by Hausdorff dimension* with `rendered revision rejected: RevisionMismatch`.
+
+**The cause:** the dump names page 2506864, revision 1380400268 (2026-10-15), under that title. Asked to render that revision on 2026-12-06, the Action API returns the same page ID and revision, but the page has since been renamed *List of fractals*. The reply check compared the title as well as the IDs, so a rename after the dump looked like a mismatch. Page and revision IDs never change: the revision's text is the same.
+
+**The fix:** the dump renderer uses a dump variant of the check, `parse_dump_rendered_revision_with_source`. It accepts a reply under a newer title only when:
+- the page ID, revision ID and namespace all match the dump;
+- the new title is itself valid (no controls, bidi marks or noncharacters).
+
+The pack keeps the dump's title, which matches the series definitions and redirects, and the build report says `<dump title>: renamed since the dump to "<title now>"; packed under its dump title`. The online reader's check is unchanged and still refuses any title change.
+
+**Regression tests:**
+- `a_dump_revision_may_be_rendered_under_a_newer_title_and_nothing_else` (`wiki-source`): the online check still refuses the rename; the dump check accepts it, keeps the pinned title and returns the new one. A different revision or page, a non-zero namespace, and an empty, bidi-marked or missing title are all still refused.
+- `a_page_renamed_after_the_dump_is_packed_under_its_dump_title` (`wiki-pack-builder`): a renamed page is packed under its dump title and reported; an unrenamed one reports nothing; a different revision is still refused.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
