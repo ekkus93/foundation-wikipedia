@@ -345,3 +345,8 @@ The pack keeps the dump's title, which matches the series definitions and redire
 - [Android FFI bridge 47632839496](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47632839496).
 
 With this fix the series build read member 2 to the end (13 minutes, 2026-12-06 01:24–01:38); the read now gets past page 3112900.
+
+**`28aa47e5`** (exact head, an article renamed after the dump), all three workflows passed:
+- [Rust workspace 47644901204](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47644901204), which ran `a_dump_revision_may_be_rendered_under_a_newer_title_and_nothing_else` and `a_page_renamed_after_the_dump_is_packed_under_its_dump_title`;
+- [Platform shells 47644901224](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47644901224);
+- [Android FFI bridge 47644901180](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47644901180).
