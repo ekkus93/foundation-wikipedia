@@ -379,6 +379,31 @@ The series index's article counts stay as the definitions give them; a pack's re
   - 11 missing titles, or nothing left to build, still stop a job.
   - Disabling the deleted-article handling makes this test fail.
 
+## A seventeenth gap: a small original whose stated hash names another upload
+
+Packs 41–46 were built from members 7 and 8; none of their titles was missing or deleted. Member 9 (`enwiki-2026-11-01-p33726593p38775512.xml.bz2`, packs 47–50) was prepared, and pack 47 stopped on both tries at `could not build "Constant-mean-curvature surface": File:Asymmetric trinoid.png: image refused: DigestMismatch`.
+
+**The cause:** the sixteenth gap again, for a raster. The Commons file has two uploads, both stamped 2012-10-08T23:50:17Z. enwiki's `imageinfo` lists the 308 px, 11,428-byte upload (SHA-1 `f71b9378…`) as current. Commons lists the 359 px, 11,449-byte upload (`ad1e3894…`) as current, and the media host serves those bytes. A web raster no wider than the pack width is downloaded as its original and must match the wiki's stated hash. There is no separate rendering to fall back on: Wikimedia's thumbnail URL at that width is the original itself.
+
+**The owner's choice (2026-12-06):** leave the image out, as for an image with no stated licence, and keep the rule that every original packed matches a stated hash. Two other options were declined: asking Commons for its own hash, which would add the Commons Action API to the URLs a build may fetch, and packing the bytes unverified.
+
+**The fix:** when an original's bytes do not match the wiki's stated size and SHA-1, and no rendering can stand in, the image is left out of the article. This covers a raster original, an SVG with no rendering, and a rendering that failed whose original then fails its hash.
+- The image's source is taken off in the stored HTML, and a new note, `Image not included: its file could not be verified.` (`IMAGE_UNVERIFIED_NOTE`), stands in its place.
+- The build report says `<article>: <file> left out: its file did not match the size and SHA-1 the wiki states`.
+- The unmatched bytes are never stored.
+- Any other refusal (a failed download, a wrong format, a size above the limits) still stops the build.
+- An SVG with a rendering is still packed as its rendering (the sixteenth gap).
+
+**Regression tests:**
+- `an_original_that_does_not_match_its_stated_hash_is_left_out_with_a_note` (`wiki-pack-builder`):
+  - a PNG original served as other bytes than stated is left out;
+  - the other two images are packed;
+  - no stored object holds the served bytes;
+  - the page shows the new note, not the licence note, and loads nothing for it;
+  - a failed download still stops the article.
+  - Disabling the leave-out makes it fail.
+- `an_image_left_out_of_a_pack_is_noted_where_it_was` (`wiki-source`, extended): the new note takes the licence note's place, and a note's text is escaped.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
@@ -485,3 +510,15 @@ After the restart, pack 34 resumed and was built (420 articles, 587 images). Its
 - [Android FFI bridge 47695510111](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47695510111).
 
 The release binary was rebuilt from `16c5529f` while the driver was downloading member 7, so member 7's packs (41–43) are the first prepared and built with it.
+
+**`55a92f86`** (the image-hash leave-out):
+- [Platform shells 47721328890](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47721328890) and [Android FFI bridge 47721328891](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47721328891) passed.
+- [Rust workspace 47721328981](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47721328981) **failed on its first attempt**, in an unrelated, pre-existing test: `exact_tree_accepts_only_declared_verified_files` (`crates/wiki-source/tests/public_dump_strict.rs`) panicked with `File exists`. Its fixture named a temp directory only by process ID and clock reading, so two of that file's tests, running in parallel, could pick the same name. The same attempt ran `an_original_that_does_not_match_its_stated_hash_is_left_out_with_a_note` and `an_image_left_out_of_a_pack_is_noted_where_it_was`, and both passed.
+- The failed job was rerun on the same commit and passed.
+
+After the restart, pack 47 resumed and was built (376 articles). Its build report says `Constant-mean-curvature surface: File:Asymmetric trinoid.png left out: its file did not match the size and SHA-1 the wiki states`.
+
+**`d060528a`** (exact head) fixes that flaky test: each fixture directory now also takes a number from a process-wide counter. All three workflows passed:
+- [Rust workspace 47723293401](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47723293401), which ran all four `exact_tree_*` tests;
+- [Platform shells 47723293407](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47723293407);
+- [Android FFI bridge 47723293353](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47723293353).
