@@ -406,7 +406,7 @@ Packs 41–46 were built from members 7 and 8; none of their titles was missing 
 
 ## An eighteenth gap: an article whose dumped revision text was hidden
 
-Packs 47–67 were built from members 9–18, with no stop. Member 19 (`enwiki-2026-11-01-p75691485p80168733.xml.bz2`, packs 67–68) was prepared, pack 67 was built (283 articles), and pack 68 stopped on both tries at `could not build "Lottery ticket hypothesis": rendered revision rejected: ApiError`.
+Packs 47–66 were built from members 9–17, with no stop. Member 18 (`enwiki-2026-11-01-p75691485p80168733.xml.bz2`, packs 67–68) was prepared, pack 67 was built (283 articles), and pack 68 stopped on both tries at `could not build "Lottery ticket hypothesis": rendered revision rejected: ApiError`.
 
 **The cause:** the page (77166040) still exists, now at revision 1389913797 (2026-12-06). The dump pins revision 1383018192 (2026-10-31), and that revision's text has since been deleted on the wiki (revision deletion). The revision is still listed, but asking the Action API to render it gives `{"error":{"code":"permissiondenied","info":"You don't have permission to view deleted text or changes between deleted revisions."}}`. Only `nosuchrevid`, for a revision that no longer exists at all, was treated as "deleted since the dump".
 
