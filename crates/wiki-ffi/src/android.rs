@@ -300,7 +300,10 @@ pub trait InstallReviewer: Send + Sync {
     fn approve(&self, review: PackReview) -> bool;
 }
 
-const SOURCE_CHUNK: usize = 64 * 1024;
+/// Each read crosses into the app (on Android a JNA callback and a document
+/// provider read), so the stream is read in blocks of this size and
+/// buffered: the verifier's own reads are often a few bytes.
+const SOURCE_CHUNK: usize = 1024 * 1024;
 
 /// Adapts a foreign `PackSource` to `std::io::Read`.
 struct SourceReader(Arc<dyn PackSource>);
@@ -495,7 +498,7 @@ impl OfflineLibrary {
         if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
             return Err(LibraryError::InvalidInput);
         }
-        let mut reader = SourceReader(source);
+        let mut reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
         let installed = install_custom_pack_stream(&self.root, &mut reader, max_bytes, |review| {
             reviewer.approve(pack_review(review))
         })?;

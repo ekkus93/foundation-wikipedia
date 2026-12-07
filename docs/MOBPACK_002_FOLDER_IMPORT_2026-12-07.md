@@ -48,3 +48,14 @@ On the A54, every folder import ended with "Something went wrong with the offlin
 **Cause:** the effect that lists the folder was keyed on `pendingFolder` and cleared it before listing. Clearing it restarted the effect, which cancelled the listing still running inside it. The instrumented tests call `listFolderPacks` and `importPackFolder` directly, so they did not go through this effect. The single-file import was not affected: it launches its work in the section's scope.
 
 **The fix:** the folder is listed in the section's scope, as the single-file import does, with "Reading the folder…" shown meanwhile. It was qualified on the A54 by importing the 69-pack `enwiki-maths` folder (see below).
+
+## Import speed on the A54
+
+The `enwiki-maths` import on the A54 runs at about 2–4 minutes a pack, against about 15 s a pack on the build PC.
+- **The card is not the limit.** From the shell, `dd` reads the packs at 36–39 MB/s, at 64 KiB and at 4 KiB blocks.
+- **The stream makes many small calls.** On the PC, installing `enwiki-maths-01` through `install_pack_stream` made 3,265 source calls, 378 of them under 4 KiB, and took 9 s.
+- **The install threads were mostly sleeping** during sampling. The release build cannot be profiled, so the cause on the phone is not yet known.
+
+**Change:** the stream is now buffered and read in 1 MiB blocks, so each block crosses into the app once. The new test `a_streamed_import_reads_the_source_in_large_blocks` asserts that. The overrun test's source now always returns one byte more than asked, so a large first read still exercises the overrun check.
+
+Whether this makes the phone faster is not yet measured. It was not installed during the running import.

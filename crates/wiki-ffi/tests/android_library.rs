@@ -161,6 +161,7 @@ mod streamed {
         bytes: Vec<u8>,
         position: Mutex<usize>,
         overrun: bool,
+        calls: Mutex<usize>,
     }
 
     impl BytesSource {
@@ -169,21 +170,22 @@ mod streamed {
                 bytes,
                 position: Mutex::new(0),
                 overrun: false,
+                calls: Mutex::new(0),
             })
         }
     }
 
     impl PackSource for BytesSource {
         fn read(&self, max_bytes: u32) -> Result<Vec<u8>, LibraryError> {
+            *self.calls.lock().unwrap() += 1;
             let mut position = self.position.lock().unwrap();
-            let take = if self.overrun {
-                max_bytes as usize + 1
-            } else {
-                max_bytes as usize
-            };
-            let end = (*position + take).min(self.bytes.len());
-            let chunk = self.bytes[*position..end].to_vec();
+            let end = (*position + max_bytes as usize).min(self.bytes.len());
+            let mut chunk = self.bytes[*position..end].to_vec();
             *position = end;
+            if self.overrun {
+                // A broken source: always one byte more than asked for.
+                chunk.resize(max_bytes as usize + 1, 0);
+            }
             Ok(chunk)
         }
     }
@@ -207,6 +209,28 @@ mod streamed {
             self.seen.lock().unwrap().push(review);
             self.approve
         }
+    }
+
+    /// Each read crosses into the app (on Android, a JNA callback and a
+    /// read from the document provider), so the install reads in large
+    /// blocks however small the verifier's own reads are. Found on the A54,
+    /// 2026-12-07: a 141 MB pack from the microSD card took about 4 minutes.
+    #[test]
+    fn a_streamed_import_reads_the_source_in_large_blocks() {
+        let dir = test_dir("stream-blocks");
+        let bytes = fs::read(build_pack(&dir.0, "moon-pack")).unwrap();
+        let library = library(&dir.0);
+        let source = BytesSource::new(bytes.clone());
+        library
+            .install_pack_stream(source.clone(), Reviewer::new(true), 1 << 30)
+            .unwrap();
+        let calls = *source.calls.lock().unwrap();
+        let blocks = bytes.len().div_ceil(1 << 20);
+        assert!(
+            calls <= blocks + 2,
+            "{calls} reads for {} bytes",
+            bytes.len()
+        );
     }
 
     #[test]
@@ -319,6 +343,7 @@ mod streamed {
                     bytes: bytes.clone(),
                     position: Mutex::new(0),
                     overrun: true,
+                    calls: Mutex::new(0),
                 }),
             ),
         ] {
