@@ -32,3 +32,11 @@ Code: `android/app/src/main/java/org/foundationlibrary/reader/PackFolderImport.k
   - These cannot run on the A54: it runs the release build, and installing the test build would mean uninstalling it, which loses its data. They run on CI's emulator.
 
 Local checks: `gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug` passed.
+
+## CI
+
+**`f3f76b06`** (exact head), all four workflows passed:
+- [Android FFI bridge 47797017055](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47797017055) `OK (74 tests)`, which ran both `PackFolderImportLibraryTest` tests on the API 35 emulator;
+- [Platform shells 47797016781](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47797016781), which ran the unit tests and lint;
+- [Rust workspace 47797016728](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47797016728);
+- [Android install smoke 47797016737](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47797016737).
