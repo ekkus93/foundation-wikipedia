@@ -2,6 +2,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use wiki_source::public_dump_pinned::{
     parse_pinned_inventory, stage_pinned_member, PinnedInventory,
@@ -14,7 +15,14 @@ fn fixture() -> (PathBuf, PinnedInventory) {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("wiki-exact-{}-{stamp}", std::process::id()));
+    // Tests run in parallel and the clock can repeat a reading (CI run
+    // 47721328981: `File exists`), so each fixture also takes a number.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "wiki-exact-{}-{serial}-{stamp}",
+        std::process::id()
+    ));
     fs::create_dir(&root).unwrap();
     let paths: [(&str, &[u8]); 2] = [
         ("enwiki-2026-10-01-p1p100.xml.bz2", b"first"),
