@@ -174,7 +174,8 @@ private fun formatBytes(bytes: ULong): String {
 /**
  * Pack manager for Settings › Wikipedia & Offline Data (MOBPACK-002):
  * import a custom `.wpack` with the system document picker, review its
- * verified status before installing, and activate or remove packs.
+ * verified status before installing, and activate or remove packs. A
+ * folder of packs is confirmed once and installed pack by pack.
  */
 @Composable
 fun OfflinePacksSection() {
@@ -250,6 +251,61 @@ fun OfflinePacksSection() {
         }
     }
 
+    // Folder import: the chosen folder, like a chosen file, survives the
+    // app being killed while the picker is open.
+    var pendingFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var folderToConfirm by remember { mutableStateOf<List<FolderPackFile>?>(null) }
+    var stopFolder by remember { mutableStateOf(false) }
+    var folderRunning by remember { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) pendingFolder = uri.toString()
+    }
+
+    LaunchedEffect(library, pendingFolder) {
+        library ?: return@LaunchedEffect
+        val tree = pendingFolder?.let(Uri::parse) ?: return@LaunchedEffect
+        pendingFolder = null
+        val files = try {
+            listFolderPacks(context, tree)
+        } catch (error: Exception) {
+            message = packErrorMessage(error)
+            return@LaunchedEffect
+        }
+        if (files.isEmpty()) {
+            message = "That folder has no .wpack files."
+        } else {
+            folderToConfirm = files
+        }
+    }
+
+    fun importFolder(lib: RustOfflineLibrary, files: List<FolderPackFile>) {
+        scope.launch {
+            busy = true
+            folderRunning = true
+            stopFolder = false
+            importTrust = null
+            try {
+                val results = importPackFolder(
+                    lib,
+                    files,
+                    onProgress = { done, total, name ->
+                        message = "Installing ${done + 1} of $total: $name…"
+                    },
+                    shouldStop = { stopFolder },
+                )
+                refresh(lib)
+                message = folderImportSummary(results, files.size)
+            } catch (error: Exception) {
+                message = packErrorMessage(error)
+            } finally {
+                folderRunning = false
+                busy = false
+            }
+        }
+    }
+
     LaunchedEffect(library, pendingImport) {
         val lib = library ?: return@LaunchedEffect
         val uri = pendingImport?.let(Uri::parse) ?: return@LaunchedEffect
@@ -267,6 +323,18 @@ fun OfflinePacksSection() {
         enabled = library != null && !busy,
         modifier = Modifier.fillMaxWidth(),
     ) { Text("Import a .wpack file") }
+    OutlinedButton(
+        onClick = { folderPicker.launch(null) },
+        enabled = library != null && !busy,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Import a folder of packs") }
+    if (folderRunning) {
+        OutlinedButton(
+            onClick = { stopFolder = true },
+            enabled = !stopFolder,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (stopFolder) "Stopping after this pack…" else "Stop after this pack") }
+    }
     Text(
         "Custom packs are checked for integrity before installing. They are never shown as " +
             "coming from a verified publisher.",
@@ -354,6 +422,30 @@ fun OfflinePacksSection() {
                 }) { Text("Remove") }
             },
             dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+        )
+    }
+
+    folderToConfirm?.let { files ->
+        AlertDialog(
+            onDismissRequest = { folderToConfirm = null },
+            title = {
+                Text(if (files.size == 1) "Install 1 pack?" else "Install ${files.size} packs?")
+            },
+            text = {
+                Text(
+                    "Each pack is checked for integrity before it is installed, and only packs " +
+                        "that pass are installed. Custom packs are never shown as coming from a " +
+                        "verified publisher. Packs already installed are skipped.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    folderToConfirm = null
+                    val lib = library ?: return@TextButton
+                    importFolder(lib, files)
+                }) { Text("Install") }
+            },
+            dismissButton = { TextButton(onClick = { folderToConfirm = null }) { Text("Cancel") } },
         )
     }
 

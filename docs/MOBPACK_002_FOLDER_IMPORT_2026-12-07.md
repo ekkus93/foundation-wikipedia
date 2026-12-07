@@ -1,0 +1,34 @@
+# MOBPACK-002: import a folder of packs on Android (2026-12-07)
+
+## The gap
+
+The enwiki maths series is 69 packs (PACK-005, `PACK_005_REDUCED_IMAGES_2026-12-05.md`), copied to the A54's microSD card at `FoundationLibrary/enwiki-maths/`. The Android app's only import was **Import a .wpack file**. It uses the system's single-document picker and shows a review dialog per pack, so installing the series meant 69 picks and 69 confirmations. The owner asked for folder import (2026-12-07).
+
+## The change
+
+Settings › Offline packs has a new **Import a folder of packs** button.
+- It opens the system folder picker (`OpenDocumentTree`). The chosen folder survives the app being killed while the picker is open, like a chosen file.
+- **Which files:** the `.wpack` files directly in the folder, case ignored. Hidden names (starting with `.`, e.g. Android's `.trashed-…`) and subfolders are skipped.
+- **Order:** files are taken in reading order, with digit runs compared as numbers, so `pack-2` comes before `pack-10` and `enwiki-maths-01`…`69` stay in order.
+- **One confirmation:** the person confirms the whole folder once ("Install 69 packs?"). The dialog says each pack is checked for integrity, that only packs that pass are installed, that custom packs are never shown as from a verified publisher, and that installed packs are skipped.
+- **Per pack, the same checks as a single import:** each file is streamed into the Rust installer. A pack is installed only if Rust reports it as `CUSTOM_INTEGRITY_VERIFIED` or `VERIFIED_PUBLISHER`, the same two statuses for which the single-file dialog offers **Install**. Every other status is declined.
+- **Failures don't stop the rest:** a damaged, unreadable or refused file is listed with the usual pack error message. A pack already installed is counted as such, not reinstalled.
+- **Progress and stopping:** progress reads `Installing 12 of 69: enwiki-maths-12.wpack…`. **Stop after this pack** ends the run between packs.
+- **The summary:** at the end, one summary counts what was installed, what was already installed, each failure by file name, and any packs not tried after a stop.
+- **Nothing is activated:** the person still chooses which pack to read. Searching across all installed packs is separate work.
+
+Code: `android/app/src/main/java/org/foundationlibrary/reader/PackFolderImport.kt` and `OfflinePacksSection.kt`.
+
+## Tests
+
+- **Unit tests** (`app/src/test/.../PackFolderImportTest.kt`, 3 tests, passed locally):
+  - only pack files are taken, in reading order, without duplicates or hidden names, and a shuffled `enwiki-maths-01`…`69` comes back in order;
+  - the summary counts each outcome and names each failure;
+  - a stopped import says how many packs were not tried.
+- **Instrumented tests** (`app/src/androidTest/.../PackFolderImportLibraryTest.kt`, 2 tests, through the real Rust library):
+  - `aFolderInstallsEachVerifiedPackAndReportsTheRest`: a folder of two good packs, a damaged copy (one byte flipped), a second copy of an installed pack and an unreadable file. The two good packs are installed as custom, integrity verified, and none is activated. The damaged file gets the verification-failed message, the copy is reported as already installed, the unreadable file gets the could-not-be-read message, and progress is reported for every file.
+  - `aStopIsHonouredBetweenPacks`: a stop during the first pack leaves the second untried, and the summary says so.
+  - CI's expected count is now `OK (74 tests)`.
+  - These cannot run on the A54: it runs the release build, and installing the test build would mean uninstalling it, which loses its data. They run on CI's emulator.
+
+Local checks: `gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug` passed.
