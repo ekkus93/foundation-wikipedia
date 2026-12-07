@@ -404,6 +404,22 @@ Packs 41–46 were built from members 7 and 8; none of their titles was missing 
   - Disabling the leave-out makes it fail.
 - `an_image_left_out_of_a_pack_is_noted_where_it_was` (`wiki-source`, extended): the new note takes the licence note's place, and a note's text is escaped.
 
+## An eighteenth gap: an article whose dumped revision text was hidden
+
+Packs 47–67 were built from members 9–18, with no stop. Member 19 (`enwiki-2026-11-01-p75691485p80168733.xml.bz2`, packs 67–68) was prepared, pack 67 was built (283 articles), and pack 68 stopped on both tries at `could not build "Lottery ticket hypothesis": rendered revision rejected: ApiError`.
+
+**The cause:** the page (77166040) still exists, now at revision 1389913797 (2026-12-06). The dump pins revision 1383018192 (2026-10-31), and that revision's text has since been deleted on the wiki (revision deletion). The revision is still listed, but asking the Action API to render it gives `{"error":{"code":"permissiondenied","info":"You don't have permission to view deleted text or changes between deleted revisions."}}`. Only `nosuchrevid`, for a revision that no longer exists at all, was treated as "deleted since the dump".
+
+**The fix:** this falls under the owner's choice of 2026-12-06 to leave out unavailable articles. A job now also leaves out an article whose pinned revision's text is hidden, within the same limit of 10 left-out articles per pack:
+- `reply_says_revision_text_is_hidden` (`wiki-source`) accepts only a small, strictly parsed reply whose `error.code` is `permissiondenied`.
+- The build report says `<title>: article left out: its text was hidden on the wiki since the dump`.
+- Outside a job, it stops the build with `DumpPackError::RevisionHidden`.
+
+**Regression tests:**
+- `only_a_permissiondenied_reply_says_a_pinned_revision_text_is_hidden` (`wiki-source`): the reply enwiki gave is recognized. Other error codes, the code only in `info`, a duplicate `error` key, an oversized reply and non-JSON are not, and a hidden reply does not count as `nosuchrevid`.
+- `a_job_leaves_out_and_lists_articles_missing_from_the_dump_or_deleted_since` (`wiki-pack-builder`, extended): a third title whose revision answers `permissiondenied` is left out and listed by a job, and stops a strict build with `RevisionHidden`.
+  - Disabling the new check makes this test fail.
+
 ## Not yet
 
 - **Trial build:** one maths pack, to measure the time per pack and the size with reduced images, before building the series.
