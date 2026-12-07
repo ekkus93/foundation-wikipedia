@@ -85,3 +85,16 @@ On `ebb4bb9f`, six workflows passed, including [Android FFI bridge 47811112997](
 - `identical_images_are_stored_once_and_survive_removing_another_pack`.
 
 Before, activating another pack closed the previous one. Now every pack is kept open, and Windows cannot delete files that are open. **The fix:** `remove_pack` closes and forgets the pack first, then removes its files. If the removal is refused (the pack is active), the pack is simply reopened when next used.
+
+## CI
+
+**`64bde0f1`** (exact head, with the Windows fix), all five workflows passed:
+- [Pack inputs on Windows and macOS 47814206782](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47814206782), which ran the three tests that had failed on Windows;
+- [Rust workspace 47814206773](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47814206773), which ran `cross_pack.rs`;
+- [Platform shells 47814206639](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47814206639);
+- [Android Rust ABI qualification 47814206903](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47814206903);
+- [Android FFI bridge 47814206793](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47814206793) `OK (75 tests)`, on a re-run of the same commit.
+  - The first attempt failed only `ReaderRestoreUiTest.recreationReturnsToTheSameArticleAtTheSameScrollPosition`, which timed out after 30 s waiting for the restored scroll position. That test is already recorded as timing-sensitive (`QA_002_PERFORMANCE_BUDGETS_2026-12-03.md`), and the emulator again logged `Unable to connect to adb daemon on port: 5037` at start-up.
+  - It passed on `ebb4bb9f`, which has the same Android code.
+
+The JPEG fix: **`f8701d83`** (exact head) passed all six of its workflows. `92803d3a` failed clippy in Rust workspace (a collapsible `if`), which `f8701d83` corrects (`MOBPACK_002_ICC_PROFILE_JPEG_2026-12-07.md`).
