@@ -275,21 +275,33 @@ fun OfflinePacksSection() {
         if (uri != null) pendingFolder = uri.toString()
     }
 
+    // The folder is listed in the section's scope, not in the effect: clearing
+    // pendingFolder restarts the effect, which would cancel a listing still
+    // running inside it (found on the A54, 2026-12-07: every folder import
+    // ended in "Something went wrong" before the confirm dialog).
+    fun listFolder(tree: Uri) {
+        scope.launch {
+            message = "Reading the folder…"
+            val files = try {
+                listFolderPacks(context, tree)
+            } catch (error: Exception) {
+                message = packErrorMessage(error)
+                return@launch
+            }
+            if (files.isEmpty()) {
+                message = "That folder has no .wpack files."
+            } else {
+                message = null
+                folderToConfirm = files
+            }
+        }
+    }
+
     LaunchedEffect(library, pendingFolder) {
         library ?: return@LaunchedEffect
         val tree = pendingFolder?.let(Uri::parse) ?: return@LaunchedEffect
         pendingFolder = null
-        val files = try {
-            listFolderPacks(context, tree)
-        } catch (error: Exception) {
-            message = packErrorMessage(error)
-            return@LaunchedEffect
-        }
-        if (files.isEmpty()) {
-            message = "That folder has no .wpack files."
-        } else {
-            folderToConfirm = files
-        }
+        listFolder(tree)
     }
 
     fun importFolder(lib: RustOfflineLibrary, files: List<FolderPackFile>) {

@@ -40,3 +40,11 @@ Local checks: `gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:test
 - [Platform shells 47797016781](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47797016781), which ran the unit tests and lint;
 - [Rust workspace 47797016728](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47797016728);
 - [Android install smoke 47797016737](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47797016737).
+
+## A gap found on the A54: the folder was never listed
+
+On the A54, every folder import ended with "Something went wrong with the offline pack." straight after the folder was allowed, before the confirm dialog. The log showed `LeftCompositionCancellationException: The coroutine scope left the composition`, shown as a generic pack error.
+
+**Cause:** the effect that lists the folder was keyed on `pendingFolder` and cleared it before listing. Clearing it restarted the effect, which cancelled the listing still running inside it. The instrumented tests call `listFolderPacks` and `importPackFolder` directly, so they did not go through this effect. The single-file import was not affected: it launches its work in the section's scope.
+
+**The fix:** the folder is listed in the section's scope, as the single-file import does, with "Reading the folder…" shown meanwhile. It was qualified on the A54 by importing the 69-pack `enwiki-maths` folder (see below).
