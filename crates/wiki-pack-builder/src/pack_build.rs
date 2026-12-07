@@ -690,8 +690,8 @@ pub struct BuildControl<'a> {
     /// Leave out, and list in the report, up to [`MAX_LEFT_OUT_ARTICLES`]
     /// requested articles that cannot be packed: titles the dump member
     /// does not hold as articles, and articles whose pinned revision is no
-    /// longer on the wiki (deleted since the dump). Without it, either
-    /// stops the build. Build jobs set it (PACK-005, the owner's choice,
+    /// longer on the wiki (deleted since the dump) or whose text has been
+    /// hidden there since. Without it, any of these stops the build. Build jobs set it (PACK-005, the owner's choice,
     /// 2026-12-06).
     pub leave_out_unavailable: bool,
 }
@@ -919,6 +919,7 @@ where
         let mut planner = maps.base.map(|_| MapPlanner::default());
         let mut articles = Vec::with_capacity(selected.len());
         let mut deleted = Vec::new();
+        let mut hidden = Vec::new();
         // Articles kept by an earlier attempt are reused only without maps,
         // whose planning needs every article's render.
         let reuse = resume.filter(|_| planner.is_none());
@@ -945,9 +946,19 @@ where
                 planner.as_mut(),
             ) {
                 Err(DumpPackError::RevisionGone(title))
-                    if leave_out && not_in_dump.len() + deleted.len() < MAX_LEFT_OUT_ARTICLES =>
+                    if leave_out
+                        && not_in_dump.len() + deleted.len() + hidden.len()
+                            < MAX_LEFT_OUT_ARTICLES =>
                 {
                     deleted.push(title);
+                    continue;
+                }
+                Err(DumpPackError::RevisionHidden(title))
+                    if leave_out
+                        && not_in_dump.len() + deleted.len() + hidden.len()
+                            < MAX_LEFT_OUT_ARTICLES =>
+                {
+                    hidden.push(title);
                     continue;
                 }
                 rendered => rendered?,
@@ -1002,6 +1013,9 @@ where
             .map(|title| format!("{title}: article left out: not in the dump"))
             .chain(deleted.iter().map(|title| {
                 format!("{title}: article left out: deleted from the wiki since the dump")
+            }))
+            .chain(hidden.iter().map(|title| {
+                format!("{title}: article left out: its text was hidden on the wiki since the dump")
             }))
             .collect();
         notices.extend(

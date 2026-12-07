@@ -43,7 +43,8 @@ use wiki_source::media_download::{
     parse_image_downloads_at, verify_image, ImageDownloadError, MediaFileTransport, MAX_IMAGE_BYTES,
 };
 use wiki_source::online_article::{
-    parse_dump_rendered_revision_with_source, reply_says_revision_is_gone, OnlineRevision,
+    parse_dump_rendered_revision_with_source, reply_says_revision_is_gone,
+    reply_says_revision_text_is_hidden, OnlineRevision,
 };
 use wiki_source::online_fetch::MediaWikiTransport;
 use wiki_source::online_requests::{
@@ -80,6 +81,10 @@ pub enum DumpPackError {
     /// The pinned revision of a selected article is no longer on the wiki
     /// (the Action API's `nosuchrevid`): deleted since the dump.
     RevisionGone(String),
+    /// The text of a selected article's pinned revision has been hidden on
+    /// the wiki since the dump (revision deletion; the Action API's
+    /// `permissiondenied`), though the page remains.
+    RevisionHidden(String),
     /// A title could not be rendered or read; names the title.
     Render {
         title: String,
@@ -101,6 +106,10 @@ impl std::fmt::Display for DumpPackError {
             Self::RevisionGone(title) => write!(
                 f,
                 "could not build \"{title}\": its revision is no longer on the wiki (deleted since the dump)"
+            ),
+            Self::RevisionHidden(title) => write!(
+                f,
+                "could not build \"{title}\": its revision's text has been hidden on the wiki since the dump"
             ),
             Self::Render { title, reason } => write!(f, "could not build \"{title}\": {reason}"),
             Self::Write(reason) => write!(f, "could not write the pack: {reason}"),
@@ -688,6 +697,9 @@ where
     if reply_says_revision_is_gone(&body) {
         return Err(DumpPackError::RevisionGone(page.title.clone()));
     }
+    if reply_says_revision_text_is_hidden(&body) {
+        return Err(DumpPackError::RevisionHidden(page.title.clone()));
+    }
     // The same page and revision, perhaps under a newer title: the pack
     // keeps the dump's title, and the rename is reported.
     let (rendered, raw, renamed) = parse_dump_rendered_revision_with_source(&body, &pinned)
@@ -1153,6 +1165,8 @@ mod tests {
         renamed: Option<&'static str>,
         /// A revision deleted from the wiki since the dump.
         gone: Option<u64>,
+        /// A revision whose text was hidden on the wiki since the dump.
+        hidden: Option<u64>,
         /// A file whose metadata makes it a small PNG original, with a
         /// SHA-1 the bytes served for it do not match.
         mismatched: Option<&'static str>,
@@ -1167,6 +1181,7 @@ mod tests {
             unlicensed: None,
             renamed: None,
             gone: None,
+            hidden: None,
             mismatched: None,
         }
     }
@@ -1250,6 +1265,15 @@ mod tests {
                         "{{\"error\":{{\"code\":\"nosuchrevid\",\"info\":\"There is no revision with ID {gone}.\"}},\"servedby\":\"mw-api-ext\"}}"
                     )
                     .into_bytes());
+                }
+            }
+            if let Some(hidden) = self.hidden.filter(|_| url.contains("action=parse")) {
+                if url.contains(&format!("oldid={hidden}&"))
+                    || url.ends_with(&format!("oldid={hidden}"))
+                {
+                    // As enwiki answered for a revision whose text was
+                    // deleted since the dump.
+                    return Ok(b"{\"error\":{\"code\":\"permissiondenied\",\"info\":\"You don't have permission to view deleted text or changes between deleted revisions.\"},\"servedby\":\"mw-api-ext\"}".to_vec());
                 }
             }
             if url.contains("action=parse") {
@@ -2065,10 +2089,13 @@ mod tests {
         };
         // enwiki 2026-11-01: the `page` table listed *Singapore math* as an
         // article the content dump did not hold; *Society for Quantitative
-        // Analysis of Behavior* was in the dump but deleted on 2026-11-28.
+        // Analysis of Behavior* was in the dump but deleted on 2026-11-28;
+        // the text of *Lottery ticket hypothesis*'s dumped revision was
+        // deleted by 2026-12-06, while the page remains.
         let xml = "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>\
              <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>1383416967</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
              <page><title>Society for Quantitative Analysis of Behavior</title><ns>0</ns><id>12846728</id><revision><id>1371091066</id><timestamp>2026-08-24T14:38:51Z</timestamp><text>s</text></revision></page>\
+             <page><title>Lottery ticket hypothesis</title><ns>0</ns><id>77166040</id><revision><id>1383018192</id><timestamp>2026-10-31T15:05:39Z</timestamp><text>l</text></revision></page>\
              </mediawiki>";
         let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
         encoder.write_all(xml.as_bytes()).unwrap();
@@ -2102,9 +2129,11 @@ mod tests {
             "Hypotenuse".into(),
             "Singapore math".into(),
             "Society for Quantitative Analysis of Behavior".into(),
+            "Lottery ticket hypothesis".into(),
         ]);
         let deleted = || Replay {
             gone: Some(1371091066),
+            hidden: Some(1383018192),
             ..replay()
         };
         let build = |definition: &PackDefinition, attempt: &str, leave_out: bool| {
@@ -2129,9 +2158,10 @@ mod tests {
         let listed = [
             "Singapore math: article left out: not in the dump",
             "Society for Quantitative Analysis of Behavior: article left out: deleted from the wiki since the dump",
+            "Lottery ticket hypothesis: article left out: its text was hidden on the wiki since the dump",
         ];
 
-        // A job packs the rest and lists both.
+        // A job packs the rest and lists all three.
         let report = build(&asked, "job", true).unwrap();
         assert_eq!(report.articles, 1);
         for line in listed {
@@ -2187,6 +2217,14 @@ mod tests {
             build(&present, "strict-deleted", false),
             Err(DumpPackError::RevisionGone(title))
                 if title == "Society for Quantitative Analysis of Behavior"
+        ));
+        let hidden = definition(vec![
+            "Hypotenuse".into(),
+            "Lottery ticket hypothesis".into(),
+        ]);
+        assert!(matches!(
+            build(&hidden, "strict-hidden", false),
+            Err(DumpPackError::RevisionHidden(title)) if title == "Lottery ticket hypothesis"
         ));
         // A selection kept by a job is not used by a build that may not
         // leave titles out: it decodes the member and stops.

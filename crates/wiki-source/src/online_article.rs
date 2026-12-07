@@ -226,16 +226,24 @@ pub fn parse_rendered_revision_with_source(
 /// a revision hidden) since it was pinned. Any other reply, error or not, is
 /// `false`; a public-dump build may leave such an article out (PACK-005).
 pub fn reply_says_revision_is_gone(body: &str) -> bool {
+    reply_error_code(body).as_deref() == Some("nosuchrevid")
+}
+
+/// Whether a rendering reply says the revision's text has been hidden: the
+/// Action API's `permissiondenied`, which a reader without rights gets for a
+/// revision whose text was deleted (revision deletion) after it was pinned,
+/// while the page itself remains. Any other reply is `false` (PACK-005).
+pub fn reply_says_revision_text_is_hidden(body: &str) -> bool {
+    reply_error_code(body).as_deref() == Some("permissiondenied")
+}
+
+/// The `error.code` of a small, strictly parsed error reply.
+fn reply_error_code(body: &str) -> Option<String> {
     if body.len() > MAX_GONE_REPLY_BYTES {
-        return false;
+        return None;
     }
-    crate::strict_json::parse(body).is_ok_and(|value: Value| {
-        value
-            .get("error")
-            .and_then(|error| error.get("code"))
-            .and_then(Value::as_str)
-            == Some("nosuchrevid")
-    })
+    let value: Value = crate::strict_json::parse(body).ok()?;
+    value.get("error")?.get("code")?.as_str().map(str::to_owned)
 }
 
 /// An error reply is small; anything larger is not one.
@@ -573,6 +581,33 @@ mod tests {
         assert_eq!(
             parse_current_revision(r#"{"query":{"pages":[]}}"#, "frwiki", 42),
             Err(OnlineArticleError::InvalidResponse)
+        );
+    }
+
+    #[test]
+    fn only_a_permissiondenied_reply_says_a_pinned_revision_text_is_hidden() {
+        // enwiki, 2026-12-06: *Lottery ticket hypothesis* (page 77166040)
+        // still exists, but the text of revision 1383018192, which the dump
+        // of 2026-11-01 pins, has since been deleted.
+        let hidden = r#"{"error":{"code":"permissiondenied","info":"You don't have permission to view deleted text or changes between deleted revisions.","docref":"See https://en.wikipedia.org/w/api.php for API usage."},"servedby":"mw-api-ext.codfw.migration"}"#;
+        assert!(reply_says_revision_text_is_hidden(hidden));
+        assert!(!reply_says_revision_is_gone(hidden));
+        for other in [
+            r#"{"error":{"code":"nosuchrevid","info":"There is no revision with ID 1."}}"#,
+            r#"{"error":{"code":"ratelimited","info":"permissiondenied"}}"#,
+            r#"{"error":{"info":"permissiondenied"}}"#,
+            r#"{"error":"permissiondenied"}"#,
+            r#"{"error":{"code":"permissiondenied"},"error":{"code":"x"}}"#,
+            r#"{"parse":{"title":"X","pageid":1,"revid":2,"text":"<p>x</p>"}}"#,
+            "permissiondenied",
+            "",
+        ] {
+            assert!(!reply_says_revision_text_is_hidden(other), "{other}");
+        }
+        let padded = format!("{}{}", hidden, " ".repeat(64 * 1024));
+        assert!(
+            !reply_says_revision_text_is_hidden(&padded),
+            "too large for an error"
         );
     }
 
