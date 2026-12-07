@@ -248,6 +248,9 @@ fn sanitize_with_images(html: &str, images: Option<&PackImageSources>) -> String
 /// Shown where a pack article's image was left out of the pack (PACK-005:
 /// no licence was stated for it, so it was never packed).
 pub const IMAGE_LEFT_OUT_NOTE: &str = "Image not included: no licence stated.";
+/// The note for an image whose file did not match the size and SHA-1 the
+/// wiki states, so it was not packed (PACK-005).
+pub const IMAGE_UNVERIFIED_NOTE: &str = "Image not included: its file could not be verified.";
 
 /// In stored (sanitized) article HTML, take the source off each image of
 /// the file named `name` (as [`crate::media_download::media_file_name`]
@@ -255,7 +258,18 @@ pub const IMAGE_LEFT_OUT_NOTE: &str = "Image not included: no licence stated.";
 /// this for an image it leaves out; readers load nothing for an image with
 /// no source, so the note stands in its place.
 pub fn leave_out_image_html(html: &str, name: &str) -> String {
-    let note = format!("<span class=\"foundation-image-note\">{IMAGE_LEFT_OUT_NOTE}</span>");
+    leave_out_image_html_noting(html, name, IMAGE_LEFT_OUT_NOTE)
+}
+
+/// [`leave_out_image_html`] with another note, such as
+/// [`IMAGE_UNVERIFIED_NOTE`]. `note` is plain text and is escaped.
+pub fn leave_out_image_html_noting(html: &str, name: &str, note: &str) -> String {
+    let note = format!(
+        "<span class=\"foundation-image-note\">{}</span>",
+        note.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    );
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     while let Some((start, end)) = next_img_tag(rest) {
@@ -1112,6 +1126,17 @@ mod tests {
         assert!(!html.contains("EdwardLorenz"), "{html}");
         assert!(html.contains("Cycle.png"), "{html}");
         assert_eq!(leave_out_image_html(&stored, "Nowhere.png"), stored);
+        // Another reason gives another note, as text.
+        let unverified =
+            leave_out_image_html_noting(&stored, "EdwardLorenz.jpg", IMAGE_UNVERIFIED_NOTE);
+        assert_eq!(
+            unverified,
+            html.replace(IMAGE_LEFT_OUT_NOTE, IMAGE_UNVERIFIED_NOTE)
+        );
+        assert!(
+            leave_out_image_html_noting(&stored, "EdwardLorenz.jpg", "a <b> & c")
+                .contains("<span class=\"foundation-image-note\">a &lt;b&gt; &amp; c</span>")
+        );
         // In a pack, the note shows, the other image loads, nothing else.
         let images = PackImageSources {
             base: READER_IMAGE_BASE.into(),

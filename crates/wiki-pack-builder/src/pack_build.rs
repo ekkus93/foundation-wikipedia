@@ -1019,6 +1019,11 @@ where
                 .iter()
                 .map(|(title, file)| format!("{title}: {file} left out: no licence stated")),
         );
+        notices.extend(media.unverified_left_out().iter().map(|(title, file)| {
+            format!(
+                "{title}: {file} left out: its file did not match the size and SHA-1 the wiki states"
+            )
+        }));
         notices.extend(media.renamed_since_dump().iter().map(|(then, now)| {
             format!("{then}: renamed since the dump to \"{now}\"; packed under its dump title")
         }));

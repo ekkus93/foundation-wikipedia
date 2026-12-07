@@ -21,7 +21,7 @@
 //! ([`MediaWikiTransport`]) and canonical Wikimedia media URLs
 //! ([`MediaFileTransport`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -289,6 +289,11 @@ pub struct DumpMediaStore {
     /// Images left out of articles for having no stated licence (PACK-005),
     /// as (article title, file title).
     left_out: Vec<(String, String)>,
+    /// Images left out because their bytes did not match the size and
+    /// SHA-1 the wiki states: (article, file).
+    unverified: Vec<(String, String)>,
+    /// Originals whose bytes did not match the wiki's stated hash, by URL.
+    hash_mismatched: HashSet<String>,
     /// Images packed as their original because Wikimedia could not serve
     /// the rendering: (file title, why).
     original_fallbacks: Vec<(String, String)>,
@@ -338,6 +343,8 @@ impl DumpMediaStore {
             fetched: HashMap::new(),
             svg_fallbacks: Vec::new(),
             left_out: Vec::new(),
+            unverified: Vec::new(),
+            hash_mismatched: HashSet::new(),
             original_fallbacks: Vec::new(),
             renamed: Vec::new(),
             map_notices: Vec::new(),
@@ -376,6 +383,8 @@ impl DumpMediaStore {
             fetched: HashMap::new(),
             svg_fallbacks: Vec::new(),
             left_out: Vec::new(),
+            unverified: Vec::new(),
+            hash_mismatched: HashSet::new(),
             original_fallbacks: Vec::new(),
             renamed: Vec::new(),
             map_notices: Vec::new(),
@@ -485,8 +494,12 @@ impl DumpMediaStore {
                     }
                 },
             };
-        let mime = verify_image(download, &bytes)
-            .map_err(|error| format!("{}: image refused: {error:?}", download.file_title))?;
+        let mime = verify_image(download, &bytes).map_err(|error| {
+            if matches!(error, ImageDownloadError::DigestMismatch) {
+                self.hash_mismatched.insert(download.url.clone());
+            }
+            format!("{}: image refused: {error:?}", download.file_title)
+        })?;
         // Only verified bytes are re-encoded; see `image_reencode`.
         let packed = pack_image(bytes, mime);
         // A large GIF original is packed as a still; anything still above
@@ -531,7 +544,10 @@ impl DumpMediaStore {
             // enwiki and Commons). The unmatched bytes are never packed;
             // Wikimedia's rendering is, checked as any rendering is.
             Err(error @ ImageDownloadError::DigestMismatch) => {
-                let rendering = download.fallback_download().ok_or_else(|| refused(error))?;
+                let Some(rendering) = download.fallback_download() else {
+                    self.hash_mismatched.insert(download.url.clone());
+                    return Err(refused(error));
+                };
                 self.svg_fallbacks.push((
                     download.file_title.clone(),
                     "its original did not match the size and SHA-1 the wiki states".into(),
@@ -587,6 +603,11 @@ impl DumpMediaStore {
     /// fetched: (file, why).
     pub fn original_fallbacks(&self) -> &[(String, String)] {
         &self.original_fallbacks
+    }
+
+    /// Images left out for having no stated licence: (article, file).
+    pub fn unverified_left_out(&self) -> &[(String, String)] {
+        &self.unverified
     }
 
     /// Images left out for having no stated licence: (article, file).
@@ -706,7 +727,27 @@ where
             }
         };
         for (mut asset, download) in assets.into_iter().zip(downloads) {
-            let stored = media.fetch(transport, &download).map_err(fail)?;
+            let stored = match media.fetch(transport, &download) {
+                Ok(stored) => stored,
+                // An original whose bytes are not the ones the wiki states
+                // (enwiki and Commons can disagree on which of two uploads
+                // is current) is never packed: the image is left out, with
+                // a note (the owner's choice, 2026-12-06).
+                Err(_)
+                    if media.hash_mismatched.contains(&download.url)
+                        || download
+                            .original
+                            .as_ref()
+                            .is_some_and(|(url, _)| media.hash_mismatched.contains(url)) =>
+                {
+                    extracted.leave_out_image(&download.file_title);
+                    media
+                        .unverified
+                        .push((page.title.clone(), download.file_title.clone()));
+                    continue;
+                }
+                Err(why) => return Err(fail(why)),
+            };
             // The asset now describes the stored bytes; `source_url` still
             // names the original file, and `derivation` says how the bytes
             // were made from it.
@@ -725,10 +766,21 @@ where
         )?;
     }
     let mut html = rendered.html;
-    for (title, file) in &media.left_out {
+    use wiki_source::reader_document::{
+        leave_out_image_html_noting, IMAGE_LEFT_OUT_NOTE, IMAGE_UNVERIFIED_NOTE,
+    };
+    let left_out = media
+        .left_out
+        .iter()
+        .map(|left| (left, IMAGE_LEFT_OUT_NOTE));
+    let unverified = media
+        .unverified
+        .iter()
+        .map(|left| (left, IMAGE_UNVERIFIED_NOTE));
+    for ((title, file), note) in left_out.chain(unverified) {
         if *title == page.title {
             let name = file.trim_start_matches("File:").replace(' ', "_");
-            html = wiki_source::reader_document::leave_out_image_html(&html, &name);
+            html = leave_out_image_html_noting(&html, &name, note);
         }
     }
     let mut article = assemble_article(&pinned, language, extracted, html, images)
@@ -1101,6 +1153,9 @@ mod tests {
         renamed: Option<&'static str>,
         /// A revision deleted from the wiki since the dump.
         gone: Option<u64>,
+        /// A file whose metadata makes it a small PNG original, with a
+        /// SHA-1 the bytes served for it do not match.
+        mismatched: Option<&'static str>,
     }
 
     fn replay() -> Replay {
@@ -1112,6 +1167,7 @@ mod tests {
             unlicensed: None,
             renamed: None,
             gone: None,
+            mismatched: None,
         }
     }
 
@@ -1157,6 +1213,13 @@ mod tests {
                     )
                     .unwrap()
                 }));
+            }
+            if accept == "image/png" {
+                // A PNG original (`mismatched`): served, as the media host
+                // does, as other bytes than the wiki states.
+                let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+                png.extend_from_slice(b"another upload");
+                return Ok(png);
             }
             assert_eq!(
                 accept,
@@ -1224,6 +1287,20 @@ mod tests {
                             .as_object_mut()
                             .unwrap()
                             .remove("LicenseShortName");
+                    }
+                }
+                Ok(reply.to_string().into_bytes())
+            } else if let Some(file) = self.mismatched.filter(|_| url.contains("prop=imageinfo")) {
+                // enwiki's record of `File:Asymmetric trinoid.png`: a
+                // 308 px, 11,428-byte PNG that Commons does not serve.
+                let mut reply: serde_json::Value = serde_json::from_str(IMAGES).unwrap();
+                for page in reply["query"]["pages"].as_array_mut().unwrap() {
+                    if page["title"] == file {
+                        let info = &mut page["imageinfo"][0];
+                        info["mime"] = "image/png".into();
+                        info["width"] = 308.into();
+                        info["size"] = 11428.into();
+                        info["sha1"] = "f71b93782d953d886035649b3fe4fe8cb2b0b9da".into();
                     }
                 }
                 Ok(reply.to_string().into_bytes())
@@ -2398,6 +2475,72 @@ mod tests {
             }
             other => panic!("expected a revision mismatch, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_original_that_does_not_match_its_stated_hash_is_left_out_with_a_note() {
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let mut transport = Replay {
+            mismatched: Some("File:Pythagorean.svg"),
+            ..replay()
+        };
+        let article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        // The other images are packed; the unmatched bytes are not, in any
+        // form.
+        assert_eq!(article.media.len(), 2);
+        assert!(article
+            .media
+            .iter()
+            .all(|asset| !asset.source_url.contains("Pythagorean")));
+        for object in fs::read_dir(media.path()).unwrap() {
+            let stored = fs::read(object.unwrap().path()).unwrap();
+            assert!(!stored.windows(14).any(|w| w == b"another upload"));
+        }
+        assert_eq!(
+            media.unverified_left_out(),
+            [("Hypotenuse".to_owned(), "File:Pythagorean.svg".to_owned())]
+        );
+        assert!(media.images_left_out().is_empty(), "not a licence matter");
+        article.validate().unwrap();
+        // The page says why the image is missing, and loads nothing for it.
+        let sources = wiki_source::reader_document::PackImageSources::for_article(
+            &article,
+            "packimage://localhost/",
+        );
+        let page = wiki_source::reader_document::sanitize_pack_article_html(
+            &article.rendered_html,
+            &sources,
+        );
+        assert_eq!(
+            page.matches(wiki_source::reader_document::IMAGE_UNVERIFIED_NOTE)
+                .count(),
+            1,
+            "{page}"
+        );
+        assert!(!page.contains(wiki_source::reader_document::IMAGE_LEFT_OUT_NOTE));
+        assert_eq!(page.matches("packimage://localhost/").count(), 2, "{page}");
+
+        // Any other refusal still stops the article.
+        let mut media = DumpMediaStore::create(&dir.path().join("other")).unwrap();
+        let mut broken = Replay {
+            broken: Some("Pythagorean"),
+            ..replay()
+        };
+        assert!(
+            render_dump_article(&mut broken, "enwiki", "en", &selected[0], &mut media, None)
+                .is_err()
+        );
     }
 
     #[test]
