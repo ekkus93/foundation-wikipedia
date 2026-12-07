@@ -232,10 +232,8 @@ pub fn check_pack_media(
                 return Err(PackMediaError::UnsafeSvg(image.sha256.clone()));
             }
         }
-        if image.mime != "image/svg+xml" {
-            if !raster_file_is(&staged.join(&path), &image.mime)? {
-                return Err(PackMediaError::SpoofedImage(image.sha256.clone()));
-            }
+        if image.mime != "image/svg+xml" && !raster_file_is(&staged.join(&path), &image.mime)? {
+            return Err(PackMediaError::SpoofedImage(image.sha256.clone()));
         }
         listed.insert(path);
         match required.get(&image.sha256) {
