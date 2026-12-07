@@ -67,6 +67,18 @@ object OfflineLibraryHolder {
                 val loaded = EmbeddingModel.install(app, opened)
                 if (!embeddingModel.isCompleted) embeddingModel.complete(loaded)
             }
+            // MOBPACK-002: search covers every installed pack; verify them
+            // now, in the background, rather than at the first search.
+            background.launch {
+                val started = android.os.SystemClock.elapsedRealtime()
+                try {
+                    val open = opened.preparePacks()
+                    val took = android.os.SystemClock.elapsedRealtime() - started
+                    Log.i("FoundationLibrary", "Prepared $open offline packs in $took ms")
+                } catch (error: Exception) {
+                    Log.w("FoundationLibrary", "Preparing offline packs failed", error)
+                }
+            }
         }
     }
 
@@ -235,7 +247,7 @@ fun OfflinePacksSection() {
                 } ?: throw java.io.IOException("unreadable document")
                 importTrust = null
                 refresh(lib)
-                "Installed ${installed.snapshotId}. Activate it to read it offline."
+                "Installed ${installed.snapshotId}. Its articles are now in offline search."
             } catch (error: Exception) {
                 importTrust = if (error is LibraryException.VerificationFailed) {
                     PackTrust.VERIFICATION_FAILED

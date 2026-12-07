@@ -136,7 +136,7 @@ fun chatErrorMessage(error: Throwable, onDevice: Boolean = false): String = when
     is HostedAiKeyMissingException -> "Save an API key for this provider in Settings › AI Assistant."
     is ChatException.InvalidInput -> "Enter a question and a valid model name."
     is ChatException.InvalidKey -> "The saved API key is not valid. Replace it in Settings › AI Assistant."
-    is ChatException.NotInstalled -> "This article is no longer in the active offline pack."
+    is ChatException.NotInstalled -> "This article is no longer in your offline packs."
     is ChatException.VerificationFailed -> "The installed article failed verification."
     is ChatException.NoEvidence ->
         "No part of this article matches the question, so nothing was sent. Try rephrasing."

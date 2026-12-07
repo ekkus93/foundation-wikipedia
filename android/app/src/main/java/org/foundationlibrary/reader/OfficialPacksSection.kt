@@ -200,7 +200,7 @@ fun OfficialPacksSection(
                         review,
                     )
                     onInstalled()
-                    "Installed ${installed.snapshotId}. Activate it to read it offline."
+                    "Installed ${installed.snapshotId}. Its articles are now in offline search."
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 "Download paused. Choose Resume to continue."

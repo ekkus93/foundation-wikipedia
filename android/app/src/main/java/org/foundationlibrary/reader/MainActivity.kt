@@ -628,8 +628,8 @@ private fun FoundationApp() {
                             }
                             Text(
                                 if (shell.offline) {
-                                    "Work offline is on: the reader shows only articles from the " +
-                                        "active offline pack and makes no network requests."
+                                    "Work offline is on: the reader shows only articles from your " +
+                                        "offline packs and makes no network requests."
                                 } else {
                                     "Work offline is off: you can also read live Wikipedia " +
                                         "articles, which are not saved."

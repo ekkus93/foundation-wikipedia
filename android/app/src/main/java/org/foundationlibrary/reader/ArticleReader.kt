@@ -150,15 +150,15 @@ body{margin:24px;font:16px/1.6 sans-serif;color:#202122;background:#fff}
 h1{font:400 28px Georgia,serif;border-bottom:1px solid #a2a9b1}
 </style></head><body>
 <h1>Foundation Library</h1>
-<p>Search above to read Wikipedia online, or switch to your offline pack.</p>
+<p>Search above to read Wikipedia online, or switch to your offline packs.</p>
 <p>Online, articles come from live Wikipedia and are not saved; their images
-load from Wikimedia. Install or activate a pack in Settings › Wikipedia &amp;
-Offline Data to read without a connection.</p>
+load from Wikimedia. Install packs in Settings › Wikipedia &amp; Offline Data
+to read without a connection: search covers every installed pack.</p>
 </body></html>
 """
 
 /**
- * MOB-002 article reader: search live Wikipedia or the active pack, read an
+ * MOB-002 article reader: search live Wikipedia or every installed pack, read an
  * article in a locked-down WebView, follow article links within the same
  * source and go Back through the articles opened. While Work offline is on
  * nothing is requested online.
@@ -207,11 +207,11 @@ fun ArticleReader(
     // the reset to the top while loading is not recorded as the position.
     val loading = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<ReaderEntry>?>(null) }
-    // Search live Wikipedia or the active pack: the user's choice, else the
-    // pack when one is active (offline first) and Wikipedia otherwise.
+    var results by remember { mutableStateOf<List<SearchResult>?>(null) }
+    // Search live Wikipedia or the installed packs: the user's choice, else
+    // the packs when any is installed (offline first) and Wikipedia otherwise.
     var searchOnline by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var hasActivePack by remember { mutableStateOf(false) }
+    var hasPacks by remember { mutableStateOf(false) }
     val offlineNow by rememberUpdatedState(workingOffline)
     // Read on WebView background threads: no online image while offline.
     val offlineFlag = remember { java.util.concurrent.atomic.AtomicBoolean(workingOffline) }
@@ -258,10 +258,10 @@ fun ArticleReader(
         scroll = scroll.with(project, pageId, stored / 1_000_000f, navigation.entries)
     }
 
-    // Rechecked on returning from Settings, where a pack may be activated.
+    // Rechecked on returning from Settings, where packs may be installed.
     LaunchedEffect(library, hidden) {
-        hasActivePack = try {
-            library?.activeSnapshot() != null
+        hasPacks = try {
+            library?.let { it.activeSnapshot() != null || it.listPacks().isNotEmpty() } == true
         } catch (_: Exception) {
             false
         }
@@ -330,7 +330,7 @@ fun ArticleReader(
                 null
             }
             if (cited == null) {
-                onMessage("The cited revision of “${entry.title}” is not in the active offline pack.", null)
+                onMessage("The cited revision of “${entry.title}” is not in your offline packs.", null)
                 highlight = null // reloads the current page without a highlight
             } else {
                 if (!cited.located) {
@@ -345,7 +345,7 @@ fun ArticleReader(
                 ?.also { page -> restoreStoredPosition(page.project, page.pageId.toLong(), page.revisionId.toLong()) }
                 ?.let { ReaderContent.Article(it) }
                 ?: run {
-                    onMessage("“${entry.title}” is not in the active offline pack.", null)
+                    onMessage("“${entry.title}” is not in your offline packs.", null)
                     ReaderContent.Welcome
                 }
         } catch (error: Exception) {
@@ -444,7 +444,7 @@ fun ArticleReader(
             try {
                 val page = lib.openReaderTitle(project, title, dark)
                 if (page == null) {
-                    onMessage("“$title” is not in the active offline pack.", null)
+                    onMessage("“$title” is not in your offline packs.", null)
                 } else {
                     openPage(page.project, page.pageId.toLong(), page.title)
                 }
@@ -454,7 +454,7 @@ fun ArticleReader(
         }
     }
 
-    val online = (searchOnline ?: !hasActivePack) && !workingOffline
+    val online = (searchOnline ?: !hasPacks) && !workingOffline
 
     fun search() {
         val text = query.trim()
@@ -467,7 +467,12 @@ fun ArticleReader(
                 busy = true
                 results = try {
                     RustWikipediaOnline.get(context).search(ONLINE_PROJECT, text)
-                        .map { ReaderEntry(ONLINE_PROJECT, it.pageId.toLong(), it.title, online = true) }
+                        .map {
+                            SearchResult(
+                                ReaderEntry(ONLINE_PROJECT, it.pageId.toLong(), it.title, online = true),
+                                source = null,
+                            )
+                        }
                 } catch (error: Exception) {
                     onMessage(onlineErrorMessage(error), null)
                     null
@@ -495,7 +500,12 @@ fun ArticleReader(
                     libraryProblem = packErrorMessage(error)
                     throw error
                 }
-                lib.search(text).map { ReaderEntry(it.project, it.pageId.toLong(), it.title) }
+                lib.search(text).map {
+                    SearchResult(
+                        ReaderEntry(it.project, it.pageId.toLong(), it.title),
+                        source = offlineResultSource(it.snapshotId),
+                    )
+                }
             } catch (error: Exception) {
                 onMessage(packErrorMessage(error), null)
                 null
@@ -539,7 +549,7 @@ fun ArticleReader(
                         searchOnline = false
                         results = null
                     },
-                    label = { Text("Offline pack") },
+                    label = { Text("Offline packs") },
                 )
             }
             Row(
@@ -766,19 +776,27 @@ fun ArticleReader(
                         item {
                             Text(
                                 if (online) "No Wikipedia articles match “${query.trim()}”."
-                                else "No articles in the active pack match “${query.trim()}”.",
+                                else "No articles in your offline packs match “${query.trim()}”.",
                                 modifier = Modifier.padding(16.dp),
                             )
                         }
                     }
-                    items(hits, key = { "${it.online}:${it.project}:${it.pageId}" }) { hit ->
-                        Text(
-                            hit.title,
-                            style = MaterialTheme.typography.titleMedium,
+                    items(hits, key = { "${it.entry.online}:${it.entry.project}:${it.entry.pageId}" }) { result ->
+                        val hit = result.entry
+                        Column(
                             modifier = Modifier.fillMaxWidth()
                                 .clickable { openPage(hit.project, hit.pageId, hit.title, hit.online) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
-                        )
+                        ) {
+                            Text(hit.title, style = MaterialTheme.typography.titleMedium)
+                            result.source?.let { source ->
+                                Text(
+                                    source,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         HorizontalDivider()
                     }
                 }

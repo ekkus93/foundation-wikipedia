@@ -282,6 +282,26 @@ impl<'a> OfflineReader<'a> {
             .search_verified(self.catalog, self.root, query, limit)?)
     }
 
+    /// Ranked search hits of this snapshot, not yet read from the catalog:
+    /// each with its BM25 rank (lower is better), for merging several
+    /// snapshots' results. Read a chosen hit with [`Self::resolve_hit`].
+    pub fn search_ranked(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<(crate::search_index::SearchHit, f64)>, ReaderError> {
+        Ok(self.index.search_ranked(query, limit)?)
+    }
+
+    /// The exact indexed revision of a hit from [`Self::search_ranked`],
+    /// read from its digest-verified catalog frame; a stale hit fails.
+    pub fn resolve_hit(
+        &self,
+        hit: &crate::search_index::SearchHit,
+    ) -> Result<Article, ReaderError> {
+        Ok(self.index.resolve_hit(self.catalog, self.root, hit)?)
+    }
+
     /// Query installed FTS entries for one edition only; all returned pages
     /// are rechecked against their immutable catalog frames and revisions.
     pub fn search_project_articles(

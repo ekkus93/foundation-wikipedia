@@ -5,7 +5,7 @@ import java.net.URISyntaxException
 
 /** Where a tapped link in an article document may go (MOB-002). */
 sealed interface ReaderLink {
-    /** Another article, resolved by title within the active offline pack. */
+    /** Another article, resolved by title within the installed offline packs. */
     data class Article(val title: String, val fragment: String?) : ReaderLink
 
     /** An anchor in the current document; the WebView scrolls to it. */
@@ -186,6 +186,13 @@ img{display:block;width:100%;height:auto}
  * One opened article in the reader's back stack: from the active pack, or
  * [online] from live Wikipedia (MOB-002).
  */
+/** One search result: the article, and where it comes from if offline. */
+data class SearchResult(val entry: ReaderEntry, val source: String?)
+
+/** Where an offline search result is read from: its pack, or saved. */
+fun offlineResultSource(snapshotId: String): String =
+    if (snapshotId.isEmpty()) "Saved article" else "In $snapshotId"
+
 data class ReaderEntry(
     val project: String,
     val pageId: Long,

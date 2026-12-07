@@ -158,7 +158,7 @@ class RealPackAcceptanceTest {
         )
         compose.onNodeWithText("Install").performClick()
         compose.waitUntil(timeoutMillis = 300_000) {
-            shown("Installed $packId. Activate it to read it offline.")
+            shown("Installed $packId. Its articles are now in offline search.")
         }
         val installed = library.listPacks().single { it.snapshotId == packId }
         assertEquals(PackTrust.CUSTOM_INTEGRITY_VERIFIED, installed.trust)

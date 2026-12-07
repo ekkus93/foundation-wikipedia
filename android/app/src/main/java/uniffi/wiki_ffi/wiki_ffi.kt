@@ -852,6 +852,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_packs(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog(
@@ -1065,6 +1067,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_local_chat(`ptr`: 
 ): Long
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_on_device_chat(`ptr`: Long,`request`: RustBuffer.ByValue,`models`: Long,`measurements`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Int
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_read_image(`ptr`: Long,`sha256`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_refresh_official_catalog(`ptr`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1414,10 +1418,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_citation() != 8145) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_page() != 13272) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_page() != 53044) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 57589) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 49141) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices() != 20833) {
@@ -1435,7 +1439,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat() != 52625) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 65119) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_packs() != 48049) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 11081) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog() != 19433) {
@@ -1444,7 +1451,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack() != 9570) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 28840) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 55324) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
@@ -1453,7 +1460,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_update_official_pack() != 28381) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status() != 17250) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status() != 55889) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_list_saved_articles() != 8092) {
@@ -1522,7 +1529,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_readerstate_save_position() != 18617) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_readerstate_saved_content() != 42228) {
+    if (lib.uniffi_wiki_ffi_checksum_method_readerstate_saved_content() != 30644) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_readerstate_set_history_enabled() != 26228) {
@@ -4389,6 +4396,11 @@ public object FfiConverterTypeModelTaskObserver: FfiConverter<ModelTaskObserver,
 /**
  * One app-private offline library. Create a single instance per data
  * directory per process: it assumes exclusive ownership of that directory.
+ *
+ * Every installed pack is part of the library: search covers all of them,
+ * and an article, an article link or an image is looked for in the active
+ * pack first, then in the other packs in ID order. Installed snapshots are
+ * immutable, so each is verified once when first used and kept open.
  */
 public interface OfflineLibraryInterface {
     
@@ -4447,14 +4459,15 @@ public interface OfflineLibraryInterface {
     fun `openReaderCitation`(`project`: kotlin.String, `pageId`: kotlin.ULong, `revisionId`: kotlin.ULong, `blockId`: kotlin.String, `dark`: kotlin.Boolean): CitedReaderPage?
     
     /**
-     * Open an article of the active pack, or else a saved article (UX-004),
+     * Open an article of an installed pack, or else a saved article (UX-004),
      * by page ID as a reader document.
      */
     fun `openReaderPage`(`project`: kotlin.String, `pageId`: kotlin.ULong, `dark`: kotlin.Boolean): ReaderPage?
     
     /**
      * Resolve an in-app article link (a title or installed redirect) within
-     * the active pack. `None` means the article is not in this pack.
+     * the installed packs (the active pack first). `None` means no
+     * installed pack has it.
      */
     fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage?
     
@@ -4498,8 +4511,18 @@ public interface OfflineLibraryInterface {
     fun `prepareOnDeviceChat`(`request`: OnDeviceChatRequest, `models`: OnDeviceModels, `measurements`: DeviceMeasurements, `history`: ChatHistory?): ArticleChat
     
     /**
-     * One image of the active pack, or else of a saved article (UX-004), by
-     * SHA-256, re-hashed on every read; `None` if neither holds it.
+     * Verify and open every installed pack not yet open, several at once,
+     * so the first search does not wait for them one by one. Returns how
+     * many packs are open. Packs that fail are left out of library-wide
+     * lookups, as in [`Self::search`]. The app calls this in the
+     * background when it starts; search calls it too.
+     */
+    fun `preparePacks`(): kotlin.UInt
+    
+    /**
+     * One image of an installed pack (the pack of the last opened article
+     * first), or else of a saved article (UX-004), by SHA-256, re-hashed on
+     * every read; `None` if none holds it.
      */
     fun `readImage`(`sha256`: kotlin.String): PackImageFile?
     
@@ -4515,8 +4538,11 @@ public interface OfflineLibraryInterface {
     fun `removePack`(`snapshotId`: kotlin.String)
     
     /**
-     * Full-text search of the active snapshot, best match first, then saved
-     * articles whose title contains every word of the query (UX-004).
+     * Full-text search of every installed pack, best match first, then
+     * saved articles whose title contains every word of the query (UX-004).
+     * Each pack ranks its own articles; the lists are merged with a title
+     * equal to the query first, then by rank. An article in several packs
+     * is listed once, from the pack it opens from.
      */
     fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit>
     
@@ -4536,7 +4562,7 @@ public interface OfflineLibraryInterface {
     fun `updateOfficialPack`(`installedId`: kotlin.String, `packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): PackUpdateOutcome
     
     /**
-     * Whether an article is in the active pack, saved, cached or online
+     * Whether an article is in an installed pack, saved, cached or online
      * only. `cached_online` is the app's own knowledge that it holds a
      * temporary copy (the desktop's in-memory cache).
      */
@@ -4569,6 +4595,11 @@ public interface OfflineLibraryInterface {
 /**
  * One app-private offline library. Create a single instance per data
  * directory per process: it assumes exclusive ownership of that directory.
+ *
+ * Every installed pack is part of the library: search covers all of them,
+ * and an article, an article link or an image is looked for in the active
+ * pack first, then in the other packs in ID order. Installed snapshots are
+ * immutable, so each is verified once when first used and kept open.
  */
 open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 {
@@ -4840,7 +4871,7 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Open an article of the active pack, or else a saved article (UX-004),
+     * Open an article of an installed pack, or else a saved article (UX-004),
      * by page ID as a reader document.
      */
     @Throws(LibraryException::class)override fun `openReaderPage`(`project`: kotlin.String, `pageId`: kotlin.ULong, `dark`: kotlin.Boolean): ReaderPage? {
@@ -4859,7 +4890,8 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     
     /**
      * Resolve an in-app article link (a title or installed redirect) within
-     * the active pack. `None` means the article is not in this pack.
+     * the installed packs (the active pack first). `None` means no
+     * installed pack has it.
      */
     @Throws(LibraryException::class)override fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage? {
             return FfiConverterOptionalTypeReaderPage.lift(
@@ -4975,8 +5007,30 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * One image of the active pack, or else of a saved article (UX-004), by
-     * SHA-256, re-hashed on every read; `None` if neither holds it.
+     * Verify and open every installed pack not yet open, several at once,
+     * so the first search does not wait for them one by one. Returns how
+     * many packs are open. Packs that fail are left out of library-wide
+     * lookups, as in [`Self::search`]. The app calls this in the
+     * background when it starts; search calls it too.
+     */
+    @Throws(LibraryException::class)override fun `preparePacks`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_packs(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * One image of an installed pack (the pack of the last opened article
+     * first), or else of a saved article (UX-004), by SHA-256, re-hashed on
+     * every read; `None` if none holds it.
      */
     @Throws(LibraryException::class)override fun `readImage`(`sha256`: kotlin.String): PackImageFile? {
             return FfiConverterOptionalTypePackImageFile.lift(
@@ -5027,8 +5081,11 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Full-text search of the active snapshot, best match first, then saved
-     * articles whose title contains every word of the query (UX-004).
+     * Full-text search of every installed pack, best match first, then
+     * saved articles whose title contains every word of the query (UX-004).
+     * Each pack ranks its own articles; the lists are merged with a title
+     * equal to the query first, then by rank. An article in several packs
+     * is listed once, from the pack it opens from.
      */
     @Throws(LibraryException::class)override fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit> {
             return FfiConverterSequenceTypeSearchHit.lift(
@@ -5083,7 +5140,7 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Whether an article is in the active pack, saved, cached or online
+     * Whether an article is in an installed pack, saved, cached or online
      * only. `cached_online` is the app's own knowledge that it holds a
      * temporary copy (the desktop's in-memory cache).
      */
@@ -6056,7 +6113,7 @@ public interface ReaderStateInterface {
     
     /**
      * Bookmarks, the history choice and recent visits, with titles from
-     * `library`'s active pack where it has the page.
+     * `library`'s installed packs where one has the page.
      */
     fun `savedContent`(`library`: OfflineLibrary?): SavedContent
     
@@ -6290,7 +6347,7 @@ open class ReaderState: Disposable, AutoCloseable, ReaderStateInterface
     
     /**
      * Bookmarks, the history choice and recent visits, with titles from
-     * `library`'s active pack where it has the page.
+     * `library`'s installed packs where one has the page.
      */
     @Throws(ReaderStateException::class)override fun `savedContent`(`library`: OfflineLibrary?): SavedContent {
             return FfiConverterTypeSavedContent.lift(
@@ -6712,7 +6769,7 @@ data class ArticleOfflineStatus (
     var `description`: kotlin.String
     , 
     /**
-     * The revision the active pack holds, if it holds this page.
+     * The revision an installed pack holds, if one holds this page.
      */
     var `packRevision`: kotlin.ULong?
     , 
@@ -7986,7 +8043,7 @@ public object FfiConverterTypePackCredit: FfiConverterRustBuffer<PackCredit> {
 
 
 /**
- * One verified image of the active pack.
+ * One verified image of an installed pack.
  */
 data class PackImageFile (
     /**
@@ -8568,7 +8625,7 @@ data class SavedPage (
     var `revisionId`: kotlin.ULong
     , 
     /**
-     * From the active pack; `None` when that pack does not have the page.
+     * From an installed pack; `None` when no installed pack has the page.
      */
     var `title`: kotlin.String?
     , 
@@ -8646,6 +8703,12 @@ data class SearchHit (
     var `revisionId`: kotlin.ULong
     , 
     var `title`: kotlin.String
+    , 
+    /**
+     * The installed pack the article opens from; empty for a saved
+     * article.
+     */
+    var `snapshotId`: kotlin.String
     
 ){
     
@@ -8666,6 +8729,7 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -8673,7 +8737,8 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterString.allocationSize(value.`project`) +
             FfiConverterULong.allocationSize(value.`pageId`) +
             FfiConverterULong.allocationSize(value.`revisionId`) +
-            FfiConverterString.allocationSize(value.`title`)
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`snapshotId`)
     )
 
     override fun write(value: SearchHit, buf: ByteBuffer) {
@@ -8681,6 +8746,7 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterULong.write(value.`pageId`, buf)
             FfiConverterULong.write(value.`revisionId`, buf)
             FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`snapshotId`, buf)
     }
 }
 

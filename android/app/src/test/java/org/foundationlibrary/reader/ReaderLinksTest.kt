@@ -210,4 +210,10 @@ class ReaderLinksTest {
         assertEquals("Moon", ShownPage("enwiki", 1, 7, "Moon", online = true).liveTitle)
         assertNull(ShownPage("enwiki", 1, 7, "Moon", online = false).liveTitle)
     }
+
+    @Test
+    fun anOfflineResultSaysWhichPackItIsIn() {
+        assertEquals("In enwiki-maths-12", offlineResultSource("enwiki-maths-12"))
+        assertEquals("Saved article", offlineResultSource(""))
+    }
 }

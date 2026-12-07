@@ -53,7 +53,7 @@ pub struct SavedPage {
     pub page_id: u64,
     /// The revision that was shown when it was saved.
     pub revision_id: u64,
-    /// From the active pack; `None` when that pack does not have the page.
+    /// From an installed pack; `None` when no installed pack has the page.
     pub title: Option<String>,
     /// The title it had when saved while read live from Wikipedia; `None`
     /// for pages saved from a pack (MOB-004).
@@ -113,7 +113,7 @@ impl ReaderState {
     }
 }
 
-/// The title of a saved page in the active pack, if it has it.
+/// The title of a saved page in an installed pack, if one has it.
 fn title_in(library: Option<&OfflineLibrary>, key: &ArticleKey) -> Option<String> {
     library?
         .open_page(key.project.clone(), key.page_id)
@@ -298,7 +298,7 @@ impl ReaderState {
     }
 
     /// Bookmarks, the history choice and recent visits, with titles from
-    /// `library`'s active pack where it has the page.
+    /// `library`'s installed packs where one has the page.
     pub fn saved_content(
         &self,
         library: Option<Arc<OfflineLibrary>>,

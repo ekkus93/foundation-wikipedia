@@ -1,6 +1,6 @@
 //! UX-004: the reader's Offline action. Save the article being read, with
 //! every image it needs, so it opens with no connection; show whether an
-//! article is in the active pack, saved, cached or online only; remove a
+//! article is in an installed pack, saved, cached or online only; remove a
 //! saved article without touching images a pack owns.
 //!
 //! A save fetches the current revision over the app's own HTTPS client
@@ -86,7 +86,7 @@ pub struct ArticleOfflineStatus {
     pub availability: OfflineAvailability,
     pub label: String,
     pub description: String,
-    /// The revision the active pack holds, if it holds this page.
+    /// The revision an installed pack holds, if one holds this page.
     pub pack_revision: Option<u64>,
     /// The saved copy, if there is one (also when the pack holds the page).
     pub saved: Option<SavedArticleInfo>,
@@ -109,7 +109,7 @@ pub fn offline_availability_label(availability: OfflineAvailability) -> String {
 pub fn offline_availability_description(availability: OfflineAvailability) -> String {
     match availability {
         OfflineAvailability::PackOwned => {
-            "This article and its images are part of the active pack and work offline. \
+            "This article and its images are part of an installed pack and work offline. \
              Manage it with the pack in Wikipedia & Offline Data."
         }
         OfflineAvailability::Saved => {
@@ -283,7 +283,7 @@ pub(crate) fn save_online_article(
 
 #[uniffi::export]
 impl OfflineLibrary {
-    /// Whether an article is in the active pack, saved, cached or online
+    /// Whether an article is in an installed pack, saved, cached or online
     /// only. `cached_online` is the app's own knowledge that it holds a
     /// temporary copy (the desktop's in-memory cache).
     pub fn article_offline_status(
@@ -294,13 +294,8 @@ impl OfflineLibrary {
     ) -> Result<ArticleOfflineStatus, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
-        let pack_revision = match self.with_active(|reader| {
-            reader
-                .reader()
-                .open_page(&key)
-                .map_err(|_| LibraryError::VerificationFailed)
-        }) {
-            Ok(article) => article.map(|article| article.revision.revision_id),
+        let pack_revision = match self.find_pack_article(&key) {
+            Ok(found) => found.map(|(article, _, _)| article.revision.revision_id),
             Err(LibraryError::NotInstalled) => None,
             Err(error) => return Err(error),
         };

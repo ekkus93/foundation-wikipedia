@@ -869,6 +869,21 @@ impl OfflineSearchIndex {
 
     /// Local-only title-boosted lexical ranking, at most 100 results.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, SearchError> {
+        Ok(self
+            .search_ranked(query, limit)?
+            .into_iter()
+            .map(|(hit, _)| hit)
+            .collect())
+    }
+
+    /// [`Self::search`] with each hit's BM25 rank (lower is better), so
+    /// results of several installed packs can be merged into one list.
+    /// The order is the same as [`Self::search`].
+    pub fn search_ranked(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<(SearchHit, f64)>, SearchError> {
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -876,10 +891,11 @@ impl OfflineSearchIndex {
             return Ok(Vec::new());
         };
         let mut stmt = self.conn.prepare(
-            "SELECT project,page_id,revision_id,title FROM offline_article_fts
+            "SELECT project,page_id,revision_id,title,
+                    bm25(offline_article_fts, 0.0, 0.0, 0.0, 8.0, 1.0) AS rank
+             FROM offline_article_fts
              WHERE offline_article_fts MATCH ?1
-             ORDER BY bm25(offline_article_fts, 0.0, 0.0, 0.0, 8.0, 1.0),
-                      project, CAST(page_id AS INTEGER) LIMIT ?2",
+             ORDER BY rank, project, CAST(page_id AS INTEGER) LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![expression, limit.min(100) as i64], |row| {
             Ok((
@@ -887,25 +903,29 @@ impl OfflineSearchIndex {
                 row.get::<_, i64>(1)?,
                 row.get::<_, i64>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, f64>(4)?,
             ))
         })?;
         let mut hits = Vec::new();
         for row in rows {
-            let (project, page, revision, title) = row?;
+            let (project, page, revision, title, rank) = row?;
             let key = ArticleKey {
                 project,
                 page_id: u64::try_from(page).map_err(|_| SearchError::InvalidIdentity)?,
             };
             key.validate().map_err(|_| SearchError::InvalidIdentity)?;
             let revision_id = u64::try_from(revision).map_err(|_| SearchError::InvalidIdentity)?;
-            if revision_id == 0 {
+            if revision_id == 0 || !rank.is_finite() {
                 return Err(SearchError::InvalidIdentity);
             }
-            hits.push(SearchHit {
-                key,
-                revision_id,
-                title,
-            });
+            hits.push((
+                SearchHit {
+                    key,
+                    revision_id,
+                    title,
+                },
+                rank,
+            ));
         }
         Ok(hits)
     }

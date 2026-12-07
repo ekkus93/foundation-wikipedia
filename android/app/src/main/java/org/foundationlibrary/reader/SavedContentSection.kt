@@ -64,7 +64,7 @@ fun bookmarkSavedText(savedAtSeconds: Long?, formatDate: (Long) -> String): Stri
     savedAtSeconds?.takeIf { it > 0 }?.let { "Saved ${formatDate(it * 1000)}" }
 
 private fun SavedPage.label(): String =
-    title ?: liveTitle ?: "Page $pageId (not in the active offline pack)"
+    title ?: liveTitle ?: "Page $pageId (not in your offline packs)"
 
 /**
  * Settings › History & Saved Content (MOB-004): the history choice,

@@ -153,6 +153,6 @@ fun folderImportSummary(
         val left = total - results.size
         lines += if (left == 1) "Stopped; 1 pack was not tried." else "Stopped; $left packs were not tried."
     }
-    if (installed > 0) lines += "Activate a pack to read it offline."
+    if (installed > 0) lines += "Their articles are now in offline search."
     return lines.joinToString("\n")
 }

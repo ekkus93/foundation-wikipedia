@@ -217,6 +217,13 @@ class RustOfflineLibrary private constructor(
 
     suspend fun activate(snapshotId: String) = call { it.activate(snapshotId) }
 
+    /**
+     * Verify and open every installed pack not yet open, several at once, so
+     * search across all packs does not wait for them (MOBPACK-002). Returns
+     * how many packs are open.
+     */
+    suspend fun preparePacks(): Int = call { it.preparePacks().toInt() }
+
     suspend fun activeSnapshot(): String? = call { it.activeSnapshot() }
 
     /**
@@ -244,15 +251,15 @@ class RustOfflineLibrary private constructor(
     }
 
     /**
-     * One image of the active pack by SHA-256, re-hashed in Rust; `null` if
-     * the pack holds none. Blocking: for WebView request threads only.
+     * One image of an installed pack by SHA-256, re-hashed in Rust; `null`
+     * if no pack holds it. Blocking: for WebView request threads only.
      */
     fun readImageBlocking(sha256: String): PackImageFile? {
         requireOffMainThread()
         return library.readImage(sha256)
     }
 
-    /** An article of the active pack as a sanitized reader document. */
+    /** An article of an installed pack as a sanitized reader document. */
     suspend fun openReaderPage(project: String, pageId: Long, dark: Boolean): ReaderPage? {
         require(pageId > 0) { "pageId must be positive" }
         return call { it.openReaderPage(project, pageId.toULong(), dark) }

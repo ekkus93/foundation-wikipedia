@@ -10,6 +10,7 @@
 //! enforces that). This module contains no hand-written `unsafe`; UniFFI's
 //! generated scaffolding carries its own scoped allowance (see Cargo.toml).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,8 @@ use wiki_store::pack_install::{
 const MAX_PACK_BYTES: u64 = 8 << 30;
 const MAX_QUERY_BYTES: usize = 1024;
 const MAX_RESULTS: u32 = 100;
+/// Most packs verified at once by [`OfflineLibrary::prepare_packs`].
+const MAX_PREPARE_THREADS: usize = 8;
 
 /// Typed errors surfaced to Kotlin as exceptions.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
@@ -323,9 +326,12 @@ pub struct SearchHit {
     pub page_id: u64,
     pub revision_id: u64,
     pub title: String,
+    /// The installed pack the article opens from; empty for a saved
+    /// article.
+    pub snapshot_id: String,
 }
 
-/// One verified image of the active pack.
+/// One verified image of an installed pack.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PackImageFile {
     /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
@@ -355,17 +361,6 @@ pub struct ArticlePage {
     pub attribution_html: String,
 }
 
-impl From<&Article> for SearchHit {
-    fn from(article: &Article) -> Self {
-        Self {
-            project: article.key.project.clone(),
-            page_id: article.key.page_id,
-            revision_id: article.revision.revision_id,
-            title: article.title.clone(),
-        }
-    }
-}
-
 struct OpenSnapshot {
     id: String,
     reader: VerifiedOfflineCatalogReader,
@@ -373,12 +368,29 @@ struct OpenSnapshot {
     text_license: Option<String>,
 }
 
+/// One installed pack, opened (and verified) once, then kept open.
+type SharedSnapshot = Arc<Mutex<OpenSnapshot>>;
+
 /// One app-private offline library. Create a single instance per data
 /// directory per process: it assumes exclusive ownership of that directory.
+///
+/// Every installed pack is part of the library: search covers all of them,
+/// and an article, an article link or an image is looked for in the active
+/// pack first, then in the other packs in ID order. Installed snapshots are
+/// immutable, so each is verified once when first used and kept open.
 #[derive(uniffi::Object)]
 pub struct OfflineLibrary {
     pub(crate) root: PathBuf,
-    open: Mutex<Option<OpenSnapshot>>,
+    open: Mutex<BTreeMap<String, SharedSnapshot>>,
+    /// Packs that failed to open (damaged, or another format version);
+    /// left out of library-wide lookups until removed.
+    refused: Mutex<BTreeSet<String>>,
+    /// The pack the last article was opened from: its images are looked
+    /// for there before the other packs.
+    last_pack: Mutex<Option<String>>,
+    /// Held while [`Self::prepare_packs`] runs, so a second call waits for
+    /// it rather than verifying the same packs again.
+    preparing: Mutex<()>,
     /// ADR 0010: the bundled embedding model and recent articles' vectors.
     embeddings: crate::article_vectors::ArticleEmbeddings,
 }
@@ -438,7 +450,10 @@ impl OfflineLibrary {
             .map_err(|_| LibraryError::Storage)?;
         Ok(Arc::new(Self {
             root,
-            open: Mutex::new(None),
+            open: Mutex::new(BTreeMap::new()),
+            refused: Mutex::new(BTreeSet::new()),
+            last_pack: Mutex::new(None),
+            preparing: Mutex::new(()),
             embeddings: Default::default(),
         }))
     }
@@ -514,27 +529,17 @@ impl OfflineLibrary {
     /// Remove an inactive installed snapshot (refused while active).
     pub fn remove_pack(&self, snapshot_id: String) -> Result<(), LibraryError> {
         remove_installed_snapshot(&self.root, &snapshot_id)?;
-        let mut open = self.open.lock().map_err(|_| LibraryError::Storage)?;
-        if open
-            .as_ref()
-            .is_some_and(|snapshot| snapshot.id == snapshot_id)
-        {
-            *open = None;
-        }
+        self.forget_snapshot(&snapshot_id)?;
         Ok(())
     }
 
     /// Make an installed snapshot the active one, after verified opening.
     pub fn activate(&self, snapshot_id: String) -> Result<(), LibraryError> {
-        let reader = open_snapshot(&self.root, &snapshot_id)?;
+        // Activation always re-verifies the pack on disk, even if open.
+        self.reopen_snapshot(&snapshot_id)?;
         ActiveSnapshotStore::new(&self.root)
             .switch_to_prevalidated(&snapshot_id)
             .map_err(|_| LibraryError::Storage)?;
-        *self.open.lock().map_err(|_| LibraryError::Storage)? = Some(OpenSnapshot {
-            text_license: snapshot_license(&self.root, &snapshot_id),
-            id: snapshot_id,
-            reader,
-        });
         Ok(())
     }
 
@@ -544,24 +549,121 @@ impl OfflineLibrary {
             .map_err(|_| LibraryError::Storage)
     }
 
-    /// Full-text search of the active snapshot, best match first, then saved
-    /// articles whose title contains every word of the query (UX-004).
+    /// Verify and open every installed pack not yet open, several at once,
+    /// so the first search does not wait for them one by one. Returns how
+    /// many packs are open. Packs that fail are left out of library-wide
+    /// lookups, as in [`Self::search`]. The app calls this in the
+    /// background when it starts; search calls it too.
+    pub fn prepare_packs(&self) -> Result<u32, LibraryError> {
+        let _preparing = self.preparing.lock().map_err(|_| LibraryError::Storage)?;
+        let waiting: Vec<String> = {
+            let open = self.open.lock().map_err(|_| LibraryError::Storage)?;
+            let refused = self.refused.lock().map_err(|_| LibraryError::Storage)?;
+            self.pack_order()?
+                .into_iter()
+                .filter(|id| !open.contains_key(id) && !refused.contains(id))
+                .collect()
+        };
+        let workers = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .clamp(1, MAX_PREPARE_THREADS)
+            .min(waiting.len());
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(id) = waiting.get(at) else { break };
+                    // A failure is recorded in `refused`, or recurs (and is
+                    // reported) when the pack is next used.
+                    let _ = self.usable_snapshot(id, false);
+                });
+            }
+        });
+        let open = self.open.lock().map_err(|_| LibraryError::Storage)?.len();
+        Ok(u32::try_from(open).unwrap_or(u32::MAX))
+    }
+
+    /// Full-text search of every installed pack, best match first, then
+    /// saved articles whose title contains every word of the query (UX-004).
+    /// Each pack ranks its own articles; the lists are merged with a title
+    /// equal to the query first, then by rank. An article in several packs
+    /// is listed once, from the pack it opens from.
     pub fn search(&self, query: String, limit: u32) -> Result<Vec<SearchHit>, LibraryError> {
         if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES || limit == 0 {
             return Err(LibraryError::InvalidInput);
         }
         let limit = limit.min(MAX_RESULTS) as usize;
-        let in_pack = self.with_active(|reader| {
-            reader
+        self.prepare_packs()?;
+        let mut ranked = Vec::new();
+        for (order, id) in self.pack_order()?.into_iter().enumerate() {
+            let Some(snapshot) = self.usable_snapshot(&id, order == 0)? else {
+                continue;
+            };
+            let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
+            let hits = snapshot
+                .reader
                 .reader()
-                .search_articles(&query, limit)
-                .map(|articles| articles.iter().map(SearchHit::from).collect::<Vec<_>>())
-                .map_err(|_| LibraryError::VerificationFailed)
+                .search_ranked(&query, limit)
+                .map_err(|_| LibraryError::VerificationFailed)?;
+            ranked.extend(
+                hits.into_iter()
+                    .map(|(hit, rank)| (order, id.clone(), hit, rank)),
+            );
+        }
+        let wanted = normalized_title(&query);
+        ranked.sort_by(|a, b| {
+            let exact =
+                |hit: &wiki_store::search_index::SearchHit| normalized_title(&hit.title) != wanted;
+            exact(&a.2)
+                .cmp(&exact(&b.2))
+                .then(a.3.total_cmp(&b.3))
+                .then(a.0.cmp(&b.0))
+                .then((&a.2.key.project, a.2.key.page_id).cmp(&(&b.2.key.project, b.2.key.page_id)))
         });
+        // One entry per article: from the first pack in lookup order that
+        // holds it, which is the copy that opens.
+        let mut first_pack = BTreeMap::new();
+        for (order, _, hit, _) in &ranked {
+            first_pack
+                .entry((hit.key.project.clone(), hit.key.page_id))
+                .and_modify(|best: &mut usize| *best = (*best).min(*order))
+                .or_insert(*order);
+        }
+        let mut hits = Vec::new();
+        for (order, id, hit, _) in ranked {
+            if hits.len() >= limit {
+                break;
+            }
+            let key = (hit.key.project.clone(), hit.key.page_id);
+            if first_pack.get(&key) != Some(&order) {
+                continue;
+            }
+            first_pack.remove(&key);
+            let article = self.with_snapshot(&id, |snapshot| {
+                snapshot
+                    .reader
+                    .reader()
+                    .resolve_hit(&hit)
+                    .map_err(|_| LibraryError::VerificationFailed)
+            })?;
+            hits.push(SearchHit {
+                project: article.key.project,
+                page_id: article.key.page_id,
+                revision_id: article.revision.revision_id,
+                title: article.title,
+                snapshot_id: id,
+            });
+        }
+        let in_pack: Result<Vec<SearchHit>, LibraryError> = if self.open_packs_exist()? {
+            Ok(hits)
+        } else {
+            Err(LibraryError::NotInstalled)
+        };
         let saved = wiki_store::saved_articles::list_saved_articles(&self.root)?;
         let mut hits = match in_pack {
             Ok(hits) => hits,
-            // No active pack: saved articles can still be found (UX-004).
+            // No readable pack: saved articles can still be found (UX-004).
             Err(LibraryError::NotInstalled) if !saved.is_empty() => Vec::new(),
             Err(error) => return Err(error),
         };
@@ -581,6 +683,7 @@ impl OfflineLibrary {
                     page_id: article.page_id,
                     revision_id: article.revision_id,
                     title: article.title,
+                    snapshot_id: String::new(),
                 });
             }
         }
@@ -656,12 +759,29 @@ impl OfflineLibrary {
         })
     }
 
-    /// One image of the active pack, or else of a saved article (UX-004), by
-    /// SHA-256, re-hashed on every read; `None` if neither holds it.
+    /// One image of an installed pack (the pack of the last opened article
+    /// first), or else of a saved article (UX-004), by SHA-256, re-hashed on
+    /// every read; `None` if none holds it.
     pub fn read_image(&self, sha256: String) -> Result<Option<PackImageFile>, LibraryError> {
-        if let Some(active) = self.active_snapshot()? {
+        // The pack the article came from first, then the rest.
+        let mut order = self.pack_order()?;
+        let last = self
+            .last_pack
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .clone();
+        if let Some(last) = last.filter(|id| order.contains(id)) {
+            order.retain(|id| *id != last);
+            order.insert(0, last);
+        }
+        let refused = self
+            .refused
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .clone();
+        for id in order.iter().filter(|id| !refused.contains(*id)) {
             let found = wiki_store::pack_media::read_pack_image(
-                &self.root.join("snapshots").join(active),
+                &self.root.join("snapshots").join(id),
                 &sha256,
             )
             .map_err(|_| LibraryError::VerificationFailed)?;
@@ -699,8 +819,8 @@ impl OfflineLibrary {
 
 impl OfflineLibrary {
     /// [`Self::open_page`] with pack images served under `image_base`. The
-    /// stored HTML is never returned unsanitized (TRUST-003). An article the
-    /// active pack does not hold is opened from the saved articles (UX-004).
+    /// stored HTML is never returned unsanitized (TRUST-003). An article no
+    /// installed pack holds is opened from the saved articles (UX-004).
     pub fn open_page_for_display(
         &self,
         project: String,
@@ -736,24 +856,15 @@ impl OfflineLibrary {
         }))
     }
 
-    /// The article from the active pack (with the pack's text licence), or
-    /// else the saved copy (Wikipedia's CC BY-SA 4.0); `None` if neither
+    /// The article from an installed pack (with that pack's text licence),
+    /// or else the saved copy (Wikipedia's CC BY-SA 4.0); `None` if neither
     /// holds it.
     pub(crate) fn open_article_with_license(
         &self,
         key: &ArticleKey,
     ) -> Result<Option<(Article, Option<String>)>, LibraryError> {
-        match self.with_active_snapshot(|snapshot| {
-            let article = snapshot
-                .reader
-                .reader()
-                .open_page(key)
-                .map_err(|_| LibraryError::VerificationFailed)?;
-            Ok(article.map(|article| (article, snapshot.text_license.clone())))
-        }) {
-            Ok(Some(found)) => return Ok(Some(found)),
-            Ok(None) | Err(LibraryError::NotInstalled) => {}
-            Err(error) => return Err(error),
+        if let Some((article, license, _)) = self.find_pack_article(key)? {
+            return Ok(Some((article, license)));
         }
         Ok(
             wiki_store::saved_articles::open_saved_article(&self.root, key)?
@@ -761,29 +872,213 @@ impl OfflineLibrary {
         )
     }
 
-    /// Run against the active snapshot, (re)opening it if the selector moved.
-    pub(crate) fn with_active<T>(
+    /// The article from the first installed pack holding it, in lookup
+    /// order (the active pack, then the rest by ID), with that pack's text
+    /// licence and ID. Remembers the pack, so its images are found first.
+    pub(crate) fn find_pack_article(
         &self,
-        run: impl FnOnce(&VerifiedOfflineCatalogReader) -> Result<T, LibraryError>,
-    ) -> Result<T, LibraryError> {
-        self.with_active_snapshot(|snapshot| run(&snapshot.reader))
+        key: &ArticleKey,
+    ) -> Result<Option<(Article, Option<String>, String)>, LibraryError> {
+        self.find_in_packs(|snapshot| {
+            Ok(snapshot
+                .reader
+                .reader()
+                .open_page(key)
+                .map_err(|_| LibraryError::VerificationFailed)?
+                .map(|article| (article, snapshot.text_license.clone(), snapshot.id.clone())))
+        })
     }
 
-    fn with_active_snapshot<T>(
+    /// The article an in-app link names (a title or installed redirect),
+    /// from the first installed pack holding it, in lookup order;
+    /// `NotInstalled` if no pack can be read.
+    pub(crate) fn find_pack_title(
         &self,
+        project: &str,
+        title: &str,
+    ) -> Result<Option<Article>, LibraryError> {
+        if !self.open_packs_exist()? {
+            return Err(LibraryError::NotInstalled);
+        }
+        self.find_in_packs(|snapshot| {
+            snapshot
+                .reader
+                .reader()
+                .open_title(project, title)
+                .map_err(|_| LibraryError::VerificationFailed)
+        })
+    }
+
+    /// The first `Some` that `look` finds, over the packs in lookup order.
+    /// A pack that fails to open is skipped, unless it is the active pack;
+    /// a read error in an open pack fails the lookup.
+    fn find_in_packs<T>(
+        &self,
+        look: impl Fn(&OpenSnapshot) -> Result<Option<T>, LibraryError>,
+    ) -> Result<Option<T>, LibraryError> {
+        for (order, id) in self.pack_order()?.into_iter().enumerate() {
+            // The active pack alone first; then open the rest together.
+            if order == 1 {
+                self.prepare_packs()?;
+            }
+            let Some(snapshot) = self.usable_snapshot(&id, order == 0)? else {
+                continue;
+            };
+            let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
+            if let Some(found) = look(&snapshot)? {
+                *self.last_pack.lock().map_err(|_| LibraryError::Storage)? = Some(id);
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Installed packs in lookup order: the active pack, then every other
+    /// pack directory in ID order.
+    fn pack_order(&self) -> Result<Vec<String>, LibraryError> {
+        let active = self.active_snapshot()?;
+        let mut ids = Vec::new();
+        let entries = match std::fs::read_dir(self.root.join("snapshots")) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(_) => return Err(LibraryError::Storage),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|_| LibraryError::Storage)?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            let is_dir = entry
+                .file_type()
+                .map_err(|_| LibraryError::Storage)?
+                .is_dir();
+            if is_dir && snapshot_dir_name(&name) && active.as_deref() != Some(name.as_str()) {
+                ids.push(name);
+            }
+        }
+        ids.sort();
+        if let Some(active) = active {
+            ids.insert(0, active);
+        }
+        Ok(ids)
+    }
+
+    /// Whether any installed pack can be read (some search had a pack).
+    fn open_packs_exist(&self) -> Result<bool, LibraryError> {
+        let refused = self
+            .refused
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .clone();
+        Ok(self.pack_order()?.iter().any(|id| !refused.contains(id)))
+    }
+
+    /// A pack for a library-wide lookup: opened (once), or `None` if it
+    /// cannot be opened and is not `required` (the active pack is).
+    fn usable_snapshot(
+        &self,
+        id: &str,
+        required: bool,
+    ) -> Result<Option<SharedSnapshot>, LibraryError> {
+        if !required
+            && self
+                .refused
+                .lock()
+                .map_err(|_| LibraryError::Storage)?
+                .contains(id)
+        {
+            return Ok(None);
+        }
+        match self.snapshot(id) {
+            Ok(snapshot) => Ok(Some(snapshot)),
+            Err(LibraryError::Storage) => Err(LibraryError::Storage),
+            Err(error) if required => Err(error),
+            Err(_) => {
+                self.refused
+                    .lock()
+                    .map_err(|_| LibraryError::Storage)?
+                    .insert(id.to_owned());
+                Ok(None)
+            }
+        }
+    }
+
+    /// An installed pack, verified and opened on first use, then kept open.
+    /// The verification runs without holding the library's lock, so one
+    /// pack being opened does not hold up reading another.
+    fn snapshot(&self, id: &str) -> Result<SharedSnapshot, LibraryError> {
+        if let Some(open) = self.open.lock().map_err(|_| LibraryError::Storage)?.get(id) {
+            return Ok(Arc::clone(open));
+        }
+        let opened = OpenSnapshot {
+            reader: open_snapshot(&self.root, id)?,
+            text_license: snapshot_license(&self.root, id),
+            id: id.to_owned(),
+        };
+        self.refused
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .remove(id);
+        let mut open = self.open.lock().map_err(|_| LibraryError::Storage)?;
+        Ok(Arc::clone(
+            open.entry(id.to_owned())
+                .or_insert_with(|| Arc::new(Mutex::new(opened))),
+        ))
+    }
+
+    /// Verify and open a pack again, replacing any copy kept open.
+    fn reopen_snapshot(&self, id: &str) -> Result<(), LibraryError> {
+        let opened = OpenSnapshot {
+            reader: open_snapshot(&self.root, id)?,
+            text_license: snapshot_license(&self.root, id),
+            id: id.to_owned(),
+        };
+        self.refused
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .remove(id);
+        self.open
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .insert(id.to_owned(), Arc::new(Mutex::new(opened)));
+        Ok(())
+    }
+
+    /// Close a pack and forget it (after it is removed).
+    fn forget_snapshot(&self, id: &str) -> Result<(), LibraryError> {
+        self.open
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .remove(id);
+        self.refused
+            .lock()
+            .map_err(|_| LibraryError::Storage)?
+            .remove(id);
+        let mut last = self.last_pack.lock().map_err(|_| LibraryError::Storage)?;
+        if last.as_deref() == Some(id) {
+            *last = None;
+        }
+        Ok(())
+    }
+
+    fn with_snapshot<T>(
+        &self,
+        id: &str,
         run: impl FnOnce(&OpenSnapshot) -> Result<T, LibraryError>,
     ) -> Result<T, LibraryError> {
-        let active = self.active_snapshot()?.ok_or(LibraryError::NotInstalled)?;
-        let mut open = self.open.lock().map_err(|_| LibraryError::Storage)?;
-        if open.as_ref().is_none_or(|snapshot| snapshot.id != active) {
-            *open = Some(OpenSnapshot {
-                reader: open_snapshot(&self.root, &active)?,
-                text_license: snapshot_license(&self.root, &active),
-                id: active,
-            });
-        }
-        run(open.as_ref().expect("snapshot opened above"))
+        let snapshot = self.snapshot(id)?;
+        let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
+        run(&snapshot)
     }
+}
+
+/// A title compared as a reader would: case and spacing ignored.
+fn normalized_title(text: &str) -> String {
+    text.split(|c: char| c.is_whitespace() || c == '_')
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // ---------------------------------------------------------------------------
@@ -2001,12 +2296,8 @@ impl OfflineLibrary {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| ChatError::InvalidInput)?;
         let article = self
-            .with_active(|reader| {
-                reader
-                    .reader()
-                    .open_page(&key)
-                    .map_err(|_| LibraryError::VerificationFailed)
-            })
+            .find_pack_article(&key)
+            .map(|found| found.map(|(article, _, _)| article))
             .map_err(|error| match error {
                 LibraryError::NotInstalled => ChatError::NotInstalled,
                 LibraryError::InvalidInput => ChatError::InvalidInput,
@@ -2104,13 +2395,8 @@ impl OfflineLibrary {
     ) -> Result<bool, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
-        let article = self
-            .with_active(|reader| {
-                reader
-                    .reader()
-                    .open_page(&key)
-                    .map_err(|_| LibraryError::VerificationFailed)
-            })?
+        let (article, _, _) = self
+            .find_pack_article(&key)?
             .ok_or(LibraryError::NotInstalled)?;
         self.embeddings
             .prepare(&article)
@@ -2340,12 +2626,7 @@ impl OfflineLibrary {
         if block_id.is_empty() || block_id.len() > 512 {
             return Err(LibraryError::InvalidInput);
         }
-        let article = self.with_active(|reader| {
-            reader
-                .reader()
-                .open_page(&key)
-                .map_err(|_| LibraryError::VerificationFailed)
-        })?;
+        let article = self.find_pack_article(&key)?.map(|(article, _, _)| article);
         let Some(article) = article.filter(|article| article.revision.revision_id == revision_id)
         else {
             return Ok(None);
@@ -2362,7 +2643,7 @@ impl OfflineLibrary {
         }))
     }
 
-    /// Open an article of the active pack, or else a saved article (UX-004),
+    /// Open an article of an installed pack, or else a saved article (UX-004),
     /// by page ID as a reader document.
     pub fn open_reader_page(
         &self,
@@ -2378,7 +2659,8 @@ impl OfflineLibrary {
     }
 
     /// Resolve an in-app article link (a title or installed redirect) within
-    /// the active pack. `None` means the article is not in this pack.
+    /// the installed packs (the active pack first). `None` means no
+    /// installed pack has it.
     pub fn open_reader_title(
         &self,
         project: String,
@@ -2393,13 +2675,8 @@ impl OfflineLibrary {
         if !wiki_model::valid_navigation_title(&title) {
             return Err(LibraryError::InvalidInput);
         }
-        self.with_active(|reader| {
-            reader
-                .reader()
-                .open_title(&project, &title)
-                .map_err(|_| LibraryError::VerificationFailed)
-        })
-        .map(|article| article.map(|article| reader_page(article, dark)))
+        self.find_pack_title(&project, &title)
+            .map(|article| article.map(|article| reader_page(article, dark)))
     }
 }
 

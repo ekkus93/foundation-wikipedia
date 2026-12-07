@@ -43,7 +43,7 @@ class PackFolderImportTest {
         )
         assertEquals(
             "Installed 2 packs.\n1 was already installed.\n1 could not be installed:\n" +
-                "c.wpack: This pack failed verification.\nActivate a pack to read it offline.",
+                "c.wpack: This pack failed verification.\nTheir articles are now in offline search.",
             folderImportSummary(results, total = 4),
         )
     }
@@ -56,6 +56,6 @@ class PackFolderImportTest {
         assertTrue(text, text.contains("Stopped; 68 packs were not tried."))
         val none = folderImportSummary(emptyList(), total = 1)
         assertEquals("No packs were installed.\nStopped; 1 pack was not tried.", none)
-        assertFalse(none.contains("Activate"))
+        assertFalse(none.contains("offline search"))
     }
 }
