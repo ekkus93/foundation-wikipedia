@@ -538,3 +538,14 @@ After the restart, pack 47 resumed and was built (376 articles). Its build repor
 - [Rust workspace 47723293401](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47723293401), which ran all four `exact_tree_*` tests;
 - [Platform shells 47723293407](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47723293407);
 - [Android FFI bridge 47723293353](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47723293353).
+
+**`10223d87`** (exact head, the hidden-revision leave-out):
+- [Rust workspace 47771737491](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47771737491) passed. It ran `only_a_permissiondenied_reply_says_a_pinned_revision_text_is_hidden` and `a_job_leaves_out_and_lists_articles_missing_from_the_dump_or_deleted_since`.
+- [Platform shells 47771737406](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47771737406) passed.
+- [Android FFI bridge 47771737392](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47771737392) **failed on its first attempt**, then passed all 72 instrumented tests (`OK (72 tests)`) on a re-run of the same commit.
+  - **The first attempt:** the same two figure tests in `PackImagesUiTest` failed, with the same signs of an emulator fault as recorded in `PACK_005_SHARED_MEMBER_READS_2026-12-05.md`. The emulator logged `Unable to connect to adb daemon on port: 5037` at start-up, and the screenshot showed the figure's red and blue dimmed (`#500000`, `#000050`, background `#606060`).
+  - This commit changes no Android or FFI code.
+
+The docs commits `4f806850` and `995f41a2` passed Rust workspace and Platform shells.
+
+After the restart, pack 68 resumed and was built (281 articles, 447 images). Its build report says `Lottery ticket hypothesis: article left out: its text was hidden on the wiki since the dump`.
