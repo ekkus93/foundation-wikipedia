@@ -549,3 +549,14 @@ After the restart, pack 47 resumed and was built (376 articles). Its build repor
 The docs commits `4f806850` and `995f41a2` passed Rust workspace and Platform shells.
 
 After the restart, pack 68 resumed and was built (281 articles, 447 images). Its build report says `Lottery ticket hypothesis: article left out: its text was hidden on the wiki since the dump`.
+
+## The maths series is built
+
+At 2026-12-07 00:03 the driver logged `DONE: all members built`. All 69 jobs (`enwiki-maths-01`…`69`) report `succeeded`. Each pack was verified before its dump member was deleted.
+- **Articles:** 29,352 packed of the 29,354 selected.
+- **Size:** 5,620,351,212 bytes in all, as 69 `pack.wpack` files on the microSD card.
+- **Left out automatically:** two articles, both listed in their packs' reports:
+  - `Lottery ticket hypothesis: article left out: its text was hidden on the wiki since the dump` (pack 68);
+  - `Invariant imbedding: article left out: deleted from the wiki since the dump` (pack 69).
+
+PACK-005 stays unchecked, as the owner holds it. Moving the packs to the A54 is next.
