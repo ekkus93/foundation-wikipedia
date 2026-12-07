@@ -233,8 +233,7 @@ pub fn check_pack_media(
             }
         }
         if image.mime != "image/svg+xml" {
-            let header = read_head(&staged.join(&path), raster_head_bytes(&image.mime))?;
-            if !raster_header_is(&image.mime, &header) {
+            if !raster_file_is(&staged.join(&path), &image.mime)? {
                 return Err(PackMediaError::SpoofedImage(image.sha256.clone()));
             }
         }
@@ -272,8 +271,11 @@ fn raster_head_bytes(mime: &str) -> u64 {
     }
 }
 
-/// Longest prefix searched for a JPEG frame header.
-const JPEG_HEAD_BYTES: u64 = 1024 * 1024;
+/// Longest prefix searched for a JPEG frame header: the whole of the
+/// largest pack image. Metadata may come first, and an embedded ICC
+/// profile can be megabytes (seen in enwiki: 1.8 MB before a 500 px
+/// frame); the marker walk is bounded by this, never by the claimed sizes.
+const JPEG_HEAD_BYTES: u64 = MAX_PACK_IMAGE_BYTES;
 
 fn sane_canvas(width: u64, height: u64) -> bool {
     width > 0 && height > 0 && width * height <= MAX_IMAGE_PIXELS
@@ -349,6 +351,13 @@ fn webp_dimensions(head: &[u8]) -> Option<(u64, u64)> {
         }
         _ => None,
     }
+}
+
+/// Whether a stored raster object is the declared `mime`, with a sane
+/// pixel count ([`raster_header_is`] over the bytes it needs).
+fn raster_file_is(path: &Path, mime: &str) -> Result<bool, PackMediaError> {
+    let head = read_head(path, raster_head_bytes(mime))?;
+    Ok(raster_header_is(mime, &head))
 }
 
 fn read_head(path: &Path, count: u64) -> Result<Vec<u8>, PackMediaError> {
@@ -553,6 +562,35 @@ mod tests {
         assert_eq!(jpeg_dimensions(&REAL_JPEG_HEAD[..sof + 8]), None);
         // An APP segment claiming to run past the window never finds a frame.
         assert_eq!(jpeg_dimensions(b"\xff\xd8\xff\xe1\xff\xff"), None);
+
+        // enwiki 2026-12-07, packs 10 and 11 of the maths series: a 500 px
+        // JPEG with a 1.8 MB ICC profile in 28 APP2 segments, so its frame
+        // header starts past the first MiB. It is a valid image.
+        let mut profiled = REAL_JPEG_HEAD[..2].to_vec();
+        for _ in 0..28 {
+            profiled.extend_from_slice(b"\xff\xe2\xff\xff");
+            profiled.extend(std::iter::repeat_n(0x5a, 0xffff - 2));
+        }
+        profiled.extend_from_slice(&REAL_JPEG_HEAD[2..]);
+        assert!(profiled.len() > 1024 * 1024 + REAL_JPEG_HEAD.len());
+        let dir = std::env::temp_dir().join(format!(
+            "pack-media-profiled-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let object = dir.join("profiled.jpg");
+        std::fs::write(&object, &profiled).unwrap();
+        assert_eq!(raster_file_is(&object, "image/jpeg"), Ok(true));
+        // Still refused: the same file with a bomb's frame header.
+        let at = profiled.len() - 11;
+        profiled[at + 5..at + 9].copy_from_slice(&[0xff, 0xff, 0xff, 0xff]);
+        std::fs::write(&object, &profiled).unwrap();
+        assert_eq!(raster_file_is(&object, "image/jpeg"), Ok(false));
+        std::fs::remove_dir_all(&dir).ok();
 
         // Lossless WebP: 14-bit width-1 and height-1 at their maximum.
         let mut big = REAL_WEBP_LOSSLESS.to_vec();
