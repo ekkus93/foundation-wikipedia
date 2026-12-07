@@ -528,8 +528,10 @@ impl OfflineLibrary {
 
     /// Remove an inactive installed snapshot (refused while active).
     pub fn remove_pack(&self, snapshot_id: String) -> Result<(), LibraryError> {
-        remove_installed_snapshot(&self.root, &snapshot_id)?;
+        // Close it first: Windows cannot delete files that are still open.
+        // If removal is refused (it is active), it is reopened when used.
         self.forget_snapshot(&snapshot_id)?;
+        remove_installed_snapshot(&self.root, &snapshot_id)?;
         Ok(())
     }
 
@@ -1044,7 +1046,7 @@ impl OfflineLibrary {
         Ok(())
     }
 
-    /// Close a pack and forget it (after it is removed).
+    /// Close a pack and forget it (before its files are removed).
     fn forget_snapshot(&self, id: &str) -> Result<(), LibraryError> {
         self.open
             .lock()

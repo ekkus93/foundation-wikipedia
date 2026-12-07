@@ -74,3 +74,14 @@ Local checks:
 - `cargo fmt`, `cargo clippy -D warnings` and `cargo test --workspace` (1,647 passed);
 - the desktop `cargo check` and `cargo test` (68 passed), before the parallel preparation was added. The desktop build cache was then deleted to free disk space, at the owner's request, so the final desktop check is CI's;
 - `gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug`.
+
+## A Windows gap: removing a pack that is kept open
+
+On `ebb4bb9f`, six workflows passed, including [Android FFI bridge 47811112997](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47811112997) `OK (75 tests)`, which ran `CrossPackSearchTest`.
+
+[Pack inputs on Windows and macOS 47811113069](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47811113069) **failed on Windows** with `Storage` from `remove_pack`, in three tests:
+- `deeply_nested_and_huge_article_html_does_not_crash_the_reader`;
+- `raster_polyglots_with_valid_headers_are_only_ever_served_as_images`;
+- `identical_images_are_stored_once_and_survive_removing_another_pack`.
+
+Before, activating another pack closed the previous one. Now every pack is kept open, and Windows cannot delete files that are open. **The fix:** `remove_pack` closes and forgets the pack first, then removes its files. If the removal is refused (the pack is active), the pack is simply reopened when next used.
