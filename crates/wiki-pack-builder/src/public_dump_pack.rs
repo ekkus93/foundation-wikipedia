@@ -303,6 +303,11 @@ pub struct DumpMediaStore {
     unverified: Vec<(String, String)>,
     /// Originals whose bytes did not match the wiki's stated hash, by URL.
     hash_mismatched: HashSet<String>,
+    /// Images left out because they are too large to download, even as a
+    /// rendering: (article, file).
+    too_large: Vec<(String, String)>,
+    /// Downloads refused for being larger than their cap, by URL.
+    oversized: HashSet<String>,
     /// Images packed as their original because Wikimedia could not serve
     /// the rendering: (file title, why).
     original_fallbacks: Vec<(String, String)>,
@@ -354,6 +359,8 @@ impl DumpMediaStore {
             left_out: Vec::new(),
             unverified: Vec::new(),
             hash_mismatched: HashSet::new(),
+            too_large: Vec::new(),
+            oversized: HashSet::new(),
             original_fallbacks: Vec::new(),
             renamed: Vec::new(),
             map_notices: Vec::new(),
@@ -394,6 +401,8 @@ impl DumpMediaStore {
             left_out: Vec::new(),
             unverified: Vec::new(),
             hash_mismatched: HashSet::new(),
+            too_large: Vec::new(),
+            oversized: HashSet::new(),
             original_fallbacks: Vec::new(),
             renamed: Vec::new(),
             map_notices: Vec::new(),
@@ -479,6 +488,13 @@ impl DumpMediaStore {
         let bytes =
             match transport.get_media(&download.url, download.accept(), download.max_bytes()) {
                 Ok(bytes) => bytes,
+                Err(error) if T::is_too_large(&error) && download.original.is_none() => {
+                    self.oversized.insert(download.url.clone());
+                    return Err(format!(
+                        "{}: download failed: {error:?}",
+                        download.file_title
+                    ));
+                }
                 // Wikimedia's thumbnailer fails on some files, and then refuses
                 // to try again for a while; a small original is packed instead,
                 // checked against its SHA-1 like any original.
@@ -543,7 +559,12 @@ impl DumpMediaStore {
     {
         let bytes = transport
             .get_media(&download.url, download.accept(), MAX_IMAGE_BYTES)
-            .map_err(|error| format!("{}: download failed: {error:?}", download.file_title))?;
+            .map_err(|error| {
+                if T::is_too_large(&error) {
+                    self.oversized.insert(download.url.clone());
+                }
+                format!("{}: download failed: {error:?}", download.file_title)
+            })?;
         let refused = |error| format!("{}: image refused: {error:?}", download.file_title);
         match verify_image(download, &bytes) {
             Ok(_) => {}
@@ -617,6 +638,11 @@ impl DumpMediaStore {
     /// Images left out for having no stated licence: (article, file).
     pub fn unverified_left_out(&self) -> &[(String, String)] {
         &self.unverified
+    }
+
+    /// Images left out for being too large to download: (article, file).
+    pub fn too_large_left_out(&self) -> &[(String, String)] {
+        &self.too_large
     }
 
     /// Images left out for having no stated licence: (article, file).
@@ -732,9 +758,38 @@ where
                 }
                 Err(e) => return Err(fail(format!("image metadata rejected: {e:?}"))),
                 Ok(assets) => {
-                    let downloads = parse_image_downloads_at(&body, &batch, media.image_width)
-                        .map_err(|e| fail(format!("image download rejected: {e:?}")))?;
-                    break (assets, downloads);
+                    match parse_image_downloads_at(&body, &batch, media.image_width) {
+                        Ok(downloads) => break (assets, downloads),
+                        // Too large to pack, with no smaller rendering: left
+                        // out of the article (the owner's choice,
+                        // 2026-12-08), and the rest asked for again.
+                        Err(ImageDownloadError::TooLarge) => {
+                            let width = media.image_width;
+                            let too_large: Vec<String> = batch
+                                .iter()
+                                .filter(|file| {
+                                    matches!(
+                                        parse_image_downloads_at(
+                                            &body,
+                                            std::slice::from_ref(*file),
+                                            width
+                                        ),
+                                        Err(ImageDownloadError::TooLarge)
+                                    )
+                                })
+                                .cloned()
+                                .collect();
+                            if too_large.is_empty() {
+                                return Err(fail("image download rejected: TooLarge".into()));
+                            }
+                            for file in too_large {
+                                batch.retain(|name| *name != file);
+                                extracted.leave_out_image(&file);
+                                media.too_large.push((page.title.clone(), file));
+                            }
+                        }
+                        Err(e) => return Err(fail(format!("image download rejected: {e:?}"))),
+                    }
                 }
             }
         };
@@ -755,6 +810,15 @@ where
                     extracted.leave_out_image(&download.file_title);
                     media
                         .unverified
+                        .push((page.title.clone(), download.file_title.clone()));
+                    continue;
+                }
+                // Too large to download, even as a rendering: left out,
+                // with a note (the owner's choice, 2026-12-08).
+                Err(_) if media.oversized.contains(&download.url) => {
+                    extracted.leave_out_image(&download.file_title);
+                    media
+                        .too_large
                         .push((page.title.clone(), download.file_title.clone()));
                     continue;
                 }
@@ -779,7 +843,8 @@ where
     }
     let mut html = rendered.html;
     use wiki_source::reader_document::{
-        leave_out_image_html_noting, IMAGE_LEFT_OUT_NOTE, IMAGE_UNVERIFIED_NOTE,
+        leave_out_image_html_noting, IMAGE_LEFT_OUT_NOTE, IMAGE_TOO_LARGE_NOTE,
+        IMAGE_UNVERIFIED_NOTE,
     };
     let left_out = media
         .left_out
@@ -789,7 +854,11 @@ where
         .unverified
         .iter()
         .map(|left| (left, IMAGE_UNVERIFIED_NOTE));
-    for ((title, file), note) in left_out.chain(unverified) {
+    let too_large = media
+        .too_large
+        .iter()
+        .map(|left| (left, IMAGE_TOO_LARGE_NOTE));
+    for ((title, file), note) in left_out.chain(unverified).chain(too_large) {
         if *title == page.title {
             let name = file.trim_start_matches("File:").replace(' ', "_");
             html = leave_out_image_html_noting(&html, &name, note);
@@ -1170,6 +1239,11 @@ mod tests {
         /// A file whose metadata makes it a small PNG original, with a
         /// SHA-1 the bytes served for it do not match.
         mismatched: Option<&'static str>,
+        /// A URL part whose download is larger than the cap asked for.
+        oversized: Option<&'static str>,
+        /// A file whose metadata makes it a 200 MB GIF, 200 px wide:
+        /// too large to pack, with no narrower rendering.
+        huge_gif: Option<&'static str>,
     }
 
     fn replay() -> Replay {
@@ -1183,6 +1257,8 @@ mod tests {
             gone: None,
             hidden: None,
             mismatched: None,
+            oversized: None,
+            huge_gif: None,
         }
     }
 
@@ -1217,6 +1293,9 @@ mod tests {
             if self.broken.is_some_and(|broken| url.contains(broken)) {
                 return Err("HTTP 404".into());
             }
+            if self.oversized.is_some_and(|part| url.contains(part)) {
+                return Err("ResponseTooLarge".into());
+            }
             if accept == "image/svg+xml" {
                 // The SVG originals, as committed (their SHA-1 is in IMAGES).
                 let name = url.rsplit('/').next().unwrap();
@@ -1247,6 +1326,10 @@ mod tests {
             let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
             png.extend_from_slice(url.as_bytes());
             Ok(png)
+        }
+
+        fn is_too_large(error: &String) -> bool {
+            error == "ResponseTooLarge"
         }
     }
 
@@ -1294,6 +1377,17 @@ mod tests {
                     .replace("\"size\":531", "\"size\":4194305")
                     .replace("\"size\":16278", "\"size\":4194305")
                     .into_bytes())
+            } else if let Some(huge) = self.huge_gif.filter(|_| url.contains("prop=imageinfo")) {
+                let mut reply: serde_json::Value = serde_json::from_str(IMAGES).unwrap();
+                for page in reply["query"]["pages"].as_array_mut().unwrap() {
+                    if page["title"] == huge {
+                        let info = &mut page["imageinfo"][0];
+                        info["mime"] = "image/gif".into();
+                        info["width"] = 200.into();
+                        info["size"] = 200_000_000u64.into();
+                    }
+                }
+                Ok(reply.to_string().into_bytes())
             } else if url.contains("prop=imageinfo") && self.unlicensed.is_some() {
                 // Only the files asked for, one of them with no licence.
                 let asked: Vec<String> = url::Url::parse(url)
@@ -2579,6 +2673,113 @@ mod tests {
             render_dump_article(&mut broken, "enwiki", "en", &selected[0], &mut media, None)
                 .is_err()
         );
+    }
+
+    /// The page as a reader shows it, and how often `note` appears.
+    fn notes_in(article: &Article, note: &str) -> (usize, usize) {
+        let sources = wiki_source::reader_document::PackImageSources::for_article(
+            article,
+            "packimage://localhost/",
+        );
+        let page = wiki_source::reader_document::sanitize_pack_article_html(
+            &article.rendered_html,
+            &sources,
+        );
+        (
+            page.matches(note).count(),
+            page.matches("packimage://localhost/").count(),
+        )
+    }
+
+    #[test]
+    fn an_image_too_large_to_download_is_left_out_with_a_note() {
+        // enwiki *Fluorescence*: Wikimedia's 500 px rendering of
+        // `File:Fluorescent Coral Movie.gif` is a 44.6 MB animation.
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        // Renderings, one of them over its cap.
+        let mut transport = Replay {
+            diagrams: true,
+            oversized: Some("Pythagorean"),
+            ..replay()
+        };
+        let article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        assert_eq!(article.media.len(), 2);
+        assert!(article
+            .media
+            .iter()
+            .all(|asset| !asset.source_url.contains("Pythagorean")));
+        assert_eq!(
+            media.too_large_left_out(),
+            [("Hypotenuse".to_owned(), "File:Pythagorean.svg".to_owned())]
+        );
+        assert!(media.images_left_out().is_empty() && media.unverified_left_out().is_empty());
+        article.validate().unwrap();
+        let note = wiki_source::reader_document::IMAGE_TOO_LARGE_NOTE;
+        assert_eq!(notes_in(&article, note), (1, 2));
+
+        // Any other download failure still stops the article.
+        let mut media = DumpMediaStore::create(&dir.path().join("other")).unwrap();
+        let mut broken = Replay {
+            diagrams: true,
+            broken: Some("Pythagorean"),
+            ..replay()
+        };
+        assert!(
+            render_dump_article(&mut broken, "enwiki", "en", &selected[0], &mut media, None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn an_image_too_large_to_pack_with_no_smaller_rendering_is_left_out_with_a_note() {
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let mut transport = Replay {
+            huge_gif: Some("File:Pythagorean.svg"),
+            ..replay()
+        };
+        let article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        // Nothing is downloaded for it; the rest are asked for again.
+        assert!(transport
+            .requests
+            .iter()
+            .all(|url| !url.contains("upload.wikimedia.org") || !url.contains("Pythagorean")));
+        let metadata: Vec<&String> = transport
+            .requests
+            .iter()
+            .filter(|url| url.contains("prop=imageinfo"))
+            .collect();
+        assert_eq!(metadata.len(), 2, "asked again without it");
+        assert!(!metadata[1].contains("Pythagorean"));
+        assert_eq!(article.media.len(), 2);
+        assert_eq!(
+            media.too_large_left_out(),
+            [("Hypotenuse".to_owned(), "File:Pythagorean.svg".to_owned())]
+        );
+        article.validate().unwrap();
+        let note = wiki_source::reader_document::IMAGE_TOO_LARGE_NOTE;
+        assert_eq!(notes_in(&article, note), (1, 2));
     }
 
     #[test]

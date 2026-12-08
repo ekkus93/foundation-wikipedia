@@ -125,6 +125,10 @@ impl MediaWikiTransport for CurlTransport {
 impl MediaFileTransport for CurlTransport {
     type Error = CurlTransportError;
 
+    fn is_too_large(error: &Self::Error) -> bool {
+        matches!(error, CurlTransportError::ResponseTooLarge)
+    }
+
     /// Image bytes from Wikimedia's media hosts only (PACK-003).
     fn get_media(
         &mut self,

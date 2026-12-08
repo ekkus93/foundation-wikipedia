@@ -251,6 +251,9 @@ pub const IMAGE_LEFT_OUT_NOTE: &str = "Image not included: no licence stated.";
 /// The note for an image whose file did not match the size and SHA-1 the
 /// wiki states, so it was not packed (PACK-005).
 pub const IMAGE_UNVERIFIED_NOTE: &str = "Image not included: its file could not be verified.";
+/// The note for an image too large to download, even as a rendering
+/// (PACK-005).
+pub const IMAGE_TOO_LARGE_NOTE: &str = "Image not included: its file is too large.";
 
 /// In stored (sanitized) article HTML, take the source off each image of
 /// the file named `name` (as [`crate::media_download::media_file_name`]

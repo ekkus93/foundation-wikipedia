@@ -71,3 +71,37 @@ The detached driver `enwiki-20261101/build-physics.sh` is the maths driver with 
 - downloads and verifies one member at a time;
 - builds its packs as resumable `wiki-pack job` runs;
 - deletes the member once all of that member's packs are built and verified.
+
+## A gap found in the build: an image too large to download
+
+**What happened:**
+- `enwiki-physics-01` and `-02` were built: 494 articles each, about 195 MB.
+- `enwiki-physics-03` failed twice, and the driver stopped at 09:47:
+  > could not build "Fluorescence": File:Fluorescent Coral Movie.gif: download failed: ResponseTooLarge
+- The file is a 600 px, 65,204,502-byte animated GIF.
+- Wikimedia's 500 px rendering of it is itself an animation of 44,636,174 bytes (`Content-Length` of a single HEAD request). That is above the 32 MiB cap GIFs were downloaded with.
+- A failed download of any image stopped its article, and so the pack.
+
+**The owner's choice (2026-12-08): a still frame, or else leave it out.**
+- **GIF renderings get a cap of their own:** `MAX_GIF_RENDERING_BYTES`, 128 MiB. A large GIF rendering is packed as its first frame, like a large GIF original.
+  - GIF originals keep the 32 MiB cap (`MAX_GIF_SOURCE_BYTES`).
+  - An original above that still prefers a narrower rendering. The test `an_original_too_large_to_pack_uses_a_narrower_standard_rendering` caught a first version that raised the single cap: *Mandelbrot set*'s 80.7 MB original would have been downloaded instead of its 33 KB rendering.
+- **An image still too large is left out of its article with a note**, as images without a stated licence are. The note reads: "Image not included: its file is too large." The pack report lists it as `<article>: <file> left out: too large to download`. This covers two cases:
+  - **A download larger than its cap.** `MediaFileTransport` has a new `is_too_large(error)`, which is true for the curl transport's `ResponseTooLarge` and false by default. A rendering that has a small original to fall back on still tries that original first.
+  - **An image the metadata already shows is too large to pack, with no narrower standard rendering.** It is not downloaded at all. The rest of the article's images are asked for again without it.
+- **Any other download failure still stops the article.**
+
+**Tests:**
+- `a_gif_rendering_may_be_larger_than_a_gif_original` (`wiki-source`): the *Fluorescence* file's metadata gives a rendering whose cap is above 44.6 MB, while a PNG rendering keeps 8 MiB.
+- `a_large_gif_original_downloads_with_a_higher_cap_and_other_large_originals_do_not`: updated for the rendering cap.
+- `an_image_too_large_to_download_is_left_out_with_a_note` (`wiki-pack-builder`): one rendering of *Hypotenuse* over its cap is left out:
+  - the other two images are packed;
+  - the page shows the note once and loads no image for it;
+  - a 404 still stops the article.
+- `an_image_too_large_to_pack_with_no_smaller_rendering_is_left_out_with_a_note`: a 200 MB, 200 px GIF is never downloaded; the other images are asked for again and packed; the page shows the note.
+
+**Local checks:**
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `python3 scripts/verify_fixture_provenance.py`: pass.
+- `cargo test --workspace --locked`: 1,656 passed.
+- `python3 -m unittest discover -s scripts`: only the known 3 failures and 26 errors from the missing `jsonschema`.
+- The Kotlin bindings are unchanged.

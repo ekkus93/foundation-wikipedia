@@ -646,6 +646,10 @@ impl<T: MediaFileTransport> MediaFileTransport for Counting<'_, T> {
         self.bytes += body.len() as u64;
         Ok(body)
     }
+
+    fn is_too_large(error: &Self::Error) -> bool {
+        T::is_too_large(error)
+    }
 }
 
 /// Optional offline maps (PACK-003): the Natural Earth base map and any
@@ -1032,6 +1036,12 @@ where
                 .images_left_out()
                 .iter()
                 .map(|(title, file)| format!("{title}: {file} left out: no licence stated")),
+        );
+        notices.extend(
+            media
+                .too_large_left_out()
+                .iter()
+                .map(|(title, file)| format!("{title}: {file} left out: too large to download")),
         );
         notices.extend(media.unverified_left_out().iter().map(|(title, file)| {
             format!(

@@ -37,6 +37,12 @@ pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 /// pack's own image limit; some, such as `File:120-cell.gif` (254 px, 9 MB),
 /// are narrower than any rendering, so only the original can be packed.
 pub const MAX_GIF_SOURCE_BYTES: usize = 32 * 1024 * 1024;
+/// Largest GIF rendering downloaded. Wikimedia renders some animations at
+/// full length: enwiki *Fluorescence*'s `File:Fluorescent Coral Movie.gif`
+/// is 44.6 MB at 500 px (65 MB original). It too is packed as a still
+/// (PACK-005, 2026-12-08). An original over [`MAX_GIF_SOURCE_BYTES`] still
+/// prefers a narrower rendering, which is usually far smaller.
+pub const MAX_GIF_RENDERING_BYTES: usize = 128 * 1024 * 1024;
 /// Largest SVG original downloaded to be kept as a vector.
 pub const MAX_SVG_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
 /// Largest web-raster original packed in place of a rendering Wikimedia
@@ -59,6 +65,13 @@ pub trait MediaFileTransport {
         accept: &str,
         max_bytes: usize,
     ) -> Result<Vec<u8>, Self::Error>;
+
+    /// True if `error` means the reply was larger than the `max_bytes`
+    /// asked for. A pack build leaves such an image out of its article
+    /// instead of failing (PACK-005).
+    fn is_too_large(_error: &Self::Error) -> bool {
+        false
+    }
 }
 
 /// `Accept` for a rendering: WebP first, any other pack format allowed.
@@ -93,16 +106,12 @@ pub struct Original {
 impl ImageDownload {
     /// Most bytes this download may be: a GIF, original or rendering, may
     /// be larger than other images, because a large animation is packed as
-    /// a still.
+    /// a still; a GIF rendering may be larger again.
     pub fn max_bytes(&self) -> usize {
-        let gif = match &self.expected {
-            Some(original) => original.mime == "image/gif",
-            None => rendering_mime(&self.url) == Some("image/gif"),
-        };
-        if gif {
-            MAX_GIF_SOURCE_BYTES
-        } else {
-            MAX_IMAGE_BYTES
+        match &self.expected {
+            Some(original) if original.mime == "image/gif" => MAX_GIF_SOURCE_BYTES,
+            None if rendering_mime(&self.url) == Some("image/gif") => MAX_GIF_RENDERING_BYTES,
+            _ => MAX_IMAGE_BYTES,
         }
     }
 
@@ -536,6 +545,32 @@ mod tests {
     }
 
     #[test]
+    fn a_gif_rendering_may_be_larger_than_a_gif_original() {
+        // enwiki *Fluorescence*: `File:Fluorescent Coral Movie.gif` is a
+        // 600 px, 65,204,502-byte animation; its 500 px rendering is
+        // 44,636,174 bytes.
+        let info = r#"{"mime":"image/gif","width":600,"size":65204502,"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
+            "url":"https://upload.wikimedia.org/wikipedia/commons/b/b2/Fluorescent_Coral_Movie.gif",
+            "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Fluorescent_Coral_Movie.gif/500px-Fluorescent_Coral_Movie.gif"}"#;
+        let files = ["File:A.png".to_owned()];
+        let rendering = parse_image_downloads_at(&reply(info), &files, 500)
+            .unwrap()
+            .remove(0);
+        assert_eq!(rendering.expected, None, "a rendering");
+        assert_eq!(rendering.max_bytes(), MAX_GIF_RENDERING_BYTES);
+        assert!(rendering.max_bytes() > 44_636_174);
+        // An original keeps its own cap, and other renderings theirs.
+        let png = info.replace(
+            "Movie.gif/500px-Fluorescent_Coral_Movie.gif",
+            "Movie.gif/500px-Fluorescent_Coral_Movie.gif.png",
+        );
+        let png = parse_image_downloads_at(&reply(&png), &files, 500)
+            .unwrap()
+            .remove(0);
+        assert_eq!(png.max_bytes(), MAX_IMAGE_BYTES);
+    }
+
+    #[test]
     fn an_original_too_large_to_pack_uses_a_narrower_standard_rendering() {
         let info = |width: u32, size: u64| {
             format!(
@@ -658,7 +693,8 @@ mod tests {
         );
         // A GIF's rendering is an animation too (enwiki *Alexander horned
         // sphere*: a 600 px, 14 MB GIF whose 500 px rendering is 10.3 MB),
-        // also packed as a still; other renderings keep the usual cap.
+        // also packed as a still, with a higher cap again; other
+        // renderings keep the usual cap.
         let wide = r#"{"mime":"image/gif","width":600,"size":14297871,"sha1":"abcdefabcdefabcdefabcdefabcdefabcdefabcd",
                "url":"https://upload.wikimedia.org/wikipedia/commons/a/ab/A.gif",
                "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/A.gif/500px-A.gif"}"#;
@@ -666,7 +702,7 @@ mod tests {
             .unwrap()
             .remove(0);
         assert_eq!(rendering.expected, None);
-        assert_eq!(rendering.max_bytes(), MAX_GIF_SOURCE_BYTES);
+        assert_eq!(rendering.max_bytes(), MAX_GIF_RENDERING_BYTES);
         let mut animation = b"GIF89a".to_vec();
         animation.resize(10_272_546, 0);
         assert_eq!(verify_image(&rendering, &animation), Ok("image/gif"));
