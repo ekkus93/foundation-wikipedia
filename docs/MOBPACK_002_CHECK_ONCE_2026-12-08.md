@@ -88,3 +88,16 @@ The first search after a start no longer waits for the packs to be checked. On t
 - `cargo test --workspace --locked`: 1,653 passed (1,650 before, plus the 3 new tests).
 - `python3 -m unittest discover -s scripts`: only the known 3 failures and 26 errors, all from the missing `jsonschema` module on this computer.
 - `python3 scripts/verify_fixture_provenance.py`: pass.
+
+## CI
+
+**`758cdf1f`** (the change): six workflows passed, including [Rust workspace 48022739525](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48022739525), which ran the three new tests. [Android FFI bridge 48022739381](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48022739381) **failed** at "Committed Kotlin bindings match the Rust exports". UniFFI copies a Rust export's doc comment into the Kotlin bindings and its API checksum, and the comment on `prepare_packs` had changed without the bindings being regenerated.
+- A release APK built from `758cdf1f` (new library, old bindings) was installed on the A54 at 03:38:51 and replaced at 03:40:28, before it was ever opened. The mismatched checksum would most likely have stopped the library from loading.
+
+**`745c5f43`** (exact head; bindings regenerated): all four workflows passed:
+- [Android FFI bridge 48052054647](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48052054647), `OK (80 tests)`;
+- [Rust workspace 48052054625](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48052054625), which ran the three `checked_once` tests;
+- [Android install smoke 48052054825](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48052054825);
+- [Platform shells 48052054887](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48052054887).
+
+The signed release built from `745c5f43` (certificate SHA-256 `4b4687ed…8889`, arm64 only) was installed on the A54 on 2026-12-08 at 03:40, with data kept (74 packs). The first and later start times on the phone are not measured yet.
