@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use wiki_pack_format::filesystem::sync_path;
 use wiki_pack_format::filesystem::untrusted_symlink;
 
-use wiki_pack_format::container::ContainerError;
+use wiki_pack_format::container::{read_manifest_header, ContainerError};
 use wiki_pack_format::manifest::{
     Counts, IndexEntry, IndexRole, License, Manifest, Origin, PackMetadata, SourceSnapshot,
 };
@@ -216,6 +216,33 @@ pub fn install_custom_pack_stream<R: Read>(
     install_with(root, None, confirm, |parent, name| {
         stage::stage_container_stream_with_budget(input, parent, name, max_spool_bytes)
     })
+}
+
+/// `install_custom_pack_stream` for a batch (a folder import): a pack whose
+/// manifest names an installed pack is reported as `AlreadyInstalled` after
+/// reading only its manifest, not the whole stream (found on the A54,
+/// 2026-12-07: re-running a folder import read each installed pack in full,
+/// about 4 minutes for a 141 MB pack). The unverified name is used only to
+/// skip, so a damaged copy of an installed pack is skipped rather than
+/// refused; anything installed is verified in full.
+pub fn install_custom_pack_stream_unless_installed<R: Read>(
+    root: &Path,
+    input: &mut R,
+    max_spool_bytes: u64,
+    confirm: impl FnOnce(&PackInstallReview<'_>) -> bool,
+) -> Result<InstalledPack, PackInstallError> {
+    let (manifest, consumed) =
+        read_manifest_header(input, max_spool_bytes).map_err(PackInstallError::Container)?;
+    let (snapshots, _) = prepare_root(root)?;
+    if safe_id(&manifest.pack_id) {
+        match fs::symlink_metadata(snapshots.join(&manifest.pack_id)) {
+            Ok(_) => return Err(PackInstallError::AlreadyInstalled),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let mut replay = io::Cursor::new(consumed).chain(input);
+    install_custom_pack_stream(root, &mut replay, max_spool_bytes, confirm)
 }
 
 pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
@@ -1892,6 +1919,41 @@ mod tests {
         let installed =
             install_custom_pack_stream(&root, &mut bytes.as_slice(), 1 << 30, |_| true).unwrap();
         assert_eq!(open_revision(&installed), 3013);
+        assert_eq!(staging_entries(&root), 0);
+    }
+
+    /// Re-importing an installed pack reads only its manifest, not the
+    /// whole stream; a pack that is not installed is still read in full.
+    #[test]
+    fn an_installed_pack_is_skipped_after_reading_only_its_manifest() {
+        let dir = test_dir("stream-skip");
+        let root = dir.0.join("root");
+        fs::create_dir_all(&root).unwrap();
+        let tree = dir.0.join("tree");
+        snapshot_tree(&tree, 3014, true);
+        let bytes = pack_bytes(&tree, "mars-skip");
+        let manifest_end = 12 + u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as u64;
+
+        let mut first = Cursor::new(&bytes);
+        install_custom_pack_stream_unless_installed(&root, &mut first, 1 << 30, |_| true).unwrap();
+        assert_eq!(first.position(), bytes.len() as u64);
+
+        let mut again = Cursor::new(&bytes);
+        assert!(matches!(
+            install_custom_pack_stream_unless_installed(&root, &mut again, 1 << 30, |_| {
+                panic!("an installed pack is never reviewed again")
+            }),
+            Err(PackInstallError::AlreadyInstalled)
+        ));
+        assert_eq!(again.position(), manifest_end);
+        assert!(manifest_end < bytes.len() as u64);
+        // The plain stream install still verifies it in full.
+        let mut full = Cursor::new(&bytes);
+        assert!(matches!(
+            install_custom_pack_stream(&root, &mut full, 1 << 30, |_| true),
+            Err(PackInstallError::AlreadyInstalled)
+        ));
+        assert_eq!(full.position(), bytes.len() as u64);
         assert_eq!(staging_entries(&root), 0);
     }
 

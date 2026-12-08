@@ -21,10 +21,11 @@ use wiki_pack_format::trust::TrustStatus;
 use wiki_store::activation::ActiveSnapshotStore;
 use wiki_store::offline_reader::VerifiedOfflineCatalogReader;
 use wiki_store::pack_install::{
-    install_custom_pack, install_custom_pack_stream, installed_media_credits,
-    installed_shard_inventory, installed_text_license, list_installed_snapshots,
-    reclaim_abandoned_staging, remove_installed_snapshot, repair_installed_search_index,
-    PackInstallError, CATALOG_OBJECT, SEARCH_OBJECT,
+    install_custom_pack, install_custom_pack_stream, install_custom_pack_stream_unless_installed,
+    installed_media_credits, installed_shard_inventory, installed_text_license,
+    list_installed_snapshots, reclaim_abandoned_staging, remove_installed_snapshot,
+    repair_installed_search_index, PackInstallError, PackInstallReview, CATALOG_OBJECT,
+    SEARCH_OBJECT,
 };
 
 const MAX_PACK_BYTES: u64 = 8 << 30;
@@ -495,20 +496,21 @@ impl OfflineLibrary {
         reviewer: Arc<dyn InstallReviewer>,
         max_bytes: u64,
     ) -> Result<InstalledPack, LibraryError> {
-        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
-            return Err(LibraryError::InvalidInput);
-        }
-        let mut reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
-        let installed = install_custom_pack_stream(&self.root, &mut reader, max_bytes, |review| {
-            reviewer.approve(pack_review(review))
-        })?;
-        Ok(InstalledPack {
-            snapshot_id: installed.snapshot_id,
-            project: installed.manifest.project.clone(),
-            trust: installed.trust.into(),
-            trust_label: installed.trust.label().to_owned(),
-            articles: installed.manifest.metadata.counts.articles,
-        })
+        self.stream_install(source, reviewer, max_bytes, false)
+    }
+
+    /// `install_pack_stream` for a batch (a folder import): a pack whose
+    /// manifest names an installed pack returns `AlreadyInstalled` after
+    /// only its manifest is read. The unverified name is used only to skip,
+    /// so a damaged copy of an installed pack is skipped, not refused;
+    /// anything installed is verified in full.
+    pub fn install_new_pack_stream(
+        &self,
+        source: Arc<dyn PackSource>,
+        reviewer: Arc<dyn InstallReviewer>,
+        max_bytes: u64,
+    ) -> Result<InstalledPack, LibraryError> {
+        self.stream_install(source, reviewer, max_bytes, true)
     }
 
     /// Installed snapshots in ID order, with the active one marked.
@@ -1047,6 +1049,37 @@ impl OfflineLibrary {
             .map_err(|_| LibraryError::Storage)?
             .insert(id.to_owned(), Arc::new(Mutex::new(opened)));
         Ok(())
+    }
+
+    fn stream_install(
+        &self,
+        source: Arc<dyn PackSource>,
+        reviewer: Arc<dyn InstallReviewer>,
+        max_bytes: u64,
+        skip_installed: bool,
+    ) -> Result<InstalledPack, LibraryError> {
+        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
+            return Err(LibraryError::InvalidInput);
+        }
+        let mut reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
+        let approve = |review: &PackInstallReview<'_>| reviewer.approve(pack_review(review));
+        let installed = if skip_installed {
+            install_custom_pack_stream_unless_installed(
+                &self.root,
+                &mut reader,
+                max_bytes,
+                approve,
+            )?
+        } else {
+            install_custom_pack_stream(&self.root, &mut reader, max_bytes, approve)?
+        };
+        Ok(InstalledPack {
+            snapshot_id: installed.snapshot_id,
+            project: installed.manifest.project.clone(),
+            trust: installed.trust.into(),
+            trust_label: installed.trust.label().to_owned(),
+            articles: installed.manifest.metadata.counts.articles,
+        })
     }
 
     /// Close a pack and forget it (before its files are removed).

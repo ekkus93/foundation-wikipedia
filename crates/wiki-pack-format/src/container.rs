@@ -343,6 +343,33 @@ fn verify_container_impl<R: Read>(
     Ok(manifest)
 }
 
+/// Read only the framing and manifest at the start of an envelope, returning
+/// the manifest and the exact bytes consumed, so a caller can replay them in
+/// front of the rest of the stream. Nothing is authenticated: the manifest
+/// may only be used to skip work (for example a pack that is already
+/// installed), never to trust or install anything.
+pub fn read_manifest_header<R: Read>(
+    input: &mut R,
+    max_input_bytes: u64,
+) -> Result<(Manifest, Vec<u8>), ContainerError> {
+    let mut header = [0u8; 12];
+    input.read_exact(&mut header)?;
+    check_magic(header[..8].try_into().expect("eight bytes"))?;
+    let length = u32::from_be_bytes(header[8..12].try_into().expect("four bytes")) as u64;
+    if length == 0
+        || length > MAX_MANIFEST_BYTES as u64
+        || length > max_input_bytes.saturating_sub(12)
+    {
+        return Err(ContainerError::ResourceBudget);
+    }
+    let mut consumed = Vec::with_capacity(12 + length as usize);
+    consumed.extend_from_slice(&header);
+    consumed.resize(12 + length as usize, 0);
+    input.read_exact(&mut consumed[12..])?;
+    let manifest = parse_transcript(&consumed[12..])?;
+    Ok((manifest, consumed))
+}
+
 /// Verify a complete envelope without a caller-specific byte quota.
 pub fn verify_container<R: Read>(input: &mut R) -> Result<Manifest, ContainerError> {
     verify_container_impl(input, None)

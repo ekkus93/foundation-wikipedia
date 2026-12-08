@@ -826,6 +826,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_download_official_pack(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_new_pack_stream(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_stream(
@@ -1040,6 +1042,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_activate(`ptr`: Long,`snap
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_active_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_download_official_pack(`ptr`: Long,`packId`: RustBuffer.ByValue,`observer`: Long,`reviewer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_new_pack_stream(`ptr`: Long,`source`: Long,`reviewer`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack(`ptr`: Long,`packPath`: RustBuffer.ByValue,`acceptCustomPack`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1398,6 +1402,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_download_official_pack() != 16299) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_new_pack_stream() != 15733) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack() != 46300) {
@@ -4419,6 +4426,15 @@ public interface OfflineLibraryInterface {
     fun `downloadOfficialPack`(`packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): InstalledPack
     
     /**
+     * `install_pack_stream` for a batch (a folder import): a pack whose
+     * manifest names an installed pack returns `AlreadyInstalled` after
+     * only its manifest is read. The unverified name is used only to skip,
+     * so a damaged copy of an installed pack is skipped, not refused;
+     * anything installed is verified in full.
+     */
+    fun `installNewPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack
+    
+    /**
      * Verify and install a custom `.wpack` file as an inactive snapshot.
      * `accept_custom_pack` must reflect the user's explicit confirmation of
      * an unsigned custom pack; official-origin packs are always refused.
@@ -4752,6 +4768,27 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_download_official_pack(
         it,
         FfiConverterString.lower(`packId`),FfiConverterTypeDownloadObserver.lower(`observer`),FfiConverterTypeInstallReviewer.lower(`reviewer`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * `install_pack_stream` for a batch (a folder import): a pack whose
+     * manifest names an installed pack returns `AlreadyInstalled` after
+     * only its manifest is read. The unverified name is used only to skip,
+     * so a damaged copy of an installed pack is skipped, not refused;
+     * anything installed is verified in full.
+     */
+    @Throws(LibraryException::class)override fun `installNewPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack {
+            return FfiConverterTypeInstalledPack.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_install_new_pack_stream(
+        it,
+        FfiConverterTypePackSource.lower(`source`),FfiConverterTypeInstallReviewer.lower(`reviewer`),FfiConverterULong.lower(`maxBytes`),_status)
 }
     }
     )

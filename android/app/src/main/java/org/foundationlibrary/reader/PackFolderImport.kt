@@ -110,7 +110,7 @@ suspend fun importPackFolder(
         onProgress(index, files.size, file.name)
         val outcome = try {
             val installed = withContext(Dispatchers.IO) { file.open() }?.use { input ->
-                library.importPack(input) { review ->
+                library.importPack(input, skipInstalled = true) { review ->
                     review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
                         review.trust == PackTrust.VERIFIED_PUBLISHER
                 }

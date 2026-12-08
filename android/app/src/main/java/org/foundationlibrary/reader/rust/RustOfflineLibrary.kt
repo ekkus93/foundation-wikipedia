@@ -77,6 +77,9 @@ class RustOfflineLibrary private constructor(
     suspend fun importPack(
         input: InputStream,
         maxBytes: Long = DEFAULT_MAX_PACK_BYTES,
+        // A folder import: an installed pack is skipped after only its
+        // manifest is read (a single import verifies it in full).
+        skipInstalled: Boolean = false,
         approve: suspend (PackReview) -> Boolean,
     ): InstalledPack {
         require(maxBytes > 0) { "maxBytes must be positive" }
@@ -93,7 +96,13 @@ class RustOfflineLibrary private constructor(
         val reviewer = object : InstallReviewer {
             override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
         }
-        return call { it.installPackStream(source, reviewer, maxBytes.toULong()) }
+        return call {
+            if (skipInstalled) {
+                it.installNewPackStream(source, reviewer, maxBytes.toULong())
+            } else {
+                it.installPackStream(source, reviewer, maxBytes.toULong())
+            }
+        }
     }
 
     suspend fun listPacks(): List<InstalledSnapshot> = call { it.listPacks() }

@@ -233,6 +233,39 @@ mod streamed {
         );
     }
 
+    /// A folder import skips an installed pack from its manifest alone; a
+    /// single import still verifies it in full and reports the verdict.
+    #[test]
+    fn a_batch_import_skips_an_installed_pack_without_verifying_it_again() {
+        let dir = test_dir("stream-new");
+        let bytes = fs::read(build_pack(&dir.0, "moon-pack")).unwrap();
+        let library = library(&dir.0);
+        let fresh = Reviewer::new(true);
+        library
+            .install_new_pack_stream(BytesSource::new(bytes.clone()), fresh.clone(), 1 << 30)
+            .unwrap();
+        assert_eq!(fresh.seen.lock().unwrap().len(), 1);
+
+        let mut damaged = bytes.clone();
+        let last = damaged.len() - 1;
+        damaged[last] ^= 0x01;
+        assert_eq!(
+            library.install_pack_stream(
+                BytesSource::new(damaged.clone()),
+                Reviewer::new(true),
+                1 << 30
+            ),
+            Err(LibraryError::VerificationFailed)
+        );
+        let again = Reviewer::new(true);
+        assert_eq!(
+            library.install_new_pack_stream(BytesSource::new(damaged), again.clone(), 1 << 30),
+            Err(LibraryError::AlreadyInstalled)
+        );
+        assert!(again.seen.lock().unwrap().is_empty());
+        assert_eq!(library.list_packs().unwrap().len(), 1);
+    }
+
     #[test]
     fn streamed_import_reviews_then_installs_and_dedups() {
         let dir = test_dir("stream");

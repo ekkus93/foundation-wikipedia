@@ -87,3 +87,23 @@ Whether this makes the phone faster is not yet measured. It was not installed du
   - [Pack inputs on Windows and macOS 47903868221](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868221);
   - [Platform shells 47903868402](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868402);
   - [Android Rust ABI qualification 47903868201](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868201).
+
+## The two import gaps, fixed
+
+**1. An installed pack is skipped after reading only its manifest.**
+- **New entry points:** `wiki-pack-format` gains `read_manifest_header`, which returns the manifest and the bytes it read. `wiki-store` gains `install_custom_pack_stream_unless_installed`: if the manifest names an installed pack, it returns `AlreadyInstalled`; otherwise it replays those bytes in front of the stream and runs the normal verified install.
+- **Exposure:** the FFI layer exposes it as `install_new_pack_stream`, and only the folder import uses it (`importPack(skipInstalled = true)`).
+- **Unchanged:** a single-file import, and every other stream install, still verifies in full. The hostile-pack suite relies on that. Its first run against an always-on skip failed 14 tests, because damaged copies of an installed pack were reported as installed.
+- **Trust:** the unverified name is used only to skip. A damaged or forged copy of an installed pack is skipped, never installed.
+- **Tests:**
+  - `an_installed_pack_is_skipped_after_reading_only_its_manifest` (wiki-store) asserts the skip stops at the manifest's end: 701 of 54,286 bytes, which it read in full before the fix. It also asserts the plain install still reads everything.
+  - `a_batch_import_skips_an_installed_pack_without_verifying_it_again` (wiki-ffi) asserts a damaged copy is refused by `install_pack_stream`, skipped by `install_new_pack_stream`, and never reviewed.
+
+**2. A folder import goes on when the user switches apps.**
+- **The run:** it belongs to the process (`FolderImportRun`), not to the settings screen. The screen shows its progress and its Stop button.
+- **The service:** `FolderImportService` is a foreground service of type `dataSync`. It keeps the process in the foreground and shows a progress notification while the run lasts, then stops itself.
+- **Notifications:** on Android 13+ the app asks to show notifications when an import starts. The import runs whatever the answer.
+- **Folder access:** the folder's read permission is kept for the run (`takePersistableUriPermission`) and released afterwards.
+- **Android 15 limit:** if Android ends the data-sync service at its time limit, the service stops and the import goes on.
+- **Instrumented test:** `aProcessWideRunInstallsTheFolderAndStopsItsService` installs two packs through the run, checks that a second start is refused while it runs, and checks that the service is gone afterwards. The bridge workflow now expects `OK (76 tests)`.
+- **Not yet shown on the A54:** that the import survives switching apps.

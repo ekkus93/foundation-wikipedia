@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -266,9 +267,11 @@ fun OfflinePacksSection() {
     // Folder import: the chosen folder, like a chosen file, survives the
     // app being killed while the picker is open.
     var pendingFolder by rememberSaveable { mutableStateOf<String?>(null) }
-    var folderToConfirm by remember { mutableStateOf<List<FolderPackFile>?>(null) }
-    var stopFolder by remember { mutableStateOf(false) }
-    var folderRunning by remember { mutableStateOf(false) }
+    var folderToConfirm by remember { mutableStateOf<Pair<Uri, List<FolderPackFile>>?>(null) }
+    // The run itself belongs to the process (FolderImportRun), so it goes on
+    // when the user switches apps; this screen only shows it.
+    val folderRun by FolderImportRun.state.collectAsState()
+    val folderRunning = folderRun.running
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -292,7 +295,7 @@ fun OfflinePacksSection() {
                 message = "That folder has no .wpack files."
             } else {
                 message = null
-                folderToConfirm = files
+                folderToConfirm = tree to files
             }
         }
     }
@@ -304,30 +307,41 @@ fun OfflinePacksSection() {
         listFolder(tree)
     }
 
-    fun importFolder(lib: RustOfflineLibrary, files: List<FolderPackFile>) {
-        scope.launch {
-            busy = true
-            folderRunning = true
-            stopFolder = false
-            importTrust = null
-            try {
-                val results = importPackFolder(
-                    lib,
-                    files,
-                    onProgress = { done, total, name ->
-                        message = "Installing ${done + 1} of $total: $name…"
-                    },
-                    shouldStop = { stopFolder },
-                )
-                refresh(lib)
-                message = folderImportSummary(results, files.size)
-            } catch (error: Exception) {
-                message = packErrorMessage(error)
-            } finally {
-                folderRunning = false
-                busy = false
-            }
+    fun startFolder(lib: RustOfflineLibrary, tree: Uri, files: List<FolderPackFile>) {
+        importTrust = null
+        message = null
+        if (!FolderImportRun.start(context, lib, tree, files)) {
+            message = "A folder import is already running."
         }
+    }
+
+    // Android 13+: ask to show the import's progress notification. The import
+    // starts whatever the answer; without it the notification is hidden.
+    var awaitingNotice by remember { mutableStateOf<Pair<Uri, List<FolderPackFile>>?>(null) }
+    val noticePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        val (tree, files) = awaitingNotice ?: return@rememberLauncherForActivityResult
+        awaitingNotice = null
+        library?.let { startFolder(it, tree, files) }
+    }
+
+    fun importFolder(lib: RustOfflineLibrary, tree: Uri, files: List<FolderPackFile>) {
+        if (FolderImportService.mayNotify(context) ||
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU
+        ) {
+            startFolder(lib, tree, files)
+        } else {
+            awaitingNotice = tree to files
+            noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Refresh the list when a run finishes, even one started before this
+    // screen was opened.
+    LaunchedEffect(library, folderRun.finished) {
+        val lib = library ?: return@LaunchedEffect
+        if (folderRun.finished > 0) refresh(lib)
     }
 
     LaunchedEffect(library, pendingImport) {
@@ -344,20 +358,24 @@ fun OfflinePacksSection() {
     }
     Button(
         onClick = { picker.launch(arrayOf("*/*")) },
-        enabled = library != null && !busy,
+        enabled = library != null && !busy && !folderRunning,
         modifier = Modifier.fillMaxWidth(),
     ) { Text("Import a .wpack file") }
     OutlinedButton(
         onClick = { folderPicker.launch(null) },
-        enabled = library != null && !busy,
+        enabled = library != null && !busy && !folderRunning,
         modifier = Modifier.fillMaxWidth(),
     ) { Text("Import a folder of packs") }
     if (folderRunning) {
         OutlinedButton(
-            onClick = { stopFolder = true },
-            enabled = !stopFolder,
+            onClick = { FolderImportRun.requestStop() },
+            enabled = !folderRun.stopping,
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (stopFolder) "Stopping after this pack…" else "Stop after this pack") }
+        ) { Text(if (folderRun.stopping) "Stopping after this pack…" else "Stop after this pack") }
+        Text(
+            "The import goes on if you switch to another app.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
     Text(
         "Custom packs are checked for integrity before installing. They are never shown as " +
@@ -366,6 +384,7 @@ fun OfflinePacksSection() {
     )
     importTrust?.let { PackTrustBadge(it) }
     message?.let { Text(it) }
+    if (message == null) folderRun.message?.let { Text(it) }
     if (packs.isEmpty() && library != null) {
         Text("No offline packs are installed.")
     }
@@ -384,7 +403,7 @@ fun OfflinePacksSection() {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!pack.active && !pack.damaged && pack.format == PackFormat.CURRENT) {
-                    OutlinedButton(enabled = !busy, onClick = {
+                    OutlinedButton(enabled = !busy && !folderRunning, onClick = {
                         val lib = library ?: return@OutlinedButton
                         scope.launch {
                             busy = true
@@ -405,7 +424,7 @@ fun OfflinePacksSection() {
                 }
                 if (!pack.active) {
                     OutlinedButton(
-                        enabled = !busy,
+                        enabled = !busy && !folderRunning,
                         onClick = { confirmRemove = pack },
                         modifier = Modifier.semantics { contentDescription = "Remove ${pack.snapshotId}…" },
                     ) { Text("Remove…") }
@@ -449,7 +468,7 @@ fun OfflinePacksSection() {
         )
     }
 
-    folderToConfirm?.let { files ->
+    folderToConfirm?.let { (tree, files) ->
         AlertDialog(
             onDismissRequest = { folderToConfirm = null },
             title = {
@@ -466,7 +485,7 @@ fun OfflinePacksSection() {
                 TextButton(onClick = {
                     folderToConfirm = null
                     val lib = library ?: return@TextButton
-                    importFolder(lib, files)
+                    importFolder(lib, tree, files)
                 }) { Text("Install") }
             },
             dismissButton = { TextButton(onClick = { folderToConfirm = null }) { Text("Cancel") } },
@@ -477,7 +496,7 @@ fun OfflinePacksSection() {
         PackReviewDialog(review) { approved -> decision?.complete(approved) }
     }
     library?.let { lib ->
-        OfficialPacksSection(lib, enabled = !busy, onInstalled = { refresh(lib) })
+        OfficialPacksSection(lib, enabled = !busy && !folderRunning, onInstalled = { refresh(lib) })
     }
 }
 

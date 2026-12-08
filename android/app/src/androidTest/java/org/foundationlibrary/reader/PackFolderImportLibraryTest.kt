@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayInputStream
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import org.junit.After
@@ -85,6 +86,41 @@ class PackFolderImportLibraryTest {
             assertTrue(installed.all { it.trust == uniffi.wiki_ffi.PackTrust.CUSTOM_INTEGRITY_VERIFIED })
             // Installed, not activated: the person chooses which to read.
             assertTrue(installed.none { it.active })
+        }
+    }
+
+    /**
+     * The run belongs to the process, not the screen, so it goes on when the
+     * user switches apps; the foreground service is up while it runs and
+     * gone once it has finished.
+     */
+    @Test
+    fun aProcessWideRunInstallsTheFolderAndStopsItsService(): Unit = runBlocking {
+        val files = listOf(asset("android-sample-v2.wpack"), asset("android-images-v2.wpack"))
+        RustOfflineLibrary.open(dataDir).use { library ->
+            val before = FolderImportRun.state.value.finished
+            // A tree the app holds no grant for: the run goes on without
+            // keeping a permission.
+            val tree = android.net.Uri.parse("content://org.foundationlibrary.test/tree/none")
+            assertTrue(FolderImportRun.start(context, library, tree, files))
+            assertTrue(FolderImportRun.state.value.running)
+            assertEquals(false, FolderImportRun.start(context, library, tree, files))
+            val done = kotlinx.coroutines.withTimeout(120_000) {
+                FolderImportRun.state.first { !it.running }
+            }
+            assertEquals(before + 1, done.finished)
+            assertTrue(done.message!!, done.message!!.startsWith("Installed 2 packs."))
+            assertEquals(2, library.listPacks().size)
+            val manager = context.getSystemService(android.app.ActivityManager::class.java)
+            kotlinx.coroutines.withTimeout(10_000) {
+                @Suppress("DEPRECATION")
+                while (manager.getRunningServices(100).any {
+                        it.service.className == FolderImportService::class.java.name
+                    }
+                ) {
+                    kotlinx.coroutines.delay(100)
+                }
+            }
         }
     }
 

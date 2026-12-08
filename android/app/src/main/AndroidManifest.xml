@@ -2,6 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- MOBPACK-001: tell Wi-Fi from mobile data before downloading packs. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+        MOBPACK-002: a folder import keeps running, with a progress
+        notification, when the user switches to another app.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Shows the import's progress; asked for when an import starts. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:name=".FoundationLibraryApp"
         android:label="@string/app_name"
@@ -18,6 +26,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".FolderImportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!--
             MOB-003 "Ask about this" in the reader's text-selection menu.
             Exported because the WebView leaves non-exported PROCESS_TEXT
