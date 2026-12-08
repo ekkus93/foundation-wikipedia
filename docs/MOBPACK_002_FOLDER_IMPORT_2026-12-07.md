@@ -158,3 +158,9 @@ The activity is still recreated by other changes: a split-screen resize, or a fo
 - **Before the change:** the first two tests failed at their post-recreation wait, after the reading message and the question had both appeared before recreation.
 - **After the change:** all three passed. The full instrumented suite passed on a fresh install with `OK (79 tests)`; the third test ran rather than being skipped, because a fresh install may not notify.
 - **Real recreation:** changing the emulator's font size with the question showing recreated the activity, and the question came back. The bridge workflow now expects `OK (79 tests)`.
+
+**CI on `db0959ba`** (exact head), all four workflows passed:
+- [Android FFI bridge 47988852913](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47988852913): `OK (79 tests)`, including the three `FolderImportRestoreUiTest` tests; `anAcceptedFolderStartsAfterRecreationOnceTheNotificationQuestionIsAnswered` ran and passed (status 0), not skipped;
+- [Rust workspace 47988852841](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47988852841);
+- [Android install smoke 47988852774](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47988852774);
+- [Platform shells 47988852843](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47988852843).
