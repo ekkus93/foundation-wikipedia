@@ -107,3 +107,12 @@ Whether this makes the phone faster is not yet measured. It was not installed du
 - **Android 15 limit:** if Android ends the data-sync service at its time limit, the service stops and the import goes on.
 - **Instrumented test:** `aProcessWideRunInstallsTheFolderAndStopsItsService` installs two packs through the run, checks that a second start is refused while it runs, and checks that the service is gone afterwards. The bridge workflow now expects `OK (76 tests)`.
 - **Not yet shown on the A54:** that the import survives switching apps.
+
+**CI on `dc101007`** (exact head), all seven workflows passed:
+- [Android FFI bridge 47962003756](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003756); its instrumented-test step requires `OK (76 tests)`, including `aProcessWideRunInstallsTheFolderAndStopsItsService`;
+- [Rust workspace 47962003853](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003853);
+- [Pack inputs on Windows and macOS 47962003744](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003744);
+- [Platform shells 47962003769](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003769);
+- [Android install smoke 47962003747](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003747);
+- [Android Rust ABI qualification 47962003952](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003952);
+- [Android record codec probe 47962003855](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003855).
