@@ -1446,7 +1446,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat() != 52625) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_packs() != 48049) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_packs() != 62767) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 11081) {
@@ -4528,7 +4528,9 @@ public interface OfflineLibraryInterface {
     
     /**
      * Verify and open every installed pack not yet open, several at once,
-     * so the first search does not wait for them one by one. Returns how
+     * so the first search does not wait for them one by one. A pack that
+     * passed the full check at an earlier start, with no file changed
+     * since, opens without repeating it (`pack_stamp`). Returns how
      * many packs are open. Packs that fail are left out of library-wide
      * lookups, as in [`Self::search`]. The app calls this in the
      * background when it starts; search calls it too.
@@ -5045,7 +5047,9 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     
     /**
      * Verify and open every installed pack not yet open, several at once,
-     * so the first search does not wait for them one by one. Returns how
+     * so the first search does not wait for them one by one. A pack that
+     * passed the full check at an earlier start, with no file changed
+     * since, opens without repeating it (`pack_stamp`). Returns how
      * many packs are open. Packs that fail are left out of library-wide
      * lookups, as in [`Self::search`]. The app calls this in the
      * background when it starts; search calls it too.
