@@ -116,3 +116,20 @@ Whether this makes the phone faster is not yet measured. It was not installed du
 - [Android install smoke 47962003747](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003747);
 - [Android Rust ABI qualification 47962003952](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003952);
 - [Android record codec probe 47962003855](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47962003855).
+
+## Both fixes qualified on the A54
+
+The signed release build of `dc101007` (certificate SHA-256 `4b4687ed…ec8889`) was installed over the previous one with `adb install -r`, which keeps app data. All 74 installed packs survived the update. Times below come from the phone's `ActivityManager` log and `adb` polling.
+
+**1. Installed packs are skipped.**
+- **Run:** importing `enwiki-maths` (69 packs, all installed) started `FolderImportService` at 19:18:46 and stopped it by 19:18:51.
+- **Result:** "No packs were installed. 69 were already installed."
+- **Before the fix:** the same folder took about 4 minutes per installed pack.
+
+**2. The import goes on in the background.**
+- **Setup:** `enwiki-maths-69` was removed in the app, leaving 73 packs, and the folder was imported again.
+- **Service:** `FolderImportService` started at 20:08:16 as a foreground service (`types=0x1`, data sync) with notification 2001 on channel `pack-import`.
+- **Switching away:** at 20:09:11 the Home key put the launcher in front. The notification read "Installing 69 of 69: enwiki-maths-69.wpack…".
+- **Finish:** the service stopped at 20:10:54 without the app being reopened. `snapshots/` held 74 packs again, and the app process (one pid throughout) was never killed.
+
+**A gap found on the way:** rotating the phone while the app reads the chosen folder loses the listing, so the "Install N packs?" question never appears. The folder listing and the pending question live in screen state, which the activity's recreation discards. Picking the folder again works. Once the install has started, the run belongs to the process and is not affected.
