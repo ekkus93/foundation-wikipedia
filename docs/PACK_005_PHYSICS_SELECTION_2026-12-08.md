@@ -105,3 +105,11 @@ The detached driver `enwiki-20261101/build-physics.sh` is the maths driver with 
 - `cargo test --workspace --locked`: 1,656 passed.
 - `python3 -m unittest discover -s scripts`: only the known 3 failures and 26 errors from the missing `jsonschema`.
 - The Kotlin bindings are unchanged.
+
+**A second gap, found at the restart.** The first restart (12:17, with `9943c936`) failed on the same file with `InvalidLimit`:
+- The curl transport refuses any limit above its own media maximum, which was tied to `MAX_GIF_SOURCE_BYTES` (32 MiB).
+- The unit tests' replay transport ignores the limit, so they did not catch this.
+- The maximum now follows `MAX_GIF_RENDERING_BYTES`, the largest image cap. The curl test (now `an_image_may_be_as_large_as_a_gif_rendering_but_an_api_reply_may_not`) checks that this limit is accepted and one byte more is refused.
+- The driver was stopped by its PIDs before its second try, which would have run the old binary. It was restarted with the fixed build.
+- The Android app's media transport (UX-004 saves) has no limit of its own and takes the caller's, so it already allowed the new cap.
+- Local checks after the fix: `cargo fmt --check`, `cargo clippy -D warnings` and fixture provenance pass, `cargo test --workspace` has 1,656 passed, and Python is the known `jsonschema` baseline.

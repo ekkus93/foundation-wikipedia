@@ -15,8 +15,8 @@ use crate::online_fetch::MediaWikiTransport;
 use crate::online_requests::WikipediaRequests;
 
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
-/// Largest image download: a GIF original, packed as a still (PACK-005).
-const MAX_MEDIA_RESPONSE_BYTES: usize = crate::media_download::MAX_GIF_SOURCE_BYTES;
+/// Largest image download: a GIF rendering, packed as a still (PACK-005).
+const MAX_MEDIA_RESPONSE_BYTES: usize = crate::media_download::MAX_GIF_RENDERING_BYTES;
 const MAX_DIAGNOSTIC_BYTES: usize = 64 * 1024;
 
 /// A failed exec with ETXTBSY starts no child and is safe to retry. Keep
@@ -331,10 +331,12 @@ mod tests {
     }
 
     #[test]
-    fn an_image_may_be_as_large_as_a_gif_original_but_an_api_reply_may_not() {
+    fn an_image_may_be_as_large_as_a_gif_rendering_but_an_api_reply_may_not() {
         let (mut client, path) = fake_curl("printf 'GIF89a'; printf 'FW_HTTP_CODE:200\\n' >&2");
         let url = "https://upload.wikimedia.org/wikipedia/commons/f/f9/120-cell.gif";
-        let gif = crate::media_download::MAX_GIF_SOURCE_BYTES;
+        // The largest image cap (enwiki *Fluorescence*'s 44.6 MB rendering
+        // was refused when this followed the GIF original cap).
+        let gif = crate::media_download::MAX_GIF_RENDERING_BYTES;
         assert_eq!(
             client.get_media(url, "image/gif", gif),
             Ok(b"GIF89a".to_vec())
