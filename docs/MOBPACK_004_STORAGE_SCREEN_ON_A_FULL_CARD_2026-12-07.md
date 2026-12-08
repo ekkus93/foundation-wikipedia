@@ -28,3 +28,13 @@ No data was at risk. The library opened from the card the whole time.
 - **Against the old screen** (only the `measure` hook added): it failed, timing out after 15 s waiting for "Phone storage".
 - **With the change:** it passed. The full instrumented suite passed on a fresh install with `OK (80 tests)`, and the bridge workflow now expects `OK (80 tests)`.
 - **A discarded first draft:** it also asserted that "No memory card is available" is not shown at first. That cannot be checked on an emulator with no card, where the message is correct a moment later, so it was dropped.
+
+## CI on `6cacacbc` (exact head)
+
+All four workflows passed:
+- [Android FFI bridge 47997030119](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47997030119): `OK (80 tests)`, including `StorageSectionUiTest.locationsAreListedWhileTheLibrarySizeIsStillBeingCounted`;
+- [Rust workspace 47997030135](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47997030135);
+- [Android install smoke 47997030163](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47997030163);
+- [Platform shells 47997030081](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47997030081).
+
+The signed release build of `6cacacbc` (certificate SHA-256 `4b4687ed…ec8889`, arm64 only) was installed on the A54 as an update at 22:02. All 74 packs remained on the card.
