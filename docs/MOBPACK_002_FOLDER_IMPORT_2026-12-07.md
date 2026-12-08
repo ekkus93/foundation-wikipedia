@@ -132,4 +132,29 @@ The signed release build of `dc101007` (certificate SHA-256 `4b4687ed…ec8889`)
 - **Switching away:** at 20:09:11 the Home key put the launcher in front. The notification read "Installing 69 of 69: enwiki-maths-69.wpack…".
 - **Finish:** the service stopped at 20:10:54 without the app being reopened. `snapshots/` held 74 packs again, and the app process (one pid throughout) was never killed.
 
-**A gap found on the way:** rotating the phone while the app reads the chosen folder loses the listing, so the "Install N packs?" question never appears. The folder listing and the pending question live in screen state, which the activity's recreation discards. Picking the folder again works. Once the install has started, the run belongs to the process and is not affected.
+**A lost question, first misread as a rotation bug.** In one attempt the "Install N packs?" question never seemed to appear. Rotation is not the cause: the A54's log shows the question was shown and then closed by a tap.
+- **20:06:59.1:** a real touch (the owner, who was holding the phone) pressed the picker's ALLOW.
+- **20:06:59.6:** the question's dialog window opened.
+- **20:07:00.3:** the scripted `adb` tap meant for ALLOW arrived a second late. It landed outside the dialog, and an outside touch dismisses the dialog.
+- **Afterwards:** the phone rotated at 20:07:10, after the question was already gone.
+
+`MainActivity` declares `configChanges="orientation|screenSize|uiMode"`, so rotation does not recreate it. On an API 35 emulator, a real rotation kept the question showing and did not read the folder again.
+
+## The chosen folder survives recreation
+
+The activity is still recreated by other changes: a split-screen resize, or a font or language change. Before, the chosen folder's listing, its question and a pending notification question lived only in composition state, and recreation lost them.
+
+**The change.** `OfflinePacksSection` keeps the chosen folder in saved state (`rememberSaveable`) until it is installed or cancelled, along with whether the install was accepted while the notification question is open.
+- **After a recreation:** the folder is read again. Its question comes back, or the accepted import starts once the notification question is answered.
+- **The listing effect:** it is keyed on the folder and clears it only as its last step, so it never cancels its own listing.
+- **Test hook:** the section takes a `listFolder` parameter so the tests need no real folder.
+
+**Tests (`FolderImportRestoreUiTest`)** use `StateRestorationTester`, with a result registry that answers the folder picker and holds the notification question open:
+- `aFolderStillBeingReadIsReadAgainAfterRecreation`;
+- `theInstallQuestionIsAskedAgainAfterRecreation`;
+- `anAcceptedFolderStartsAfterRecreationOnceTheNotificationQuestionIsAnswered`.
+
+**Results on a local API 35 emulator:**
+- **Before the change:** the first two tests failed at their post-recreation wait, after the reading message and the question had both appeared before recreation.
+- **After the change:** all three passed. The full instrumented suite passed on a fresh install with `OK (79 tests)`; the third test ran rather than being skipped, because a fresh install may not notify.
+- **Real recreation:** changing the emulator's font size with the question showing recreated the activity, and the question came back. The bridge workflow now expects `OK (79 tests)`.

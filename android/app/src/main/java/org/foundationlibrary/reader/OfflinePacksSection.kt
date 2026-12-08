@@ -191,8 +191,12 @@ private fun formatBytes(bytes: ULong): String {
  * folder of packs is confirmed once and installed pack by pack.
  */
 @Composable
-fun OfflinePacksSection() {
+fun OfflinePacksSection(
+    listFolder: (suspend (Uri) -> List<FolderPackFile>)? = null,
+) {
     val context = LocalContext.current
+    val readFolder: suspend (Uri) -> List<FolderPackFile> =
+        listFolder ?: { tree -> listFolderPacks(context, tree) }
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<RustOfflineLibrary?>(null) }
     var unavailable by remember { mutableStateOf(false) }
@@ -264,10 +268,18 @@ fun OfflinePacksSection() {
         }
     }
 
-    // Folder import: the chosen folder, like a chosen file, survives the
-    // app being killed while the picker is open.
-    var pendingFolder by rememberSaveable { mutableStateOf<String?>(null) }
-    var folderToConfirm by remember { mutableStateOf<Pair<Uri, List<FolderPackFile>>?>(null) }
+    // Folder import. The chosen folder is kept in saved state until it is
+    // installed or cancelled, and read again whenever this section is
+    // recreated: it survives the app being killed while the picker is open,
+    // and the activity being recreated (a split-screen resize, a font or
+    // language change), whether the folder is being read, its "Install N
+    // packs?" question is shown, or the notification question is open. Its
+    // listing is not saveable and is redone.
+    var chosenFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    // The user accepted the install and the notification question is open.
+    var folderAccepted by rememberSaveable { mutableStateOf(false) }
+    var noticeAnswered by rememberSaveable { mutableStateOf(false) }
+    var folderFiles by remember { mutableStateOf<List<FolderPackFile>?>(null) }
     // The run itself belongs to the process (FolderImportRun), so it goes on
     // when the user switches apps; this screen only shows it.
     val folderRun by FolderImportRun.state.collectAsState()
@@ -275,41 +287,50 @@ fun OfflinePacksSection() {
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
-        if (uri != null) pendingFolder = uri.toString()
-    }
-
-    // The folder is listed in the section's scope, not in the effect: clearing
-    // pendingFolder restarts the effect, which would cancel a listing still
-    // running inside it (found on the A54, 2026-12-07: every folder import
-    // ended in "Something went wrong" before the confirm dialog).
-    fun listFolder(tree: Uri) {
-        scope.launch {
-            message = "Reading the folder…"
-            val files = try {
-                listFolderPacks(context, tree)
-            } catch (error: Exception) {
-                message = packErrorMessage(error)
-                return@launch
-            }
-            if (files.isEmpty()) {
-                message = "That folder has no .wpack files."
-            } else {
-                message = null
-                folderToConfirm = tree to files
-            }
+        if (uri != null) {
+            folderAccepted = false
+            noticeAnswered = false
+            chosenFolder = uri.toString()
         }
     }
 
-    LaunchedEffect(library, pendingFolder) {
+    fun forgetFolder() {
+        chosenFolder = null
+        folderFiles = null
+        folderAccepted = false
+        noticeAnswered = false
+    }
+
+    // Keyed on the folder, which only changes as this effect's last step, so
+    // the effect never cancels its own listing (found on the A54, 2026-12-07:
+    // an effect that cleared its own key ended every folder import in
+    // "Something went wrong").
+    LaunchedEffect(library, chosenFolder) {
         library ?: return@LaunchedEffect
-        val tree = pendingFolder?.let(Uri::parse) ?: return@LaunchedEffect
-        pendingFolder = null
-        listFolder(tree)
+        val tree = chosenFolder?.let(Uri::parse) ?: return@LaunchedEffect
+        folderFiles = null
+        message = "Reading the folder…"
+        val files = try {
+            readFolder(tree)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            message = packErrorMessage(error)
+            forgetFolder()
+            return@LaunchedEffect
+        }
+        if (files.isEmpty()) {
+            message = "That folder has no .wpack files."
+            forgetFolder()
+        } else {
+            message = null
+            folderFiles = files
+        }
     }
 
     fun startFolder(lib: RustOfflineLibrary, tree: Uri, files: List<FolderPackFile>) {
         importTrust = null
         message = null
+        forgetFolder()
         if (!FolderImportRun.start(context, lib, tree, files)) {
             message = "A folder import is already running."
         }
@@ -317,13 +338,19 @@ fun OfflinePacksSection() {
 
     // Android 13+: ask to show the import's progress notification. The import
     // starts whatever the answer; without it the notification is hidden.
-    var awaitingNotice by remember { mutableStateOf<Pair<Uri, List<FolderPackFile>>?>(null) }
     val noticePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ ->
-        val (tree, files) = awaitingNotice ?: return@rememberLauncherForActivityResult
-        awaitingNotice = null
-        library?.let { startFolder(it, tree, files) }
+        if (folderAccepted) noticeAnswered = true
+    }
+
+    // Starts the accepted folder once the question is answered and, after a
+    // recreation, once the folder has been read again.
+    LaunchedEffect(library, folderFiles, noticeAnswered) {
+        val lib = library ?: return@LaunchedEffect
+        val tree = chosenFolder?.let(Uri::parse) ?: return@LaunchedEffect
+        val files = folderFiles ?: return@LaunchedEffect
+        if (folderAccepted && noticeAnswered) startFolder(lib, tree, files)
     }
 
     fun importFolder(lib: RustOfflineLibrary, tree: Uri, files: List<FolderPackFile>) {
@@ -332,7 +359,7 @@ fun OfflinePacksSection() {
         ) {
             startFolder(lib, tree, files)
         } else {
-            awaitingNotice = tree to files
+            folderAccepted = true
             noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -468,11 +495,15 @@ fun OfflinePacksSection() {
         )
     }
 
-    folderToConfirm?.let { (tree, files) ->
+    val folderToConfirm = chosenFolder?.takeUnless { folderAccepted }?.let(Uri::parse)
+    val filesToConfirm = folderFiles
+    if (folderToConfirm != null && filesToConfirm != null) {
         AlertDialog(
-            onDismissRequest = { folderToConfirm = null },
+            onDismissRequest = { forgetFolder() },
             title = {
-                Text(if (files.size == 1) "Install 1 pack?" else "Install ${files.size} packs?")
+                Text(
+                    if (filesToConfirm.size == 1) "Install 1 pack?" else "Install ${filesToConfirm.size} packs?",
+                )
             },
             text = {
                 Text(
@@ -483,12 +514,11 @@ fun OfflinePacksSection() {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    folderToConfirm = null
                     val lib = library ?: return@TextButton
-                    importFolder(lib, tree, files)
+                    importFolder(lib, folderToConfirm, filesToConfirm)
                 }) { Text("Install") }
             },
-            dismissButton = { TextButton(onClick = { folderToConfirm = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { forgetFolder() }) { Text("Cancel") } },
         )
     }
 
