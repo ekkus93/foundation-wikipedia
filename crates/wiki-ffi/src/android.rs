@@ -430,6 +430,43 @@ pub(crate) fn open_snapshot(
     open().map_err(|_| LibraryError::VerificationFailed)
 }
 
+/// [`open_snapshot`], then stamp the pack as checked (MOBPACK-002).
+fn check_snapshot(root: &Path, id: &str) -> Result<VerifiedOfflineCatalogReader, LibraryError> {
+    let before = crate::pack_stamp::before_check(root, id);
+    match open_snapshot(root, id) {
+        Ok(reader) => {
+            crate::pack_stamp::record(root, id, before);
+            Ok(reader)
+        }
+        Err(error) => {
+            crate::pack_stamp::forget(root, id);
+            Err(error)
+        }
+    }
+}
+
+/// Open a pack for reading: without the whole-pack audits if it passed them
+/// before and none of its files changed since (see `pack_stamp`), otherwise
+/// with the full check, which then stamps it.
+fn open_checked_snapshot(
+    root: &Path,
+    id: &str,
+) -> Result<VerifiedOfflineCatalogReader, LibraryError> {
+    if crate::pack_stamp::is_current(root, id) {
+        let snapshot = root.join("snapshots").join(id);
+        // The installer's manifest still names the pack's format.
+        installed_shard_inventory(&snapshot)?;
+        if let Ok(reader) = VerifiedOfflineCatalogReader::open_previously_verified(
+            &snapshot.join(CATALOG_OBJECT),
+            &snapshot.join(SEARCH_OBJECT),
+            &snapshot,
+        ) {
+            return Ok(reader);
+        }
+    }
+    check_snapshot(root, id)
+}
+
 /// The text licence of articles saved from Wikipedia (UX-004).
 pub const SAVED_TEXT_LICENSE: &str = "CC-BY-SA-4.0";
 
@@ -537,6 +574,7 @@ impl OfflineLibrary {
         // If removal is refused (it is active), it is reopened when used.
         self.forget_snapshot(&snapshot_id)?;
         remove_installed_snapshot(&self.root, &snapshot_id)?;
+        crate::pack_stamp::forget(&self.root, &snapshot_id);
         Ok(())
     }
 
@@ -557,7 +595,9 @@ impl OfflineLibrary {
     }
 
     /// Verify and open every installed pack not yet open, several at once,
-    /// so the first search does not wait for them one by one. Returns how
+    /// so the first search does not wait for them one by one. A pack that
+    /// passed the full check at an earlier start, with no file changed
+    /// since, opens without repeating it (`pack_stamp`). Returns how
     /// many packs are open. Packs that fail are left out of library-wide
     /// lookups, as in [`Self::search`]. The app calls this in the
     /// background when it starts; search calls it too.
@@ -637,23 +677,40 @@ impl OfflineLibrary {
                 .and_modify(|best: &mut usize| *best = (*best).min(*order))
                 .or_insert(*order);
         }
+        let active = self.active_snapshot()?;
+        let mut damaged = BTreeSet::new();
         let mut hits = Vec::new();
         for (order, id, hit, _) in ranked {
             if hits.len() >= limit {
                 break;
             }
             let key = (hit.key.project.clone(), hit.key.page_id);
-            if first_pack.get(&key) != Some(&order) {
+            if first_pack.get(&key) != Some(&order) || damaged.contains(&id) {
                 continue;
             }
             first_pack.remove(&key);
-            let article = self.with_snapshot(&id, |snapshot| {
+            let article = match self.with_snapshot(&id, |snapshot| {
                 snapshot
                     .reader
                     .reader()
                     .resolve_hit(&hit)
                     .map_err(|_| LibraryError::VerificationFailed)
-            })?;
+            }) {
+                Ok(article) => article,
+                // A pack trusted from an earlier check (MOBPACK-002) can
+                // turn out damaged only here. Leave it out, as the full
+                // check would have; the active pack's damage is reported.
+                Err(LibraryError::VerificationFailed) if active.as_deref() != Some(&*id) => {
+                    self.forget_snapshot(&id)?;
+                    self.refused
+                        .lock()
+                        .map_err(|_| LibraryError::Storage)?
+                        .insert(id.clone());
+                    damaged.insert(id);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             hits.push(SearchHit {
                 project: article.key.project,
                 page_id: article.key.page_id,
@@ -1018,7 +1075,7 @@ impl OfflineLibrary {
             return Ok(Arc::clone(open));
         }
         let opened = OpenSnapshot {
-            reader: open_snapshot(&self.root, id)?,
+            reader: open_checked_snapshot(&self.root, id)?,
             text_license: snapshot_license(&self.root, id),
             id: id.to_owned(),
         };
@@ -1036,7 +1093,7 @@ impl OfflineLibrary {
     /// Verify and open a pack again, replacing any copy kept open.
     fn reopen_snapshot(&self, id: &str) -> Result<(), LibraryError> {
         let opened = OpenSnapshot {
-            reader: open_snapshot(&self.root, id)?,
+            reader: check_snapshot(&self.root, id)?,
             text_license: snapshot_license(&self.root, id),
             id: id.to_owned(),
         };
@@ -1106,7 +1163,12 @@ impl OfflineLibrary {
     ) -> Result<T, LibraryError> {
         let snapshot = self.snapshot(id)?;
         let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
-        run(&snapshot)
+        let result = run(&snapshot);
+        if matches!(result, Err(LibraryError::VerificationFailed)) {
+            // A read found damage: check the pack in full at the next start.
+            crate::pack_stamp::forget(&self.root, id);
+        }
+        result
     }
 }
 

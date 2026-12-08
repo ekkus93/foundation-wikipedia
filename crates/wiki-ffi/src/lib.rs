@@ -16,6 +16,7 @@ pub mod on_device_models;
 pub mod online_https;
 pub mod online_reader;
 pub mod pack_download;
+pub(crate) mod pack_stamp;
 pub mod reader_state;
 pub mod saved_offline;
 

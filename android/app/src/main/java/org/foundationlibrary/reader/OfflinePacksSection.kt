@@ -68,8 +68,10 @@ object OfflineLibraryHolder {
                 val loaded = EmbeddingModel.install(app, opened)
                 if (!embeddingModel.isCompleted) embeddingModel.complete(loaded)
             }
-            // MOBPACK-002: search covers every installed pack; verify them
-            // now, in the background, rather than at the first search.
+            // MOBPACK-002: search covers every installed pack; open them
+            // now, in the background, rather than at the first search. A
+            // pack checked in full at an earlier start, with no file changed
+            // since, opens without the full check again.
             background.launch {
                 val started = android.os.SystemClock.elapsedRealtime()
                 try {

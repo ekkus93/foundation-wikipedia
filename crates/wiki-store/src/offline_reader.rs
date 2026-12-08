@@ -87,6 +87,24 @@ impl VerifiedOfflineCatalogReader {
         })
     }
 
+    /// Reopen a pack that already passed [`Self::open_with_manifest_shards`],
+    /// without repeating its whole-pack audits (shard hashes, index
+    /// membership, FTS integrity). Both databases are still opened read-only
+    /// with their exact schemas checked, and every article read still checks
+    /// its frame digest. The caller must have established that no file of
+    /// the snapshot changed since the full check (MOBPACK-002).
+    pub fn open_previously_verified(
+        catalog_path: &Path,
+        index_path: &Path,
+        snapshot_root: &Path,
+    ) -> Result<Self, ReaderError> {
+        Ok(Self {
+            catalog: SnapshotCatalog::open_read_only(catalog_path)?,
+            index: OfflineSearchIndex::open_read_only(index_path)?,
+            root: snapshot_root.to_path_buf(),
+        })
+    }
+
     /// Borrow a local-only reader without repeating the activation-time scan.
     /// The underlying catalog, FTS index and snapshot must remain immutable
     /// for the lifetime of this verified handle.
