@@ -59,3 +59,31 @@ The `enwiki-maths` import on the A54 runs at about 2–4 minutes a pack, against
 **Change:** the stream is now buffered and read in 1 MiB blocks, so each block crosses into the app once. The new test `a_streamed_import_reads_the_source_in_large_blocks` asserts that. The overrun test's source now always returns one byte more than asked, so a large first read still exercises the overrun check.
 
 Whether this makes the phone faster is not yet measured. It was not installed during the running import.
+
+## Qualified on the A54
+
+**The import, 2026-12-07:**
+- The first run started at 11:37 with the folder-listing fix installed. It installed packs 1–40, then Android closed the app at 14:27 while it was in the background. The log reads "depends on provider com.android.externalstorage/.ExternalStorageProvider in dying proc".
+- The re-run re-read pack 1 in full (about 4 minutes) before reporting it as already installed. To avoid repeating that for 40 packs, packs 41–69 were imported from their own folder: 15:10–16:47, "Installed 28 packs. 1 was already installed." Pack 41 had finished before the app was closed.
+- The packs were moved back afterwards, and all 69 still match `SHA256SUMS`.
+
+**After a cold start:** the log showed `Prepared 74 offline packs in 264821 ms` (the 69 maths packs and 5 earlier test packs). A search for "Riemann hypothesis" listed results from `enwiki-maths-25`, `-35`, `-40`, `-50`, `-59` and `-69`, each with its pack.
+
+**Open:**
+- An import stops if Android closes the app in the background. A foreground service would avoid that.
+- A pack that is already installed is read in full before it is skipped.
+- Checking 74 packs at start-up takes about 4½ minutes on the A54.
+
+## CI
+
+- **`dc4df723`** (exact head, folder-listing fix), all passed:
+  - [Android FFI bridge 47901607909](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47901607909); its instrumented-test step requires `OK (75 tests)`;
+  - [Rust workspace 47901607658](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47901607658);
+  - [Android install smoke 47901607720](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47901607720);
+  - [Platform shells 47901607691](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47901607691).
+- **`709ced6e`** (exact head, 1 MiB stream blocks), all passed:
+  - [Rust workspace 47903868084](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868084), which ran `a_streamed_import_reads_the_source_in_large_blocks`;
+  - [Android FFI bridge 47903868449](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868449);
+  - [Pack inputs on Windows and macOS 47903868221](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868221);
+  - [Platform shells 47903868402](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868402);
+  - [Android Rust ABI qualification 47903868201](https://github.com/ekkus93/foundation-wikipedia/actions/runs/47903868201).
