@@ -54,7 +54,7 @@ object StorageText {
 
 /** Settings › Storage: where packs, saved articles and on-device models live. */
 @Composable
-fun StorageSection() {
+fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var choices by remember { mutableStateOf<List<StorageChoice>>(emptyList()) }
@@ -65,16 +65,26 @@ fun StorageSection() {
     var confirm by remember { mutableStateOf<StorageChoice?>(null) }
     var refresh by remember { mutableStateOf(0) }
 
+    // False until the locations have been listed: an empty list is not yet
+    // a verdict that there is no card.
+    var listed by remember { mutableStateOf(false) }
+    var counting by remember { mutableStateOf(false) }
+
+    // The locations are listed at once and the library's size follows. Found
+    // on the A54 (2026-12-07): adding up 48,310 files on a card took 11
+    // minutes, and until then the screen said no memory card was available.
     LaunchedEffect(refresh) {
-        withContext(Dispatchers.IO) {
-            val listed = LibraryLocation.choices(context)
-            val current = listed.firstOrNull { it.id == LibraryLocation.chosenId(context) }
-            val bytes = current?.libraryDir?.takeIf { it.exists() }?.let(LibraryLocation::treeBytes)
-            withContext(Dispatchers.Main) {
-                choices = listed
-                chosen = LibraryLocation.chosenId(context)
-                used = bytes
-            }
+        val found = withContext(Dispatchers.IO) { LibraryLocation.choices(context) }
+        choices = found
+        chosen = LibraryLocation.chosenId(context)
+        listed = true
+        val current = found.firstOrNull { it.id == chosen }
+        used = null
+        counting = true
+        used = try {
+            withContext(Dispatchers.IO) { current?.libraryDir?.takeIf { it.exists() }?.let(measure) }
+        } finally {
+            counting = false
         }
     }
 
@@ -151,12 +161,19 @@ fun StorageSection() {
                         }
                     }
                 }
-                if (choice.id == chosen && used != null) {
-                    Text("Offline data here: ${OfflineArticleText.bytes(used!!)}", style = MaterialTheme.typography.bodySmall)
+                if (choice.id == chosen && choice.available) {
+                    val size = used
+                    if (size != null) {
+                        Text("Offline data here: ${OfflineArticleText.bytes(size)}", style = MaterialTheme.typography.bodySmall)
+                    } else if (counting) {
+                        Text("Offline data here: counting…", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
-        if (choices.any { it.removable }) {
+        if (!listed) {
+            Text("Checking storage…")
+        } else if (choices.any { it.removable }) {
             Text(StorageText.CARD_NOTE, style = MaterialTheme.typography.bodySmall)
         } else {
             Text("No memory card is available. Insert one formatted as portable storage to keep offline data on it.")

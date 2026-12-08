@@ -107,7 +107,7 @@ jobs:
             adb shell am instrument -w -r org.foundationlibrary.reader.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/android-ffi-bridge.log
             adb logcat -d > /tmp/android-ffi-bridge-logcat.txt || true
             adb pull /sdcard/Android/data/org.foundationlibrary.reader.test/cache /tmp/android-ffi-bridge-screens || true
-            grep -F 'OK (79 tests)' /tmp/android-ffi-bridge.log
+            grep -F 'OK (80 tests)' /tmp/android-ffi-bridge.log
       - name: Preserve instrumented test evidence
         if: always()
         uses: actions/upload-artifact@v4
