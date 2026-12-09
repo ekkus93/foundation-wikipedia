@@ -1,6 +1,7 @@
 package org.foundationlibrary.reader
 
 import android.annotation.SuppressLint
+import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
@@ -8,7 +9,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,20 +22,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -213,7 +222,9 @@ fun ArticleReader(
     // the reset to the top while loading is not recorded as the position.
     val loading = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<SearchResult>?>(null) }
+    // The results list shown and the history position it belongs to, read
+    // when leaving it so Back returns to the same place in the list.
+    val resultsList = remember { AtomicReference<Pair<Int, LazyListState>?>(null) }
     // Search live Wikipedia or the installed packs: the user's choice, else
     // the packs when any is installed (offline first) and Wikipedia otherwise.
     var searchOnline by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -237,14 +248,12 @@ fun ArticleReader(
     LaunchedEffect(openEntry) {
         val entry = openEntry ?: return@LaunchedEffect
         onOpenConsumed()
-        results = null
         navigation = navigation.open(entry)
     }
 
     LaunchedEffect(citation) {
         val request = citation ?: return@LaunchedEffect
         onCitationConsumed()
-        results = null
         highlight = request
         navigation = navigation.open(
             ReaderEntry(request.target.project, request.target.pageId, request.target.title),
@@ -412,13 +421,28 @@ fun ArticleReader(
         }
     }
 
-    fun openPage(project: String, pageId: Long, title: String, online: Boolean = false) {
+    /**
+     * Move through the history: remember where the results list being left
+     * was scrolled, and put a results page's words back in the search box.
+     */
+    fun go(step: (ReaderNavigation) -> ReaderNavigation) {
         // Leave the search box, so the keyboard closes and the article can
         // be scrolled.
         focusManager.clearFocus()
-        results = null
+        val list = resultsList.get()?.takeIf { it.first == navigation.position }?.second
+        val from = if (list == null) {
+            navigation
+        } else {
+            navigation.withResultsScroll(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        }
+        val next = step(from)
+        next.results?.let { query = it.query }
+        navigation = next
+    }
+
+    fun openPage(project: String, pageId: Long, title: String, online: Boolean = false) {
         highlight = null
-        navigation = navigation.open(ReaderEntry(project, pageId, title, online))
+        go { it.open(ReaderEntry(project, pageId, title, online)) }
     }
 
     fun followLink(title: String) {
@@ -462,16 +486,12 @@ fun ArticleReader(
 
     val online = (searchOnline ?: !hasPacks) && !workingOffline
 
-    fun search() {
-        val text = query.trim()
-        if (text.isEmpty()) return
-        // QA-001: close the keyboard so the results are not covered (and,
-        // in landscape, the search controls are not squeezed).
-        focusManager.clearFocus()
-        if (online) {
-            scope.launch {
-                busy = true
-                results = try {
+    /** Search Wikipedia or the packs; null (with the reason shown) when it fails. */
+    suspend fun findHits(text: String, online: Boolean): List<SearchResult>? {
+        busy = true
+        try {
+            if (online) {
+                return try {
                     RustWikipediaOnline.get(context).search(ONLINE_PROJECT, text)
                         .map {
                             SearchResult(
@@ -485,15 +505,9 @@ fun ArticleReader(
                 } catch (_: LinkageError) {
                     onMessage("Online reading is not available in this build.", null)
                     null
-                } finally {
-                    busy = false
                 }
             }
-            return
-        }
-        scope.launch {
-            busy = true
-            results = try {
+            return try {
                 // MOBPACK-004: the library may have been unavailable (card
                 // out) when the reader started; try again and say why if not.
                 val lib = library ?: try {
@@ -519,14 +533,29 @@ fun ArticleReader(
             } catch (error: Exception) {
                 onMessage(packErrorMessage(error), null)
                 null
-            } finally {
-                busy = false
             }
+        } finally {
+            busy = false
         }
     }
 
-    BackHandler(enabled = !hidden && (results != null || navigation.canGoBack)) {
-        if (results != null) results = null else navigation = navigation.back()
+    fun search() {
+        val text = query.trim()
+        if (text.isEmpty()) return
+        // QA-001: close the keyboard so the results are not covered (and,
+        // in landscape, the search controls are not squeezed).
+        focusManager.clearFocus()
+        val from = online
+        scope.launch {
+            val hits = findHits(text, from) ?: return@launch
+            go { it.showResults(text, from, hits) }
+        }
+    }
+
+    // Back steps through the history; from the first article it leaves the
+    // app as before.
+    BackHandler(enabled = !hidden && navigation.canGoBack) {
+        go { it.back() }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -549,7 +578,7 @@ fun ArticleReader(
                     enabled = !workingOffline,
                     onClick = {
                         searchOnline = true
-                        results = null
+                        go { it.leaveResults() }
                     },
                     label = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
                 )
@@ -557,7 +586,7 @@ fun ArticleReader(
                     selected = !online,
                     onClick = {
                         searchOnline = false
-                        results = null
+                        go { it.leaveResults() }
                     },
                     label = { Text("Offline packs") },
                 )
@@ -566,6 +595,14 @@ fun ArticleReader(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Always shown, so the search box does not jump; greyed out
+                // when there is nowhere to go.
+                IconButton(enabled = navigation.canGoBack, onClick = { go { it.back() } }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                IconButton(enabled = navigation.canGoForward, onClick = { go { it.forward() } }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it.take(200) },
@@ -798,39 +835,61 @@ fun ArticleReader(
             zoomed?.let { digest ->
                 ImageViewer(digest, library) { zoomed = null }
             }
-            val hits = results
-            if (!hidden && hits != null) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .semantics { contentDescription = "Search results" },
-                ) {
-                    if (hits.isEmpty()) {
-                        item {
-                            Text(
-                                if (online) "No Wikipedia articles match “${query.trim()}”."
-                                else "No articles in your offline packs match “${query.trim()}”.",
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
+            val shownResults = navigation.results
+            if (!hidden && shownResults != null) {
+                val at = navigation.position
+                // Restored from saved state with only the words: search again.
+                if (shownResults.hits == null) {
+                    LaunchedEffect(at, shownResults.query, shownResults.online) {
+                        val hits = findHits(shownResults.query, shownResults.online) ?: return@LaunchedEffect
+                        navigation = navigation.refound(at, shownResults.query, shownResults.online, hits)
                     }
-                    items(hits, key = { "${it.entry.online}:${it.entry.project}:${it.entry.pageId}" }) { result ->
-                        val hit = result.entry
-                        Column(
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable { openPage(hit.project, hit.pageId, hit.title, hit.online) }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            Text(hit.title, style = MaterialTheme.typography.titleMedium)
-                            result.source?.let { source ->
+                }
+                val hits = shownResults.hits.orEmpty()
+                key(at, shownResults.query, shownResults.online) {
+                    val listState = rememberLazyListState(shownResults.scrollIndex, shownResults.scrollOffset)
+                    SideEffect { resultsList.set(at to listState) }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .semantics { contentDescription = "Search results" },
+                    ) {
+                        if (shownResults.hits == null) {
+                            item {
                                 Text(
-                                    source,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    if (busy) "Searching again for “${shownResults.query}”…"
+                                    else "Search for “${shownResults.query}” again with the Search button.",
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
+                        } else if (hits.isEmpty()) {
+                            item {
+                                Text(
+                                    if (shownResults.online) "No Wikipedia articles match “${shownResults.query}”."
+                                    else "No articles in your offline packs match “${shownResults.query}”.",
+                                    modifier = Modifier.padding(16.dp),
                                 )
                             }
                         }
-                        HorizontalDivider()
+                        items(hits, key = { "${it.entry.online}:${it.entry.project}:${it.entry.pageId}" }) { result ->
+                            val hit = result.entry
+                            Column(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { openPage(hit.project, hit.pageId, hit.title, hit.online) }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                            ) {
+                                Text(hit.title, style = MaterialTheme.typography.titleMedium)
+                                result.source?.let { source ->
+                                    Text(
+                                        source,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                        }
                     }
                 }
             }

@@ -227,49 +227,159 @@ fun savedPageEntry(project: String, pageId: Long, packTitle: String?, liveTitle:
     else -> null
 }
 
+/** One stop in the reader's history: an article, or a page of search results. */
+sealed interface ReaderStop {
+    data class Page(val entry: ReaderEntry) : ReaderStop
+
+    /**
+     * The results of searching for [query], on Wikipedia when [online], else
+     * in the packs. [hits] is null after the app was restored from saved
+     * state, which keeps only the words: the search runs again when shown.
+     * [scrollIndex] and [scrollOffset] are where the list was left.
+     */
+    data class Results(
+        val query: String,
+        val online: Boolean,
+        val hits: List<SearchResult>?,
+        val scrollIndex: Int = 0,
+        val scrollOffset: Int = 0,
+    ) : ReaderStop
+}
+
 /**
- * The reader's in-app history: Back returns to the previous article. Bounded
+ * The reader's in-app history, kept only while the app runs (never written
+ * to storage): Back and Forward move between the articles and search results
+ * seen, like a browser. Opening something new drops what was ahead. Bounded
  * so a long reading session cannot grow without limit.
  */
-data class ReaderNavigation(val entries: List<ReaderEntry> = emptyList()) {
-    val current: ReaderEntry? get() = entries.lastOrNull()
-    val canGoBack: Boolean get() = entries.size > 1
+data class ReaderNavigation(
+    val stops: List<ReaderStop> = emptyList(),
+    /** The stop shown; -1 is the welcome page before the first stop. */
+    val position: Int = stops.lastIndex,
+) {
+    val stop: ReaderStop? get() = stops.getOrNull(position)
+
+    /** The search results shown, if the current stop is a page of them. */
+    val results: ReaderStop.Results? get() = stop as? ReaderStop.Results
+
+    /** The article shown, or under search results the one read before them. */
+    val current: ReaderEntry?
+        get() = stops.take(position + 1).lastOrNull { it is ReaderStop.Page }
+            ?.let { (it as ReaderStop.Page).entry }
+
+    /** Every article in the history, behind and ahead (for scroll positions). */
+    val entries: List<ReaderEntry> get() = stops.mapNotNull { (it as? ReaderStop.Page)?.entry }
+
+    /**
+     * Back from the first article leaves the app, as before; back from
+     * search results first opened goes to the welcome page.
+     */
+    val canGoBack: Boolean get() = position > 0 || (position == 0 && stops[0] is ReaderStop.Results)
+    val canGoForward: Boolean get() = position < stops.lastIndex
 
     fun open(entry: ReaderEntry): ReaderNavigation {
-        if (current?.project == entry.project && current?.pageId == entry.pageId &&
-            current?.online == entry.online
-        ) {
+        val shown = (stop as? ReaderStop.Page)?.entry
+        if (shown?.project == entry.project && shown.pageId == entry.pageId && shown.online == entry.online) {
             return this
         }
-        return ReaderNavigation((entries + entry).takeLast(MAX_DEPTH))
+        return push(ReaderStop.Page(entry))
     }
 
-    fun back(): ReaderNavigation =
-        if (canGoBack) ReaderNavigation(entries.dropLast(1)) else this
+    /** New results replace results being shown (a refined search), else follow the current stop. */
+    fun showResults(query: String, online: Boolean, hits: List<SearchResult>): ReaderNavigation {
+        val found = ReaderStop.Results(query, online, hits)
+        return if (results != null) {
+            ReaderNavigation(stops.take(position) + found, position)
+        } else {
+            push(found)
+        }
+    }
 
-    /** Flat form for saved instance state. */
-    fun save(): List<String> = entries.flatMap {
-        listOf(it.project, it.pageId.toString(), it.title, if (it.online) ONLINE else PACK)
+    /** The results at [at], found again after a restore, if they are still the same search. */
+    fun refound(at: Int, query: String, online: Boolean, hits: List<SearchResult>): ReaderNavigation {
+        val there = stops.getOrNull(at) as? ReaderStop.Results ?: return this
+        if (there.query != query || there.online != online || there.hits != null) return this
+        return copy(stops = stops.toMutableList().also { it[at] = there.copy(hits = hits) })
+    }
+
+    /** Remember where the results list shown was scrolled to. */
+    fun withResultsScroll(index: Int, offset: Int): ReaderNavigation {
+        val shown = results ?: return this
+        return copy(stops = stops.toMutableList().also { it[position] = shown.copy(scrollIndex = index, scrollOffset = offset) })
+    }
+
+    /** Step back from search results shown (keeping them ahead), else stay. */
+    fun leaveResults(): ReaderNavigation = if (results != null) back() else this
+
+    fun back(): ReaderNavigation = if (canGoBack) copy(position = position - 1) else this
+
+    fun forward(): ReaderNavigation = if (canGoForward) copy(position = position + 1) else this
+
+    private fun push(next: ReaderStop): ReaderNavigation {
+        val kept = (stops.take(position + 1) + next).takeLast(MAX_DEPTH)
+        return ReaderNavigation(kept, kept.lastIndex)
+    }
+
+    /**
+     * Flat form for saved instance state: the position, then each stop.
+     * Search results keep only their words and source, not the hits.
+     */
+    fun save(): List<String> = listOf(FORMAT, position.toString()) + stops.flatMap {
+        when (it) {
+            is ReaderStop.Page -> listOf(
+                PAGE, it.entry.project, it.entry.pageId.toString(), it.entry.title,
+                if (it.entry.online) ONLINE else PACK,
+            )
+            is ReaderStop.Results -> listOf(RESULTS, it.query, if (it.online) ONLINE else PACK)
+        }
     }
 
     companion object {
         const val MAX_DEPTH = 50
+        private const val FORMAT = "reader-history-2"
+        private const val PAGE = "page"
+        private const val RESULTS = "results"
         private const val ONLINE = "online"
         private const val PACK = "pack"
 
-        /** Restores [save] output; malformed input yields an empty stack. */
+        /** Restores [save] output; malformed input yields an empty history. */
         fun restore(saved: List<*>?): ReaderNavigation {
-            if (saved == null || saved.size % 4 != 0) return ReaderNavigation()
-            val entries = saved.chunked(4).map { (project, pageId, title, source) ->
-                val id = (pageId as? String)?.toLongOrNull()
-                if (project !is String || title !is String || id == null || id <= 0 ||
-                    (source != ONLINE && source != PACK)
-                ) {
-                    return ReaderNavigation()
-                }
-                ReaderEntry(project, id, title, online = source == ONLINE)
+            if (saved == null || saved.size < 2 || saved[0] != FORMAT) return ReaderNavigation()
+            val position = (saved[1] as? String)?.toIntOrNull() ?: return ReaderNavigation()
+            val stops = mutableListOf<ReaderStop>()
+            var at = 2
+            fun source(value: Any?): Boolean? = when (value) {
+                ONLINE -> true
+                PACK -> false
+                else -> null
             }
-            return ReaderNavigation(entries.takeLast(MAX_DEPTH))
+            while (at < saved.size) {
+                when (saved[at]) {
+                    PAGE -> {
+                        if (at + 5 > saved.size) return ReaderNavigation()
+                        val project = saved[at + 1] as? String
+                        val id = (saved[at + 2] as? String)?.toLongOrNull()
+                        val title = saved[at + 3] as? String
+                        val online = source(saved[at + 4])
+                        if (project == null || id == null || id <= 0 || title == null || online == null) {
+                            return ReaderNavigation()
+                        }
+                        stops += ReaderStop.Page(ReaderEntry(project, id, title, online))
+                        at += 5
+                    }
+                    RESULTS -> {
+                        if (at + 3 > saved.size) return ReaderNavigation()
+                        val query = saved[at + 1] as? String
+                        val online = source(saved[at + 2])
+                        if (query.isNullOrBlank() || online == null) return ReaderNavigation()
+                        stops += ReaderStop.Results(query, online, hits = null)
+                        at += 3
+                    }
+                    else -> return ReaderNavigation()
+                }
+            }
+            if (stops.size > MAX_DEPTH || position !in -1..stops.lastIndex) return ReaderNavigation()
+            return ReaderNavigation(stops, position)
         }
     }
 }

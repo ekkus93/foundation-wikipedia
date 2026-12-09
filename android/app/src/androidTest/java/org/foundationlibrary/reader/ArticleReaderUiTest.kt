@@ -5,9 +5,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -153,5 +157,42 @@ class ArticleReaderUiTest {
             status = view.webViewClient.shouldInterceptRequest(view, request)?.statusCode ?: 0
         }
         assertEquals(403, status)
+    }
+
+    @Test
+    fun backAndForwardButtonsStepThroughArticlesAndSearchResults() {
+        compose.onNode(hasSetTextAction()).performTextInput("tide")
+        compose.onNodeWithText("Search").performClick()
+        compose.waitUntil(timeoutMillis = 15_000) {
+            compose.onAllNodesWithText("Tide").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Tide").performClick()
+        waitForTitle("Tide")
+        assertTrue(tap("https://foundation.invalid/wiki/Moon"))
+        waitForTitle("Moon")
+
+        // Back to Tide, then on back to the search results.
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitForTitle("Tide")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("Search results").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Tide").assertExists()
+
+        // Forward again, past Tide to Moon, where there is no further to go.
+        compose.onNodeWithContentDescription("Forward").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("Search results").fetchSemanticsNodes().isEmpty()
+        }
+        waitForTitle("Tide")
+        compose.onNodeWithContentDescription("Forward").performClick()
+        waitForTitle("Moon")
+        compose.onNodeWithContentDescription("Forward").assertIsNotEnabled()
+
+        // The phone's Back goes the same way as the button.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitForTitle("Tide")
+        compose.onNodeWithContentDescription("Forward").assertIsEnabled()
     }
 }

@@ -129,10 +129,14 @@ class ReaderLinksTest {
         var nav = ReaderNavigation().open(moon).open(moon).open(tide)
         assertEquals(listOf(moon, tide), nav.entries)
         assertTrue(nav.canGoBack)
+        assertFalse(nav.canGoForward)
         nav = nav.back()
         assertEquals(moon, nav.current)
         assertFalse(nav.canGoBack)
         assertEquals(nav, nav.back())
+        // Tide is still ahead.
+        assertTrue(nav.canGoForward)
+        assertEquals(tide, nav.forward().current)
 
         var long = ReaderNavigation()
         for (id in 1L..80L) long = long.open(ReaderEntry("enwiki", id, "A$id"))
@@ -146,12 +150,88 @@ class ReaderLinksTest {
         assertEquals(listOf(moon, liveMoon, tide), mixed.entries)
         val restored = ReaderNavigation.restore(mixed.save())
         assertEquals(listOf(moon, liveMoon, tide), restored.entries)
-        assertNull(ReaderNavigation.restore(listOf("enwiki", "1", "Moon", "elsewhere")).current)
-        assertNull(ReaderNavigation.restore(listOf("enwiki", "1", "Moon")).current)
-        assertNull(ReaderNavigation.restore(listOf("enwiki", "x", "Moon", "pack")).current)
-        assertNull(ReaderNavigation.restore(listOf("enwiki", "1")).current)
-        assertNull(ReaderNavigation.restore(listOf("enwiki", "-1", "Moon", "pack")).current)
+        assertEquals(tide, restored.current)
+        assertEquals(liveMoon, ReaderNavigation.restore(mixed.back().save()).current)
+        assertTrue(ReaderNavigation.restore(mixed.back().save()).canGoForward)
+        val format = "reader-history-2"
+        assertNull(ReaderNavigation.restore(listOf(format, "0", "page", "enwiki", "1", "Moon", "elsewhere")).current)
+        assertNull(ReaderNavigation.restore(listOf(format, "0", "page", "enwiki", "1", "Moon")).current)
+        assertNull(ReaderNavigation.restore(listOf(format, "0", "page", "enwiki", "x", "Moon", "pack")).current)
+        assertNull(ReaderNavigation.restore(listOf(format, "0", "page", "enwiki", "-1", "Moon", "pack")).current)
+        assertNull(ReaderNavigation.restore(listOf(format, "1", "page", "enwiki", "1", "Moon", "pack")).current)
+        assertNull(ReaderNavigation.restore(listOf(format, "0", "results", " ", "pack")).results)
+        assertNull(ReaderNavigation.restore(listOf("enwiki", "1", "Moon", "pack")).current)
         assertNull(ReaderNavigation.restore(null).current)
+    }
+
+    @Test
+    fun backAndForwardReturnToSearchResultsWhereTheyWereLeft() {
+        val moon = ReaderEntry("enwiki", 1, "Moon")
+        val tide = ReaderEntry("enwiki", 2, "Tide")
+        val earth = ReaderEntry("enwiki", 3, "Earth")
+        val hits = listOf(SearchResult(moon, "In m03"), SearchResult(tide, "In m03"))
+
+        // Search, refine the search (replacing the results), scroll, open
+        // a result and follow a link.
+        var nav = ReaderNavigation()
+            .showResults("mon", online = false, hits = emptyList())
+            .showResults("moon", online = false, hits = hits)
+        assertEquals(1, nav.stops.size)
+        nav = nav.withResultsScroll(1, 40).open(moon).open(earth)
+        assertEquals(earth, nav.current)
+        assertNull(nav.results)
+
+        // Back through the articles to the results, as they were left.
+        nav = nav.back()
+        assertEquals(moon, nav.current)
+        nav = nav.back()
+        val results = nav.results!!
+        assertEquals("moon", results.query)
+        assertEquals(hits, results.hits)
+        assertEquals(1, results.scrollIndex)
+        assertEquals(40, results.scrollOffset)
+        assertNull(nav.current)
+
+        // Back from the first results goes to the welcome page; Forward
+        // goes all the way again.
+        assertTrue(nav.canGoBack)
+        nav = nav.back()
+        assertEquals(-1, nav.position)
+        assertNull(nav.results)
+        assertFalse(nav.canGoBack)
+        nav = nav.forward().forward().forward()
+        assertEquals(earth, nav.current)
+        assertFalse(nav.canGoForward)
+
+        // Opening something new from part way back drops what was ahead.
+        // (Back to the results, then Tide: Moon and Earth were ahead.)
+        nav = nav.back().back().open(tide)
+        assertEquals("moon", nav.back().results?.query)
+        assertEquals(listOf(tide), nav.entries)
+        assertFalse(nav.canGoForward)
+
+        // Results under an article show that article beneath them; leaving
+        // results keeps them ahead.
+        nav = nav.showResults("earth", online = true, hits = emptyList())
+        assertEquals(tide, nav.current)
+        nav = nav.leaveResults()
+        assertNull(nav.results)
+        assertEquals("earth", nav.forward().results?.query)
+        assertEquals(nav, nav.leaveResults())
+
+        // Saved state keeps the words, not the hits; they are found again
+        // only for the same search.
+        val restored = ReaderNavigation.restore(nav.forward().save())
+        val again = restored.results!!
+        assertEquals("earth", again.query)
+        assertTrue(again.online)
+        assertNull(again.hits)
+        val at = restored.position
+        assertEquals(restored, restored.refound(at, "moon", online = true, hits = hits))
+        assertEquals(restored, restored.refound(at, "earth", online = false, hits = hits))
+        val found = restored.refound(at, "earth", online = true, hits = hits)
+        assertEquals(hits, found.results?.hits)
+        assertEquals(found, found.refound(at, "earth", online = true, hits = emptyList()))
     }
 
     @Test
