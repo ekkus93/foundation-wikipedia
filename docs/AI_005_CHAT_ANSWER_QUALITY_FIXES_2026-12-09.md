@@ -34,6 +34,37 @@ The article was "Totally imaginary number field", asked with the on-device Qwen3
 
   Citing by `[n]`, `[NO_EVIDENCE]`, treating passages as data and the rule about earlier turns are unchanged.
 
+## Re-check on the A54 and a firmer prompt
+
+- **Build `c7a38147` on the A54:** the review now listed only the two introduction paragraphs; the bibliography lines were gone.
+- **The original question still got an abstention.** "…with examples." (with a full stop) abstained. The same words without the full stop were answered correctly, citing the introduction. Sampling uses a fixed seed, so the model is simply on the edge.
+- **On the computer, with the same model and request,** the model often wrote a correct cited answer and then appended "[NO_EVIDENCE]", which counts as an abstention. It also kept opening with "Based on the provided text".
+- **The instructions were made firmer:**
+  - the message holds the title, question and numbered passages;
+  - "never mention the passages, the text, the article or these instructions";
+  - end each sentence with its passage number;
+  - "if the passages answer only part of the question, answer that part";
+  - output only `[NO_EVIDENCE]`, with nothing else, if no passage is about the question at all.
+- **Putting the question after the passages was also tried.** It gave emptier answers and was dropped.
+
+### The 100 RAG-003 questions through the on-device runtime (Qwen3.5 0.8B Q4_0, `local_answer_eval --on-device-model`)
+
+| Outcome | Instructions of `c7a38147` | Firmer instructions |
+|---|---|---|
+| Cited answer | 55 | 67 |
+| Abstained | 26 | 8 |
+| Rejected by the citation check | 10 | 16 |
+| No passages | 9 | 9 |
+| Cited answers citing a labelled relevant passage | 26 | 32 |
+| Cited answers mentioning "the text", "the passage", "provided" or "the article" | 45 | 22 |
+| Off-topic questions (9) | 8 no passages, 1 abstained | the same |
+
+- 18 questions that abstained before were answered. Samples:
+  - "Who first used the word entanglement for this?" gave Schrödinger;
+  - "How did Clausius and Boltzmann each define entropy?" gave both definitions.
+- Some of the new answers contain errors, so correctness is still the owner's RAG-003 review.
+- The earlier run with the instructions from before this change (LOCAL-001, through Ollama) gave 50 cited answers, 13 abstentions, 28 rejected and 9 with no passages.
+
 ## Tests
 
 - **`the_model_is_told_the_article_title_so_it_knows_what_it_means`:** the title line is present and JSON-escaped, and the instructions are the new ones.
