@@ -311,6 +311,17 @@ impl<'a> OfflineReader<'a> {
         Ok(self.index.search_ranked(query, limit)?)
     }
 
+    /// [`Self::search_ranked`] for articles holding all, or any, of the
+    /// query's words.
+    pub fn search_ranked_matching(
+        &self,
+        query: &str,
+        limit: usize,
+        terms: crate::search_index::TermMatch,
+    ) -> Result<Vec<(crate::search_index::SearchHit, f64)>, ReaderError> {
+        Ok(self.index.search_ranked_matching(query, limit, terms)?)
+    }
+
     /// The exact indexed revision of a hit from [`Self::search_ranked`],
     /// read from its digest-verified catalog frame; a stale hit fails.
     pub fn resolve_hit(

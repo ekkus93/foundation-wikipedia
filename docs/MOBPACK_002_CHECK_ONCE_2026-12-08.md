@@ -158,3 +158,33 @@ A signed release built from this change (certificate SHA-256 `4b4687ed…8889`) 
 - `Prepared 74 offline packs in 2777 ms`.
 
 The owner found the search after that a little slow, with no sign that anything was happening. While a search runs, the Search button now shows a small spinner in its place, which TalkBack announces as "Searching", and each offline search logs `Offline search found N in T ms`. This was installed on the A54 at about 22:40.
+
+## Gap found on the A54: a search took 14–17 seconds
+
+The app's new log showed `Offline search found 20 in 14469 ms` and `17355 ms`. To find out where that time went, a read-only scratch program (not committed) was cross-compiled for the phone. It ran from the phone's shell against the real library on the card, with 74 packs:
+- Searching every pack's index, one after another, took 16–20 s for queries with common words ("A* algorithm", "the", "pythagorean theorem"), and 2.9 s for "hypotenuse".
+- Reading and checking the top 20 hits took 1.2–1.8 s.
+- On the computer, the same query on one pack's index (`enwiki-maths-03`, 500 articles) took about 10 ms. On the phone it took 0.2–0.9 s per pack.
+
+**Why it was slow.**
+- Every query word was optional (`"a" OR "algorithm"`), so any query with a common word matched nearly every article in every pack, and all of them were ranked.
+- Each page of an index was a separate read through Android's storage layer to the card.
+
+**Three changes, measured on the phone** (one pass of the same program per setting, screen off, 23:05). Each figure is the time for one search across all 74 packs:
+
+| Query | One pack at a time | + memory map | 4 at a time + memory map |
+|---|---|---|---|
+| `"a" OR "algorithm"` | 19,716 ms | 8,837 ms | 4,335 ms |
+| `"a" AND "algorithm"` | 11,507 ms | 1,953 ms | 159 ms |
+| `"pythagorean" AND "theorem"` | 1,406 ms | 1,418 ms | 102 ms |
+| `"the"` | 14,945 ms | 504 ms | 277 ms |
+| `"hypotenuse"` | 1,767 ms | 181 ms | 95 ms |
+
+The first query in each pass also warmed the phone's file cache, so these numbers are rough. They do all point the same way.
+
+**What changed.**
+- **Every word first.** A search first asks for articles holding every word of the query (`TermMatch::All`). Only when no pack has one does it ask for any word, as before. This also gives better results: "A* algorithm" no longer lists articles that only contain "a".
+- **Memory-mapped indexes.** A read-only search index is mapped into memory (`PRAGMA mmap_size`, at most 256 MiB per index). A pack's index is never written while it is open. One known cost: if the card is pulled out during a search, Android may stop the app instead of reporting a read error.
+- **Four packs at a time.** Up to four packs are searched at once, each under its own lock with its own connection. The merged order is the same as before.
+- Test: `a_search_shows_articles_with_every_word_before_any_with_some` (`crates/wiki-ffi/tests/cross_pack.rs`), plus expression checks in the wiki-store query test.
+- Local checks: `cargo fmt --check`, `cargo clippy -D warnings` and fixture provenance pass; `cargo test --workspace` has 1,657 passed; Python is the known `jsonschema` baseline.

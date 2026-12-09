@@ -27,6 +27,7 @@ use wiki_store::pack_install::{
     repair_installed_search_index, PackInstallError, PackInstallReview, CATALOG_OBJECT,
     SEARCH_OBJECT,
 };
+use wiki_store::search_index::TermMatch;
 
 const MAX_PACK_BYTES: u64 = 8 << 30;
 const MAX_QUERY_BYTES: usize = 1024;
@@ -375,6 +376,60 @@ struct OpenSnapshot {
 /// One installed pack, opened (and verified) once, then kept open.
 type SharedSnapshot = Arc<Mutex<OpenSnapshot>>;
 
+/// Ranked hits as (lookup order, pack ID, hit, BM25 rank).
+type RankedHits = Vec<(usize, String, wiki_store::search_index::SearchHit, f64)>;
+
+/// Most packs searched at the same time.
+const SEARCH_THREADS: usize = 4;
+
+/// Search every pack's index, several at a time: on the A54's card one pack
+/// after another spent most of a search waiting for reads. Each pack has
+/// its own lock and database connection. Results come back in pack order,
+/// so the merge is the same as searching one after another.
+fn search_packs(
+    packs: &[(usize, String, SharedSnapshot)],
+    query: &str,
+    limit: usize,
+    terms: TermMatch,
+) -> Result<RankedHits, LibraryError> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .clamp(1, SEARCH_THREADS);
+    let chunk = packs.len().div_ceil(threads).max(1);
+    let results: Vec<Result<RankedHits, LibraryError>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = packs
+            .chunks(chunk)
+            .map(|group| {
+                scope.spawn(move || {
+                    let mut ranked = Vec::new();
+                    for (order, id, snapshot) in group {
+                        let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
+                        let hits = snapshot
+                            .reader
+                            .reader()
+                            .search_ranked_matching(query, limit, terms)
+                            .map_err(|_| LibraryError::VerificationFailed)?;
+                        ranked.extend(
+                            hits.into_iter()
+                                .map(|(hit, rank)| (*order, id.clone(), hit, rank)),
+                        );
+                    }
+                    Ok(ranked)
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap_or(Err(LibraryError::Storage)))
+            .collect()
+    });
+    let mut ranked = Vec::new();
+    for result in results {
+        ranked.extend(result?);
+    }
+    Ok(ranked)
+}
+
 /// One app-private offline library. Create a single instance per data
 /// directory per process: it assumes exclusive ownership of that directory.
 ///
@@ -642,21 +697,17 @@ impl OfflineLibrary {
         }
         let limit = limit.min(MAX_RESULTS) as usize;
         self.prepare_packs()?;
-        let mut ranked = Vec::new();
+        let mut packs = Vec::new();
         for (order, id) in self.pack_order()?.into_iter().enumerate() {
-            let Some(snapshot) = self.usable_snapshot(&id, order == 0)? else {
-                continue;
-            };
-            let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
-            let hits = snapshot
-                .reader
-                .reader()
-                .search_ranked(&query, limit)
-                .map_err(|_| LibraryError::VerificationFailed)?;
-            ranked.extend(
-                hits.into_iter()
-                    .map(|(hit, rank)| (order, id.clone(), hit, rank)),
-            );
+            if let Some(snapshot) = self.usable_snapshot(&id, order == 0)? {
+                packs.push((order, id, snapshot));
+            }
+        }
+        // Articles with every word of the query first; any word only when
+        // no pack has an article with them all (MOBPACK-002, the A54).
+        let mut ranked = search_packs(&packs, &query, limit, TermMatch::All)?;
+        if ranked.is_empty() {
+            ranked = search_packs(&packs, &query, limit, TermMatch::Any)?;
         }
         let wanted = normalized_title(&query);
         ranked.sort_by(|a, b| {

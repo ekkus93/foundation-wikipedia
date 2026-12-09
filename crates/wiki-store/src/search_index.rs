@@ -154,7 +154,20 @@ fn segment_text(text: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
+/// Which of a query's words an article must contain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TermMatch {
+    /// Every word: the first try of a search.
+    All,
+    /// Any word: when no article has them all.
+    Any,
+}
+
 fn query_expression(query: &str) -> Option<String> {
+    query_expression_matching(query, TermMatch::Any)
+}
+
+fn query_expression_matching(query: &str, terms: TermMatch) -> Option<String> {
     if query.len() > MAX_QUERY_BYTES {
         return None;
     }
@@ -177,7 +190,10 @@ fn query_expression(query: &str) -> Option<String> {
                 format!("\"{}\"", words.join(" "))
             })
             .collect::<Vec<_>>()
-            .join(" OR "),
+            .join(match terms {
+                TermMatch::All => " AND ",
+                TermMatch::Any => " OR ",
+            }),
     )
 }
 
@@ -285,6 +301,9 @@ fn schema_of(conn: &Connection) -> Result<Vec<SchemaObject>, SearchError> {
 
 type SchemaObject = (String, String, String, Option<String>);
 
+/// Most bytes of a read-only index mapped into memory.
+const READ_ONLY_MMAP_BYTES: u64 = 256 * 1024 * 1024;
+
 impl OfflineSearchIndex {
     /// Read a published FTS database without creating or migrating the index.
     pub fn open_read_only(path: &Path) -> Result<Self, SearchError> {
@@ -299,6 +318,11 @@ impl OfflineSearchIndex {
         if schema_of(&conn)? != schema_of(&Self::in_memory()?.conn)? {
             return Err(SearchError::StaleIndex);
         }
+        // MOBPACK-002: read the index through a memory map. On the A54's
+        // card each ordinary page read is a separate trip through Android's
+        // storage layer; a search for a common word across 74 packs took
+        // seconds more that way. The index is never written while open.
+        conn.execute_batch(&format!("PRAGMA mmap_size={READ_ONLY_MMAP_BYTES};"))?;
         Ok(Self { conn })
     }
 
@@ -884,10 +908,21 @@ impl OfflineSearchIndex {
         query: &str,
         limit: usize,
     ) -> Result<Vec<(SearchHit, f64)>, SearchError> {
+        self.search_ranked_matching(query, limit, TermMatch::Any)
+    }
+
+    /// [`Self::search_ranked`] for articles holding all, or any, of the
+    /// query's words.
+    pub fn search_ranked_matching(
+        &self,
+        query: &str,
+        limit: usize,
+        terms: TermMatch,
+    ) -> Result<Vec<(SearchHit, f64)>, SearchError> {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let Some(expression) = query_expression(query) else {
+        let Some(expression) = query_expression_matching(query, terms) else {
             return Ok(Vec::new());
         };
         let mut stmt = self.conn.prepare(
@@ -1763,6 +1798,14 @@ mod unsegmented_script_tests {
     #[test]
     fn query_terms_in_unspaced_scripts_become_phrases_of_characters() {
         assert_eq!(query_expression("tide").as_deref(), Some("\"tide\""));
+        assert_eq!(
+            query_expression_matching("A* algorithm", TermMatch::All).as_deref(),
+            Some("\"a\" AND \"algorithm\"")
+        );
+        assert_eq!(
+            query_expression_matching("A* algorithm", TermMatch::Any).as_deref(),
+            Some("\"a\" OR \"algorithm\"")
+        );
         assert_eq!(query_expression("引力").as_deref(), Some("\"引 力\""));
         assert_eq!(
             query_expression("潮汐 Moon").as_deref(),

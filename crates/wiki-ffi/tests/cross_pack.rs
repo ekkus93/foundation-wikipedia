@@ -214,3 +214,33 @@ fn a_damaged_pack_is_left_out_of_search_unless_it_is_the_active_one() {
         Some("maths-02")
     );
 }
+
+/// A search shows the articles holding every word of the query, from any
+/// pack; only when none holds them all does an article with just some of
+/// them appear (the A54: "A* algorithm" listed every article with "a").
+#[test]
+fn a_search_shows_articles_with_every_word_before_any_with_some() {
+    let dir = test_dir("all-words");
+    let (first, second) = two_packs(&dir.0);
+    let library = library(&dir.0);
+    install(&library, first);
+    install(&library, second);
+    let titles = |query: &str| -> Vec<String> {
+        let mut titles: Vec<String> = library
+            .search(query.into(), 20)
+            .unwrap()
+            .into_iter()
+            .map(|hit| hit.title)
+            .collect();
+        titles.sort();
+        titles
+    };
+
+    // "right" and "hypotenuse" are both only in these two, one per pack.
+    assert_eq!(titles("right hypotenuse"), ["Hypotenuse", "Right angle"]);
+    // "quarter" is only in "Right angle", which also says "triangle":
+    // "Triangle" itself, which has no "quarter", is left out.
+    assert_eq!(titles("quarter triangle"), ["Right angle"]);
+    // No article has both "polygon" and "quarter": any word will do.
+    assert_eq!(titles("polygon quarter"), ["Right angle", "Triangle"]);
+}
