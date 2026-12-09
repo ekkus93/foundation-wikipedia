@@ -152,3 +152,9 @@ The first start had the same wait, about 33 s, hidden behind the 4½-minute chec
 - Python is the known `jsonschema` baseline (3 failures, 26 errors).
 
 A signed release built from this change (certificate SHA-256 `4b4687ed…8889`) was installed on the A54 at about 22:16 with data kept. Its open time on the phone is not measured yet.
+
+**Measured on the A54 after the fix** (22:23, the release from `a5d85e71`):
+- `Opened the offline library in 2596 ms`, about 20 s before;
+- `Prepared 74 offline packs in 2777 ms`.
+
+The owner found the search after that a little slow, with no sign that anything was happening. While a search runs, the Search button now shows a small spinner in its place, which TalkBack announces as "Searching", and each offline search logs `Offline search found N in T ms`. This was installed on the A54 at about 22:40.

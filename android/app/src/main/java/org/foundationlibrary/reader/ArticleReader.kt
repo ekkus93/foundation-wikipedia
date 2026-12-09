@@ -1,6 +1,5 @@
 package org.foundationlibrary.reader
 
-import androidx.compose.runtime.collectAsState
 import android.annotation.SuppressLint
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -9,21 +8,25 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,17 +34,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -50,8 +58,6 @@ import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.material3.FilterChip
-import androidx.compose.runtime.rememberUpdatedState
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import org.foundationlibrary.reader.rust.RustWikipediaOnline
 import uniffi.wiki_ffi.LibraryException
@@ -500,7 +506,11 @@ fun ArticleReader(
                     libraryProblem = packErrorMessage(error)
                     throw error
                 }
-                lib.search(text).map {
+                val searching = android.os.SystemClock.elapsedRealtime()
+                lib.search(text).also {
+                    val took = android.os.SystemClock.elapsedRealtime() - searching
+                    Log.i("FoundationLibrary", "Offline search found ${it.size} in $took ms")
+                }.map {
                     SearchResult(
                         ReaderEntry(it.project, it.pageId.toLong(), it.title),
                         source = offlineResultSource(it.snapshotId),
@@ -577,7 +587,20 @@ fun ArticleReader(
                     modifier = Modifier.weight(1f).fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
                 )
                 TextButton(enabled = (online || library != null) && !busy, onClick = { search() }) {
-                    Text("Search")
+                    // While a search runs the button turns into a spinner,
+                    // in the same space, and TalkBack hears "Searching".
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Search", modifier = Modifier.alpha(if (busy) 0f else 1f))
+                        if (busy) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp).semantics {
+                                    contentDescription = "Searching"
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
