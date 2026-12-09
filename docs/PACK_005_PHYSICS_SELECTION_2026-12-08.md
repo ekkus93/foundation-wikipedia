@@ -138,3 +138,53 @@ The detached driver `enwiki-20261101/build-physics.sh` is the maths driver with 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`: pass.
 - `cargo test` for `wiki-source`, `wiki-pack-builder` and `wiki-pack`: pass.
 - The full workspace run is left to CI, to save local disk space.
+
+## Photos as JPEG (owner decision 2026-12-09)
+
+**The comparison:**
+- The owner compared `enwiki-physics-01`'s images re-encoded with Pillow at JPEG quality 75, both ways, on side-by-side samples:
+  - **everything as JPEG:** images 181.8 → 119.8 MB;
+  - **photos only:** images 181.8 → 135.2 MB.
+- The owner chose **photos only as JPEG**.
+
+**The rule** (`image_reencode`, new derivation `MediaDerivation::LossyJpeg`):
+- **PNG and WebP stills:** a photo-like one (fully opaque, more than 8,000 distinct colours) becomes JPEG at quality 75 when that is smaller.
+  - A PNG's colour profile is carried into the JPEG.
+  - Diagrams, images with transparency, and PNGs with a non-sRGB gamma and no profile stay as before.
+- **Wikimedia JPEGs:** re-compressed at quality 75 when that saves at least a tenth, keeping their colour profile. Three kinds are kept as they are:
+  - a JPEG whose orientation tag asks for a rotation;
+  - one whose profile is for another colour model (CMYK);
+  - one that does not end with the JPEG end marker (a cut-off file would decode with grey filled in).
+- **GIFs, animations and SVGs:** unchanged.
+- **Licence notes:** each such image says "Photo re-compressed as JPEG to save space; slightly lower quality than the original."
+
+**Measured with the builder's own encoder on `enwiki-physics-01`'s 2,596 images:** 181,844,915 → 151,939,762 bytes (−16%), so the pack goes from 195 MB to about 165 MB.
+
+| Images | Count | Before | After |
+|---|---|---|---|
+| Wikimedia JPEGs re-compressed | 960 | 60.5 MB | 48.8 MB |
+| Wikimedia JPEGs kept (would save under a tenth) | 412 | 15.0 MB | 15.0 MB |
+| Photo PNGs → JPEG | 39 | 10.5 MB | 1.5 MB |
+| Photo WebPs → JPEG | 61 | 11.7 MB | 2.6 MB |
+
+**Encoder:**
+- The `image` crate's encoder has no optimised Huffman tables, so it saves less than Pillow did.
+- The pure-Rust `jpeg-encoder` crate measured 75.5 → 58.7 MB on the same JPEGs, against 63.8 MB with the built-in encoder.
+- `jpeg-encoder` was not used: its licence includes IJG, which is not on the approved list.
+- The new JPEG decoder `zune-jpeg` ("MIT OR Apache-2.0 OR Zlib", a choice including MIT) is added to the licence allowlist.
+
+**Compatibility:** apps built before this change do not know `lossy_jpeg` and would refuse a pack that uses it, so update the app before installing such packs.
+
+**Tests:**
+- `a_photo_png_becomes_jpeg_and_a_diagram_or_transparent_one_stays_lossless`
+- `a_photo_png_with_a_colour_profile_becomes_jpeg_with_that_profile`
+- `a_photo_webp_becomes_jpeg_and_a_diagram_webp_is_kept`
+- `a_jpeg_is_recompressed_with_its_colour_profile_when_that_saves_a_tenth`
+- `a_jpeg_tagged_to_be_rotated_is_kept`
+
+**Local checks:**
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, fixture provenance and the licence check: pass.
+- `cargo test` for `wiki-model`, `wiki-source`, `wiki-store`, `wiki-pack-builder`, `wiki-pack` and `wiki-ffi`: 1,346 passed.
+- Python: the known 3 failures and 26 errors from the missing `jsonschema`.
+
+Packs `enwiki-physics-37` onward are built this way. The 69 maths packs and physics 1–36 were built before the change.

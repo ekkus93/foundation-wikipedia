@@ -28,7 +28,7 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 osmpbf = { version = "=0.3.7", default-features = false, features = ["rust-zlib"] }
 # PACK-003 lossless re-encoding (publisher side only; pure Rust codecs).
 # Pinned: later 0.25 releases need Rust 1.88, above the workspace toolchain.
-image = { version = "=0.25.6", default-features = false, features = ["png", "gif", "webp"] }
+image = { version = "=0.25.6", default-features = false, features = ["png", "gif", "webp", "jpeg"] }
 
 [dev-dependencies]
 bzip2 = "0.6.1"

@@ -138,8 +138,7 @@ pub struct MediaAsset {
     pub derivation: Option<MediaDerivation>,
 }
 
-/// A pack's own re-encoding of a Wikimedia image (PACK-003). The first
-/// two are stored as WebP, the last as SVG.
+/// A pack's own re-encoding of a Wikimedia image (PACK-003, PACK-005).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaDerivation {
@@ -154,6 +153,9 @@ pub enum MediaDerivation {
     /// data and the article's own map data; `source_url` names the map's
     /// place, not a file.
     RenderedMap,
+    /// A photo re-compressed as JPEG to save space (PACK-005, owner
+    /// decision 2026-12-09): close to the original, but not identical.
+    LossyJpeg,
 }
 
 impl MediaDerivation {
@@ -162,6 +164,7 @@ impl MediaDerivation {
         match self {
             Self::LosslessWebp | Self::FirstFrameStill => "image/webp",
             Self::SanitizedSvg | Self::RenderedMap => "image/svg+xml",
+            Self::LossyJpeg => "image/jpeg",
         }
     }
 }

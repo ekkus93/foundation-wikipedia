@@ -42,6 +42,9 @@ ALLOWED = {
     # MIT, which is allowed individually.
     "0BSD OR MIT OR Apache-2.0",  # adler2
     "MIT OR Zlib OR Apache-2.0",  # miniz_oxide
+    # PACK-005 photos as JPEG (image -> zune-jpeg decoder): a choice that
+    # includes MIT, which is allowed individually.
+    "MIT OR Apache-2.0 OR Zlib",  # zune-jpeg, zune-core
 }
 
 

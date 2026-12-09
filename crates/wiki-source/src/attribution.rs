@@ -209,6 +209,9 @@ pub fn derivation_note(derivation: MediaDerivation) -> &'static str {
             "Vector image with scripts and editor data removed; the drawing is unchanged."
         }
         MediaDerivation::RenderedMap => "Map drawn by this pack from open map data.",
+        MediaDerivation::LossyJpeg => {
+            "Photo re-compressed as JPEG to save space; slightly lower quality than the original."
+        }
     }
 }
 
