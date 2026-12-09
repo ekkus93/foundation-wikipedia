@@ -352,8 +352,9 @@ fn identical_images_are_stored_once_and_survive_removing_another_pack() {
 }
 
 /// A damaged shared copy is replaced by the next pack that carries the
-/// image; unlisted images are collected at startup; and nothing is
-/// collected while any pack's media index cannot be read.
+/// image; unlisted images are collected at the next start only when a
+/// collection is owed; and nothing is collected while any pack's media
+/// index cannot be read.
 #[test]
 fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
     let dir = test_dir("shared-media-repair");
@@ -378,17 +379,31 @@ fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
         RED_PNG
     );
 
-    // Startup collection removes an image no pack lists and leaves a file
-    // that is not named by a digest.
+    // A start does not read every shared image when nothing was left
+    // unfinished: after finished installs no collection is owed, and an
+    // image no pack lists stays until one is.
+    assert!(!wiki_store::shared_media::collection_owed(&root).unwrap());
     let stray = "ab".repeat(32);
     fs::write(root.join("media").join(&stray), b"stray").unwrap();
     fs::write(root.join("media/notes.txt"), b"keep").unwrap();
+    wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
+    assert!(root.join("media").join(&stray).exists());
+
+    // Residue of an interrupted install makes the start collect: the image
+    // no pack lists goes, and a file not named by a digest stays.
+    fs::create_dir_all(root.join("staging/install-1-2-3")).unwrap();
     wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
     assert!(!root.join("media").join(&stray).exists());
     assert!(root.join("media/notes.txt").exists());
 
     // With the first pack's index unreadable, removing the second pack
     // still succeeds but deletes nothing, not even its own green SVG.
+    fs::copy(
+        root.join("snapshots/first-pack")
+            .join(wiki_store::pack_media::MEDIA_INDEX_OBJECT),
+        dir.0.join("first-index.json"),
+    )
+    .unwrap();
     fs::write(
         root.join("snapshots/first-pack")
             .join(wiki_store::pack_media::MEDIA_INDEX_OBJECT),
@@ -398,6 +413,21 @@ fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
     let before = shared_names(&root);
     library.remove_pack("second-pack".into()).unwrap();
     assert_eq!(shared_names(&root), before);
+
+    // That collection is still owed, so the next start makes it once the
+    // index reads again: the second pack's green SVG goes.
+    assert!(wiki_store::shared_media::collection_owed(&root).unwrap());
+    let green = sha(&green_svg());
+    assert!(before.contains(&green));
+    fs::copy(
+        dir.0.join("first-index.json"),
+        root.join("snapshots/first-pack")
+            .join(wiki_store::pack_media::MEDIA_INDEX_OBJECT),
+    )
+    .unwrap();
+    wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
+    assert!(!shared_names(&root).contains(&green));
+    assert!(!wiki_store::shared_media::collection_owed(&root).unwrap());
 }
 /// SEC-002: the pack's licence and image credits are listed from the
 /// installed pack, with no pack active and no network.

@@ -559,7 +559,17 @@ fun ArticleReader(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it.take(200) },
-                    label = { Text(if (online) "Search Wikipedia" else "Search offline articles") },
+                    // Until the library is open the field is disabled; say
+                    // why rather than look broken (MOBPACK-002, the A54).
+                    label = {
+                        Text(
+                            when {
+                                online -> "Search Wikipedia"
+                                library == null && libraryProblem == null -> "Opening your offline library…"
+                                else -> "Search offline articles"
+                            },
+                        )
+                    },
                     singleLine = true,
                     enabled = online || library != null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

@@ -33,7 +33,10 @@ use crate::pack_media::{
     MEDIA_INDEX_OBJECT,
 };
 use crate::record_codec::{append_record_frame, decode_record_at, MAX_COMPRESSED_RECORD_BYTES};
-use crate::shared_media::{collect_unlisted_media_leased, exclusive_lease, share_staged_media};
+use crate::shared_media::{
+    collect_unlisted_media_leased, exclusive_lease, owe_collection, settle_collection,
+    share_staged_media,
+};
 
 /// The directory of saved articles under the library root.
 pub const SAVED_DIR: &str = "saved";
@@ -264,7 +267,9 @@ pub fn save_article(
 
         // Publish under the media lease, so a collection never sees the
         // images shared but not yet listed.
-        let _lease = exclusive_lease(root)?;
+        let lease = exclusive_lease(root)?;
+        // A collection is owed until the images are listed (or collected).
+        let already_owed = owe_collection(root, &lease)?;
         let mut sync = |path: &Path| sync_dir(path);
         let shared_image_bytes = share_staged_media(root, &staged, &objects, &mut sync)?;
         let target = saved.join(&name);
@@ -283,7 +288,9 @@ pub fn save_article(
         sync_dir(&staging)?;
         if had_old {
             fs::remove_dir_all(&retired)?;
-            collect_unlisted_media_leased(root)?;
+            collect_unlisted_media_leased(root, &lease)?;
+        } else if !already_owed {
+            settle_collection(root, &lease)?;
         }
         Ok(SaveReport {
             saved: description,
@@ -398,12 +405,15 @@ pub fn remove_saved_article(root: &Path, key: &ArticleKey) -> Result<bool, Saved
         return Ok(false);
     }
     let (_, staging) = prepare_root(root)?;
-    let _lease = exclusive_lease(root)?;
+    let lease = exclusive_lease(root)?;
     let retired = staging.join(format!("remove-saved-{}-{}", nonce(), directory_name(key)?));
     fs::rename(&dir, &retired)?;
     sync_dir(&root.join(SAVED_DIR))?;
+    // Owed from here: the `remove-saved-*` residue no longer says so once
+    // it is deleted.
+    owe_collection(root, &lease)?;
     fs::remove_dir_all(&retired)?;
-    collect_unlisted_media_leased(root)?;
+    collect_unlisted_media_leased(root, &lease)?;
     Ok(true)
 }
 
@@ -594,6 +604,8 @@ mod tests {
         assert!(shared(&root, &common));
         assert!(!shared(&root, &own));
         assert!(!remove_saved_article(&root, &key(9)).unwrap());
+        // Nothing was left unfinished, so no start has to collect.
+        assert!(!crate::shared_media::collection_owed(&root).unwrap());
 
         // And the other way round: a saved article keeps its images after
         // the pack listing them goes away.

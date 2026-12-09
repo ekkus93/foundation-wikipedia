@@ -62,7 +62,10 @@ class OnlineReaderUiTest {
         compose.onNodeWithText("Search Wikipedia").assertExists()
         offline = true
         compose.onNodeWithText("Wikipedia (Work offline is on)").assertIsNotEnabled()
-        compose.onNodeWithText("Search offline articles").assertExists()
+        // "Opening your offline library…" until the library is open.
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("Search offline articles").fetchSemanticsNodes().isNotEmpty()
+        }
         assertTrue(compose.onAllNodesWithText("Search Wikipedia").fetchSemanticsNodes().isEmpty())
     }
 

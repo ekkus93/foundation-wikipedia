@@ -101,3 +101,54 @@ The first search after a start no longer waits for the packs to be checked. On t
 - [Platform shells 48052054887](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48052054887).
 
 The signed release built from `745c5f43` (certificate SHA-256 `4b4687ed…8889`, arm64 only) was installed on the A54 on 2026-12-08 at 03:40, with data kept (74 packs). The first and later start times on the phone are not measured yet.
+
+## On the A54 (2026-12-08 evening)
+
+The owner started the release app built from `745c5f43` twice, with the same 74 packs. The library is on the phone's microSD card. The app's log line `Prepared N offline packs in T ms` gave:
+
+| Start | Opening all 74 packs |
+|---|---|
+| 21:31 (full check; each pack stamped) | 272.6 s |
+| 21:52 (stamps match) | 1.9 s |
+
+## Gap found on the A54: the library opens about 20 seconds after a start
+
+On the second start, search still could not be used at first. The packs opened in 1.9 s, but the offline search field stays disabled until the library itself is open, and that took about 20 s:
+- the app started at 21:52:30;
+- the owner tapped at 21:52:35–36, with the field disabled;
+- the library was open at 21:52:53, when the pack step began.
+
+The first start had the same wait, about 33 s, hidden behind the 4½-minute check.
+
+**Cause.** Opening the library ran `reclaim_abandoned_staging`, which always collected unlisted shared images. Collecting reads every one of the 47,781 shared image names on the card, plus all 74 media indexes. Listing those names alone took 2.0 s from the phone's shell, and a full `ls -l` of them took more than two minutes.
+
+**Fix.**
+- A collection now runs at start only when it can find something:
+  - when staging residue shows an interrupted install or removal;
+  - or when a durable mark, `staging/.collection-owed`, says a collection is owed.
+- The mark is set under the exclusive media lease before any step that can leave an image unlisted:
+  - an install sharing images;
+  - a saved article being saved;
+  - a pack or saved-article removal, after its rename.
+- The mark is cleared by a finished collection, or by the install or save that set it, once the snapshot or saved article listing those images is published.
+- A collection that fails, for example because a media index cannot be read, leaves the mark, so the next start collects.
+- A library that has never shared an image takes no lease and leaves no mark when a pack is removed, as before.
+
+**The app side.**
+- While the library is opening, the offline search field says "Opening your offline library…" rather than looking broken.
+- The app logs `Opened the offline library in T ms`.
+
+**Tests.**
+- `shared_images_are_repaired_collected_and_never_collected_on_a_guess` (`crates/wiki-ffi/tests/pack_images.rs`) now checks:
+  - that a start after finished installs leaves an unlisted image alone;
+  - that install residue makes the start collect it;
+  - that a removal whose collection failed leaves the mark, and the next start then collects, once the index reads again, and clears it.
+- A saved-article test checks that a save and a removal leave nothing owed.
+- `OnlineReaderUiTest.workOfflineKeepsSearchOnThePack` waits for the field to change from the opening text.
+
+**Local checks.**
+- `cargo fmt --check`, `cargo clippy -D warnings` and fixture provenance pass.
+- `cargo test --workspace` has 1,656 passed.
+- Python is the known `jsonschema` baseline (3 failures, 26 errors).
+
+A signed release built from this change (certificate SHA-256 `4b4687ed…8889`) was installed on the A54 at about 22:16 with data kept. Its open time on the phone is not measured yet.

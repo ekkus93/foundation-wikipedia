@@ -59,7 +59,13 @@ object OfflineLibraryHolder {
      * [LibraryUnavailableException] while the chosen card is out.
      */
     suspend fun get(context: Context): RustOfflineLibrary = lock.withLock {
-        library ?: RustOfflineLibrary.open(LibraryLocation.libraryDir(context)).also { opened ->
+        library ?: run {
+            val opening = android.os.SystemClock.elapsedRealtime()
+            RustOfflineLibrary.open(LibraryLocation.libraryDir(context)).also {
+                val took = android.os.SystemClock.elapsedRealtime() - opening
+                Log.i("FoundationLibrary", "Opened the offline library in $took ms")
+            }
+        }.also { opened ->
             library = opened
             // ADR 0010: load the bundled embedding model without delaying
             // the reader; chat uses keyword search until it is ready.

@@ -302,6 +302,11 @@ pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
 /// calling this once at startup before any install. A staged tree is never
 /// adopted: published snapshots live only under `snapshots/`, which this
 /// never touches. Returns `(removed, retained)`.
+///
+/// Shared images no snapshot lists are collected only if residue was
+/// removed or a collection is owed (see [`shared_media`]): reading every
+/// image's name takes many seconds on a phone's card, and this runs at
+/// every start.
 pub fn reclaim_abandoned_staging(root: &Path) -> Result<(usize, usize), PackInstallError> {
     let (_, staging) = prepare_root(root)?;
     let mut removed = 0;
@@ -326,7 +331,9 @@ pub fn reclaim_abandoned_staging(root: &Path) -> Result<(usize, usize), PackInst
         sync_dir(&staging)?;
     }
     // An interrupted install may have shared images before failing.
-    shared_media::collect_unlisted_media(root)?;
+    if removed > 0 || shared_media::collection_owed(root)? {
+        shared_media::collect_unlisted_media(root)?;
+    }
     Ok((removed, retained))
 }
 
@@ -371,9 +378,16 @@ fn install_with_sync(
         .objects
         .iter()
         .any(|object| is_media_object(&object.path) && object.path != MEDIA_INDEX_OBJECT);
+    // Until that snapshot is published, a collection is owed: the mark is
+    // set before the first image moves, and cleared below unless it was
+    // already owed for something else.
     let lease = if has_images {
-        match shared_media::exclusive_lease(root) {
-            Ok(lease) => Some(lease),
+        let owed = shared_media::exclusive_lease(root).and_then(|lease| {
+            let already = shared_media::owe_collection(root, &lease)?;
+            Ok((lease, already))
+        });
+        match owed {
+            Ok(owed) => Some(owed),
             Err(error) => return Err(rollback(&staging, &staged, error.into(), &mut sync)),
         }
     } else {
@@ -392,6 +406,10 @@ fn install_with_sync(
     // reported; a retry reports AlreadyInstalled and activation re-syncs the
     // whole candidate tree before the selector can name it.
     let synced = sync(&snapshots).and_then(|()| sync(&staging));
+    if let Some((lease, false)) = &lease {
+        // Left set if this fails: one collection too many is harmless.
+        let _ = shared_media::settle_collection(root, lease);
+    }
     drop(lease);
     synced?;
     Ok(InstalledPack {
@@ -826,12 +844,24 @@ fn remove_installed_snapshot_with_sync(
     fs::rename(&target, &doomed)?;
     sync(&snapshots)?;
     sync(&staging)?;
+    // Images only this pack listed go too. Until they are collected, the
+    // next start must collect them: the `remove-*` residue says so until it
+    // is deleted, and the owed mark from before then.
+    // A library that never shared an image has none to collect.
+    let lease = if fs::symlink_metadata(shared_media::shared_media_dir(root)).is_ok() {
+        let lease = shared_media::exclusive_lease(root)?;
+        shared_media::owe_collection(root, &lease)?;
+        Some(lease)
+    } else {
+        None
+    };
     fs::remove_dir_all(&doomed)?;
     sync(&staging)?;
-    // Images only this pack listed go too. The pack is already removed; if
-    // collecting fails, the images stay unlisted until the next collection
-    // (at removal or startup), which is harmless but for the space.
-    let _ = shared_media::collect_unlisted_media(root);
+    // The pack is already removed; if collecting fails, the mark stays and
+    // the next start collects, which is harmless but for the space.
+    if let Some(lease) = &lease {
+        let _ = shared_media::collect_unlisted_media_leased(root, lease);
+    }
     Ok(())
 }
 
