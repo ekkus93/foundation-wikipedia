@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -58,10 +59,15 @@ class OnlineReaderUiTest {
     @Test
     fun workOfflineKeepsSearchOnThePack() {
         show()
-        compose.onNodeWithText("Wikipedia").assertIsEnabled().performClick()
+        compose.chooseSearchSource("Wikipedia")
         compose.onNodeWithText("Search Wikipedia").assertExists()
         offline = true
+        compose.onNodeWithContentDescription("Choose where to search").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Wikipedia (Work offline is on)").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Wikipedia (Work offline is on)").assertIsNotEnabled()
+        compose.onNodeWithText("Offline packs").performClick()
         // "Opening your offline library…" until the library is open.
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("Search offline articles").fetchSemanticsNodes().isNotEmpty()
@@ -119,9 +125,9 @@ class OnlineReaderUiTest {
         val live = InstrumentationRegistry.getArguments().getString("onlineLive") == "true"
         assumeTrue("opt-in: -e onlineLive true", live)
         show()
-        compose.onNodeWithText("Wikipedia").performClick()
+        compose.chooseSearchSource("Wikipedia")
         compose.onNode(hasSetTextAction()).performTextInput("Moon")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         val result = hasText("Moon") and !hasSetTextAction()
         compose.waitUntil(timeoutMillis = 30_000) {
             compose.onAllNodes(result).fetchSemanticsNodes().isNotEmpty()

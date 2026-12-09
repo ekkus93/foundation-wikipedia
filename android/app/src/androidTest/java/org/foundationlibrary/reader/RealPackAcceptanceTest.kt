@@ -81,7 +81,7 @@ class RealPackAcceptanceTest {
 
     private fun search(query: String, title: String) {
         compose.onNode(hasSetTextAction()).performTextReplacement(query)
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) { shown(title) }
         compose.onAllNodesWithText(title).onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) {

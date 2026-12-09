@@ -28,6 +28,7 @@ object ReaderLinks {
     private const val HOST = "foundation.invalid"
     private const val ARTICLE_PATH = "/wiki/"
     private const val MEDIA_PATH = "/media/"
+    private const val FONT_PATH = "/fonts/"
     private const val VIEWER_PATH = "/viewer/"
     private const val MAX_TITLE_LENGTH = 512
 
@@ -56,6 +57,36 @@ object ReaderLinks {
      * The SHA-256 of a pack image request ([ORIGIN]`/media/<sha256>`, as the
      * Rust sanitizer writes it), or `null`. Never a main-frame navigation.
      */
+    /** The bundled fonts the article stylesheet names (wiki-source `STYLE`). */
+    val FONTS = setOf(
+        "literata_regular.ttf",
+        "literata_bold.ttf",
+        "literata_italic.ttf",
+        "literata_bold_italic.ttf",
+        "inter_regular.ttf",
+        "inter_semibold.ttf",
+    )
+
+    /**
+     * The bundled font a page asks for at `https://foundation.invalid/fonts/<name>`,
+     * exactly one of [FONTS]; anything else (another name, a query, another
+     * host, a main-frame load) is not a font request.
+     */
+    fun fontName(url: String, mainFrame: Boolean): String? {
+        if (mainFrame) return null
+        return try {
+            val request = URI(url)
+            val name = request.rawPath?.removePrefix(FONT_PATH)
+            name.takeIf {
+                request.scheme == "https" && request.host == HOST && request.port == -1 &&
+                    request.rawQuery == null && request.rawFragment == null && request.userInfo == null &&
+                    request.rawPath.startsWith(FONT_PATH) && it in FONTS
+            }
+        } catch (_: URISyntaxException) {
+            null
+        }
+    }
+
     fun imageDigest(url: String, mainFrame: Boolean): String? {
         if (mainFrame) return null
         return try {

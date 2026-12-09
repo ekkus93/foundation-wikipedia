@@ -146,7 +146,7 @@ class StreamedDraftUiTest {
         server = fake
         assertTrue(LocalAiPreference.save(context, LocalAiChoice(LocalAiProtocol.OLLAMA, fake.endpoint, "fake:1b")))
         compose.onNode(hasSetTextAction()).performTextInput("tide")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodesWithText("Tide").fetchSemanticsNodes().isNotEmpty()
         }

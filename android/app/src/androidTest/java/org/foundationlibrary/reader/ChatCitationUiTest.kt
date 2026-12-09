@@ -129,7 +129,7 @@ class ChatCitationUiTest {
             view.draw(android.graphics.Canvas(bitmap))
             val pixels = IntArray(view.width * view.height)
             bitmap.getPixels(pixels, 0, view.width, 0, 0, view.width, view.height)
-            count = pixels.count { it == 0xFFFEF6E7.toInt() } // --cite: #fef6e7
+            count = pixels.count { it == 0xFFF6EAD0.toInt() } // --cite: #f6ead0
             bitmap.recycle()
         }
         return count

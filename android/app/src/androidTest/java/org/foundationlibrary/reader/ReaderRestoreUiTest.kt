@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -82,7 +83,7 @@ class ReaderRestoreUiTest {
 
     private fun openMoon() {
         compose.onNode(hasSetTextAction()).performTextInput("moon")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodesWithText("Moon").fetchSemanticsNodes().isNotEmpty()
         }
@@ -152,7 +153,7 @@ class ReaderRestoreUiTest {
         assertTrue("$before", before in 0.45f..0.55f)
         val view = onWebView { it }
 
-        compose.onNodeWithText("Actions").performClick()
+        compose.openReaderActions()
         compose.onAllNodesWithText("Settings").onFirst().performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithText("Appearance & Reading").fetchSemanticsNodes().isNotEmpty()

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -73,7 +74,7 @@ class LibraryReopenUiTest {
             compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("tide")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) { shown("Tide") }
     }
 
@@ -84,7 +85,7 @@ class LibraryReopenUiTest {
         runBlocking { OfflineLibraryHolder.whileClosed { } }
         compose.waitForIdle()
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("moon")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) { shown("Moon") }
     }
 }

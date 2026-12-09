@@ -1,9 +1,13 @@
 package org.foundationlibrary.reader
 
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 
 /**
@@ -31,4 +35,12 @@ fun AndroidComposeTestRule<*, *>.openReaderActions() {
         }
     }
     throw AssertionError("the reader action menu did not open after three taps")
+}
+
+/** Choose where the reader searches: "Offline packs" or "Wikipedia" (from the search bar's menu). */
+fun ComposeTestRule.chooseSearchSource(label: String) {
+    onNodeWithContentDescription("Choose where to search").performClick()
+    waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithText(label).assertIsEnabled().performClick()
+    waitForIdle()
 }

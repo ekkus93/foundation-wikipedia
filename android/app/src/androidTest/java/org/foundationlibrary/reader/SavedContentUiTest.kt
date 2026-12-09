@@ -81,7 +81,7 @@ class SavedContentUiTest {
     private fun open(query: String, title: String) {
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput(query)
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) { shown(title) }
         compose.onAllNodesWithText(title).onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) {
@@ -90,6 +90,10 @@ class SavedContentUiTest {
         }
         compose.waitForIdle()
     }
+
+    /** The bar's bookmark button offers to remove the bookmark. */
+    private fun bookmarkedNow() =
+        compose.onAllNodesWithContentDescription("Remove bookmark").fetchSemanticsNodes().isNotEmpty()
 
     private fun action(label: String) {
         compose.openReaderActions()
@@ -110,11 +114,9 @@ class SavedContentUiTest {
     @Test
     fun bookmarkingAndOpeningHistoryReturnToTheReader(): Unit = runBlocking {
         open("tide", "Tide")
-        action("Bookmark")
+        compose.onNodeWithContentDescription("Bookmark").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shown("Bookmarked “Tide”.") }
-        compose.openReaderActions()
-        assertTrue("the action now removes it", shown("Remove bookmark"))
-        compose.onNodeWithContentDescription("Close reader actions").performClick()
+        assertTrue("the button now removes it", bookmarkedNow())
 
         // History is off: opening an article records nothing.
         savedContentSettings()
@@ -138,9 +140,7 @@ class SavedContentUiTest {
         compose.waitUntil(timeoutMillis = 30_000) {
             !shown("History & Saved Content")
         }
-        compose.openReaderActions()
-        compose.waitUntil(timeoutMillis = 10_000) { shown("Remove bookmark") }
-        compose.onNodeWithContentDescription("Close reader actions").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { bookmarkedNow() }
 
         // Clearing history keeps bookmarks.
         savedContentSettings()
@@ -198,13 +198,13 @@ class SavedContentUiTest {
 
     private suspend fun readLiveMoonAndBookmarkIt(state: org.foundationlibrary.reader.rust.RustReaderState) {
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithText("Wikipedia").performClick()
+        compose.chooseSearchSource("Wikipedia")
         open("moon", "Moon")
         // The live page has arrived once its visit is recorded, with its title.
         compose.waitUntil(timeoutMillis = 30_000) {
             runBlocking { state.savedContent().history.any { it.liveTitle == "Moon" } }
         }
-        action("Bookmark")
+        compose.onNodeWithContentDescription("Bookmark").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shown("Bookmarked “Moon”.") }
         val bookmark = state.savedContent().bookmarks.single()
         assertEquals("Moon", bookmark.liveTitle)
@@ -212,8 +212,6 @@ class SavedContentUiTest {
         savedContentSettings()
         compose.onAllNodesWithText("Moon").onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) { !shown("History & Saved Content") }
-        compose.openReaderActions()
-        compose.waitUntil(timeoutMillis = 30_000) { shown("Remove bookmark") }
-        compose.onNodeWithContentDescription("Close reader actions").performClick()
+        compose.waitUntil(timeoutMillis = 30_000) { bookmarkedNow() }
     }
 }

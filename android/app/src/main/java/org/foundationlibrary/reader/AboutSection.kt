@@ -33,6 +33,7 @@ fun AboutSection() {
             "Wikipedia & Offline Data › Licence and credits.",
     )
     Text(ON_DEVICE_SEARCH_CREDITS)
+    Text(FONT_CREDITS)
 }
 
 /** ADR 0010: the on-device passage search model and runtime the app ships. */
@@ -40,3 +41,8 @@ const val ON_DEVICE_SEARCH_CREDITS =
     "Chat finds passages on this device with the all-MiniLM-L6-v2 model " +
         "(sentence-transformers, Apache License 2.0) run by llama.cpp " +
         "(MIT License, copyright the ggml authors)."
+
+/** The bundled fonts; their licence texts ship in the app (res/raw). */
+const val FONT_CREDITS =
+    "Fonts: Literata (copyright the Literata Project Authors) and Inter (copyright the " +
+        "Inter Project Authors), both under the SIL Open Font License 1.1."

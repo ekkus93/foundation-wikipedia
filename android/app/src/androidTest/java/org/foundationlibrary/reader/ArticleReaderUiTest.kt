@@ -114,7 +114,7 @@ class ArticleReaderUiTest {
     @Test
     fun searchOpenFollowLinkAndGoBackWithoutNetwork() {
         compose.onNode(hasSetTextAction()).performTextInput("tide")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodesWithText("Tide").fetchSemanticsNodes().isNotEmpty()
         }
@@ -162,7 +162,7 @@ class ArticleReaderUiTest {
     @Test
     fun backAndForwardButtonsStepThroughArticlesAndSearchResults() {
         compose.onNode(hasSetTextAction()).performTextInput("tide")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodesWithText("Tide").fetchSemanticsNodes().isNotEmpty()
         }

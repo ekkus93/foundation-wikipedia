@@ -12,10 +12,8 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,20 +23,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -53,7 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -61,6 +62,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
@@ -146,6 +148,27 @@ internal fun tappedImage(view: WebView): String? {
 }
 
 /** The current document, served by the WebView client for its exact URL. */
+/** Bundled font files by the name the article stylesheet uses. */
+private val FONT_FILES = mapOf(
+    "literata_regular.ttf" to R.font.literata_regular,
+    "literata_bold.ttf" to R.font.literata_bold,
+    "literata_italic.ttf" to R.font.literata_italic,
+    "literata_bold_italic.ttf" to R.font.literata_bold_italic,
+    "inter_regular.ttf" to R.font.inter_regular,
+    "inter_semibold.ttf" to R.font.inter_semibold,
+)
+
+/** One of the app's bundled fonts, or a refusal. */
+internal fun fontResponse(context: android.content.Context?, name: String): WebResourceResponse {
+    val id = FONT_FILES[name] ?: return refuseResource()
+    val stream = try {
+        context?.resources?.openRawResource(id)
+    } catch (_: android.content.res.Resources.NotFoundException) {
+        null
+    } ?: return refuseResource()
+    return WebResourceResponse("font/ttf", null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), stream)
+}
+
 internal fun documentResponse(html: String): WebResourceResponse = WebResourceResponse(
     "text/html",
     "utf-8",
@@ -158,11 +181,14 @@ internal fun documentResponse(html: String): WebResourceResponse = WebResourceRe
 private const val WELCOME_HTML = """
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src https://foundation.invalid">
 <style>
-body{margin:24px;font:16px/1.6 sans-serif;color:#202122;background:#fff}
-:root.dark body{color:#eaecf0;background:#101418}
-h1{font:400 28px Georgia,serif;border-bottom:1px solid #a2a9b1}
+@font-face{font-family:Literata;src:url(https://foundation.invalid/fonts/literata_regular.ttf)}
+html{background:#fbf8f1}:root.dark{background:#1b1d21}
+body{margin:24px;font:17px/1.65 Literata,Georgia,serif;color:#1f2430}
+:root.dark body{color:#e8e4da}
+h1{font:400 28px Literata,Georgia,serif;border-bottom:1px solid #d5cfc3}
+:root.dark h1{border-bottom-color:#45474c}
 </style></head><body>
 <h1>Foundation Library</h1>
 <p>Search above to read Wikipedia online, or switch to your offline packs.</p>
@@ -193,6 +219,7 @@ fun ArticleReader(
     onPageShown: (ShownPage?) -> Unit = {},
     openEntry: ReaderEntry? = null,
     onOpenConsumed: () -> Unit = {},
+    controls: ReaderControls = remember { ReaderControls() },
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -234,6 +261,9 @@ fun ArticleReader(
     val offlineFlag = remember { java.util.concurrent.atomic.AtomicBoolean(workingOffline) }
     offlineFlag.set(workingOffline)
     var busy by remember { mutableStateOf(false) }
+    // The search bar hides while an article is scrolled down.
+    var barShown by remember { mutableStateOf(true) }
+    var sourceMenu by remember { mutableStateOf(false) }
     val served = remember { AtomicReference<Pair<String, String>?>(null) }
     // A citation fragment to scroll to once its page has fully loaded.
     val pendingFragment = remember { AtomicReference<String?>(null) }
@@ -558,6 +588,16 @@ fun ArticleReader(
         go { it.back() }
     }
 
+    // The app's bottom bar moves through this history.
+    SideEffect {
+        controls.canGoBack = navigation.canGoBack
+        controls.canGoForward = navigation.canGoForward
+        controls.goBack = { go { it.back() } }
+        controls.goForward = { go { it.forward() } }
+    }
+    // A new page starts with the search bar showing.
+    LaunchedEffect(navigation.position, navigation.stops.size) { barShown = true }
+
     Column(modifier = modifier.fillMaxSize()) {
         if (!hidden && libraryProblem != null) {
             Text(
@@ -566,79 +606,96 @@ fun ArticleReader(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        if (!hidden) {
-            // QA-001: the two sources wrap onto two lines with large text
-            // rather than squeezing the second chip.
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = online,
-                    enabled = !workingOffline,
-                    onClick = {
-                        searchOnline = true
-                        go { it.leaveResults() }
-                    },
-                    label = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
-                )
-                FilterChip(
-                    selected = !online,
-                    onClick = {
-                        searchOnline = false
-                        go { it.leaveResults() }
-                    },
-                    label = { Text("Offline packs") },
-                )
-            }
+        // The search bar: one rounded field, the search button at its
+        // start and where to search at its end. It hides while an article
+        // is scrolled down and comes back on scrolling up.
+        // Shown or hidden at once: an animated size change here left the
+        // bar undrawn beside the WebView (emulator, 2026-12-09).
+        if (!hidden && (barShown || navigation.results != null)) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Always shown, so the search box does not jump; greyed out
-                // when there is nowhere to go.
-                IconButton(enabled = navigation.canGoBack, onClick = { go { it.back() } }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                IconButton(enabled = navigation.canGoForward, onClick = { go { it.forward() } }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
-                }
-                OutlinedTextField(
+                val ready = online || library != null
+                TextField(
                     value = query,
                     onValueChange = { query = it.take(200) },
                     // Until the library is open the field is disabled; say
                     // why rather than look broken (MOBPACK-002, the A54).
-                    label = {
+                    placeholder = {
                         Text(
                             when {
                                 online -> "Search Wikipedia"
                                 library == null && libraryProblem == null -> "Opening your offline library…"
                                 else -> "Search offline articles"
                             },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    singleLine = true,
-                    enabled = online || library != null,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search() }),
-                    modifier = Modifier.weight(1f).fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
-                )
-                TextButton(enabled = (online || library != null) && !busy, onClick = { search() }) {
-                    // While a search runs the button turns into a spinner,
-                    // in the same space, and TalkBack hears "Searching".
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("Search", modifier = Modifier.alpha(if (busy) 0f else 1f))
+                    leadingIcon = {
+                        // While a search runs the button turns into a
+                        // spinner, in the same place; TalkBack hears
+                        // "Searching".
                         if (busy) {
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp).semantics {
+                                modifier = Modifier.size(22.dp).semantics {
                                     contentDescription = "Searching"
                                     liveRegion = LiveRegionMode.Polite
                                 },
                             )
+                        } else {
+                            IconButton(enabled = ready, onClick = { search() }) {
+                                Icon(Icons.Filled.Search, contentDescription = "Search")
+                            }
                         }
-                    }
-                }
+                    },
+                    trailingIcon = {
+                        Box {
+                            TextButton(
+                                onClick = { sourceMenu = true },
+                                modifier = Modifier.semantics { contentDescription = "Choose where to search" },
+                            ) {
+                                Text(if (online) "Wikipedia" else "Packs", style = MaterialTheme.typography.labelLarge)
+                                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                            }
+                            DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Offline packs") },
+                                    onClick = {
+                                        sourceMenu = false
+                                        searchOnline = false
+                                        go { it.leaveResults() }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
+                                    enabled = !workingOffline,
+                                    onClick = {
+                                        sourceMenu = false
+                                        searchOnline = true
+                                        go { it.leaveResults() }
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    enabled = ready,
+                    shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { search() }),
+                    modifier = Modifier.weight(1f).fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
+                )
             }
         }
         Box(modifier = Modifier.fillMaxSize()) {
@@ -666,7 +723,17 @@ fun ArticleReader(
                             taps.onTouchEvent(event)
                             false
                         }
-                        setOnScrollChangeListener { view, _, y, _, _ ->
+                        setOnScrollChangeListener { view, _, y, _, oldY ->
+                            // Not at the very end: hiding the bar makes the page
+                            // taller, which moves the end up and would read as
+                            // scrolling up.
+                            if (!loading.get() && view.canScrollVertically(1)) {
+                                // Hide the search bar on scrolling down, show it on
+                                // scrolling up or near the top.
+                                val step = (8 * view.resources.displayMetrics.density).toInt()
+                                if (y < step * 6 || oldY - y > step) barShown = true
+                                else if (y - oldY > step) barShown = false
+                            }
                             val page = (shownContent.get() as? ReaderContent.Article)?.page ?: return@setOnScrollChangeListener
                             if (loading.get()) return@setOnScrollChangeListener
                             val web = view as WebView
@@ -770,6 +837,10 @@ fun ArticleReader(
                             val url = request?.url?.toString() ?: return refuseResource()
                             if (ReaderLinks.isDocumentRequest(url, request.isForMainFrame, shown.first)) {
                                 return documentResponse(shown.second)
+                            }
+                            // The reader's own fonts, from the app, for any page.
+                            ReaderLinks.fontName(url, request.isForMainFrame)?.let { name ->
+                                return fontResponse(view?.context, name)
                             }
                             // A live page's images load from Wikimedia itself
                             // (null lets the WebView fetch it), never while
@@ -895,4 +966,15 @@ fun ArticleReader(
             }
         }
     }
+}
+
+/**
+ * What the app's bottom bar needs from the reader: whether Back and Forward
+ * can go anywhere, and how to go. The reader keeps it up to date.
+ */
+class ReaderControls {
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var goBack: () -> Unit = {}
+    var goForward: () -> Unit = {}
 }

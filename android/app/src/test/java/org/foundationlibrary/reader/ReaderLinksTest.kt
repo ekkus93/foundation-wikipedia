@@ -235,6 +235,29 @@ class ReaderLinksTest {
     }
 
     @Test
+    fun onlyTheBundledFontsAreServedAtTheReaderOrigin() {
+        for (name in ReaderLinks.FONTS) {
+            assertEquals(name, ReaderLinks.fontName("https://foundation.invalid/fonts/$name", false))
+        }
+        assertEquals(6, ReaderLinks.FONTS.size)
+        for (other in listOf(
+            "https://foundation.invalid/fonts/inter_medium.ttf",
+            "https://foundation.invalid/fonts/../media/x",
+            "https://foundation.invalid/fonts/literata_regular.ttf?x=1",
+            "https://foundation.invalid/fonts/literata_regular.ttf#x",
+            "https://foundation.invalid:443/fonts/literata_regular.ttf",
+            "http://foundation.invalid/fonts/literata_regular.ttf",
+            "https://fonts.gstatic.com/fonts/literata_regular.ttf",
+            "https://foundation.invalid/media/literata_regular.ttf",
+            "https://foundation.invalid/fonts/",
+            "not a url",
+        )) {
+            assertNull(other, ReaderLinks.fontName(other, false))
+        }
+        assertNull(ReaderLinks.fontName("https://foundation.invalid/fonts/literata_regular.ttf", true))
+    }
+
+    @Test
     fun theViewerPageShowsOneExactPackImageAndCanLoadNothingElse() {
         val digest = "ab".repeat(32)
         val url = ReaderLinks.viewerUrl(digest)

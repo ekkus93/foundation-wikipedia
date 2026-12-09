@@ -97,7 +97,7 @@ class LocalAiProfilesUiTest {
     @Test
     fun savedModelsCanBeTestedTurnedOffAndRemovedWithoutSwitchingServers() {
         compose.onNode(hasSetTextAction()).performTextInput("tide")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) { shown("Tide", substring = false) }
         compose.onAllNodesWithText("Tide").onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) {

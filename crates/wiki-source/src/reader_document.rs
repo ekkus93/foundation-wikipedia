@@ -638,28 +638,42 @@ pub(crate) fn escape_text(text: &str) -> String {
     escaped
 }
 
+/// Path of the reader's bundled fonts under [`READER_ORIGIN`]; the app
+/// serves exactly the files named in [`STYLE`] and nothing else there. A
+/// reader that does not serve them falls back to the named system fonts.
+pub const FONT_PATH: &str = "/fonts/";
+
+/// The app's "ink and paper" palette (the same colours as the Android
+/// theme), Literata for reading and Inter for notes and tables.
 const STYLE: &str = "\
-:root{--bg:#fff;--fg:#202122;--muted:#54595d;--rule:#a2a9b1;--link:#3366cc;--box:#f8f9fa;--cite:#fef6e7}\
-:root.dark{--bg:#101418;--fg:#eaecf0;--muted:#a2a9b1;--rule:#54595d;--link:#88a3e8;--box:#1b1f24;--cite:#3b3220}\
+@font-face{font-family:Literata;src:url(https://foundation.invalid/fonts/literata_regular.ttf)}\
+@font-face{font-family:Literata;font-weight:700;src:url(https://foundation.invalid/fonts/literata_bold.ttf)}\
+@font-face{font-family:Literata;font-style:italic;src:url(https://foundation.invalid/fonts/literata_italic.ttf)}\
+@font-face{font-family:Literata;font-weight:700;font-style:italic;src:url(https://foundation.invalid/fonts/literata_bold_italic.ttf)}\
+@font-face{font-family:Inter;src:url(https://foundation.invalid/fonts/inter_regular.ttf)}\
+@font-face{font-family:Inter;font-weight:600;src:url(https://foundation.invalid/fonts/inter_semibold.ttf)}\
+:root{--bg:#fbf8f1;--fg:#1f2430;--muted:#5a5f69;--rule:#d5cfc3;--link:#2f5a8a;--box:#f1ece1;--cite:#f6ead0;--accent:#a07a2c}\
+:root.dark{--bg:#1b1d21;--fg:#e8e4da;--muted:#a9a59c;--rule:#45474c;--link:#9dbbe0;--box:#24272c;--cite:#3d3220;--accent:#d6b26a}\
 html{background:var(--bg);color:var(--fg)}\
-body{margin:0 auto;max-width:46rem;padding:12px 16px 96px;font:17px/1.6 sans-serif;overflow-wrap:break-word}\
-h1,h2{font-family:Georgia,'Linux Libertine',serif;font-weight:400;border-bottom:1px solid var(--rule)}\
-h1{font-size:1.75em;margin:.4em 0 .2em}h2{font-size:1.4em;margin-top:1.2em}\
+body{margin:0 auto;max-width:46rem;padding:12px 18px 96px;font:17px/1.65 Literata,Georgia,serif;overflow-wrap:break-word}\
+h1,h2{font-family:Literata,Georgia,serif;font-weight:400;border-bottom:1px solid var(--rule)}\
+h1{font-size:1.85em;line-height:1.25;margin:.4em 0 .2em}h2{font-size:1.4em;line-height:1.3;margin-top:1.4em}\
 h3{font-size:1.15em}\
+table,figcaption,.thumbcaption,.infobox,.navbox{font-family:Inter,sans-serif;font-size:.85em;line-height:1.45}\
 a{color:var(--link);text-decoration:none}\
-.revision{color:var(--muted);font-size:.8em;margin:0 0 1em}\
+.revision{font-family:Inter,sans-serif;color:var(--muted);font-size:.8em;margin:0 0 1em}\
 table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}\
 td,th{border:1px solid var(--rule);padding:.2em .4em}\
 img{max-width:100%;height:auto}\
 blockquote,pre{background:var(--box);padding:.5em .8em;overflow-x:auto}\
 sup{line-height:1}\
-.foundation-cited{background:var(--cite);border-left:4px solid var(--link);padding:.05em .7em;margin:0 -.7em;scroll-margin-top:16px}\
+.foundation-cited{background:var(--cite);border-left:4px solid var(--accent);padding:.05em .7em;margin:0 -.7em;scroll-margin-top:16px}\
 .foundation-cited-note{color:var(--muted);font-size:.8em;margin:0}\
 .foundation-still-note{display:block;color:var(--muted);font-size:.8em}\
 .foundation-map-note{display:block;border:1px solid var(--rule);background:var(--box);padding:.6em .8em;color:var(--muted);font-size:.9em}\
 .foundation-map-credit{display:block;color:var(--muted);font-size:.75em}\
 .foundation-too-complex{border:1px solid var(--rule);background:var(--box);padding:.6em .8em;color:var(--muted)}\
-.foundation-attribution{border-top:1px solid var(--rule);margin-top:2em;font-size:.85em;color:var(--muted)}\
+.foundation-attribution{font-family:Inter,sans-serif;border-top:1px solid var(--rule);margin-top:2em;font-size:.85em;color:var(--muted)}\
 .foundation-attribution h2{font-size:1.1em}.foundation-attribution h3{font-size:1em}\
 .foundation-attribution-note{font-size:.9em}\
 .foundation-av-note{display:block;border:1px solid var(--rule);background:var(--box);padding:.4em .7em;color:var(--muted);font-size:.9em}";
@@ -883,7 +897,7 @@ fn wrap_document(article: &Article, theme: ReaderTheme, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"{lang}\"{class}><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {READER_ORIGIN}\">\
+<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {READER_ORIGIN}; font-src {READER_ORIGIN}\">\
 <meta name=\"color-scheme\" content=\"{scheme}\">\
 <title>{title}</title><style>{STYLE}</style></head><body>\
 <h1>{title}</h1><p class=\"revision\">Revision {revision} · offline copy</p>\
@@ -926,7 +940,7 @@ pub fn online_reader_document(
     format!(
         "<!doctype html><html lang=\"{language}\"{class}><head><meta charset=\"utf-8\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {ONLINE_IMAGE_CSP}\">\
+<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {ONLINE_IMAGE_CSP}; font-src {READER_ORIGIN}\">\
 <meta name=\"color-scheme\" content=\"{scheme}\">\
 <title>{title}</title><style>{STYLE}</style></head><body>\
 <h1>{title}</h1><p class=\"revision\">Revision {revision} · live from Wikipedia, not saved</p>\
@@ -1419,6 +1433,33 @@ mod tests {
         let mut odd = article("<p>Body</p>");
         odd.language = "en\"><script>".into();
         assert!(reader_document(&odd, ReaderTheme::Light).contains("<html lang=\"en\">"));
+    }
+
+    /// Fonts load only from the reader's own origin, and only the six
+    /// bundled files the Android app serves; nothing else may be named.
+    #[test]
+    fn fonts_come_only_from_the_bundled_files_at_the_reader_origin() {
+        let bundled = [
+            "literata_regular.ttf",
+            "literata_bold.ttf",
+            "literata_italic.ttf",
+            "literata_bold_italic.ttf",
+            "inter_regular.ttf",
+            "inter_semibold.ttf",
+        ];
+        let prefix = format!("{READER_ORIGIN}{FONT_PATH}");
+        let urls: Vec<&str> = STYLE
+            .split("url(")
+            .skip(1)
+            .map(|rest| &rest[..rest.find(')').unwrap()])
+            .collect();
+        assert_eq!(urls.len(), bundled.len());
+        for url in &urls {
+            let name = url.strip_prefix(&prefix).expect("a bundled font URL");
+            assert!(bundled.contains(&name), "{name}");
+        }
+        let offline = reader_document(&article("<p>Body</p>"), ReaderTheme::Light);
+        assert!(offline.contains(&format!("; font-src {READER_ORIGIN}\"")));
     }
 
     fn cited_article(html: &str) -> Article {

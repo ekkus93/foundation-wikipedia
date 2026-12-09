@@ -59,7 +59,7 @@ class PackLibraryTrustUiTest {
     @Test
     fun theLibraryCardShowsCustomIntegrityVerified() {
         compose.onNode(hasSetTextAction()).performTextInput("tide")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) { shown("Tide") }
         compose.onAllNodesWithText("Tide").onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) {

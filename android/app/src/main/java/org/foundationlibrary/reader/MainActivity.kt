@@ -7,18 +7,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,9 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -43,10 +38,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
@@ -113,10 +103,22 @@ private fun FoundationApp() {
         ReaderThemeMode.LIGHT -> false
         ReaderThemeMode.DARK -> true
     }
-    val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (isDark) darkColorScheme() else lightColorScheme()
+    // The app's own palette (ReaderTheme.kt), not the wallpaper's colours.
+    val scheme = if (isDark) InkAndPaperDark else InkAndPaperLight
+    // The bars are see-through and the app draws behind them, so the
+    // status and navigation bars take the app's colours; only their icons
+    // follow the theme. No grey scrim behind three-button navigation.
+    val activity = context as? ComponentActivity
+    LaunchedEffect(activity, isDark) {
+        val bars = if (isDark) {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        }
+        activity?.enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            activity?.window?.isNavigationBarContrastEnforced = false
+        }
     }
     val offlinePreferences = remember(context) {
         context.getSharedPreferences(ReaderOfflinePreference.FILE, Context.MODE_PRIVATE)
@@ -211,6 +213,45 @@ private fun FoundationApp() {
         }
     }
     val chatActionFocus = remember { FocusRequester() }
+    val readerControls = remember { ReaderControls() }
+
+    fun toggleBookmark() {
+        shell = shell.copy(actionsOpen = false)
+        val article = shownPage
+        scope.launch {
+            val note = if (article == null) {
+                "Open an article to bookmark it."
+            } else {
+                try {
+                    bookmarked = ReaderStateHolder.get(context).toggleBookmark(
+                        article.project, article.pageId, article.revisionId,
+                        article.liveTitle,
+                    )
+                    if (bookmarked) "Bookmarked “${article.title}”."
+                    else "Removed the bookmark for “${article.title}”."
+                } catch (error: Exception) {
+                    readerStateErrorMessage(error)
+                } catch (error: LinkageError) {
+                    readerStateErrorMessage(error)
+                }
+            }
+            snackbarHostState.showSnackbar(note)
+        }
+    }
+
+    fun openOfflineSheet() {
+        // UX-004: status, save and remove for the shown article.
+        shell = shell.dismissActions()
+        if (shownPage == null) {
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    "Open an article to save it offline. Work offline is in Settings."
+                )
+            }
+        } else {
+            offlineSheet = true
+        }
+    }
     val focusManager = LocalFocusManager.current
     // MOB-003: the article shown in the reader, its chat and a citation to show.
     var chatTarget by remember { mutableStateOf<ArticleChatTarget?>(null) }
@@ -245,10 +286,11 @@ private fun FoundationApp() {
         if (shell.actionsOpen) chatActionFocus.requestFocus()
     }
 
-    MaterialTheme(colorScheme = scheme) {
+    MaterialTheme(colorScheme = scheme, typography = ReaderTypography) {
         Scaffold(
+            // Reading needs no title bar: the search bar is at the top.
             topBar = {
-                TopAppBar(
+                if (shell.settingsOpen) TopAppBar(
                     title = {
                         // QA-001: one line, so large text is not cut in half;
                         // the page repeats its full name as a heading.
@@ -269,97 +311,21 @@ private fun FoundationApp() {
                 )
             },
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            floatingActionButton = {
+            bottomBar = {
+                // Hidden in Settings and while chat is open (it would sit
+                // under the sheet).
                 if (!shell.settingsOpen && !shell.chatOpen) {
-                    // Hidden while chat is open: it would cover the sheet.
-                    // QA-001: kept clear of a navigation bar at the side of
-                    // the screen (landscape), which Scaffold does not do.
-                    Column(
-                        horizontalAlignment = Alignment.End,
-                        modifier = Modifier.windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                        ),
-                    ) {
-                        // Visually nearest the main FAB: Chat, Bookmark, Offline, Settings.
-                        if (shell.actionsOpen) {
-                            for (label in listOf("Settings", "Offline", "Bookmark", "Chat")) {
-                                OutlinedButton(
-                                    onClick = {
-                                        when (label) {
-                                            "Settings" -> shell = shell.showSettings()
-                                            "Offline" -> {
-                                                // UX-004: status, save and remove for the shown article.
-                                                shell = shell.dismissActions()
-                                                if (shownPage == null) {
-                                                    scope.launch {
-                                                        snackbarHostState.showSnackbar(
-                                                            "Open an article to save it offline. Work offline is in Settings."
-                                                        )
-                                                    }
-                                                } else {
-                                                    offlineSheet = true
-                                                }
-                                            }
-                                            "Chat" -> shell = shell.showChat()
-                                            else -> {
-                                                shell = shell.copy(actionsOpen = false)
-                                                val article = shownPage
-                                                scope.launch {
-                                                    val note = if (article == null) {
-                                                        "Open an article to bookmark it."
-                                                    } else {
-                                                        try {
-                                                            bookmarked = ReaderStateHolder.get(context).toggleBookmark(
-                                                                article.project, article.pageId, article.revisionId,
-                                                                article.liveTitle,
-                                                            )
-                                                            if (bookmarked) "Bookmarked “${article.title}”."
-                                                            else "Removed the bookmark for “${article.title}”."
-                                                        } catch (error: Exception) {
-                                                            readerStateErrorMessage(error)
-                                                        } catch (error: LinkageError) {
-                                                            readerStateErrorMessage(error)
-                                                        }
-                                                    }
-                                                    snackbarHostState.showSnackbar(note)
-                                                }
-                                            }
-                                        }
-                                    },
-                                    modifier = if (label == "Chat") {
-                                        Modifier.focusRequester(chatActionFocus)
-                                    } else {
-                                        Modifier
-                                    },
-                                    // QA-001: an opaque surface, so the labels
-                                    // stay legible over the article text.
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    ),
-                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp),
-                                ) {
-                                    Text(
-                                        when {
-                                            label == "Bookmark" && bookmarked -> "Remove bookmark"
-                                            else -> label
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        FloatingActionButton(
-                            onClick = { shell = shell.toggleActions() },
-                            modifier = Modifier.semantics {
-                                contentDescription = if (shell.actionsOpen) {
-                                    "Close reader actions"
-                                } else {
-                                    "Open reader actions"
-                                }
-                            },
-                        ) {
-                            Text(if (shell.actionsOpen) "Close" else "Actions")
-                        }
-                    }
+                    ReaderBottomBar(
+                        controls = readerControls,
+                        bookmarked = bookmarked,
+                        actionsOpen = shell.actionsOpen,
+                        onBookmark = { toggleBookmark() },
+                        onActions = {
+                            // A message would cover the menu above the bar.
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            shell = shell.toggleActions()
+                        },
+                    )
                 }
             },
         ) { padding ->
@@ -395,6 +361,7 @@ private fun FoundationApp() {
                     },
                     openEntry = openEntry,
                     onOpenConsumed = { openEntry = null },
+                    controls = readerControls,
                     onMessage = { requested, requestedUrl ->
                         // An outside link is offered only when it could work
                         // now; otherwise the reader says what is needed.
@@ -540,7 +507,6 @@ private fun FoundationApp() {
                 }
                 if (shell.actionsOpen && !shell.settingsOpen) {
                     // Intercept outside taps without reloading or obscuring the reader.
-                    // The Scaffold FAB and its action buttons remain above this overlay.
                     Box(
                         modifier = Modifier.fillMaxSize().clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -548,6 +514,16 @@ private fun FoundationApp() {
                             onClick = { shell = shell.dismissActions() },
                         ).semantics { contentDescription = "Dismiss reader actions" },
                     )
+                    // The menu opened from the bottom bar's ⋮, above that overlay.
+                    if (!shell.chatOpen) {
+                        ReaderActionsMenu(
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                            chatFocus = chatActionFocus,
+                            onChat = { shell = shell.showChat() },
+                            onOffline = { openOfflineSheet() },
+                            onSettings = { shell = shell.showSettings() },
+                        )
+                    }
                 }
                 if (shell.settingsOpen) {
                     Column(

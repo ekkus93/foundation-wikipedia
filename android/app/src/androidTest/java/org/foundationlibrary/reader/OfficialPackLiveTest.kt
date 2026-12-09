@@ -3,6 +3,7 @@ package org.foundationlibrary.reader
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -93,7 +94,7 @@ class OfficialPackLiveTest {
         // Its articles are searchable in the reader UI with no network.
         compose.activityRule.scenario.recreate()
         compose.onNode(hasSetTextAction()).performTextInput("tide")
-        compose.onNodeWithText("Search").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodesWithText("Tide").fetchSemanticsNodes().isNotEmpty()
         }
