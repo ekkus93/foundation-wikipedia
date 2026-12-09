@@ -79,3 +79,16 @@
 - The quality of summaries from the 0.8B and 2B on-device models has not been judged on the phone.
 - During the summary request, the progress line still reads "Reading the passages".
 - No device test drives the new button. The 81 instrumented tests were re-run on the emulator for the changed bridge.
+
+## CI
+
+**`8439ff81`:** all nine workflows passed:
+- [Rust workspace 48295313886](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295313886);
+- [Android FFI bridge 48295313932](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295313932);
+- [Android install smoke 48295314021](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295314021);
+- [Platform shells 48295313895](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295313895);
+- [Desktop Windows and macOS 48295313799](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295313799);
+- [Desktop launch smoke 48295314081](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295314081);
+- [Android Rust ABI qualification 48295313943](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295313943);
+- [Android record codec probe 48295314004](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295314004);
+- [Pack inputs on Windows and macOS 48295313826](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48295313826).

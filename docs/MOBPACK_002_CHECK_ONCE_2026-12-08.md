@@ -188,3 +188,16 @@ The first query in each pass also warmed the phone's file cache, so these number
 - **Four packs at a time.** Up to four packs are searched at once, each under its own lock with its own connection. The merged order is the same as before.
 - Test: `a_search_shows_articles_with_every_word_before_any_with_some` (`crates/wiki-ffi/tests/cross_pack.rs`), plus expression checks in the wiki-store query test.
 - Local checks: `cargo fmt --check`, `cargo clippy -D warnings` and fixture provenance pass; `cargo test --workspace` has 1,657 passed; Python is the known `jsonschema` baseline.
+
+## CI of the follow-up commits (recorded 2026-12-09)
+
+- **`a5d85e71`** (unlisted images collected only when owed): all seven workflows passed, including [Rust workspace 48243010206](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48243010206) and [Android FFI bridge 48243010016](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48243010016).
+- **`5b9c0f6e`** (search button spinner): all four passed, including [Android FFI bridge 48245476444](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48245476444).
+- **`ba446dc8`** (search every word first, memory-mapped indexes):
+  - five passed, including [Rust workspace 48250872881](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48250872881) and [Android FFI bridge 48250872934](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48250872934);
+  - [Pack inputs on Windows and macOS 48250872777](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48250872777) **failed** on macOS, in `catalog::tests::full_shard_coverage_rejects_empty_catalog`: two catalog tests shared a folder when the clock gave them the same name.
+- **`e23d4331`** (each catalog test gets its own folder):
+  - [Pack inputs on Windows and macOS 48267948899](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48267948899) and the other four passed;
+  - [Android FFI bridge 48267948762](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48267948762) **failed** one of 80 instrumented tests, `RustOfflineLibraryTest.installsSearchesAndOpensThroughSharedRust`. That test passed on every later run, so it was not reproduced.
+- **`671aa1e7`** (MOB-002 back and forward buttons): [Android FFI bridge 48273782683](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48273782683) ran `OK (81 tests)` but **failed** its check for `OK (80 tests)`, because the new test raised the count.
+- **`9b2dfb5e`** (CI expects 81): all three passed, [Android FFI bridge 48274148778](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48274148778) with `OK (81 tests)`.

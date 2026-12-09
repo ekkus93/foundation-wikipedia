@@ -188,3 +188,13 @@ The detached driver `enwiki-20261101/build-physics.sh` is the maths driver with 
 - Python: the known 3 failures and 26 errors from the missing `jsonschema`.
 
 Packs `enwiki-physics-37` onward are built this way. The 69 maths packs and physics 1–36 were built before the change.
+
+## CI
+
+- **`ac07631f`** (GIF original fallback):
+  - [Rust workspace 48343525145](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48343525145) and [Platform shells 48343525110](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48343525110) passed.
+  - [Android FFI bridge 48343525421](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48343525421) **failed** one of 81 UI tests, `ReaderRestoreUiTest.recreationReturnsToTheSameArticleAtTheSameScrollPosition`, which the change does not touch. It passed on the next run.
+- **`b069e119`** (photos as JPEG):
+  - five passed, including [Rust workspace 48350533096](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48350533096), [Android FFI bridge 48350532866](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48350532866) and [Pack inputs on Windows and macOS 48350533161](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48350533161).
+  - [Platform shells 48350533125](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48350533125) **failed**: the desktop app's own `Cargo.lock` lacked the new JPEG decoder (`zune-jpeg`, `zune-core`), and the desktop check runs with `--locked`. It failed the same way on `1ba93497`.
+  - Fixed in `048b7281`, which adds only those two entries to `desktop/src-tauri/Cargo.lock`.

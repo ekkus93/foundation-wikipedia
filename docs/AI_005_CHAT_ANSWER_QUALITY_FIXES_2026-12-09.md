@@ -96,3 +96,12 @@ The article was "Totally imaginary number field", asked with the on-device Qwen3
 
 - Answer quality from the 0.8B model is still limited: swapped citation numbers and contradictory claims can pass the citation check (RAG-002). The 2B model, where the phone qualifies, should do better.
 - With History & Saved Content off, follow-up questions still get no earlier turns. That is the owner's setting.
+
+## CI
+
+- **`c7a38147`** (title line, reference lists, Markdown): all five passed, [Rust workspace 48308877764](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48308877764), [Android FFI bridge 48308877010](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48308877010), [Android install smoke 48308877219](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48308877219), [Platform shells 48308877926](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48308877926) and [Android Rust ABI qualification 48308882950](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48308882950).
+- **`a03c8670`** (firmer instructions): all four passed, [Rust workspace 48326428600](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48326428600), [Android FFI bridge 48326428801](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48326428801), [Platform shells 48326428821](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48326428821) and [Android Rust ABI qualification 48326428938](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48326428938).
+- **`026e2cbf`** (general requests answered from the introduction):
+  - [Rust workspace 48332745903](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48332745903), [Platform shells 48332746087](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48332746087) and [Android Rust ABI qualification 48332745950](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48332745950) passed.
+  - [Android FFI bridge 48332746100](https://github.com/ekkus93/foundation-wikipedia/actions/runs/48332746100) **failed** one of 81 UI tests, `PackImagesUiTest.aTappedFigureOpensFullScreenSurvivesRotationAndCloses`. The change does not touch images.
+  - The bridge passed on `b069e119` (below). It also failed once on `ac07631f`, a pack-builder change, in a different UI test (`ReaderRestoreUiTest.recreationReturnsToTheSameArticleAtTheSameScrollPosition`). These look like flaky emulator UI tests and are recorded as unexplained.
