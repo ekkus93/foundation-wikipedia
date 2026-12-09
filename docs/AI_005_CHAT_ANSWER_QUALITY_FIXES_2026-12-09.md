@@ -65,6 +65,17 @@ The article was "Totally imaginary number field", asked with the on-device Qwen3
 - Some of the new answers contain errors, so correctness is still the owner's RAG-003 review.
 - The earlier run with the instructions from before this change (LOCAL-001, through Ollama) gave 50 cited answers, 13 abstentions, 28 rejected and 9 with no passages.
 
+## A general request about the article got no passages
+
+- **What happened:** on build `a03c8670`, "I want you to explain it to me as simply as possible" (without "with examples") was refused before any model was asked: "No part of this article matches the question, so nothing was sent." None of its words is in the article, and the retriever deliberately returns nothing then, so off-topic questions are not answered from a random article.
+- **The fix:** a question made only of words from `rag::GENERAL_REQUEST_WORDS` (explain, describe, summarise, simply, example, it, this, me, what, why, how…) asks about the article as a whole. It now gets the article's introduction, or, with no introduction, its first passages outside reference lists.
+- **What stays refused:** any other word the article lacks still means nothing is sent ("Explain the offside rule simply").
+- **Test:** `a_general_request_about_the_article_is_answered_from_its_introduction`. Five general requests get the introduction; three off-topic questions get nothing.
+- **RAG-003 evaluations:** unchanged.
+  - lexical: 551, 483, 111;
+  - hybrid: 677, 604, 144;
+  - one off-topic question answered in each.
+
 ## Tests
 
 - **`the_model_is_told_the_article_title_so_it_knows_what_it_means`:** the title line is present and JSON-escaped, and the instructions are the new ones.

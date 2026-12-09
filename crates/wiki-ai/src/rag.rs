@@ -397,6 +397,9 @@ pub fn prepare_article_context(
             }
             None => blocks.into_iter().map(|block| block.hit).collect(),
         },
+        // "Explain it simply" names nothing the article contains, yet asks
+        // about its subject: answer it from the introduction.
+        Retrieval::NoEvidence if is_general_request(question.question) => introduction(&index),
         Retrieval::NoEvidence => Vec::new(),
         Retrieval::RevisionMismatch { .. } | Retrieval::InvalidRequest => {
             return Err(RagError::InvalidQuestion)
@@ -455,6 +458,164 @@ pub fn prepare_article_context(
         summarise_turns: 0,
         index,
     }))
+}
+
+/// Words of a request about an article as a whole ("explain it to me as
+/// simply as possible", "what is this?"), sorted for binary search. A
+/// question made only of these asks about the article's subject; any other
+/// word the article lacks keeps it unanswered.
+const GENERAL_REQUEST_WORDS: &[&str] = &[
+    "5",
+    "a",
+    "about",
+    "again",
+    "all",
+    "an",
+    "and",
+    "are",
+    "article",
+    "as",
+    "basic",
+    "basically",
+    "basics",
+    "be",
+    "brief",
+    "briefly",
+    "can",
+    "child",
+    "concept",
+    "could",
+    "describe",
+    "description",
+    "detail",
+    "details",
+    "do",
+    "does",
+    "easy",
+    "eg",
+    "eli5",
+    "english",
+    "everything",
+    "example",
+    "examples",
+    "explain",
+    "explanation",
+    "five",
+    "for",
+    "give",
+    "help",
+    "here",
+    "how",
+    "i",
+    "idea",
+    "im",
+    "important",
+    "in",
+    "intro",
+    "introduce",
+    "introduction",
+    "is",
+    "it",
+    "its",
+    "just",
+    "kid",
+    "know",
+    "language",
+    "let",
+    "lets",
+    "like",
+    "m",
+    "main",
+    "matter",
+    "matters",
+    "me",
+    "mean",
+    "meaning",
+    "means",
+    "more",
+    "much",
+    "my",
+    "need",
+    "of",
+    "old",
+    "on",
+    "or",
+    "overview",
+    "page",
+    "plain",
+    "please",
+    "point",
+    "possible",
+    "quick",
+    "quickly",
+    "really",
+    "s",
+    "short",
+    "show",
+    "simple",
+    "simpler",
+    "simplest",
+    "simply",
+    "so",
+    "subject",
+    "summarise",
+    "summarize",
+    "summary",
+    "teach",
+    "tell",
+    "terms",
+    "that",
+    "the",
+    "thing",
+    "this",
+    "to",
+    "topic",
+    "understand",
+    "using",
+    "very",
+    "want",
+    "what",
+    "whats",
+    "why",
+    "with",
+    "word",
+    "words",
+    "work",
+    "works",
+    "would",
+    "year",
+    "you",
+];
+
+/// Whether `question` is only a request about the article as a whole.
+pub fn is_general_request(question: &str) -> bool {
+    let mut words = question
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .peekable();
+    words.peek().is_some()
+        && words.all(|word| GENERAL_REQUEST_WORDS.binary_search(&word.as_str()).is_ok())
+}
+
+/// The article's introduction, in order; failing that, its first passages
+/// outside reference lists.
+fn introduction(index: &ArticleLexicalIndex) -> Vec<EvidenceHit> {
+    let lead: Vec<EvidenceHit> = index
+        .evidence()
+        .iter()
+        .filter(|hit| hit.heading_path.is_empty())
+        .cloned()
+        .collect();
+    if !lead.is_empty() {
+        return lead;
+    }
+    index
+        .evidence()
+        .iter()
+        .filter(|hit| !is_reference_section(&hit.heading_path))
+        .cloned()
+        .collect()
 }
 
 /// Top-level sections that list sources or links rather than explain the
@@ -2413,5 +2574,68 @@ mod history_tests {
             .unwrap()
             .unwrap();
         assert_eq!(prepared.evidence[0].block_id, reference.block_id);
+    }
+
+    #[test]
+    fn a_general_request_about_the_article_is_answered_from_its_introduction() {
+        use wiki_model::Section;
+        let mut article = article();
+        article.sections = vec![Section {
+            ordinal: 0,
+            heading: "History".into(),
+            blocks: vec![Block {
+                ordinal: 0,
+                content: BlockContent::Paragraph("Newton described gravity in 1687.".into()),
+            }],
+            subsections: vec![],
+        }];
+        let lead = ArticleLexicalIndex::build(&article)
+            .unwrap()
+            .evidence()
+            .iter()
+            .find(|hit| hit.heading_path.is_empty())
+            .unwrap()
+            .block_id
+            .clone();
+        for general in [
+            "I want you to explain it to me as simply as possible",
+            "What is it?",
+            "Explain this simply.",
+            "Can you summarise it in plain words, please?",
+            "Tell me about this like I'm five",
+        ] {
+            assert!(is_general_request(general), "{general}");
+            let ask = ArticleQuestion {
+                question: general,
+                ..question(&[])
+            };
+            let prepared = prepare_article_context(&article, &ask)
+                .unwrap()
+                .unwrap_or_else(|| panic!("no evidence for {general:?}"));
+            assert_eq!(prepared.evidence[0].block_id, lead, "{general}");
+            assert!(prepared
+                .evidence
+                .iter()
+                .all(|hit| hit.heading_path.is_empty()));
+        }
+        assert!(GENERAL_REQUEST_WORDS
+            .windows(2)
+            .all(|pair| pair[0] < pair[1]));
+        // Any other word the article lacks still means nothing is sent.
+        for off_topic in [
+            "How do I change a flat bicycle tyre?",
+            "Explain the offside rule simply",
+            "Who won the 1998 World Cup?",
+        ] {
+            assert!(!is_general_request(off_topic), "{off_topic}");
+            let ask = ArticleQuestion {
+                question: off_topic,
+                ..question(&[])
+            };
+            assert!(
+                prepare_article_context(&article, &ask).unwrap().is_none(),
+                "{off_topic}"
+            );
+        }
     }
 }
