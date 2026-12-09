@@ -25,6 +25,13 @@ class SelectTests(unittest.TestCase):
     def test_a_selected_passage_comes_first_and_is_not_repeated(self):
         self.assertEqual(["c", "a", "d"], pick(["a", "c", "d"], selected="c"))
 
+    def test_reference_lists_are_skipped_unless_selected(self):
+        passages = PASSAGES + [{"id": "r", "headings": [" See Also "], "text": "x", "words": 10}]
+        sent = r.select(["r", "d"], None, passages, "q", "enwiki", 1, 2, 6, 900, title="T")
+        self.assertEqual(["d"], sent)
+        sent = r.select(["d"], "r", passages, "q", "enwiki", 1, 2, 6, 900, title="T")
+        self.assertEqual(["r", "d"], sent)
+
     def test_the_passage_limit_applies(self):
         self.assertEqual(["d", "c"], pick(["d", "c", "a"], limit=2))
 

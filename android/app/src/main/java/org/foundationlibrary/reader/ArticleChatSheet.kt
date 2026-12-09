@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
@@ -453,7 +454,8 @@ fun ArticleChatSheet(
                 message != null -> Text(message!!, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 last != null -> Text(
                     last.segments?.joinToString("") { (it as? ChatSegment.Text)?.text ?: "" }?.trim()
-                        ?: "The article passages do not answer this question.",
+                        ?.let { chatMarkdown(it) }
+                        ?: AnnotatedString("The article passages do not answer this question."),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
@@ -649,7 +651,7 @@ private fun DraftAnswer(draft: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                draft,
+                chatMarkdown(draft),
                 style = MaterialTheme.typography.bodyMedium,
                 fontStyle = FontStyle.Italic,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -755,12 +757,14 @@ private fun ExchangeView(
             return@Column
         }
         Text(
-            segments.joinToString("") { segment ->
-                when (segment) {
-                    is ChatSegment.Text -> segment.text
-                    is ChatSegment.Cite -> " [${segment.citation.number}]"
-                }
-            }.trim(),
+            chatMarkdown(
+                segments.joinToString("") { segment ->
+                    when (segment) {
+                        is ChatSegment.Text -> segment.text
+                        is ChatSegment.Cite -> " [${segment.citation.number}]"
+                    }
+                }.trim(),
+            ),
         )
         for (citation in exchange.citations) {
             TextButton(

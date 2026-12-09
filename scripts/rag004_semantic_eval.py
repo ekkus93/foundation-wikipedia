@@ -41,11 +41,24 @@ def passage_text(passage):
     return f"{headings}\n{passage['text']}" if headings else passage["text"]
 
 
+# Mirrors wiki_ai::rag::REFERENCE_SECTIONS: never sent unless selected.
+REFERENCE_SECTIONS = {
+    "references", "notes", "footnotes", "citations", "sources", "bibliography",
+    "works cited", "notes and references", "references and notes",
+    "further reading", "external links", "see also",
+}
+
+
+def is_reference_section(headings):
+    return bool(headings) and headings[0].strip().lower() in REFERENCE_SECTIONS
+
+
 def select(ranking, selected, passages, question, project, page_id, revision_id,
-           passage_limit, context_words):
+           passage_limit, context_words, title=""):
     """Passages the app would send, in order (mirrors prepare_article_context)."""
     by_id = {p["id"]: p for p in passages}
     message = len(f"Question (JSON string): {json.dumps(question, ensure_ascii=False)}\n\n"
+                  f"Article title (JSON string): {json.dumps(title, ensure_ascii=False)}\n"
                   f"Wikipedia project: {project}, page: {page_id}, revision: {revision_id}\n"
                   .encode())
 
@@ -65,6 +78,8 @@ def select(ranking, selected, passages, question, project, page_id, revision_id,
         if block_id in sent:
             continue
         passage = by_id[block_id]
+        if is_reference_section(passage["headings"]):
+            continue
         if passage["words"] > context_words - words:
             continue
         size = record(len(sent) + 1, passage)
@@ -155,7 +170,7 @@ def evaluate(export, rankers, passage_limit=None, context_words=None):
             sent = [] if ranking is None and case["selected"] is None else select(
                 ranking or [], case["selected"], article["passages"], case["question"],
                 article["project"], article["page_id"], article["revision_id"],
-                passage_limit, context_words)
+                passage_limit, context_words, title=case["article"])
             rows.append({"id": case["id"], "kind": case["kind"], "sent": sent,
                          **score(sent, case["relevant"])})
         results[name] = {"summary": summarise(rows), "cases": rows}
