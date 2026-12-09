@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -164,7 +162,7 @@ fun OfflineArticleSheet(
             if (shown != null && saving == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OfflineArticleText.saveLabel(shown)?.let { label ->
-                        Button(
+                        InkButton(
                             enabled = !workOffline,
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
@@ -190,7 +188,7 @@ fun OfflineArticleSheet(
                         ) { Text(label) }
                     }
                     if (shown.saved != null) {
-                        OutlinedButton(
+                        PaperButton(
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 scope.launch {
@@ -208,7 +206,7 @@ fun OfflineArticleSheet(
                             },
                         ) { Text("Remove saved copy") }
                     }
-                    TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onManagePacks) {
+                    LinkButton(onClick = onManagePacks) {
                         Text("Manage packs")
                     }
                 }

@@ -1,5 +1,8 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Delete
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -188,7 +190,7 @@ fun LocalAiSection() {
         modifier = Modifier.fillMaxWidth().fieldName("Server address"),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = !busy && endpoint.isNotBlank(), onClick = {
+        PaperButton(enabled = !busy && endpoint.isNotBlank(), icon = Icons.Filled.Search, onClick = {
             scope.launch {
                 busy = true
                 message = null
@@ -259,10 +261,10 @@ fun LocalAiSection() {
                 Text("${profile.model} at ${profile.endpoint}", modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !busy, onClick = { test(profile) }) {
+                PaperButton(enabled = !busy, onClick = { test(profile) }) {
                     Text("Test")
                 }
-                OutlinedButton(enabled = !busy, onClick = { confirmRemove = profile }) {
+                DangerButton(enabled = !busy, icon = Icons.Filled.Delete, onClick = { confirmRemove = profile }) {
                     Text("Remove")
                 }
             }

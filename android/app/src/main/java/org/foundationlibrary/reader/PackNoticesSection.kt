@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,7 +45,7 @@ internal fun creditText(credit: PackCredit): String = buildString {
 fun PackNoticesToggle(library: RustOfflineLibrary?, snapshotId: String) {
     var open by remember(snapshotId) { mutableStateOf(false) }
     val label = if (open) "Hide licence and credits" else "Licence and credits"
-    TextButton(
+    LinkButton(
         onClick = { open = !open },
         enabled = library != null,
         // QA-001: which pack, when several are listed.
@@ -113,7 +112,7 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, snapshotId: String) {
                 )
             }
             if (credits.size < total) {
-                OutlinedButton(enabled = !busy, onClick = { scope.launch { load(credits.size) } }) {
+                PaperButton(enabled = !busy, onClick = { scope.launch { load(credits.size) } }) {
                     Text("Show more")
                 }
             }

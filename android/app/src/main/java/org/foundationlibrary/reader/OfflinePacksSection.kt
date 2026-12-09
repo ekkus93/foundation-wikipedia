@@ -1,5 +1,8 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Check
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.semantics.semantics
@@ -13,12 +16,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -209,6 +212,8 @@ fun OfflinePacksSection(
     var library by remember { mutableStateOf<RustOfflineLibrary?>(null) }
     var unavailable by remember { mutableStateOf(false) }
     var packs by remember { mutableStateOf<List<InstalledSnapshot>>(emptyList()) }
+    // False until the first listing, so "No offline packs" does not flash up while it loads.
+    var packsListed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<InstalledSnapshot?>(null) }
@@ -220,6 +225,7 @@ fun OfflinePacksSection(
 
     suspend fun refresh(lib: RustOfflineLibrary) {
         packs = lib.listPacks()
+        packsListed = true
     }
 
     LaunchedEffect(Unit) {
@@ -391,18 +397,22 @@ fun OfflinePacksSection(
         Text("Offline packs are not available in this build (the shared Rust library is missing).")
         return
     }
-    Button(
+    Spacer(Modifier.height(4.dp))
+    InkButton(
         onClick = { picker.launch(arrayOf("*/*")) },
         enabled = library != null && !busy && !folderRunning,
         modifier = Modifier.fillMaxWidth(),
+        icon = AppIcons.FileAdd,
     ) { Text("Import a .wpack file") }
-    OutlinedButton(
+    Spacer(Modifier.height(10.dp))
+    PaperButton(
         onClick = { folderPicker.launch(null) },
         enabled = library != null && !busy && !folderRunning,
         modifier = Modifier.fillMaxWidth(),
+        icon = AppIcons.Folder,
     ) { Text("Import a folder of packs") }
     if (folderRunning) {
-        OutlinedButton(
+        PaperButton(
             onClick = { FolderImportRun.requestStop() },
             enabled = !folderRun.stopping,
             modifier = Modifier.fillMaxWidth(),
@@ -420,7 +430,7 @@ fun OfflinePacksSection(
     importTrust?.let { PackTrustBadge(it) }
     message?.let { Text(it) }
     if (message == null) folderRun.message?.let { Text(it) }
-    if (packs.isEmpty() && library != null) {
+    if (packs.isEmpty() && library != null && packsListed) {
         Text("No offline packs are installed.")
     }
     for (pack in packs) {
@@ -438,8 +448,8 @@ fun OfflinePacksSection(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!pack.active && !pack.damaged && pack.format == PackFormat.CURRENT) {
-                    OutlinedButton(enabled = !busy && !folderRunning, onClick = {
-                        val lib = library ?: return@OutlinedButton
+                    PaperButton(enabled = !busy && !folderRunning, icon = Icons.Filled.Check, onClick = {
+                        val lib = library ?: return@PaperButton
                         scope.launch {
                             busy = true
                             message = try {
@@ -458,8 +468,9 @@ fun OfflinePacksSection(
                     }) { Text("Activate") }
                 }
                 if (!pack.active) {
-                    OutlinedButton(
+                    DangerButton(
                         enabled = !busy && !folderRunning,
+                        icon = Icons.Filled.Delete,
                         onClick = { confirmRemove = pack },
                         modifier = Modifier.semantics { contentDescription = "Remove ${pack.snapshotId}…" },
                     ) { Text("Remove…") }

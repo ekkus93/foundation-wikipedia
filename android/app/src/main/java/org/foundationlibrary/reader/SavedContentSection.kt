@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import android.content.Context
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -164,7 +165,7 @@ fun SavedContentSection(
         )
         else -> {
             for (page in content.history) PageRow(page, Modifier.fillMaxWidth(), onOpen)
-            OutlinedButton(onClick = { confirmClear = true }) { Text("Clear history") }
+            DangerButton(onClick = { confirmClear = true }, icon = Icons.Filled.Delete) { Text("Clear history") }
         }
     }
     if (confirmClear) {

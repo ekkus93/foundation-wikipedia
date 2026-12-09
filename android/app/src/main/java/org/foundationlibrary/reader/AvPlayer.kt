@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -118,7 +117,7 @@ fun AvPlayer(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(title, color = Color.White, modifier = Modifier.weight(1f))
-                FilledTonalButton(onClick = onClose) { Text("Close") }
+                PaperButton(onClick = onClose) { Text("Close") }
             }
             Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 if (!failed) {
@@ -182,8 +181,8 @@ fun AvPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilledTonalButton(onClick = {
-                        val view = player ?: return@FilledTonalButton
+                    PaperButton(onClick = {
+                        val view = player ?: return@PaperButton
                         if (view.isPlaying) view.pause() else view.start()
                         playing = view.isPlaying
                     }) { Text(if (playing) "Pause" else "Play") }

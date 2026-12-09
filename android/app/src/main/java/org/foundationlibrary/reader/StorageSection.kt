@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -133,7 +131,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
         val current = choices.firstOrNull { it.id == chosen }
         if (current != null && !current.available) {
             Text(StorageText.unavailable(current.name), color = MaterialTheme.colorScheme.error)
-            OutlinedButton(
+            PaperButton(
                 modifier = Modifier.heightIn(min = 48.dp),
                 onClick = {
                     scope.launch {
@@ -156,7 +154,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
                     if (choice.id != chosen && choice.available && current?.available == true &&
                         progress == null
                     ) {
-                        Button(modifier = Modifier.heightIn(min = 48.dp), onClick = { confirm = choice }) {
+                        InkButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { confirm = choice }) {
                             Text("Move here")
                         }
                     }

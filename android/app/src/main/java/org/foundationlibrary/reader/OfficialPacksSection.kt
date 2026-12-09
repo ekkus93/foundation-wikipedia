@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -284,7 +282,7 @@ fun OfficialPacksSection(
             Text(option.label)
         }
     }
-    Button(
+    InkButton(
         onClick = { refreshCatalog() },
         enabled = enabled && !busy,
         modifier = Modifier.fillMaxWidth(),
@@ -300,7 +298,7 @@ fun OfficialPacksSection(
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = text },
             )
             Text(text, style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { job?.cancel() }) { Text("Cancel download") }
+            PaperButton(onClick = { job?.cancel() }, icon = AppIcons.Stop) { Text("Cancel download") }
         }
     }
     message?.let { Text(it) }
@@ -351,7 +349,7 @@ fun OfficialPacksSection(
                         "Needs ${formatStorage(pack.requiredFreeBytes.toLong())} of free space.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    OutlinedButton(
+                    PaperButton(
                         enabled = enabled && !busy,
                         onClick = { download(pack) },
                     ) {

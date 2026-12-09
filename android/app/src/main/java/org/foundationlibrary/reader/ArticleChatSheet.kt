@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import android.content.Context
 import android.os.SystemClock
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,12 +22,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -488,7 +488,7 @@ fun ArticleChatSheet(
                         "server (such as Ollama), or a hosted AI provider with an API key. " +
                         "Questions and article excerpts you send go to the model you choose.",
                 )
-                OutlinedButton(onClick = onOpenAiSettings) { Text("Set up in Settings › AI Assistant") }
+                PaperButton(onClick = onOpenAiSettings) { Text("Set up in Settings › AI Assistant") }
                 return@Column
             }
         }
@@ -544,7 +544,7 @@ fun ArticleChatSheet(
                 null -> {}
             }
             // The chat stays open (and is shown again) behind Settings.
-            TextButton(enabled = !busy, onClick = onOpenAiSettings) { Text("AI settings") }
+            LinkButton(enabled = !busy, onClick = onOpenAiSettings) { Text("AI settings") }
             val exchanges = conversation?.takeIf { it.target == target }?.exchanges.orEmpty()
             if (exchanges.isEmpty()) {
                 Text(
@@ -598,15 +598,16 @@ fun ArticleChatSheet(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                request != null -> OutlinedButton(onClick = { request?.cancel() }) { Text("Stop") }
+                request != null -> PaperButton(onClick = { request?.cancel() }, icon = AppIcons.Stop) { Text("Stop") }
                 chat != null -> {
-                    Button(onClick = { send() }) { Text("Send") }
-                    OutlinedButton(onClick = { discardPreview() }) { Text("Don't send") }
+                    InkButton(onClick = { send() }, icon = Icons.AutoMirrored.Filled.Send) { Text("Send") }
+                    PaperButton(onClick = { discardPreview() }) { Text("Don't send") }
                 }
-                else -> Button(
+                else -> InkButton(
                     enabled = !busy && question.isNotBlank() && choice != null &&
                         (choice !is ChatChoice.Hosted || model.isNotBlank()),
                     onClick = { review() },
+                    icon = AppIcons.Eye,
                 ) { Text("Review request") }
             }
         }

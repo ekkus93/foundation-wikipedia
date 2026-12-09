@@ -28,7 +28,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -534,14 +533,14 @@ private fun FoundationApp() {
                         val category = shell.settingsCategory
                         if (category == null) {
                             Text("Settings", style = MaterialTheme.typography.titleLarge)
-                            for (item in ReaderSettingsCategory.entries) {
-                                OutlinedButton(
-                                    onClick = { shell = shell.openSettingsCategory(item) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(item.title)
-                                }
-                            }
+                            SettingsMenu(
+                                ReaderSettingsCategory.entries.map { item ->
+                                    SettingsMenuEntry(item.title, item.description, item.icon) {
+                                        shell = shell.openSettingsCategory(item)
+                                    }
+                                },
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
                         } else if (category == ReaderSettingsCategory.APPEARANCE_READING) {
                             Text("Appearance & Reading", style = MaterialTheme.typography.titleLarge)
                             Text("Color theme")

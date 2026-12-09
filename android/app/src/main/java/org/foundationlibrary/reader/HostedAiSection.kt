@@ -1,14 +1,14 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -136,7 +136,7 @@ fun HostedAiSection() {
         modifier = Modifier.fillMaxWidth().fieldName("${provider.title()} API key"),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = !busy && keyInput.isNotBlank(), onClick = {
+        InkButton(enabled = !busy && keyInput.isNotBlank(), onClick = {
             val entered = keyInput
             perform {
                 hosted.saveKey(provider, entered)
@@ -146,7 +146,7 @@ fun HostedAiSection() {
             }
         }) { Text(if (configured == true) "Replace key" else "Save key") }
         if (configured == true) {
-            OutlinedButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("Delete key…") }
+            DangerButton(enabled = !busy, icon = Icons.Filled.Delete, onClick = { confirmDelete = true }) { Text("Delete key…") }
         }
     }
     OutlinedTextField(
@@ -156,7 +156,7 @@ fun HostedAiSection() {
         singleLine = true,
         modifier = Modifier.fillMaxWidth().fieldName("Model name"),
     )
-    OutlinedButton(
+    PaperButton(
         enabled = !busy && configured == true && model.isNotBlank(),
         onClick = {
             val chosen = model

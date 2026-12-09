@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,11 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -268,26 +268,27 @@ fun OnDeviceModelSection() {
                             style = MaterialTheme.typography.bodySmall,
                         )
                         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(onClick = { job?.cancel() }) { Text("Stop") }
+                        PaperButton(onClick = { job?.cancel() }, icon = AppIcons.Stop) { Text("Stop") }
                     } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val idle = job == null
                         when (model.state) {
-                            is OnDeviceModelState.NotDownloaded, is OnDeviceModelState.Partial -> Button(
+                            is OnDeviceModelState.NotDownloaded, is OnDeviceModelState.Partial -> InkButton(
                                 enabled = idle && problems.isEmpty(),
                                 onClick = { download(model) },
+                                icon = AppIcons.Download,
                             ) {
                                 Text(if (model.state is OnDeviceModelState.Partial) "Resume download" else "Download")
                             }
                             is OnDeviceModelState.Installed -> if (model.selected) {
-                                OutlinedButton(enabled = idle, onClick = {
+                                PaperButton(enabled = idle, onClick = {
                                     task(model) { it.select(null); "On-device chat is off. The model stays installed." }
                                 }) { Text("Don't use") }
                             } else {
-                                Button(enabled = idle, onClick = {
+                                InkButton(enabled = idle, icon = Icons.Filled.Check, onClick = {
                                     task(model) { it.select(model.id); "${model.name} will be used for chat on this device." }
                                 }) { Text("Use for chat") }
                             }
-                            is OnDeviceModelState.NeedsCheck -> Button(enabled = idle, onClick = {
+                            is OnDeviceModelState.NeedsCheck -> InkButton(enabled = idle, onClick = {
                                 task(model) { handle ->
                                     val ok = handle.verify(model.id) { phase, done, total ->
                                         progress = TaskProgress(model.id, phase, done, total)
