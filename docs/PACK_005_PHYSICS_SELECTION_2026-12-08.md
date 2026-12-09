@@ -113,3 +113,28 @@ The detached driver `enwiki-20261101/build-physics.sh` is the maths driver with 
 - The driver was stopped by its PIDs before its second try, which would have run the old binary. It was restarted with the fixed build.
 - The Android app's media transport (UX-004 saves) has no limit of its own and takes the caller's, so it already allowed the new cap.
 - Local checks after the fix: `cargo fmt --check`, `cargo clippy -D warnings` and fixture provenance pass, `cargo test --workspace` has 1,656 passed, and Python is the known `jsonschema` baseline.
+
+## A third gap: a rendering Wikimedia could not make, with a 2.6 MB GIF original
+
+**What happened:**
+- `enwiki-physics-36` stopped on 2026-12-08 at 23:22 after two tries:
+  > could not build "Mechanical–electrical analogies": File:Spintronics oscillator.gif: download failed: HttpStatus(500)
+- The file is a 680 px, 35-frame animated GIF of 2,594,928 bytes. Wikimedia's thumbnailer failed to render it at 500 px.
+- When a rendering fails, the builder already packs a small original instead. That was capped at 2 MiB (`MAX_ORIGINAL_FALLBACK_BYTES`) for every format, so this file had no fallback.
+
+**The fix:** a GIF original may be the fallback up to the GIF original cap (`MAX_GIF_SOURCE_BYTES`, 32 MiB). An animation above 2 MiB is packed as a still of its first frame anyway (owner decision 2026-11-17), so a larger GIF original costs about as much as a small one. Here the still is a 73 KB lossless WebP at 680 px. Other formats keep the 2 MiB cap.
+
+**Test:** `a_rendering_of_a_small_raster_keeps_its_original_to_fall_back_on` now includes this file's size (a fallback capped at 32 MiB) and a GIF one byte over the cap (no fallback).
+
+**Lossy alternative, measured on this file's first frame (owner's question):**
+
+| Encoding | Bytes |
+|---|---|
+| Lossless WebP, 680 px | 72,892 |
+| JPEG, 680 px, ffmpeg `-q:v` 2 / 5 / 8 | 106,421 / 46,024 / 30,025 |
+| JPEG, 500 px, ffmpeg `-q:v` 2 / 5 / 8 | 48,951 / 25,049 / 17,976 |
+
+**Local checks:**
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`: pass.
+- `cargo test` for `wiki-source`, `wiki-pack-builder` and `wiki-pack`: pass.
+- The full workspace run is left to CI, to save local disk space.

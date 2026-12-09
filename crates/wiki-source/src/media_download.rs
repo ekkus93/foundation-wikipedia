@@ -337,9 +337,15 @@ fn choose(file: &str, info: &Value, max_width: u32) -> Result<ImageDownload, Ima
             });
         }
     }
-    // A wide but small web raster: its original, if the rendering fails.
+    // A wide but small web raster: its original, if the rendering fails. A
+    // GIF may be larger: a large animation is packed as its first frame.
+    let fallback_cap = if mime == "image/gif" {
+        MAX_GIF_SOURCE_BYTES as u64
+    } else {
+        MAX_ORIGINAL_FALLBACK_BYTES
+    };
     let original = web_raster(mime)
-        .filter(|_| size > 0 && size <= MAX_ORIGINAL_FALLBACK_BYTES)
+        .filter(|_| size > 0 && size <= fallback_cap)
         .and_then(|mime| {
             let url = info
                 .get("url")
@@ -657,6 +663,24 @@ mod tests {
                 .remove(0);
             assert!(rendering.original_download().is_none(), "{name}");
         }
+        // A GIF is packed as a still when large, so a larger GIF original is
+        // a fallback too (enwiki File:Spintronics oscillator.gif: 680 px,
+        // 2,594,928 bytes; Wikimedia's 500 px rendering failed with HTTP 500).
+        let gif = parse_image_downloads_at(
+            &reply(&info("image/gif", "Spintronics_oscillator.gif", 2_594_928)),
+            &files,
+            500,
+        )
+        .unwrap()
+        .remove(0);
+        let original = gif.original_download().expect("a GIF original fallback");
+        assert_eq!(original.max_bytes(), MAX_GIF_SOURCE_BYTES);
+        let too_big = MAX_GIF_SOURCE_BYTES as u64 + 1;
+        let gif =
+            parse_image_downloads_at(&reply(&info("image/gif", "Huge.gif", too_big)), &files, 500)
+                .unwrap()
+                .remove(0);
+        assert!(gif.original_download().is_none());
     }
 
     #[test]
