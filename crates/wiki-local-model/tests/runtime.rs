@@ -151,6 +151,24 @@ fn a_prompt_too_long_for_the_context_is_refused_not_cut() {
 }
 
 #[test]
+fn the_model_reports_its_window_and_counts_prompts_with_its_own_tokenizer() {
+    use wiki_ai::LlmProvider;
+    let model = model();
+    assert_eq!(model.context_window("stories"), Some(256));
+    assert_eq!(model.context_window("other"), None);
+    let short = model.count_prompt_tokens(&request("A dog", 8)).unwrap();
+    let long = model
+        .count_prompt_tokens(&request(&"word ".repeat(400), 8))
+        .unwrap();
+    assert!(short > 2 && short < long, "{short} {long}");
+    // The count that decides fitting is the count the runtime refuses at.
+    assert!(long + 16 > 256);
+    let mut other = request("A dog", 8);
+    other.model = "other".into();
+    assert_eq!(model.count_prompt_tokens(&other), None);
+}
+
+#[test]
 fn an_answer_that_takes_too_long_ends_with_a_timeout() {
     let slow = OnDeviceModel::open(
         &model_path(),

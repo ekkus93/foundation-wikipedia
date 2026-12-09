@@ -103,6 +103,8 @@ fn question<'a>() -> ArticleQuestion<'a> {
         outbound_policy: OutboundPolicy::OnDeviceOnly,
         prior_turns: &[],
         semantic_ranking: None,
+        summary: None,
+        compact_history: false,
     }
 }
 

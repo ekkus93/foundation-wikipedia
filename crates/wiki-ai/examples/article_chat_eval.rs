@@ -120,6 +120,8 @@ fn run_case(
         outbound_policy: OutboundPolicy::OnDeviceOnly,
         prior_turns: &[],
         semantic_ranking: ranking.as_deref(),
+        summary: None,
+        compact_history: false,
     };
     let sent: Vec<String> = match prepare_article_context(article, &question) {
         Ok(Some(context)) => context

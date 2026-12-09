@@ -39,9 +39,13 @@ class RustLocalAi(private val dispatcher: CoroutineDispatcher = Dispatchers.IO) 
         history: RustChatHistory? = null,
         threadId: Long? = null,
         selection: String? = null,
+        /** Summarise all earlier exchanges but the newest first (see `summariseTurns()`). */
+        compactHistory: Boolean = false,
     ): ArticleChat {
         require(pageId > 0) { "pageId must be positive" }
-        val request = LocalChatRequest(project, pageId.toULong(), question, server, model, threadId, selection)
+        val request = LocalChatRequest(
+            project, pageId.toULong(), question, server, model, threadId, selection, compactHistory,
+        )
         return library.prepareLocalChat(request, history)
     }
 

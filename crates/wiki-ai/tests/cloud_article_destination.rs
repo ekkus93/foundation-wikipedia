@@ -164,6 +164,8 @@ fn question(policy: OutboundPolicy) -> ArticleQuestion<'static> {
         outbound_policy: policy,
         prior_turns: &[],
         semantic_ranking: None,
+        summary: None,
+        compact_history: false,
     }
 }
 

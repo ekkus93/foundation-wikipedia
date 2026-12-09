@@ -154,15 +154,37 @@ pub struct ArticleChatRequest<'a, D: ArticleDestination = SelectedLocalModel> {
     pub cancellation: &'a CancellationToken,
 }
 
-/// The last `MAX_PRIOR_TURNS` stored exchanges of an exact-revision thread,
-/// oldest first, as (question, answer) pairs for building `PriorTurn`s.
-/// Adapters pass these back through `ArticleQuestion::prior_turns`.
+/// What a follow-up question resends of its exact-revision thread.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadHistory {
+    /// The stored summary of the exchanges before `turns`.
+    pub summary: Option<String>,
+    /// The last `MAX_PRIOR_TURNS` exchanges after the summary, oldest first,
+    /// as (question, answer) pairs for building `PriorTurn`s.
+    pub turns: Vec<(String, String)>,
+    /// The stored ID of each answer of `turns`.
+    pub answer_ids: Vec<i64>,
+}
+
+/// The thread's summary and its last `MAX_PRIOR_TURNS` exchanges after it.
+/// Adapters pass these back through `ArticleQuestion::summary` and
+/// `ArticleQuestion::prior_turns`.
 pub fn prior_turns_for_thread(
     state: &UserState,
     article: &Article,
     thread_id: i64,
-) -> Result<Vec<(String, String)>, ArticleChatError> {
-    Ok(state
+) -> Result<ThreadHistory, ArticleChatError> {
+    let summary = state
+        .chat_summary(&article.key, article.revision.revision_id, thread_id)
+        .map_err(ArticleChatError::Store)?;
+    let through = summary
+        .as_ref()
+        .map_or(0, |summary| summary.through_message_id);
+    let mut history = ThreadHistory {
+        summary: summary.map(|summary| summary.content),
+        ..ThreadHistory::default()
+    };
+    for exchange in state
         .recent_chat_exchanges(
             &article.key,
             article.revision.revision_id,
@@ -170,9 +192,15 @@ pub fn prior_turns_for_thread(
             MAX_PRIOR_TURNS,
         )
         .map_err(ArticleChatError::Store)?
-        .into_iter()
-        .map(|exchange| (exchange.question.content, exchange.answer.content))
-        .collect())
+    {
+        if exchange.question.id > through {
+            history.answer_ids.push(exchange.answer.id);
+            history
+                .turns
+                .push((exchange.question.content, exchange.answer.content));
+        }
+    }
+    Ok(history)
 }
 
 pub fn answer_and_save_local_article(
@@ -221,7 +249,7 @@ pub fn answer_and_save_article<D: ArticleDestination>(
     // exactly the thread's stored recent exchanges, before any provider I/O.
     let stored = match existing_thread {
         Some(id) => prior_turns_for_thread(state, article, id)?,
-        None => Vec::new(),
+        None => ThreadHistory::default(),
     };
     let supplied: Vec<(&str, &str)> = question
         .prior_turns
@@ -229,10 +257,11 @@ pub fn answer_and_save_article<D: ArticleDestination>(
         .map(|turn| (turn.question, turn.answer))
         .collect();
     let expected: Vec<(&str, &str)> = stored
+        .turns
         .iter()
         .map(|(question, answer)| (question.as_str(), answer.as_str()))
         .collect();
-    if supplied != expected {
+    if supplied != expected || question.summary != stored.summary.as_deref() {
         return Err(ArticleChatError::HistoryMismatch);
     }
     let answer = answer_article_with_preview_display(
@@ -512,6 +541,8 @@ mod tests {
             outbound_policy: OutboundPolicy::AllowLocalEndpoints,
             prior_turns: &[],
             semantic_ranking: None,
+            summary: None,
+            compact_history: false,
         };
         let preview = selected
             .prepare_article_preview(&article, &question)
@@ -581,7 +612,9 @@ mod tests {
 
         // Bounded history must be exactly the thread's stored exchanges. The
         // server has stopped, so these mismatches prove no provider I/O.
-        let stored = prior_turns_for_thread(&state, &article, thread_id).unwrap();
+        let stored = prior_turns_for_thread(&state, &article, thread_id)
+            .unwrap()
+            .turns;
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].0, "gravity");
         let stored_turns: Vec<PriorTurn<'_>> = stored
@@ -606,6 +639,8 @@ mod tests {
             let follow_up = ArticleQuestion {
                 prior_turns: turns,
                 semantic_ranking: None,
+                summary: None,
+                compact_history: false,
                 ..question.clone()
             };
             let follow_up_preview = selected

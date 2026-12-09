@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 use wiki_model::ArticleKey;
 
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 /// Bounds on citations stored with one assistant chat message (schema v3).
 pub const MAX_CITATIONS_PER_MESSAGE: usize = 64;
 pub const MAX_CITATION_EXCERPT_BYTES: usize = 64 * 1024;
@@ -116,6 +116,10 @@ pub struct ChatExchange {
     pub answer: ChatMessage,
 }
 
+fn valid_chat_summary(summary: &str) -> bool {
+    !summary.trim().is_empty() && summary.len() <= MAX_CHAT_SUMMARY_BYTES && !summary.contains('\0')
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuilderJob {
     pub id: String,
@@ -137,6 +141,18 @@ pub struct SavedBookmark {
 
 /// Longest stored title of a live page.
 pub const MAX_LIVE_TITLE_BYTES: usize = 512;
+
+/// Most bytes of a chat thread's summary of its earlier exchanges (schema v6).
+pub const MAX_CHAT_SUMMARY_BYTES: usize = 4096;
+
+/// A model-written summary of a chat thread's exchanges up to and
+/// including the message `through_message_id` (schema v6). Requests send it
+/// in place of those exchanges, so a long chat fits a small context window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatSummary {
+    pub content: String,
+    pub through_message_id: i64,
+}
 
 fn valid_live_title(title: Option<&str>) -> bool {
     title.is_none_or(|title| {
@@ -263,6 +279,11 @@ fn validate_schema_shape(conn: &Connection, version: i64) -> Result<(), UserStat
         if matches!(table, "bookmarks" | "history") && version >= 5 {
             expected.push(("live_title", "TEXT"));
         }
+        // Summaries of earlier chat exchanges were introduced by version 6.
+        if table == "chat_threads" && version >= 6 {
+            expected.push(("summary", "TEXT"));
+            expected.push(("summary_through", "INTEGER"));
+        }
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1",
             params![table],
@@ -311,6 +332,7 @@ fn validate_schema_shape(conn: &Connection, version: i64) -> Result<(), UserStat
                     | ("chat_citations", "snapshot_id")
                     | ("bookmarks", "saved_at")
                     | ("bookmarks" | "history", "live_title")
+                    | ("chat_threads", "summary" | "summary_through")
             ) {
                 0
             } else {
@@ -436,6 +458,30 @@ fn validate_schema_shape(conn: &Connection, version: i64) -> Result<(), UserStat
 // CHECK constraints across supported SQLite builds. Inspect the persisted
 // values explicitly before trusting a database or publishing a restored copy.
 fn validate_persisted_checks(conn: &Connection, version: i64) -> Result<(), UserStateError> {
+    if version >= 6 {
+        // A summary and the message it runs through are set together, and
+        // that message is an answer of the same thread.
+        let invalid: Option<i64> = conn
+            .query_row(
+                &format!(
+                    "SELECT 1 FROM chat_threads t WHERE
+                       (summary IS NULL) != (summary_through IS NULL)
+                       OR (summary IS NOT NULL AND (
+                         length(CAST(summary AS BLOB)) NOT BETWEEN 1 AND {MAX_CHAT_SUMMARY_BYTES}
+                         OR instr(summary, char(0)) > 0
+                         OR NOT EXISTS(SELECT 1 FROM chat_messages m
+                           WHERE m.id = t.summary_through AND m.thread_id = t.id
+                             AND m.role = 'assistant')))
+                     LIMIT 1"
+                ),
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if invalid.is_some() {
+            return Err(UserStateError::InvalidValue);
+        }
+    }
     if version >= 5 {
         for table in ["bookmarks", "history"] {
             let query = format!(
@@ -980,6 +1026,15 @@ impl UserState {
                  ALTER TABLE history ADD COLUMN live_title TEXT;",
             )?;
             transaction.pragma_update(None, "user_version", 5)?;
+        }
+        if version < 6 {
+            // A model-written summary of a thread's earlier exchanges, sent in
+            // their place. Existing threads keep NULL: they have none.
+            transaction.execute_batch(
+                "ALTER TABLE chat_threads ADD COLUMN summary TEXT;
+                 ALTER TABLE chat_threads ADD COLUMN summary_through INTEGER;",
+            )?;
+            transaction.pragma_update(None, "user_version", 6)?;
         }
         // Validate even a claimed-current schema before exposing user state.
         validate_schema_shape(&transaction, SCHEMA_VERSION)?;
@@ -2198,6 +2253,84 @@ impl UserState {
         Ok(exchanges)
     }
 
+    /// The thread's summary of its earlier exchanges, if it has one.
+    pub fn chat_summary(
+        &self,
+        key: &ArticleKey,
+        revision_id: u64,
+        thread_id: i64,
+    ) -> Result<Option<ChatSummary>, UserStateError> {
+        self.check_chat_thread(key, revision_id, thread_id)?;
+        let row: (Option<String>, Option<i64>) = self.conn.query_row(
+            "SELECT summary, summary_through FROM chat_threads WHERE id=?1",
+            params![thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        match row {
+            (None, None) => Ok(None),
+            (Some(content), Some(through_message_id))
+                if valid_chat_summary(&content) && through_message_id > 0 =>
+            {
+                Ok(Some(ChatSummary {
+                    content,
+                    through_message_id,
+                }))
+            }
+            _ => Err(UserStateError::InvalidValue),
+        }
+    }
+
+    /// Replace the thread's summary with one covering its exchanges through
+    /// the answer `through_message_id`, unless personal data was cleared
+    /// since `generation` was read (`Ok(false)`). The summary may only move
+    /// forward: it must cover at least what the current one does.
+    pub fn set_chat_summary_for_generation(
+        &mut self,
+        generation: u64,
+        key: &ArticleKey,
+        revision_id: u64,
+        thread_id: i64,
+        summary: &str,
+        through_message_id: i64,
+    ) -> Result<bool, UserStateError> {
+        let (page, revision) = Self::ids(key, revision_id)?;
+        if thread_id <= 0 || through_message_id <= 0 || !valid_chat_summary(summary) {
+            return Err(UserStateError::InvalidValue);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if Self::generation_from(&tx)? != generation {
+            return Ok(false);
+        }
+        let current: Option<Option<i64>> = tx
+            .query_row(
+                "SELECT summary_through FROM chat_threads
+                 WHERE id=?1 AND project=?2 AND page_id=?3 AND revision_id=?4",
+                params![thread_id, key.project, page, revision],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(current) = current else {
+            return Err(UserStateError::InvalidValue);
+        };
+        let answer: i64 = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM chat_messages
+             WHERE id=?1 AND thread_id=?2 AND role='assistant')",
+            params![through_message_id, thread_id],
+            |row| row.get(0),
+        )?;
+        if answer == 0 || current.is_some_and(|through| through_message_id < through) {
+            return Err(UserStateError::InvalidValue);
+        }
+        tx.execute(
+            "UPDATE chat_threads SET summary=?1, summary_through=?2 WHERE id=?3",
+            params![summary, through_message_id, thread_id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Deletion cascades to every message of this exact article-scoped thread.
     pub fn delete_chat_thread(
         &self,
@@ -2987,6 +3120,134 @@ mod tests {
     }
 
     #[test]
+    fn chat_summaries_stay_in_their_thread_move_forward_and_are_validated() {
+        let mut user = UserState::in_memory().unwrap();
+        let generation = user.personal_generation().unwrap();
+        let thread = user
+            .create_chat_thread_for_generation(generation, &key(), 123)
+            .unwrap()
+            .unwrap();
+        let other = user
+            .create_chat_thread_for_generation(generation, &key(), 123)
+            .unwrap()
+            .unwrap();
+        for index in 0..3 {
+            user.append_chat_exchange_for_generation(
+                generation,
+                &key(),
+                123,
+                thread,
+                &format!("Question {index}"),
+                &format!("Answer {index}"),
+            )
+            .unwrap()
+            .unwrap();
+        }
+        user.append_chat_exchange_for_generation(generation, &key(), 123, other, "Q", "A")
+            .unwrap()
+            .unwrap();
+        let exchanges = user.recent_chat_exchanges(&key(), 123, thread, 3).unwrap();
+        let first_answer = exchanges[0].answer.id;
+        let second_answer = exchanges[1].answer.id;
+        let other_answer = user.recent_chat_exchanges(&key(), 123, other, 1).unwrap()[0]
+            .answer
+            .id;
+        assert_eq!(user.chat_summary(&key(), 123, thread).unwrap(), None);
+
+        // Only an answer of the same thread, and only a valid summary.
+        for (summary, through) in [
+            ("Summary", exchanges[0].question.id),
+            ("Summary", other_answer),
+            ("Summary", 0),
+            ("", first_answer),
+            ("  ", first_answer),
+            ("nul\0", first_answer),
+        ] {
+            assert!(matches!(
+                user.set_chat_summary_for_generation(
+                    generation,
+                    &key(),
+                    123,
+                    thread,
+                    summary,
+                    through
+                ),
+                Err(UserStateError::InvalidValue)
+            ));
+        }
+        let too_long = "x".repeat(MAX_CHAT_SUMMARY_BYTES + 1);
+        assert!(user
+            .set_chat_summary_for_generation(
+                generation,
+                &key(),
+                123,
+                thread,
+                &too_long,
+                first_answer
+            )
+            .is_err());
+        // The wrong revision is not this thread.
+        assert!(user
+            .set_chat_summary_for_generation(generation, &key(), 124, thread, "S", first_answer)
+            .is_err());
+
+        assert!(user
+            .set_chat_summary_for_generation(generation, &key(), 123, thread, "Two", second_answer)
+            .unwrap());
+        assert_eq!(
+            user.chat_summary(&key(), 123, thread).unwrap(),
+            Some(ChatSummary {
+                content: "Two".into(),
+                through_message_id: second_answer,
+            })
+        );
+        // A summary never moves back to cover less.
+        assert!(user
+            .set_chat_summary_for_generation(generation, &key(), 123, thread, "One", first_answer)
+            .is_err());
+        assert_eq!(user.chat_summary(&key(), 123, other).unwrap(), None);
+
+        // A stale generation writes nothing.
+        user.clear_personal_reading_data().unwrap();
+        assert!(!user
+            .set_chat_summary_for_generation(generation, &key(), 123, thread, "Late", second_answer)
+            .unwrap());
+
+        // A summary without its message, or a message without its summary,
+        // is rejected when the database is opened.
+        let state = UserState::in_memory().unwrap();
+        let fresh = state.personal_generation().unwrap();
+        let mut state = state;
+        let thread = state
+            .create_chat_thread_for_generation(fresh, &key(), 123)
+            .unwrap()
+            .unwrap();
+        state
+            .append_chat_exchange_for_generation(fresh, &key(), 123, thread, "Q", "A")
+            .unwrap()
+            .unwrap();
+        for corrupt in [
+            "UPDATE chat_threads SET summary='S', summary_through=NULL",
+            "UPDATE chat_threads SET summary=NULL, summary_through=1",
+            "UPDATE chat_threads SET summary='S', summary_through=999",
+            "UPDATE chat_threads SET summary='S',
+               summary_through=(SELECT id FROM chat_messages WHERE role='user')",
+        ] {
+            state.conn.execute_batch("SAVEPOINT corrupt").unwrap();
+            state.conn.execute_batch(corrupt).unwrap();
+            assert!(
+                validate_persisted_checks(&state.conn, SCHEMA_VERSION).is_err(),
+                "{corrupt}"
+            );
+            state
+                .conn
+                .execute_batch("ROLLBACK TO corrupt; RELEASE corrupt")
+                .unwrap();
+        }
+        validate_persisted_checks(&state.conn, SCHEMA_VERSION).unwrap();
+    }
+
+    #[test]
     fn recent_chat_exchanges_replays_complete_tail_and_rejects_orphans() {
         let mut user = UserState::in_memory().unwrap();
         let generation = user.personal_generation().unwrap();
@@ -3719,7 +3980,7 @@ mod tests {
         state
             .conn
             .execute_batch(
-                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
+                "ALTER TABLE chat_threads DROP COLUMN summary; ALTER TABLE chat_threads DROP COLUMN summary_through; DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
                  DROP INDEX history_recent_idx;
                  DROP INDEX chat_threads_article_idx;
                  DROP INDEX chat_messages_thread_idx;
@@ -3904,7 +4165,7 @@ mod tests {
         // existing data, as would be found after upgrading an older install.
         old.conn
             .execute_batch(
-                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
+                "ALTER TABLE chat_threads DROP COLUMN summary; ALTER TABLE chat_threads DROP COLUMN summary_through; DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
                  DROP INDEX history_recent_idx;
                  DROP INDEX chat_threads_article_idx;
                  DROP INDEX chat_messages_thread_idx;
@@ -4199,7 +4460,7 @@ mod tests {
         old.add_pack_owner("physics", &"b".repeat(64)).unwrap();
         old.conn
             .execute_batch(
-                "DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
+                "ALTER TABLE chat_threads DROP COLUMN summary; ALTER TABLE chat_threads DROP COLUMN summary_through; DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at;
                  DROP INDEX history_recent_idx;
                  DROP INDEX chat_threads_article_idx;
                  DROP INDEX chat_messages_thread_idx;
@@ -4793,7 +5054,7 @@ mod tests {
             state.set_bookmark(&key(), 7, "kept").unwrap();
             state
                 .conn
-                .execute_batch("DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at; PRAGMA user_version=2;")
+                .execute_batch("ALTER TABLE chat_threads DROP COLUMN summary; ALTER TABLE chat_threads DROP COLUMN summary_through; DROP TABLE chat_citations; ALTER TABLE bookmarks DROP COLUMN live_title; ALTER TABLE history DROP COLUMN live_title; ALTER TABLE bookmarks DROP COLUMN saved_at; PRAGMA user_version=2;")
                 .unwrap();
         }
         let mut state = UserState::open(&db).unwrap();
@@ -5018,7 +5279,9 @@ mod tests {
             state
                 .conn
                 .execute_batch(
-                    "ALTER TABLE bookmarks DROP COLUMN live_title;
+                    "ALTER TABLE chat_threads DROP COLUMN summary;
+                     ALTER TABLE chat_threads DROP COLUMN summary_through;
+                     ALTER TABLE bookmarks DROP COLUMN live_title;
                      ALTER TABLE history DROP COLUMN live_title;
                      PRAGMA user_version=4;",
                 )

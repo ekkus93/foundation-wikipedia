@@ -74,10 +74,14 @@ class RustHostedAi(
         history: RustChatHistory? = null,
         threadId: Long? = null,
         selection: String? = null,
+        /** Summarise all earlier exchanges but the newest first (see `summariseTurns()`). */
+        compactHistory: Boolean = false,
     ): ArticleChat {
         require(pageId > 0) { "pageId must be positive" }
         val key = io { keys.load(provider) } ?: throw HostedAiKeyMissingException()
-        val request = HostedChatRequest(project, pageId.toULong(), question, provider, model, threadId, selection)
+        val request = HostedChatRequest(
+            project, pageId.toULong(), question, provider, model, threadId, selection, compactHistory,
+        )
         return library.prepareHostedChat(request, key, history)
     }
 

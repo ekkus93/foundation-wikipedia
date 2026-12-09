@@ -160,6 +160,43 @@ pub trait LlmProvider: Send + Sync {
         cancellation: &CancellationToken,
         on_event: &mut dyn FnMut(StreamEvent) -> Result<(), ProviderError>,
     ) -> Result<(), ProviderError>;
+
+    /// The context window, in tokens, this provider gives `model`, when it is
+    /// small enough that a request must be fitted to it. `None` (the
+    /// default) means large or unknown: requests keep their own byte limits.
+    fn context_window(&self, _model: &str) -> Option<u32> {
+        None
+    }
+
+    /// The exact number of prompt tokens `request` uses, when the provider
+    /// can count them (an on-device model with its own tokenizer).
+    fn count_prompt_tokens(&self, _request: &GenerateRequest) -> Option<usize> {
+        None
+    }
+}
+
+/// Context window assumed for a local model server (Ollama, llama.cpp,
+/// LM Studio): their usual default. A longer prompt would be cut by the
+/// server from its start, silently dropping the instructions.
+pub const LOCAL_SERVER_CONTEXT_TOKENS: u32 = 4096;
+
+/// A cautious prompt-token estimate where the tokenizer is unknown: about
+/// one token per three bytes of text (English averages about four), plus
+/// a few tokens of chat formatting per message.
+pub fn estimate_prompt_tokens(request: &GenerateRequest) -> usize {
+    request
+        .messages
+        .iter()
+        .map(|message| message.content.len().div_ceil(3) + 8)
+        .sum::<usize>()
+        + 8
+}
+
+/// [`LlmProvider::count_prompt_tokens`], else [`estimate_prompt_tokens`].
+pub fn prompt_tokens(provider: &dyn LlmProvider, request: &GenerateRequest) -> usize {
+    provider
+        .count_prompt_tokens(request)
+        .unwrap_or_else(|| estimate_prompt_tokens(request))
 }
 
 /// Explicit network policy for one user-selected model invocation.

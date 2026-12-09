@@ -493,6 +493,7 @@ mod hosted_chat {
             model: "claude-haiku-5-5".into(),
             thread_id,
             selection: None,
+            compact_history: false,
         }
     }
 
@@ -972,6 +973,7 @@ mod local_chat {
                     thread_id: None,
                     // As rendered and selected in the reader.
                     selection: Some("follow the Moon's\n gravity".into()),
+                    compact_history: false,
                 },
                 None,
             )
@@ -1009,6 +1011,136 @@ mod local_chat {
         assert!(updates.iter().all(|update| !update.draft.contains("cite")));
     }
 
+    /// A fake Ollama that lists its model, then streams `replies` in turn,
+    /// one per chat request; returns the chat requests.
+    fn fake_ollama_replies(replies: Vec<String>) -> (String, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let handle = thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            assert!(read_request(&mut socket).starts_with("GET /api/tags "));
+            let body = r#"{"models":[{"name":"qwen2.5:3b"}]}"#;
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            drop(socket);
+            let mut requests = Vec::new();
+            for reply in replies {
+                let (mut socket, _) = listener.accept().unwrap();
+                requests.push(read_request(&mut socket));
+                let content = serde_json::to_string(&reply).unwrap();
+                let sse = format!(
+                    "data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":{content}}},\"finish_reason\":null}}]}}\n\ndata: {{\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"stop\"}}]}}\n\ndata: [DONE]\n\n"
+                );
+                write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{sse}",
+                    sse.len()
+                )
+                .unwrap();
+            }
+            requests
+        });
+        (endpoint, handle)
+    }
+
+    #[test]
+    fn earlier_exchanges_that_overflow_a_local_window_are_summarised_saved_and_resent() {
+        use wiki_ffi::android::ChatHistory;
+        let dir = test_dir("local-chat-summary");
+        let library = active_library(&dir.0);
+        let key = ArticleKey {
+            project: "enwiki".into(),
+            page_id: 2,
+        };
+        let lead = key.block_id(7002, &[], 0);
+        // A thread whose answers together far exceed a 4096-token window.
+        let database = dir.0.join("user-state.sqlite");
+        let mut state = wiki_store::user_state::UserState::open(&database).unwrap();
+        let generation = state.personal_generation().unwrap();
+        let thread = state
+            .create_chat_thread_for_generation(generation, &key, 7002)
+            .unwrap()
+            .unwrap();
+        for index in 0..6 {
+            state
+                .append_chat_exchange_for_generation(
+                    generation,
+                    &key,
+                    7002,
+                    thread,
+                    &format!("Old question {index}?"),
+                    &"The tide rises and falls. ".repeat(110),
+                )
+                .unwrap()
+                .unwrap();
+        }
+        drop(state);
+        let history = ChatHistory::open_database(database.clone()).unwrap();
+        let summary = "They asked six times how the tide rises and falls.".to_owned();
+        let answer = format!("Tides follow the Moon. [[cite:{lead}]]");
+        let (endpoint, server) = fake_ollama_replies(vec![summary.clone(), answer]);
+        let local = discover_local_ai(LocalAiProtocol::Ollama, endpoint).unwrap();
+        let ask = |question: &str, compact_history: bool| {
+            library.prepare_local_chat(
+                LocalChatRequest {
+                    project: "enwiki".into(),
+                    page_id: 2,
+                    question: question.into(),
+                    server: local.clone(),
+                    model: "qwen2.5:3b".into(),
+                    thread_id: Some(thread),
+                    selection: None,
+                    compact_history,
+                },
+                Some(history.clone()),
+            )
+        };
+        let chat = ask("What do tides follow?", false).unwrap();
+        let summarised = chat.summarise_turns() as usize;
+        let kept = chat.prior_turns();
+        assert!(summarised > 0, "nothing planned for a summary");
+        assert_eq!(summarised + kept.len(), 6);
+        assert_eq!(kept.last().unwrap().question, "Old question 5?");
+        assert_eq!(chat.summary(), None);
+
+        let reply = chat.send(true, None).unwrap();
+        assert!(matches!(reply.answer, ChatAnswer::Supported { .. }));
+        assert_eq!(reply.thread_id, Some(thread));
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        // First the model summarises the oldest exchanges...
+        assert!(requests[0].contains("Summarise this conversation"));
+        assert!(requests[0].contains("Old question 0?"));
+        let last_summarised = format!("Old question {}?", summarised - 1);
+        assert!(requests[0].contains(&last_summarised));
+        assert!(!requests[0].contains(&format!("Old question {summarised}?")));
+        // ...then answers with that summary in their place.
+        assert!(requests[1].contains(&summary));
+        assert!(!requests[1].contains("Old question 0?"));
+        assert!(requests[1].contains("Old question 5?"));
+        assert!(requests[1].contains("\\nPassage [1]\\n"));
+
+        // The summary is saved with the thread and sent with later questions.
+        let state = wiki_store::user_state::UserState::open(&database).unwrap();
+        let saved = state.chat_summary(&key, 7002, thread).unwrap().unwrap();
+        assert_eq!(saved.content, summary);
+        drop(state);
+        let next = ask("Do tides follow the Moon?", false).unwrap();
+        assert_eq!(next.summary(), Some(summary));
+        assert_eq!(next.summarise_turns(), 0);
+        assert_eq!(next.prior_turns().len(), kept.len() + 1);
+
+        // "Summarise earlier chat" summarises all but the newest exchange.
+        let compact = ask("Do tides follow the Moon?", true).unwrap();
+        assert_eq!(compact.summarise_turns() as usize, kept.len());
+        assert_eq!(compact.prior_turns().len(), 1);
+        assert_eq!(compact.prior_turns()[0].question, "What do tides follow?");
+    }
+
     fn reply_len(lead: &str) -> u64 {
         format!("Tides follow the Moon's pull. [[cite:{lead}]]")
             .chars()
@@ -1031,6 +1163,7 @@ mod local_chat {
                     model: model.into(),
                     thread_id: None,
                     selection: selection.map(str::to_owned),
+                    compact_history: false,
                 },
                 None,
             )
@@ -1071,6 +1204,7 @@ mod local_chat {
                     model,
                     thread_id: None,
                     selection: Some("Tides follow".into()),
+                    compact_history: false,
                 },
                 None,
             )

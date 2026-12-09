@@ -114,3 +114,12 @@ The static files were cut with fontTools 4.55.3:
 - Settings pages and dialogs only pick up the new colours and fonts; their layout is unchanged.
 - The desktop preview gets the new article colours but not the fonts.
 - Contrast was chosen with WCAG AA in mind (body text about 15:1, links about 6.6:1 in light mode) but has not been measured on the device. The accessibility test (`AppAccessibilityUiTest`) runs Google's Accessibility Test Framework on the reader, the menu and every Settings page in both themes.
+
+## CI on `fac5b654`
+
+All four workflows passed on the exact head `fac5b6541d68788f0ced4b2765867d4914ac8d65`:
+
+- Rust workspace: https://github.com/ekkus93/foundation-wikipedia/actions/runs/48286652860
+- Android FFI bridge (81 device tests): https://github.com/ekkus93/foundation-wikipedia/actions/runs/48286653004
+- Android install smoke: https://github.com/ekkus93/foundation-wikipedia/actions/runs/48286652960
+- Platform shells: https://github.com/ekkus93/foundation-wikipedia/actions/runs/48286653200. The first attempt failed while an Ubuntu package mirror was syncing; the re-run passed.

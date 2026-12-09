@@ -109,9 +109,11 @@ class RustOnDeviceModels private constructor(
         history: RustChatHistory? = null,
         threadId: Long? = null,
         selection: String? = null,
+        /** Summarise all earlier exchanges but the newest first (see `summariseTurns()`). */
+        compactHistory: Boolean = false,
     ): ArticleChat {
         require(pageId > 0) { "pageId must be positive" }
-        val request = OnDeviceChatRequest(project, pageId.toULong(), question, threadId, selection)
+        val request = OnDeviceChatRequest(project, pageId.toULong(), question, threadId, selection, compactHistory)
         return library.prepareOnDeviceChat(request, models, measurements(), history)
     }
 

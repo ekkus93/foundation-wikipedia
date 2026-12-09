@@ -123,6 +123,14 @@ impl OnDeviceModel {
         self.settings.context_tokens
     }
 
+    /// The whole prompt: the model's own start-of-text token, if it uses
+    /// one, then [`Self::prompt_tokens`].
+    fn all_prompt_tokens(&self, request: &GenerateRequest) -> Vec<LlamaToken> {
+        let mut tokens = self.model.vocab().tokenize(b"", true, false);
+        tokens.extend(self.prompt_tokens(request));
+        tokens
+    }
+
     /// The conversation as model tokens. Role markers are the model's
     /// special tokens; message text is tokenized as plain text, so a passage
     /// or question containing "<|im_start|>" cannot open a new turn.
@@ -207,6 +215,14 @@ impl LlmProvider for OnDeviceModel {
         Ok(())
     }
 
+    fn context_window(&self, model: &str) -> Option<u32> {
+        (model == self.id).then_some(self.settings.context_tokens)
+    }
+
+    fn count_prompt_tokens(&self, request: &GenerateRequest) -> Option<usize> {
+        (request.model == self.id).then(|| self.all_prompt_tokens(request).len())
+    }
+
     fn stream(
         &self,
         request: &GenerateRequest,
@@ -217,9 +233,7 @@ impl LlmProvider for OnDeviceModel {
         if request.model != self.id {
             return Err(ProviderError::InvalidRequest);
         }
-        // The model's own start-of-text token, if it uses one.
-        let mut tokens = self.model.vocab().tokenize(b"", true, false);
-        tokens.extend(self.prompt_tokens(request));
+        let tokens = self.all_prompt_tokens(request);
         let n_ctx = self.settings.context_tokens as usize;
         // Leave room for at least a short answer; a longer prompt is refused
         // rather than cut, so no evidence is silently dropped.

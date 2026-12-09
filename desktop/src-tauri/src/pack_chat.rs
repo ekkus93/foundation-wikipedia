@@ -259,6 +259,7 @@ fn prepare(
                         model,
                         thread_id,
                         selection,
+                        compact_history: false,
                     },
                     history,
                 )
@@ -277,6 +278,7 @@ fn prepare(
                         model,
                         thread_id,
                         selection,
+                        compact_history: false,
                     },
                     key.expose_for_storage().to_owned(),
                     history,

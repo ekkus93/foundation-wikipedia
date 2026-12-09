@@ -1438,6 +1438,10 @@ pub enum ChatError {
     /// The on-device model failed while answering (most likely too little
     /// memory). Nothing was sent anywhere; no other model was asked.
     OnDeviceFailed,
+    /// The question and passages alone fill the model's context window,
+    /// even with no earlier exchanges: ask a shorter question or select
+    /// less text. Nothing was sent.
+    ConversationTooLong,
 }
 
 /// Why the on-device model cannot answer now.
@@ -1521,6 +1525,7 @@ impl From<wiki_ai::article_destination::ArticleInferenceError> for ChatError {
                 | R::InvalidPriorTurn
                 | R::ContextTooLarge,
             ) => Self::InvalidInput,
+            E::Rag(R::ConversationTooLong) => Self::ConversationTooLong,
             E::Rag(R::IncompleteStream | R::ResponseTooLarge) => Self::InvalidResponse,
             E::Rag(R::Citation(_) | R::MalformedCitation) | E::Display(_) => Self::Unverifiable,
         }
@@ -1540,6 +1545,10 @@ pub struct HostedChatRequest {
     /// Text the user selected in the reader. It must lie within one
     /// passage of the article, which is then always sent.
     pub selection: Option<String>,
+    /// Have the model summarise every earlier exchange of the thread but
+    /// the most recent, and send the summary in their place.
+    #[uniffi(default = false)]
+    pub compact_history: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -1682,6 +1691,10 @@ pub struct LocalChatRequest {
     pub model: String,
     pub thread_id: Option<i64>,
     pub selection: Option<String>,
+    /// Have the model summarise every earlier exchange of the thread but
+    /// the most recent, and send the summary in their place.
+    #[uniffi(default = false)]
+    pub compact_history: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -1779,6 +1792,23 @@ impl wiki_ai::article_destination::ArticleDestination for ChatDestination {
             ChatTarget::Hosted(selected) => selected.destination(),
             ChatTarget::Local(selected) => selected.destination(),
             ChatTarget::OnDevice(_) => ON_DEVICE_DESTINATION,
+        }
+    }
+
+    fn context_window(&self) -> Option<u32> {
+        use wiki_ai::LlmProvider;
+        match &self.target {
+            ChatTarget::Hosted(selected) => selected.context_window(),
+            ChatTarget::Local(selected) => selected.context_window(),
+            ChatTarget::OnDevice(model) => model.context_window(model.id()),
+        }
+    }
+
+    fn count_prompt_tokens(&self, request: &wiki_ai::GenerateRequest) -> Option<usize> {
+        use wiki_ai::LlmProvider;
+        match &self.target {
+            ChatTarget::OnDevice(model) => model.count_prompt_tokens(request),
+            _ => None,
         }
     }
 
@@ -1927,7 +1957,9 @@ pub struct ArticleChat {
     history: Option<Arc<ChatHistory>>,
     thread_id: Option<i64>,
     generation: u64,
-    prior_turns: Vec<(String, String)>,
+    /// The thread's summary and the earlier exchanges after it.
+    thread: crate::article_chat::ThreadHistory,
+    compact_history: bool,
     snapshot_id: Option<String>,
     /// Semantic passage ranking used for the preview, reused at send so the
     /// passages sent are exactly those disclosed (ADR 0010).
@@ -1939,17 +1971,25 @@ struct QuestionSettings<'a> {
     question: &'a str,
     model: &'a str,
     prior: &'a [(String, String)],
+    summary: Option<&'a str>,
+    compact_history: bool,
     policy: wiki_ai::OutboundPolicy,
     selection: Option<&'a wiki_search::EvidenceHit>,
     semantic: Option<&'a [String]>,
 }
 
 impl ArticleChat {
-    fn settings(&self) -> QuestionSettings<'_> {
+    /// The question's settings with `thread` as the earlier conversation.
+    fn settings_with<'a>(
+        &'a self,
+        thread: &'a crate::article_chat::ThreadHistory,
+    ) -> QuestionSettings<'a> {
         QuestionSettings {
             question: &self.question,
             model: self.preview.model(),
-            prior: &self.prior_turns,
+            prior: &thread.turns,
+            summary: thread.summary.as_deref(),
+            compact_history: self.compact_history,
             policy: self.policy,
             selection: self.selection.as_ref(),
             semantic: self.semantic_ranking.as_deref(),
@@ -1964,6 +2004,8 @@ impl ArticleChat {
             question,
             model,
             prior,
+            summary,
+            compact_history,
             policy,
             selection,
             semantic,
@@ -1982,6 +2024,8 @@ impl ArticleChat {
             outbound_policy: policy,
             prior_turns: &prior_turns,
             semantic_ranking: semantic,
+            summary,
+            compact_history,
         })
     }
 }
@@ -2008,7 +2052,24 @@ impl ArticleChat {
             .iter()
             .map(|(question, answer)| question.chars().count() + answer.chars().count())
             .sum();
-        (self.preview.user_message().chars().count() + history) as u64
+        let summary = self
+            .preview
+            .summary()
+            .map_or(0, |text| text.chars().count());
+        (self.preview.user_message().chars().count() + history + summary) as u64
+    }
+
+    /// How many of the oldest earlier exchanges the model summarises before
+    /// answering, because they do not fit its context window or the user
+    /// asked (`compact_history`). They go to the same model; the summary is
+    /// saved with the thread and sent in their place. Disclose this.
+    pub fn summarise_turns(&self) -> u32 {
+        u32::try_from(self.preview.summarise_turns()).unwrap_or(u32::MAX)
+    }
+
+    /// The thread's saved summary of earlier exchanges that will be sent.
+    pub fn summary(&self) -> Option<String> {
+        self.preview.summary().map(str::to_owned)
     }
 
     /// The most the model may write, in tokens.
@@ -2097,11 +2158,12 @@ impl ArticleChat {
         if self.cancellation.is_cancelled() {
             return Err(ChatError::Cancelled);
         }
+        let thread = self.summarise_earlier_turns()?;
         if let Ok(mut sink) = self.selected.progress.lock() {
             *sink = progress;
         }
         let Some(history) = &self.history else {
-            let answer = Self::with_question(self.settings(), |question| {
+            let answer = Self::with_question(self.settings_with(&thread), |question| {
                 wiki_ai::article_destination::answer_article_with_preview_display(
                     &self.selected,
                     &self.article,
@@ -2119,7 +2181,7 @@ impl ArticleChat {
         // A fresh connection: the request may take minutes and must not
         // block history reads; SQLite serializes the final write.
         let mut state = history.open()?;
-        let outcome = Self::with_question(self.settings(), |question| {
+        let outcome = Self::with_question(self.settings_with(&thread), |question| {
             crate::article_chat::answer_and_save_article(
                 &mut state,
                 self.generation,
@@ -2148,6 +2210,67 @@ impl ArticleChat {
                 ),
                 thread_id: Some(thread_id),
             },
+        })
+    }
+}
+
+impl ArticleChat {
+    /// When the preview planned it, have the chosen model summarise the
+    /// oldest earlier exchanges (with the thread's current summary), save
+    /// the summary with the thread, and return the history to send instead.
+    /// The exchanges go only to the destination the user consented to.
+    fn summarise_earlier_turns(&self) -> Result<crate::article_chat::ThreadHistory, ChatError> {
+        use wiki_ai::article_destination::ArticleDestination;
+        let count = self.preview.summarise_turns();
+        if count == 0 {
+            return Ok(self.thread.clone());
+        }
+        let (Some(history), Some(thread_id)) = (&self.history, self.thread_id) else {
+            return Err(ChatError::InvalidInput);
+        };
+        let (Some(turns), Some(&through)) = (
+            self.thread.turns.get(..count),
+            self.thread.answer_ids.get(count - 1),
+        ) else {
+            return Err(ChatError::InvalidInput);
+        };
+        let turns: Vec<wiki_ai::rag::PriorTurn<'_>> = turns
+            .iter()
+            .map(|(question, answer)| wiki_ai::rag::PriorTurn { question, answer })
+            .collect();
+        let provider = self.selected.connect().map_err(ChatError::from)?;
+        let summary = wiki_ai::rag::summarise_conversation(
+            provider.as_ref(),
+            self.selected.model(),
+            self.policy,
+            self.thread.summary.as_deref(),
+            &turns,
+            self.selected.context_window(),
+            &self.cancellation,
+        )
+        .map_err(|error| {
+            ChatError::from(wiki_ai::article_destination::ArticleInferenceError::Rag(
+                error,
+            ))
+        })?;
+        let mut state = history.open()?;
+        let saved = state
+            .set_chat_summary_for_generation(
+                self.generation,
+                &self.article.key,
+                self.article.revision.revision_id,
+                thread_id,
+                &summary,
+                through,
+            )
+            .map_err(|_| ChatError::Storage)?;
+        if !saved {
+            return Err(crate::article_chat::ArticleChatError::StalePersonalData.into());
+        }
+        Ok(crate::article_chat::ThreadHistory {
+            summary: Some(summary),
+            turns: self.thread.turns[count..].to_vec(),
+            answer_ids: self.thread.answer_ids[count..].to_vec(),
         })
     }
 }
@@ -2412,6 +2535,7 @@ struct ChatQuestion {
     question: String,
     thread_id: Option<i64>,
     selection: Option<String>,
+    compact_history: bool,
 }
 
 const MAX_SELECTION_BYTES: usize = 4096;
@@ -2430,6 +2554,7 @@ impl OfflineLibrary {
             question,
             thread_id,
             selection,
+            compact_history,
         } = ask;
         if thread_id.is_some() && history.is_none() {
             return Err(ChatError::InvalidInput);
@@ -2469,7 +2594,7 @@ impl OfflineLibrary {
         let snapshot_id = self.active_snapshot().map_err(|_| ChatError::Storage)?;
         // Capture the privacy generation BEFORE reading the thread, so a
         // concurrent "clear all" makes the later save fail closed.
-        let (generation, prior_turns) = match &history {
+        let (generation, thread) = match &history {
             Some(history) => {
                 let generation = history.generation()?;
                 let prior = match thread_id {
@@ -2478,11 +2603,11 @@ impl OfflineLibrary {
                         crate::article_chat::prior_turns_for_thread(&state, &article, id)
                             .map_err(ChatError::from)?
                     }
-                    None => Vec::new(),
+                    None => crate::article_chat::ThreadHistory::default(),
                 };
                 (generation, prior)
             }
-            None => (0, Vec::new()),
+            None => (0, crate::article_chat::ThreadHistory::default()),
         };
         let model = wiki_ai::article_destination::ArticleDestination::model(&selected).to_owned();
         // Hybrid ranking when this article's vectors are ready; never waits.
@@ -2490,7 +2615,9 @@ impl OfflineLibrary {
         let settings = QuestionSettings {
             question: &question,
             model: &model,
-            prior: &prior_turns,
+            prior: &thread.turns,
+            summary: thread.summary.as_deref(),
+            compact_history,
             policy,
             selection: selection.as_ref(),
             semantic: semantic_ranking.as_deref(),
@@ -2511,7 +2638,8 @@ impl OfflineLibrary {
             history,
             thread_id,
             generation,
-            prior_turns,
+            thread,
+            compact_history,
             snapshot_id,
             semantic_ranking,
         }))
@@ -2574,6 +2702,7 @@ impl OfflineLibrary {
             model,
             thread_id,
             selection,
+            compact_history,
         } = request;
         let key = wiki_ai::hosted_codec::ApiKey::new(api_key).map_err(|_| ChatError::InvalidKey)?;
         let selected =
@@ -2586,6 +2715,7 @@ impl OfflineLibrary {
                 question,
                 thread_id,
                 selection,
+                compact_history,
             },
             ChatDestination::new(ChatTarget::Hosted(selected)),
             wiki_ai::OutboundPolicy::AllowCloud,
@@ -2609,6 +2739,7 @@ impl OfflineLibrary {
             model,
             thread_id,
             selection,
+            compact_history,
         } = request;
         let selected = server
             .inventory
@@ -2621,6 +2752,7 @@ impl OfflineLibrary {
                 question,
                 thread_id,
                 selection,
+                compact_history,
             },
             ChatDestination::new(ChatTarget::Local(selected)),
             wiki_ai::OutboundPolicy::AllowLocalEndpoints,
@@ -2637,6 +2769,10 @@ pub struct OnDeviceChatRequest {
     pub question: String,
     pub thread_id: Option<i64>,
     pub selection: Option<String>,
+    /// Have the model summarise every earlier exchange of the thread but
+    /// the most recent, and send the summary in their place.
+    #[uniffi(default = false)]
+    pub compact_history: bool,
 }
 
 #[uniffi::export]
@@ -2658,6 +2794,7 @@ impl OfflineLibrary {
             question,
             thread_id,
             selection,
+            compact_history,
         } = request;
         let model = models
             .chat_model(measurements)
@@ -2674,6 +2811,7 @@ impl OfflineLibrary {
                 question,
                 thread_id,
                 selection,
+                compact_history,
             },
             ChatDestination::new(ChatTarget::OnDevice(model)),
             wiki_ai::OutboundPolicy::OnDeviceOnly,

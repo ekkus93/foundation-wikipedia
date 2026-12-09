@@ -86,6 +86,7 @@ fn ask(
             model: "qwen2.5:3b".into(),
             thread_id: None,
             selection: None,
+            compact_history: false,
         },
         None,
     )?;

@@ -798,6 +798,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_articlechat_send(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_articlechat_summarise_turns(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_articlechat_summary(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_chathistory_clear_all(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_chathistory_delete_thread(
@@ -980,6 +984,10 @@ external fun uniffi_wiki_ffi_fn_method_articlechat_revision_id(`ptr`: Long,uniff
 external fun uniffi_wiki_ffi_fn_method_articlechat_selected_passage(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_articlechat_send(`ptr`: Long,`shareArticlePassages`: Byte,`progress`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_articlechat_summarise_turns(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Int
+external fun uniffi_wiki_ffi_fn_method_articlechat_summary(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_clone_chathistory(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -1360,6 +1368,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_articlechat_send() != 25030) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_articlechat_summarise_turns() != 53755) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_articlechat_summary() != 62214) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_chathistory_clear_all() != 23943) {
@@ -2043,6 +2057,19 @@ public interface ArticleChatInterface {
      */
     fun `send`(`shareArticlePassages`: kotlin.Boolean, `progress`: ChatProgress?): ChatReply
     
+    /**
+     * How many of the oldest earlier exchanges the model summarises before
+     * answering, because they do not fit its context window or the user
+     * asked (`compact_history`). They go to the same model; the summary is
+     * saved with the thread and sent in their place. Disclose this.
+     */
+    fun `summariseTurns`(): kotlin.UInt
+    
+    /**
+     * The thread's saved summary of earlier exchanges that will be sent.
+     */
+    fun `summary`(): kotlin.String?
+    
     companion object
 }
 
@@ -2324,6 +2351,41 @@ open class ArticleChat: Disposable, AutoCloseable, ArticleChatInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_articlechat_send(
         it,
         FfiConverterBoolean.lower(`shareArticlePassages`),FfiConverterOptionalTypeChatProgress.lower(`progress`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * How many of the oldest earlier exchanges the model summarises before
+     * answering, because they do not fit its context window or the user
+     * asked (`compact_history`). They go to the same model; the summary is
+     * saved with the thread and sent in their place. Disclose this.
+     */override fun `summariseTurns`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_articlechat_summarise_turns(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The thread's saved summary of earlier exchanges that will be sent.
+     */override fun `summary`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_articlechat_summary(
+        it,
+        _status)
 }
     }
     )
@@ -7344,6 +7406,12 @@ data class HostedChatRequest (
      * passage of the article, which is then always sent.
      */
     var `selection`: kotlin.String?
+    , 
+    /**
+     * Have the model summarise every earlier exchange of the thread but
+     * the most recent, and send the summary in their place.
+     */
+    var `compactHistory`: kotlin.Boolean = false 
     
 ){
     
@@ -7367,6 +7435,7 @@ public object FfiConverterTypeHostedChatRequest: FfiConverterRustBuffer<HostedCh
             FfiConverterString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7377,7 +7446,8 @@ public object FfiConverterTypeHostedChatRequest: FfiConverterRustBuffer<HostedCh
             FfiConverterTypeHostedAiProvider.allocationSize(value.`provider`) +
             FfiConverterString.allocationSize(value.`model`) +
             FfiConverterOptionalLong.allocationSize(value.`threadId`) +
-            FfiConverterOptionalString.allocationSize(value.`selection`)
+            FfiConverterOptionalString.allocationSize(value.`selection`) +
+            FfiConverterBoolean.allocationSize(value.`compactHistory`)
     )
 
     override fun write(value: HostedChatRequest, buf: ByteBuffer) {
@@ -7388,6 +7458,7 @@ public object FfiConverterTypeHostedChatRequest: FfiConverterRustBuffer<HostedCh
             FfiConverterString.write(value.`model`, buf)
             FfiConverterOptionalLong.write(value.`threadId`, buf)
             FfiConverterOptionalString.write(value.`selection`, buf)
+            FfiConverterBoolean.write(value.`compactHistory`, buf)
     }
 }
 
@@ -7548,6 +7619,12 @@ data class LocalChatRequest (
     var `threadId`: kotlin.Long?
     , 
     var `selection`: kotlin.String?
+    , 
+    /**
+     * Have the model summarise every earlier exchange of the thread but
+     * the most recent, and send the summary in their place.
+     */
+    var `compactHistory`: kotlin.Boolean = false 
     
 ): Disposable{
     
@@ -7565,7 +7642,8 @@ data class LocalChatRequest (
         this.`server`,
         this.`model`,
         this.`threadId`,
-        this.`selection`
+        this.`selection`,
+        this.`compactHistory`
     )
     }
     
@@ -7585,6 +7663,7 @@ public object FfiConverterTypeLocalChatRequest: FfiConverterRustBuffer<LocalChat
             FfiConverterString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7595,7 +7674,8 @@ public object FfiConverterTypeLocalChatRequest: FfiConverterRustBuffer<LocalChat
             FfiConverterTypeLocalAiServer.allocationSize(value.`server`) +
             FfiConverterString.allocationSize(value.`model`) +
             FfiConverterOptionalLong.allocationSize(value.`threadId`) +
-            FfiConverterOptionalString.allocationSize(value.`selection`)
+            FfiConverterOptionalString.allocationSize(value.`selection`) +
+            FfiConverterBoolean.allocationSize(value.`compactHistory`)
     )
 
     override fun write(value: LocalChatRequest, buf: ByteBuffer) {
@@ -7606,6 +7686,7 @@ public object FfiConverterTypeLocalChatRequest: FfiConverterRustBuffer<LocalChat
             FfiConverterString.write(value.`model`, buf)
             FfiConverterOptionalLong.write(value.`threadId`, buf)
             FfiConverterOptionalString.write(value.`selection`, buf)
+            FfiConverterBoolean.write(value.`compactHistory`, buf)
     }
 }
 
@@ -7772,6 +7853,12 @@ data class OnDeviceChatRequest (
     var `threadId`: kotlin.Long?
     , 
     var `selection`: kotlin.String?
+    , 
+    /**
+     * Have the model summarise every earlier exchange of the thread but
+     * the most recent, and send the summary in their place.
+     */
+    var `compactHistory`: kotlin.Boolean = false 
     
 ){
     
@@ -7793,6 +7880,7 @@ public object FfiConverterTypeOnDeviceChatRequest: FfiConverterRustBuffer<OnDevi
             FfiConverterString.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7801,7 +7889,8 @@ public object FfiConverterTypeOnDeviceChatRequest: FfiConverterRustBuffer<OnDevi
             FfiConverterULong.allocationSize(value.`pageId`) +
             FfiConverterString.allocationSize(value.`question`) +
             FfiConverterOptionalLong.allocationSize(value.`threadId`) +
-            FfiConverterOptionalString.allocationSize(value.`selection`)
+            FfiConverterOptionalString.allocationSize(value.`selection`) +
+            FfiConverterBoolean.allocationSize(value.`compactHistory`)
     )
 
     override fun write(value: OnDeviceChatRequest, buf: ByteBuffer) {
@@ -7810,6 +7899,7 @@ public object FfiConverterTypeOnDeviceChatRequest: FfiConverterRustBuffer<OnDevi
             FfiConverterString.write(value.`question`, buf)
             FfiConverterOptionalLong.write(value.`threadId`, buf)
             FfiConverterOptionalString.write(value.`selection`, buf)
+            FfiConverterBoolean.write(value.`compactHistory`, buf)
     }
 }
 
@@ -9122,6 +9212,17 @@ sealed class ChatException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * The question and passages alone fill the model's context window,
+     * even with no earlier exchanges: ask a shorter question or select
+     * less text. Nothing was sent.
+     */
+    class ConversationTooLong(
+        ) : ChatException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -9162,6 +9263,7 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 FfiConverterTypeOnDeviceChatProblem.read(buf),
                 )
             19 -> ChatException.OnDeviceFailed()
+            20 -> ChatException.ConversationTooLong()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -9245,6 +9347,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is ChatException.ConversationTooLong -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -9325,6 +9431,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
             }
             is ChatException.OnDeviceFailed -> {
                 buf.putInt(19)
+                Unit
+            }
+            is ChatException.ConversationTooLong -> {
+                buf.putInt(20)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

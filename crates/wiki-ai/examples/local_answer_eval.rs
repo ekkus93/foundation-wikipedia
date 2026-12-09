@@ -292,6 +292,8 @@ fn run(args: &[String]) -> Result<(), String> {
             },
             prior_turns: &[],
             semantic_ranking: ranking.as_deref(),
+            summary: None,
+            compact_history: false,
         };
         let started = Instant::now();
         let outcome = match wiki_ai::rag::prepare_article_context(article, &question) {

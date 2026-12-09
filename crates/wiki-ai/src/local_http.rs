@@ -35,6 +35,10 @@ impl LocalOpenAiProvider {
 }
 
 impl LlmProvider for LocalOpenAiProvider {
+    fn context_window(&self, _model: &str) -> Option<u32> {
+        Some(crate::LOCAL_SERVER_CONTEXT_TOKENS)
+    }
+
     fn locality(&self) -> Locality {
         self.endpoint.locality()
     }

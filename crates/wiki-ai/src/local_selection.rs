@@ -85,6 +85,12 @@ impl crate::article_destination::ArticleDestination for SelectedLocalModel {
     fn connect(&self) -> Result<Box<dyn LlmProvider>, ProviderError> {
         Ok(provider(self.protocol, self.endpoint.clone()))
     }
+
+    /// A local server's window is not reported over its OpenAI-compatible
+    /// API, so its usual default is assumed (`LOCAL_SERVER_CONTEXT_TOKENS`).
+    fn context_window(&self) -> Option<u32> {
+        Some(crate::LOCAL_SERVER_CONTEXT_TOKENS)
+    }
 }
 
 fn provider(protocol: LocalProtocol, endpoint: LocalEndpoint) -> Box<dyn LlmProvider> {
@@ -519,6 +525,8 @@ mod tests {
             outbound_policy: OutboundPolicy::AllowLocalEndpoints,
             prior_turns: &[],
             semantic_ranking: None,
+            summary: None,
+            compact_history: false,
         };
         let cancellation = CancellationToken::default();
         let preview = selected

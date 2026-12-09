@@ -33,6 +33,17 @@ pub trait ArticleDestination: Clone + PartialEq + std::fmt::Debug {
     fn destination(&self) -> &str;
     /// Build the provider for one request. Must not perform network I/O.
     fn connect(&self) -> Result<Box<dyn LlmProvider>, ProviderError>;
+
+    /// The model's context window in tokens when requests must be fitted
+    /// to it (see [`LlmProvider::context_window`]); `None` for hosted models.
+    fn context_window(&self) -> Option<u32> {
+        None
+    }
+
+    /// Exact prompt tokens, when the destination has the model's tokenizer.
+    fn count_prompt_tokens(&self, _request: &crate::GenerateRequest) -> Option<usize> {
+        None
+    }
 }
 
 /// Exact evidence and selected destination disclosed before consent. A preview
@@ -75,6 +86,18 @@ impl<D: ArticleDestination> ArticlePreview<D> {
     pub fn history(&self) -> &[(String, String)] {
         &self.context.history
     }
+
+    /// The thread's summary of earlier exchanges that will be sent.
+    pub fn summary(&self) -> Option<&str> {
+        self.context.summary.as_deref()
+    }
+
+    /// How many of the oldest earlier exchanges the model will summarise
+    /// before answering (they do not fit its context window, or the user
+    /// asked). Disclose this: those exchanges are sent to the model too.
+    pub fn summarise_turns(&self) -> usize {
+        self.context.summarise_turns
+    }
 }
 
 /// Prepare a no-network disclosure of the exact passages and destination.
@@ -86,7 +109,22 @@ pub fn prepare_article_preview<D: ArticleDestination>(
     if question.model != selected.model() {
         return Err(ArticleInferenceError::ModelMismatch);
     }
-    crate::rag::prepare_article_context(article, question)
+    let context = match crate::rag::prepare_article_context(article, question) {
+        Ok(Some(mut context)) => {
+            if let Some(window) = selected.context_window() {
+                let count = |request: &crate::GenerateRequest| {
+                    selected
+                        .count_prompt_tokens(request)
+                        .unwrap_or_else(|| crate::estimate_prompt_tokens(request))
+                };
+                crate::rag::fit_context_window(&mut context, question, window, &count)
+                    .map_err(ArticleInferenceError::Rag)?;
+            }
+            Ok(Some(context))
+        }
+        other => other,
+    };
+    context
         .map(|context| {
             context.map(|context| ArticlePreview {
                 selected: selected.clone(),
@@ -132,9 +170,19 @@ pub fn answer_article_with_preview<D: ArticleDestination>(
     let Some(current) = prepare_article_preview(selected, article, question)? else {
         return Err(ArticleInferenceError::PreviewMismatch);
     };
+    // Nothing more may be left out than was disclosed. A preview that
+    // planned a summary is answered after it was written and stored, so a
+    // new summary then replaces the disclosed one; otherwise it must match.
+    let summary_matches = if preview.context.summarise_turns == 0 {
+        current.context.summary == preview.context.summary
+    } else {
+        current.context.summary.is_some()
+    };
     if current.context.user_message != preview.context.user_message
         || current.context.evidence != preview.context.evidence
         || current.context.history != preview.context.history
+        || current.context.summarise_turns != 0
+        || !summary_matches
     {
         return Err(ArticleInferenceError::PreviewMismatch);
     }

@@ -164,6 +164,10 @@ fun chatErrorMessage(error: Throwable, onDevice: Boolean = false): String = when
     is ChatException.OnDeviceFailed ->
         "The on-device model stopped with an error, probably for lack of memory. Nothing was " +
             "sent anywhere. Close other apps and try again."
+    is ChatException.ConversationTooLong ->
+        "The question and the article passages it needs fill this model's memory for a " +
+            "conversation, so nothing was sent. Ask a shorter question, select less text, " +
+            "or use a model with a larger context."
     is ChatException.SelectionNotFound ->
         "The selected text was not found within one paragraph of this article. " +
             "Select text inside a single paragraph."
@@ -246,6 +250,9 @@ fun ArticleChatSheet(
     var question by remember { mutableStateOf(if (selection != null) "What does this mean?" else "") }
     var preview by remember { mutableStateOf<ArticleChat?>(null) }
     var previewQuestion by remember { mutableStateOf("") }
+    // "Summarise earlier chat": the next request first has the model
+    // summarise all earlier exchanges but the newest.
+    var compactNext by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var request by remember { mutableStateOf<Job?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -320,14 +327,15 @@ fun ArticleChatSheet(
                 val library = OfflineLibraryHolder.get(context)
                 val history = if (saveHistory) ChatHistoryHolder.get(context) else null
                 val thread = conversation?.takeIf { saveHistory && it.target == article }?.threadId
+                val compact = compactNext && thread != null
                 discardPreview()
                 preview = when (chosen) {
                     is ChatChoice.Hosted -> hosted.prepareArticleChat(
                         library, article.project, article.pageId, text, chosen.provider,
-                        model.trim(), history, thread, selection,
+                        model.trim(), history, thread, selection, compact,
                     )
                     is ChatChoice.OnDevice -> OnDeviceModelsHolder.get(context).prepareArticleChat(
-                        library, article.project, article.pageId, text, history, thread, selection,
+                        library, article.project, article.pageId, text, history, thread, selection, compact,
                     )
                     is ChatChoice.Local -> {
                         // Reads the server's model list only; nothing is sent yet.
@@ -335,7 +343,7 @@ fun ArticleChatSheet(
                         try {
                             localAi.prepareArticleChat(
                                 library, article.project, article.pageId, text, server,
-                                chosen.local.model, history, thread, selection,
+                                chosen.local.model, history, thread, selection, compact,
                             )
                         } finally {
                             server.close()
@@ -388,6 +396,7 @@ fun ArticleChatSheet(
                 val current = ChatConversation.forTarget(conversation, article) ?: ChatConversation(article)
                 onConversation(current.withReply(reply.answer.toExchange(asked), reply.threadId))
                 question = ""
+                compactNext = false
                 if (selection != null) onClearSelection()
             } catch (error: CancellationException) {
                 message = chatErrorMessage(ChatException.Cancelled())
@@ -547,6 +556,23 @@ fun ArticleChatSheet(
                 )
             }
             for (exchange in exchanges) ExchangeView(exchange, target, onCitation)
+            val threadSaved = conversation?.takeIf { it.target == target }?.threadId != null
+            if (saveHistory && threadSaved && exchanges.size >= 2 && chat == null && request == null) {
+                if (compactNext) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Earlier questions will be summarised with your next one.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(enabled = !busy, onClick = { compactNext = false }) { Text("Undo") }
+                    }
+                } else {
+                    TextButton(enabled = !busy, onClick = { compactNext = true }) {
+                        Text("Summarise earlier chat")
+                    }
+                }
+            }
 
 
             if (chat != null && request == null) {
@@ -692,6 +718,18 @@ private fun DisclosureCard(chat: ArticleChat, question: String) {
             for (passage in passages) {
                 val place = passage.headingPath.joinToString(" › ").ifEmpty { "Introduction" }
                 Text("• $place: ${passage.excerpt.take(280)}", style = MaterialTheme.typography.bodySmall)
+            }
+            val summarise = chat.summariseTurns().toInt()
+            if (summarise > 0) {
+                Text(
+                    "First, the model will summarise the $summarise oldest earlier " +
+                        "exchange${if (summarise == 1) "" else "s"} of this chat" +
+                        (if (chat.summary() != null) " with its earlier summary" else "") +
+                        ". The summary is saved with the chat and sent in their place, " +
+                        "so the conversation fits what the model can read.",
+                )
+            } else if (chat.summary() != null) {
+                Text("Also a summary of the earlier conversation in this chat.")
             }
             if (prior.isNotEmpty()) {
                 Text(
