@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher icon: book spines on a shelf (chosen by the owner, 2026-12-09). 108-unit adaptive canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF2F5A8A" android:pathData="M29.5,34H37.5A1.5,1.5 0,0 1,39,35.5V72.5A1.5,1.5 0,0 1,37.5,74H29.5A1.5,1.5 0,0 1,28,72.5V35.5A1.5,1.5 0,0 1,29.5,34Z"/>
+    <path android:fillColor="#FF7A5C1E" android:pathData="M42.5,29H52.5A1.5,1.5 0,0 1,54,30.5V72.5A1.5,1.5 0,0 1,52.5,74H42.5A1.5,1.5 0,0 1,41,72.5V30.5A1.5,1.5 0,0 1,42.5,29Z"/>
+    <path android:fillColor="#FF1F3E63" android:pathData="M57.5,38H64.5A1.5,1.5 0,0 1,66,39.5V72.5A1.5,1.5 0,0 1,64.5,74H57.5A1.5,1.5 0,0 1,56,72.5V39.5A1.5,1.5 0,0 1,57.5,38Z"/>
+    <path android:fillColor="#FFC9A04A" android:pathData="M68,37L77,34.5L87,71L78,73.5Z"/>
+    <path android:fillColor="#FF1F3E63" android:pathData="M25,74H85A1,1 0,0 1,86,75V77A1,1 0,0 1,85,78H25A1,1 0,0 1,24,77V75A1,1 0,0 1,25,74Z"/>
+    <path android:strokeColor="#FFFBF8F1" android:strokeAlpha="0.85" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M30.5,40H36.5M30.5,68H36.5M43.5,35H51.5M43.5,68H51.5M58.5,44H63.5M58.5,68H63.5"/>
+</vector>
