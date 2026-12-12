@@ -174,6 +174,11 @@ fn values_near(data: &[u8], expected: &[u32]) -> bool {
         })
 }
 
+/// Whether `bytes` decode as a PNG, within the decoding limits.
+pub(crate) fn png_decodes(bytes: &[u8]) -> bool {
+    decode_png(bytes).is_some()
+}
+
 /// A PNG's pixels and colour profile.
 fn decode_png(bytes: &[u8]) -> Option<(DynamicImage, Option<Vec<u8>>)> {
     let mut decoder = PngDecoder::with_limits(Cursor::new(bytes), decode_limits()).ok()?;

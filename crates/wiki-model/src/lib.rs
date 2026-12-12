@@ -156,6 +156,9 @@ pub enum MediaDerivation {
     /// A photo re-compressed as JPEG to save space (PACK-005, owner
     /// decision 2026-12-09): close to the original, but not identical.
     LossyJpeg,
+    /// The PNG an SVG file only wrapped (one embedded image, nothing else
+    /// drawn), taken out of it byte for byte: the same picture.
+    EmbeddedPng,
 }
 
 impl MediaDerivation {
@@ -165,6 +168,7 @@ impl MediaDerivation {
             Self::LosslessWebp | Self::FirstFrameStill => "image/webp",
             Self::SanitizedSvg | Self::RenderedMap => "image/svg+xml",
             Self::LossyJpeg => "image/jpeg",
+            Self::EmbeddedPng => "image/png",
         }
     }
 }

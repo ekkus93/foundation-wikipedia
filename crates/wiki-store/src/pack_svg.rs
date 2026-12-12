@@ -197,6 +197,73 @@ pub fn sanitize_svg(source: &[u8]) -> Result<Vec<u8>, SvgRejected> {
     Ok(out.into_bytes())
 }
 
+/// The PNG an SVG only wraps, if that is all it is: one `<image>` whose
+/// `href` is a base64 `data:image/png` URI, with nothing else drawn (editor
+/// metadata aside) and nothing that changes how the PNG is drawn. Such a
+/// file is refused by [`sanitize_svg`] (it allows no `<image>`); its PNG
+/// can be packed instead, as the same picture.
+///
+/// The PNG's bytes are returned unchecked beyond their signature; the
+/// caller must decode them before packing.
+pub fn embedded_png(source: &[u8]) -> Option<Vec<u8>> {
+    use base64::Engine;
+    const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+    if source.len() > MAX_SVG_SOURCE_BYTES {
+        return None;
+    }
+    let text = std::str::from_utf8(source).ok()?;
+    let text = without_doctype(text).ok()?;
+    let text = text.as_ref();
+    if element_nesting_exceeds(text.as_bytes(), MAX_DEPTH) {
+        return None;
+    }
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: false,
+        nodes_limit: MAX_NODES,
+    };
+    let document = roxmltree::Document::parse_with_options(text, options).ok()?;
+    if document.root().children().any(|node| node.is_pi()) {
+        return None;
+    }
+    let root = document.root_element();
+    if root.tag_name().namespace() != Some(SVG_NS) || root.tag_name().name() != "svg" {
+        return None;
+    }
+    let mut drawn = root.children().filter(|node| match node.node_type() {
+        roxmltree::NodeType::Element => !never_drawn(node.tag_name().name()),
+        roxmltree::NodeType::Text => !node.text().unwrap_or("").trim().is_empty(),
+        _ => false,
+    });
+    let image = drawn.next()?;
+    if drawn.next().is_some()
+        || image.tag_name().namespace() != Some(SVG_NS)
+        || image.tag_name().name() != "image"
+        || image.has_children()
+    {
+        return None;
+    }
+    // Only placement and size; anything else could draw it differently.
+    let mut href = None;
+    for attribute in image.attributes() {
+        match (attribute.namespace(), attribute.name()) {
+            (None, "id" | "x" | "y" | "width" | "height" | "preserveAspectRatio") => {}
+            (None, "href") | (Some(XLINK_NS), "href") if href.is_none() => {
+                href = Some(attribute.value())
+            }
+            _ => return None,
+        }
+    }
+    let payload = href?.trim().strip_prefix("data:image/png;base64,")?;
+    let compact: String = payload
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(compact.as_bytes())
+        .ok()?;
+    png.starts_with(b"\x89PNG\r\n\x1a\n").then_some(png)
+}
+
 /// Editor namespaces whose prefixes some exports use undeclared.
 const EDITOR_NAMESPACES: [(&str, &str); 2] = [
     (
@@ -888,5 +955,83 @@ mod tests {
         // Any change to a clean file makes it unclean.
         let spaced = out.replacen("<text", "<text ", 1);
         assert!(!is_clean_svg(spaced.as_bytes()));
+    }
+
+    fn wrapper(href_attr: &str, payload: &str, extra: &str) -> Vec<u8> {
+        format!(
+            "<?xml version=\"1.0\"?><!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 20010904//EN\" \
+             \"http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd\">\
+             <svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\
+             <title>t</title><image id=\"a\" width=\"4\" height=\"4\" {href_attr}=\"{payload}\"/>{extra}</svg>"
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn an_svg_that_only_wraps_one_png_gives_that_png() {
+        // As enwiki `File:GLYX-133DanFrame1.svg` (chemistry pack 40,
+        // 2026-12-12): one <image> holding a base64 PNG, nothing drawn.
+        let png = b"\x89PNG\r\n\x1a\nnot decoded here";
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png);
+        for attr in ["xlink:href", "href"] {
+            let svg = wrapper(attr, &format!("data:image/png;base64,{encoded}"), "");
+            assert_eq!(embedded_png(&svg).as_deref(), Some(&png[..]), "{attr}");
+        }
+        // Line breaks inside the base64, as some exporters write.
+        let wrapped: String = encoded
+            .as_bytes()
+            .chunks(8)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect::<Vec<_>>()
+            .join("&#10;");
+        let svg = wrapper(
+            "xlink:href",
+            &format!("data:image/png;base64,{wrapped}"),
+            "",
+        );
+        assert_eq!(embedded_png(&svg).as_deref(), Some(&png[..]));
+    }
+
+    #[test]
+    fn anything_more_than_one_wrapped_png_is_not_unwrapped() {
+        let encoded = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            b"\x89PNG\r\n\x1a\n",
+        );
+        let png = format!("data:image/png;base64,{encoded}");
+        // Something else drawn beside it.
+        assert_eq!(
+            embedded_png(&wrapper("xlink:href", &png, "<rect width=\"1\"/>")),
+            None
+        );
+        // A second image.
+        let second = format!("<image href=\"{png}\"/>");
+        assert_eq!(embedded_png(&wrapper("xlink:href", &png, &second)), None);
+        // Another format, a link to a file, or bytes that are not a PNG.
+        let jpeg = format!("data:image/jpeg;base64,{encoded}");
+        assert_eq!(embedded_png(&wrapper("xlink:href", &jpeg, "")), None);
+        assert_eq!(
+            embedded_png(&wrapper("xlink:href", "https://example.org/a.png", "")),
+            None
+        );
+        let text = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"hello");
+        let not_png = format!("data:image/png;base64,{text}");
+        assert_eq!(embedded_png(&wrapper("xlink:href", &not_png, "")), None);
+        assert_eq!(
+            embedded_png(&wrapper("xlink:href", "data:image/png;base64,***", "")),
+            None
+        );
+        // Drawn differently from the PNG itself: transformed or clipped.
+        let svg = String::from_utf8(wrapper("xlink:href", &png, "")).unwrap();
+        for attr in [
+            "transform=\"rotate(45)\"",
+            "clip-path=\"url(#c)\"",
+            "opacity=\"0.5\"",
+        ] {
+            let changed = svg.replacen("<image ", &format!("<image {attr} "), 1);
+            assert_eq!(embedded_png(changed.as_bytes()), None, "{attr}");
+        }
+        // Not an SVG at all.
+        assert_eq!(embedded_png(b"<html/>"), None);
     }
 }

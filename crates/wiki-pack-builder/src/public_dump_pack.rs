@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::image_reencode::pack_image;
+use crate::image_reencode::{pack_image, png_decodes};
 use crate::map_render::{
     draw_map, plan_view, MapDetail, MapPlan, NaturalEarth, MAP_CREATOR, MAP_CREATOR_OSM,
     MAP_LICENSE, MAP_LICENSE_OSM,
@@ -61,7 +61,7 @@ use wiki_store::pack_media::{
     encode_media_index, media_object_path, required_images, PackImage, MAX_PACK_IMAGE_BYTES,
     MEDIA_DIR, MEDIA_INDEX_OBJECT,
 };
-use wiki_store::pack_svg::sanitize_svg;
+use wiki_store::pack_svg::{embedded_png, sanitize_svg};
 use wiki_store::record_codec::append_record_frame;
 
 /// Articles in one dump-built pack (the builder is for curated selections).
@@ -308,6 +308,12 @@ pub struct DumpMediaStore {
     too_large: Vec<(String, String)>,
     /// Downloads refused for being larger than their cap, by URL.
     oversized: HashSet<String>,
+    /// Genuine SVGs that could be packed neither as a vector nor as their
+    /// rendering, which failed (Wikimedia's thumbnailer fails on some
+    /// files), by URL.
+    unpackable: HashSet<String>,
+    /// Images left out for that: (article, file).
+    unrendered: Vec<(String, String)>,
     /// Images packed as their original because Wikimedia could not serve
     /// the rendering: (file title, why).
     original_fallbacks: Vec<(String, String)>,
@@ -361,6 +367,8 @@ impl DumpMediaStore {
             hash_mismatched: HashSet::new(),
             too_large: Vec::new(),
             oversized: HashSet::new(),
+            unpackable: HashSet::new(),
+            unrendered: Vec::new(),
             original_fallbacks: Vec::new(),
             renamed: Vec::new(),
             map_notices: Vec::new(),
@@ -403,6 +411,8 @@ impl DumpMediaStore {
             hash_mismatched: HashSet::new(),
             too_large: Vec::new(),
             oversized: HashSet::new(),
+            unpackable: HashSet::new(),
+            unrendered: Vec::new(),
             original_fallbacks: Vec::new(),
             renamed: Vec::new(),
             map_notices: Vec::new(),
@@ -598,14 +608,36 @@ impl DumpMediaStore {
                     derivation: Some(MediaDerivation::SanitizedSvg),
                 }
             }
-            Err(reason) => {
-                let rendering = download
-                    .fallback_download()
-                    .ok_or_else(|| format!("{}: SVG has no rendering", download.file_title))?;
-                self.svg_fallbacks
-                    .push((download.file_title.clone(), format!("{reason:?}")));
-                self.fetch(transport, &rendering)?
-            }
+            Err(reason) => match embedded_png(&bytes).filter(|png| png_decodes(png)) {
+                // Only a wrapper around one PNG: that PNG, byte for byte,
+                // covered by the SVG's verified hash.
+                Some(png) => {
+                    let digest = hex_sha256(&png);
+                    store_object(&self.dir, &digest, &png)?;
+                    StoredImage {
+                        sha256: digest,
+                        mime: "image/png",
+                        derivation: Some(MediaDerivation::EmbeddedPng),
+                    }
+                }
+                None => {
+                    let rendering = download
+                        .fallback_download()
+                        .ok_or_else(|| format!("{}: SVG has no rendering", download.file_title))?;
+                    self.svg_fallbacks
+                        .push((download.file_title.clone(), format!("{reason:?}")));
+                    // The original came, so the network works: a rendering
+                    // that fails now is the thumbnailer failing on this
+                    // file, and the image is left out (owner, 2026-12-12).
+                    match self.fetch(transport, &rendering) {
+                        Ok(found) => found,
+                        Err(why) => {
+                            self.unpackable.insert(download.url.clone());
+                            return Err(why);
+                        }
+                    }
+                }
+            },
         };
         self.remember(&download.url, &found)?;
         Ok(found)
@@ -641,6 +673,12 @@ impl DumpMediaStore {
     }
 
     /// Images left out for being too large to download: (article, file).
+    /// Images left out because they could be packed neither as a vector
+    /// nor as their rendering: (article, file).
+    pub fn unrendered_left_out(&self) -> &[(String, String)] {
+        &self.unrendered
+    }
+
     pub fn too_large_left_out(&self) -> &[(String, String)] {
         &self.too_large
     }
@@ -822,6 +860,15 @@ where
                         .push((page.title.clone(), download.file_title.clone()));
                     continue;
                 }
+                // Neither a vector nor a rendering: left out, with a note
+                // (the owner's choice, 2026-12-12).
+                Err(_) if media.unpackable.contains(&download.url) => {
+                    extracted.leave_out_image(&download.file_title);
+                    media
+                        .unrendered
+                        .push((page.title.clone(), download.file_title.clone()));
+                    continue;
+                }
                 Err(why) => return Err(fail(why)),
             };
             // The asset now describes the stored bytes; `source_url` still
@@ -844,7 +891,7 @@ where
     let mut html = rendered.html;
     use wiki_source::reader_document::{
         leave_out_image_html_noting, IMAGE_LEFT_OUT_NOTE, IMAGE_TOO_LARGE_NOTE,
-        IMAGE_UNVERIFIED_NOTE,
+        IMAGE_UNRENDERED_NOTE, IMAGE_UNVERIFIED_NOTE,
     };
     let left_out = media
         .left_out
@@ -858,7 +905,15 @@ where
         .too_large
         .iter()
         .map(|left| (left, IMAGE_TOO_LARGE_NOTE));
-    for ((title, file), note) in left_out.chain(unverified).chain(too_large) {
+    let unrendered = media
+        .unrendered
+        .iter()
+        .map(|left| (left, IMAGE_UNRENDERED_NOTE));
+    for ((title, file), note) in left_out
+        .chain(unverified)
+        .chain(too_large)
+        .chain(unrendered)
+    {
         if *title == page.title {
             let name = file.trim_start_matches("File:").replace(' ', "_");
             html = leave_out_image_html_noting(&html, &name, note);
@@ -3273,6 +3328,119 @@ mod tests {
         assert_eq!(transport.requests.len(), 2, "original, then rendering");
         assert_eq!(media.svg_fallbacks().len(), 1);
         assert!(media.svg_fallbacks()[0].1.contains("script"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Serves SVG originals; every rendering fails, as Wikimedia's
+    /// thumbnailer did for `File:GLYX-133DanFrame1.svg` (2026-12-12).
+    struct SvgNoRenderings {
+        requests: Vec<String>,
+        svg: Vec<u8>,
+    }
+    impl MediaFileTransport for SvgNoRenderings {
+        type Error = String;
+        fn get_media(&mut self, url: &str, _accept: &str, _max: usize) -> Result<Vec<u8>, String> {
+            self.requests.push(url.to_owned());
+            if url.starts_with("https://thumb.wikimedia.org/") {
+                Err("HttpStatus(500)".into())
+            } else {
+                Ok(self.svg.clone())
+            }
+        }
+    }
+
+    fn svg_download(name: &str, svg: &[u8]) -> wiki_source::media_download::ImageDownload {
+        wiki_source::media_download::ImageDownload {
+            file_title: format!("File:{name}"),
+            url: format!("https://upload.wikimedia.org/wikipedia/commons/8/85/{name}"),
+            expected: Some(wiki_source::media_download::Original {
+                mime: "image/svg+xml",
+                sha1: format!("{:x}", sha1::Sha1::digest(svg)),
+                size: svg.len() as u64,
+            }),
+            fallback: Some(format!(
+                "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/{name}/500px-{name}.png"
+            )),
+            original: None,
+        }
+    }
+
+    fn temp_dir_for(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "dump-pack-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn an_svg_that_only_wraps_a_png_is_packed_as_that_png() {
+        // enwiki *Rapastinel*: `File:GLYX-133DanFrame1.svg` is one <image>
+        // holding a base64 PNG. The sanitiser refuses embedded images and
+        // Wikimedia's thumbnailer failed on the file (chemistry pack 40).
+        let png = diagram_png("Kseg-en.png");
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &png);
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\
+             <image width=\"256\" height=\"256\" xlink:href=\"data:image/png;base64,{encoded}\"/></svg>"
+        )
+        .into_bytes();
+        let dir = temp_dir_for("svg-png");
+        let mut media = DumpMediaStore::create(&dir).unwrap();
+        let mut transport = SvgNoRenderings {
+            requests: Vec::new(),
+            svg: svg.clone(),
+        };
+        let download = svg_download("GLYX-133DanFrame1.svg", &svg);
+        let stored = media.fetch(&mut transport, &download).unwrap();
+        assert_eq!(stored.mime, "image/png");
+        assert_eq!(stored.derivation, Some(MediaDerivation::EmbeddedPng));
+        assert_eq!(
+            fs::read(dir.join(&stored.sha256)).unwrap(),
+            png,
+            "unchanged"
+        );
+        assert_eq!(
+            transport.requests,
+            [download.url.clone()],
+            "no rendering asked for"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_svg_with_neither_a_vector_nor_a_rendering_is_left_out() {
+        // Genuine (its SHA-1 matches), refused by the sanitiser, and its
+        // rendering fails: the image is left out, the build goes on.
+        let hostile = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>x()</script></svg>";
+        let dir = temp_dir_for("svg-left-out");
+        let mut media = DumpMediaStore::create(&dir).unwrap();
+        let mut transport = SvgNoRenderings {
+            requests: Vec::new(),
+            svg: hostile.to_vec(),
+        };
+        let download = svg_download("Hostile.svg", hostile);
+        assert!(media.fetch(&mut transport, &download).is_err());
+        assert!(media.unpackable.contains(&download.url));
+        assert_eq!(transport.requests.len(), 2, "original, then rendering");
+        // A rendering that fails for an SVG the sanitiser accepts is never
+        // asked for; a failing original is not a reason to leave out.
+        let mut offline = DumpMediaStore::create(&dir.join("offline")).unwrap();
+        struct Down;
+        impl MediaFileTransport for Down {
+            type Error = String;
+            fn get_media(&mut self, _: &str, _: &str, _: usize) -> Result<Vec<u8>, String> {
+                Err("connection refused".into())
+            }
+        }
+        assert!(offline.fetch(&mut Down, &download).is_err());
+        assert!(
+            offline.unpackable.is_empty(),
+            "an outage still stops the build"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 

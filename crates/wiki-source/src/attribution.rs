@@ -212,6 +212,7 @@ pub fn derivation_note(derivation: MediaDerivation) -> &'static str {
         MediaDerivation::LossyJpeg => {
             "Photo re-compressed as JPEG to save space; slightly lower quality than the original."
         }
+        MediaDerivation::EmbeddedPng => "Image taken unchanged from the vector file that held it.",
     }
 }
 

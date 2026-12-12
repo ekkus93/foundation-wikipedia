@@ -1043,6 +1043,11 @@ where
                 .iter()
                 .map(|(title, file)| format!("{title}: {file} left out: too large to download")),
         );
+        notices.extend(media.unrendered_left_out().iter().map(|(title, file)| {
+            format!(
+                "{title}: {file} left out: it could be packed neither as a vector nor as Wikimedia's rendering, which failed"
+            )
+        }));
         notices.extend(media.unverified_left_out().iter().map(|(title, file)| {
             format!(
                 "{title}: {file} left out: its file did not match the size and SHA-1 the wiki states"

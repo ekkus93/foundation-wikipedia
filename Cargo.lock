@@ -2529,6 +2529,7 @@ dependencies = [
 name = "wiki-pack-builder"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "bzip2",
  "crc32fast",
  "flate2",
@@ -2596,6 +2597,7 @@ dependencies = [
 name = "wiki-store"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "ciborium",
  "rmp-serde",
  "roxmltree",

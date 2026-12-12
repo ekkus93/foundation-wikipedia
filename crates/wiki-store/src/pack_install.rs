@@ -1052,6 +1052,7 @@ fn derivation_rank(derivation: Option<wiki_model::MediaDerivation>) -> u8 {
         Some(D::SanitizedSvg) => 3,
         Some(D::RenderedMap) => 4,
         Some(D::LossyJpeg) => 5,
+        Some(D::EmbeddedPng) => 6,
     }
 }
 
