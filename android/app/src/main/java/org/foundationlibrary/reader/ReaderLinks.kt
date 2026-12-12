@@ -221,8 +221,8 @@ img{display:block;width:100%;height:auto}
 data class SearchResult(val entry: ReaderEntry, val source: String?)
 
 /** Where an offline search result is read from: its pack, or saved. */
-fun offlineResultSource(snapshotId: String): String =
-    if (snapshotId.isEmpty()) "Saved article" else "In $snapshotId"
+fun offlineResultSource(packName: String): String =
+    if (packName.isEmpty()) "Saved article" else "In $packName"
 
 data class ReaderEntry(
     val project: String,

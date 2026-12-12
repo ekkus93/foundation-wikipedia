@@ -121,8 +121,8 @@ private class Copied(val name: String, val file: File?, val outcome: FolderImpor
  * Two stages run at once: a copier copies each file into the private
  * [holding] directory (at most [PACKS_COPIED_AHEAD] ahead, leaving
  * [HOLDING_FREE_MARGIN_BYTES] free), while the installer verifies and
- * installs the copies one at a time, in folder order, reading each in place
- * and deleting it once handled. A pack the copier sees is installed is not
+ * installs the copies one at a time, in folder order, moving each verified
+ * copy into the library (a refused copy is deleted). A pack the copier sees is installed is not
  * copied. One file's failure, in either stage, does not stop the rest.
  * [shouldStop] is checked between files; [holding] is emptied at the start
  * and the end.
@@ -165,7 +165,7 @@ suspend fun importPackFolder(
                     review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
                         review.trust == PackTrust.VERIFIED_PUBLISHER
                 }
-                FolderImportOutcome.Installed(installed.snapshotId)
+                FolderImportOutcome.Installed(installed.packId)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 // Stopped, not failed: the pack is tried again on resume.
                 throw error

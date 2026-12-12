@@ -49,7 +49,7 @@ class PackImagesUiTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val pack = File(context.cacheDir, "images-sample-v2.wpack")
-        instrumentation.context.assets.open("android-images-v2.wpack").use { input ->
+        instrumentation.context.assets.open("android-images.wpack").use { input ->
             pack.outputStream().use { input.copyTo(it) }
         }
         val library = OfflineLibraryHolder.get(context)
@@ -58,7 +58,6 @@ class PackImagesUiTest {
         } catch (_: LibraryException.AlreadyInstalled) {
             // A previous test in this process installed it.
         }
-        library.activate("android-images")
         pack.delete()
         val images = library.openPage("enwiki", 3)?.images.orEmpty()
         imageSha256 = images["Red_square.png"] ?: error("the fixture article has no pack image")

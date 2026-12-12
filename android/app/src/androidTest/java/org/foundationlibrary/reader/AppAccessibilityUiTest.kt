@@ -52,7 +52,6 @@ class AppAccessibilityUiTest {
         context.getSharedPreferences(ReaderOfflinePreference.FILE, Context.MODE_PRIVATE)
     private var savedTheme: String? = null
     private var savedOffline: String? = null
-    private var savedActive: String? = null
     private var sampleWasInstalled = true
 
     @Before
@@ -60,11 +59,10 @@ class AppAccessibilityUiTest {
         savedTheme = appearance.getString(ReaderAppearancePreference.KEY, null)
         savedOffline = offline.getString(ReaderOfflinePreference.KEY, null)
         val library = OfflineLibraryHolder.get(context)
-        savedActive = library.activeSnapshot()
-        sampleWasInstalled = library.listPacks().any { it.snapshotId == SAMPLE }
+        sampleWasInstalled = library.listPacks().any { it.packId == SAMPLE }
         val pack = File(context.cacheDir, "a11y-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         try {
@@ -73,7 +71,6 @@ class AppAccessibilityUiTest {
             // Installed by an earlier test or run.
         }
         pack.delete()
-        library.activate(SAMPLE)
         offline.edit()
             .putString(ReaderOfflinePreference.KEY, ReaderOfflinePreference.encode(true))
             .commit()
@@ -93,8 +90,9 @@ class AppAccessibilityUiTest {
         put(appearance, ReaderAppearancePreference.KEY, savedTheme)
         put(offline, ReaderOfflinePreference.KEY, savedOffline)
         val library = OfflineLibraryHolder.get(context)
-        savedActive?.takeIf { it != SAMPLE }?.let { library.activate(it) }
-        if (!sampleWasInstalled && savedActive != null) library.removePack(SAMPLE)
+        if (!sampleWasInstalled) {
+            library.listPacks().filter { it.packId == SAMPLE }.forEach { library.removePack(it.digest) }
+        }
     }
 
     private fun shown(text: String) =

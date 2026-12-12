@@ -32,7 +32,7 @@ class RustOfflineLibraryTest {
         dataDir = File(context.filesDir, "library-test-${System.nanoTime()}")
         pack = File(context.cacheDir, "android-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
     }
@@ -46,17 +46,16 @@ class RustOfflineLibraryTest {
     @Test
     fun installsSearchesAndOpensThroughSharedRust(): Unit = runBlocking {
         RustOfflineLibrary.open(dataDir).use { library ->
-            assertNull(library.activeSnapshot())
+            assertTrue(library.listPacks().isEmpty())
             assertThrows(LibraryException.ConfirmationRequired::class.java) {
                 runBlocking { library.installPack(pack, acceptCustomPack = false) }
             }
             val installed = library.installPack(pack, acceptCustomPack = true)
-            assertEquals("android-sample", installed.snapshotId)
+            assertEquals("android-sample", installed.packId)
             assertEquals("Custom — integrity verified", installed.trustLabel)
             assertEquals(uniffi.wiki_ffi.PackTrust.CUSTOM_INTEGRITY_VERIFIED, installed.trust)
             assertEquals(2UL, installed.articles)
 
-            library.activate(installed.snapshotId)
             val hits = library.search("gravity")
             assertEquals(listOf("Tide"), hits.map { it.title })
             val page = library.openPage("enwiki", 1)!!
@@ -67,9 +66,9 @@ class RustOfflineLibraryTest {
                 runBlocking { library.search("   ") }
             }
         }
-        // Reopening (as after a process restart) finds the active snapshot.
+        // Reopening (as after a process restart) finds the installed pack.
         RustOfflineLibrary.open(dataDir).use { reopened ->
-            assertEquals("android-sample", reopened.activeSnapshot())
+            assertEquals(listOf("android-sample"), reopened.listPacks().map { it.packId })
             assertEquals(2, reopened.search("moon").size)
         }
     }
@@ -104,7 +103,7 @@ class RustOfflineLibraryTest {
             assertTrue(library.listPacks().isEmpty())
 
             val installed = library.importPack(packBytes().inputStream()) { true }
-            assertEquals("android-sample", installed.snapshotId)
+            assertEquals("android-sample", installed.packId)
             assertThrows(LibraryException.AlreadyInstalled::class.java) {
                 runBlocking { library.importPack(packBytes().inputStream()) { true } }
             }
@@ -130,63 +129,33 @@ class RustOfflineLibraryTest {
         }
     }
 
-    @Test
-    fun onlyInactivePacksCanBeRemoved(): Unit = runBlocking {
-        RustOfflineLibrary.open(dataDir).use { library ->
-            library.importPack(packBytes().inputStream()) { true }
-            library.activate("android-sample")
-            assertTrue(library.listPacks().single().active)
-            assertThrows(LibraryException.SnapshotActive::class.java) {
-                runBlocking { library.removePack("android-sample") }
-            }
-            assertEquals(
-                "This pack is in use. Activate another pack before removing it.",
-                packErrorMessage(LibraryException.SnapshotActive()),
-            )
-            assertEquals("android-sample", library.activeSnapshot())
-        }
-    }
-
     /**
-     * MOBPACK-002 on a device: a pack's images go into the library's one
-     * shared directory (taking the cross-process media lease in app storage),
-     * the snapshot keeps only its index, the images read back verified, and
-     * removing the pack deletes the images no other pack lists.
+     * ADR 0012 on a device: an article pack's figures are read from the
+     * image volume it names; the volume cannot be removed while the pack
+     * uses it, and both go when removed in order.
      */
     @Test
-    fun packImagesLiveInOneSharedDirectoryAndGoWithTheirLastPack(): Unit = runBlocking {
-        val images = File(context.cacheDir, "android-images-v2.wpack")
-        InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-images-v2.wpack").use { input ->
-                images.outputStream().use { input.copyTo(it) }
+    fun articlePacksReadImagesFromTheirVolumeWhichStaysWhileInUse(): Unit = runBlocking {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        RustOfflineLibrary.open(dataDir).use { library ->
+            for (name in listOf("android-images-volume.wpack", "android-images.wpack")) {
+                assets.open(name).use { input -> library.importPack(input) { true } }
             }
-        try {
-            RustOfflineLibrary.open(dataDir).use { library ->
-                library.installPack(pack, acceptCustomPack = true)
-                library.installPack(images, acceptCustomPack = true)
-                // Fanned out by the digest's first two hex digits (MOBPACK-002).
-                val shared = File(dataDir, "shared-images")
-                fun sharedDigests() = shared.listFiles()!!
-                    .filter { it.isDirectory }
-                    .flatMap { it.list()!!.toList() }
-                    .sorted()
-                val digests = sharedDigests()
-                assertEquals(2, digests.size)
-                assertEquals(
-                    listOf("index.json"),
-                    File(dataDir, "snapshots/android-images/media").list()!!.toList(),
-                )
-                library.activate("android-images")
-                for (digest in digests) {
-                    assertTrue(library.readImageBlocking(digest)!!.bytes.isNotEmpty())
-                }
-                library.activate("android-sample")
-                library.removePack("android-images")
-                assertEquals(emptyList<String>(), sharedDigests())
-                assertEquals("android-sample", library.activeSnapshot())
+            val packs = library.listPacks()
+            val article = packs.single { it.kind == uniffi.wiki_ffi.PackKind.ARTICLES }
+            val volume = packs.single { it.kind == uniffi.wiki_ffi.PackKind.IMAGES }
+            assertTrue(article.missingVolumes.isEmpty())
+            val images = library.openPage("enwiki", 3)!!.images
+            assertEquals(2, images.size)
+            for (digest in images.values) {
+                assertTrue(library.readImageBlocking(digest)!!.bytes.isNotEmpty())
             }
-        } finally {
-            images.delete()
+            assertThrows(LibraryException.ImagesInUse::class.java) {
+                runBlocking { library.removePack(volume.digest) }
+            }
+            library.removePack(article.digest)
+            library.removePack(volume.digest)
+            assertTrue(library.listPacks().isEmpty())
         }
     }
 }

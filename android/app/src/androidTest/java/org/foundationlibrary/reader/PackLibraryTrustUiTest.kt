@@ -40,7 +40,7 @@ class PackLibraryTrustUiTest {
     fun installSample(): Unit = runBlocking {
         val pack = File(context.cacheDir, "trust-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         val library = OfflineLibraryHolder.get(context)
@@ -49,7 +49,6 @@ class PackLibraryTrustUiTest {
         } catch (_: LibraryException.AlreadyInstalled) {
             // A previous test in this process installed it.
         }
-        library.activate("android-sample")
         pack.delete()
         compose.activityRule.scenario.recreate()
     }

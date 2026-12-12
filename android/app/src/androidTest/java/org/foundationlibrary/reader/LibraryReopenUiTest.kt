@@ -36,23 +36,20 @@ class LibraryReopenUiTest {
     private val prefs get() =
         context.getSharedPreferences(ReaderOfflinePreference.FILE, Context.MODE_PRIVATE)
     private var savedOffline: String? = null
-    private var savedActive: String? = null
 
     @Before
     fun samplePackActive(): Unit = runBlocking {
         savedOffline = prefs.getString(ReaderOfflinePreference.KEY, null)
         val library = OfflineLibraryHolder.get(context)
-        savedActive = library.activeSnapshot()
         val pack = File(context.cacheDir, "reopen-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input -> pack.outputStream().use { input.copyTo(it) } }
+            .open("android-sample.wpack").use { input -> pack.outputStream().use { input.copyTo(it) } }
         try {
             library.installPack(pack, acceptCustomPack = true)
         } catch (_: LibraryException.AlreadyInstalled) {
             // Installed by an earlier test.
         }
         pack.delete()
-        library.activate("android-sample")
         prefs.edit().putString(ReaderOfflinePreference.KEY, ReaderOfflinePreference.encode(true)).commit()
         compose.activityRule.scenario.recreate()
     }
@@ -63,7 +60,6 @@ class LibraryReopenUiTest {
         if (savedOffline == null) editor.remove(ReaderOfflinePreference.KEY)
         else editor.putString(ReaderOfflinePreference.KEY, savedOffline)
         editor.commit()
-        savedActive?.takeIf { it != "android-sample" }?.let { OfflineLibraryHolder.get(context).activate(it) }
     }
 
     private fun shown(text: String) =

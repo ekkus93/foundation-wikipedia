@@ -43,18 +43,10 @@ class SettingsNoticesUiTest {
     fun anInstalledPackListsItsLicenceAndEveryImageCredit(): Unit = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val pack = File(context.cacheDir, "notices-images-v2.wpack")
-        instrumentation.context.assets.open("android-images-v2.wpack").use { input ->
-            pack.outputStream().use { input.copyTo(it) }
-        }
         val library = OfflineLibraryHolder.get(context)
-        try {
-            library.installPack(pack, acceptCustomPack = true) // installed, not activated
-        } catch (_: LibraryException.AlreadyInstalled) {
-            // An earlier test installed it.
-        }
-        pack.delete()
-        val expected = library.packNotices("android-images", 0, 100)
+        installFixturePacks(library, IMAGE_VOLUME_FIXTURE, IMAGE_PACK_FIXTURE)
+        val imagesPack = library.listPacks().single { it.packId == "android-images" }
+        val expected = library.packNotices(imagesPack.digest, 0, 100)
 
         compose.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) { OfflinePacksSection() }
@@ -63,7 +55,9 @@ class SettingsNoticesUiTest {
             compose.onAllNodesWithText("android-images", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         // The toggle under the android-images pack (packs are listed in order).
-        val ids = runBlocking { library.listPacks() }.filter { !it.damaged }.map { it.snapshotId }
+        val ids = runBlocking { library.listPacks() }
+            .filter { it.kind == uniffi.wiki_ffi.PackKind.ARTICLES && it.available }
+            .map { it.packId }
         compose.onAllNodesWithText("Licence and credits")[ids.indexOf("android-images")]
             .performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 15_000) {

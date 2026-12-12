@@ -99,12 +99,12 @@ class RealPackAcceptanceTest {
         val library = OfflineLibraryHolder.get(context)
         assertFalse(
             "remove $packId first: this run must import it",
-            library.listPacks().any { it.snapshotId == packId },
+            library.listPacks().any { it.packId == packId },
         )
         // Settings are reached from an open article: use the small fixture.
         val sample = File(context.cacheDir, "real-pack-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 sample.outputStream().use { input.copyTo(it) }
             }
         try {
@@ -112,7 +112,6 @@ class RealPackAcceptanceTest {
         } catch (_: LibraryException.AlreadyInstalled) {
         }
         sample.delete()
-        library.activate("android-sample")
         compose.activityRule.scenario.recreate()
 
         search("tide", "Tide")
@@ -160,10 +159,8 @@ class RealPackAcceptanceTest {
         compose.waitUntil(timeoutMillis = 300_000) {
             shown("Installed $packId. Its articles are now in offline search.")
         }
-        val installed = library.listPacks().single { it.snapshotId == packId }
+        val installed = library.listPacks().single { it.packId == packId }
         assertEquals(PackTrust.CUSTOM_INTEGRITY_VERIFIED, installed.trust)
-        library.activate(packId)
-        assertEquals(packId, library.activeSnapshot())
     }
 
     private fun request(url: String) = object : WebResourceRequest {
@@ -184,8 +181,8 @@ class RealPackAcceptanceTest {
         assertNull("turn airplane mode on first", connectivity.activeNetwork)
 
         val library = OfflineLibraryHolder.get(context)
-        val pack = library.listPacks().single { it.snapshotId == packId }
-        assertTrue(pack.active)
+        val pack = library.listPacks().single { it.packId == packId }
+        assertTrue(pack.available)
         assertEquals(PackTrust.CUSTOM_INTEGRITY_VERIFIED, pack.trust)
 
         val source = Regex("""<(?:img|source|image)\b[^>]*?\s(?:src|srcset|href|xlink:href)="([^"]*)"""")

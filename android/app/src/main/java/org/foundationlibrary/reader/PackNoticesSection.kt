@@ -42,32 +42,32 @@ internal fun creditText(credit: PackCredit): String = buildString {
  * on this device, so it works with no connection. Links are shown as text.
  */
 @Composable
-fun PackNoticesToggle(library: RustOfflineLibrary?, snapshotId: String) {
-    var open by remember(snapshotId) { mutableStateOf(false) }
+fun PackNoticesToggle(library: RustOfflineLibrary?, digest: String, name: String) {
+    var open by remember(digest) { mutableStateOf(false) }
     val label = if (open) "Hide licence and credits" else "Licence and credits"
     LinkButton(
         onClick = { open = !open },
         enabled = library != null,
         // QA-001: which pack, when several are listed.
-        modifier = Modifier.semantics { contentDescription = "$label of $snapshotId" },
+        modifier = Modifier.semantics { contentDescription = "$label of $name" },
     ) {
         Text(label)
     }
-    if (open && library != null) PackNoticesPanel(library, snapshotId)
+    if (open && library != null) PackNoticesPanel(library, digest)
 }
 
 @Composable
-private fun PackNoticesPanel(library: RustOfflineLibrary, snapshotId: String) {
+private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
     val scope = rememberCoroutineScope()
-    var first by remember(snapshotId) { mutableStateOf<PackNotices?>(null) }
-    var credits by remember(snapshotId) { mutableStateOf<List<PackCredit>>(emptyList()) }
-    var error by remember(snapshotId) { mutableStateOf<String?>(null) }
-    var busy by remember(snapshotId) { mutableStateOf(false) }
+    var first by remember(digest) { mutableStateOf<PackNotices?>(null) }
+    var credits by remember(digest) { mutableStateOf<List<PackCredit>>(emptyList()) }
+    var error by remember(digest) { mutableStateOf<String?>(null) }
+    var busy by remember(digest) { mutableStateOf(false) }
 
     suspend fun load(offset: Int) {
         busy = true
         try {
-            val page = library.packNotices(snapshotId, offset.toLong(), NOTICE_PAGE)
+            val page = library.packNotices(digest, offset.toLong(), NOTICE_PAGE)
             if (first == null) first = page
             credits = if (offset == 0) page.credits else credits + page.credits
             error = null
@@ -78,7 +78,7 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, snapshotId: String) {
         }
     }
 
-    LaunchedEffect(snapshotId) { load(0) }
+    LaunchedEffect(digest) { load(0) }
 
     Column(modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp)) {
         error?.let { Text(it) }

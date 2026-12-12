@@ -58,7 +58,7 @@ class StreamedDraftUiTest {
         saved = LocalAiPreference.profiles(context)
         val pack = File(context.cacheDir, "draft-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         val library = OfflineLibraryHolder.get(context)
@@ -67,7 +67,6 @@ class StreamedDraftUiTest {
         } catch (_: LibraryException.AlreadyInstalled) {
             // A previous test in this process installed it.
         }
-        library.activate("android-sample")
         pack.delete()
     }
 

@@ -67,7 +67,7 @@ class LocalAiProfilesUiTest {
         }
         val pack = File(context.cacheDir, "profiles-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         val library = OfflineLibraryHolder.get(context)
@@ -75,7 +75,6 @@ class LocalAiProfilesUiTest {
             library.installPack(pack, acceptCustomPack = true)
         } catch (_: LibraryException.AlreadyInstalled) {
         }
-        library.activate("android-sample")
         pack.delete()
         saved = LocalAiPreference.profiles(context)
         LocalAiPreference.store(

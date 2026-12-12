@@ -306,7 +306,7 @@ fun ArticleReader(
     // Rechecked on returning from Settings, where packs may be installed.
     LaunchedEffect(library, hidden) {
         hasPacks = try {
-            library?.let { it.activeSnapshot() != null || it.listPacks().isNotEmpty() } == true
+            library?.let { it.listPacks().isNotEmpty() } == true
         } catch (_: Exception) {
             false
         }
@@ -551,13 +551,14 @@ fun ArticleReader(
                     throw error
                 }
                 val searching = android.os.SystemClock.elapsedRealtime()
+                val packNames = lib.listPacks().associate { it.digest to it.packId }
                 lib.search(text).also {
                     val took = android.os.SystemClock.elapsedRealtime() - searching
                     Log.i("FoundationLibrary", "Offline search found ${it.size} in $took ms")
                 }.map {
                     SearchResult(
                         ReaderEntry(it.project, it.pageId.toLong(), it.title),
-                        source = offlineResultSource(it.snapshotId),
+                        source = offlineResultSource(packNames[it.pack] ?: it.pack),
                     )
                 }
             } catch (error: Exception) {

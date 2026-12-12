@@ -131,9 +131,6 @@ object FolderImportRun {
         started = tree to files
         stopRequested = false
         mutableState.update { State(running = true, finished = it.finished, message = "Starting…") }
-        // Filing a pack's images waits for each migration batch; let the
-        // import have the card to itself and resume the move afterwards.
-        SharedMediaMigration.pause(library)
         enqueue(app)
         return true
     }
@@ -174,7 +171,6 @@ object FolderImportRun {
         mutableState.update {
             it.copy(running = true, message = it.message ?: "Resuming the pack import…")
         }
-        SharedMediaMigration.pause(library)
         var failed: List<FolderPackFile> = emptyList()
         var files: List<FolderPackFile> = emptyList()
         var done = true
@@ -237,7 +233,6 @@ object FolderImportRun {
                 failedTree = pending.tree.takeIf { failed.isNotEmpty() },
             )
         }
-        SharedMediaMigration.start(library)
         return true
     }
 }
@@ -341,7 +336,13 @@ object FolderImportNotices {
 
 /**
  * The private holding area a folder import copies packs into before
- * installing them: beside the library, so on the same disk.
+ * installing them: inside the library's own holding directory, so each
+ * verified copy is moved into the library rather than copied again. The
+ * folder import empties it; official downloads beside it are not touched.
  */
-fun holdingDir(library: RustOfflineLibrary): File =
-    File(library.dataDir.absoluteFile.parentFile, "import-holding")
+fun holdingDir(library: RustOfflineLibrary): File {
+    // Where it was before ADR 0012 (beside the library); emptied by every
+    // import, so anything left there is an interrupted copy.
+    File(library.dataDir.absoluteFile.parentFile, "import-holding").deleteRecursively()
+    return File(library.holdingDir, "folder-import")
+}

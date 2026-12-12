@@ -41,13 +41,13 @@ class PackFolderImportLibraryTest {
 
     @Test
     fun aFolderInstallsEachVerifiedPackAndReportsTheRest(): Unit = runBlocking {
-        val damaged = assets.open("android-sample-v2.wpack").use { it.readBytes() }
+        val damaged = assets.open("android-sample.wpack").use { it.readBytes() }
         damaged[damaged.size / 2] = (damaged[damaged.size / 2].toInt() xor 0x55).toByte()
         val files = listOf(
-            asset("android-images-v2.wpack"),
+            asset("android-images.wpack"),
             FolderPackFile("damaged.wpack") { ByteArrayInputStream(damaged) },
-            asset("android-sample-v2.wpack"),
-            FolderPackFile("copy-of-sample.wpack") { assets.open("android-sample-v2.wpack") },
+            asset("android-sample.wpack"),
+            FolderPackFile("copy-of-sample.wpack") { assets.open("android-sample.wpack") },
             FolderPackFile("gone.wpack") { null },
         )
         RustOfflineLibrary.open(dataDir).use { library ->
@@ -62,9 +62,9 @@ class PackFolderImportLibraryTest {
             assertEquals(files.map { it.name }, results.map { it.first })
             assertEquals(
                 listOf(
-                    "1/5 android-images-v2.wpack",
+                    "1/5 android-images.wpack",
                     "2/5 damaged.wpack",
-                    "3/5 android-sample-v2.wpack",
+                    "3/5 android-sample.wpack",
                     "4/5 copy-of-sample.wpack",
                     "5/5 gone.wpack",
                 ),
@@ -87,8 +87,12 @@ class PackFolderImportLibraryTest {
             val installed = library.listPacks()
             assertEquals(2, installed.size)
             assertTrue(installed.all { it.trust == uniffi.wiki_ffi.PackTrust.CUSTOM_INTEGRITY_VERIFIED })
-            // Installed, not activated: the person chooses which to read.
-            assertTrue(installed.none { it.active })
+            // Both are found by search at once; the images pack lists its
+            // image volume, which the folder did not hold, as missing.
+            assertEquals(
+                listOf("enwiki/images/android-images"),
+                installed.single { it.packId == "android-images" }.missingVolumes,
+            )
             // Every copy in the holding area is gone once the run ends.
             assertTrue(!holding.exists())
         }
@@ -101,7 +105,7 @@ class PackFolderImportLibraryTest {
      */
     @Test
     fun aProcessWideRunInstallsTheFolderAndLeavesNothingOwed(): Unit = runBlocking {
-        val files = listOf(asset("android-sample-v2.wpack"), asset("android-images-v2.wpack"))
+        val files = listOf(asset("android-sample.wpack"), asset("android-images.wpack"))
         RustOfflineLibrary.open(dataDir).use { library ->
             val before = FolderImportRun.state.value.finished
             // A tree the app holds no grant for: the run goes on without
@@ -132,7 +136,7 @@ class PackFolderImportLibraryTest {
     fun anImportOwedFromAKilledProcessResumesFromItsFolder(): Unit = runBlocking {
         val folder = File(context.cacheDir, "owed-${System.nanoTime()}").apply { mkdirs() }
         try {
-            for (name in listOf("android-sample-v2.wpack", "android-images-v2.wpack")) {
+            for (name in listOf("android-sample.wpack", "android-images.wpack")) {
                 assets.open(name).use { input ->
                     File(folder, name).outputStream().use { input.copyTo(it) }
                 }
@@ -140,12 +144,12 @@ class PackFolderImportLibraryTest {
             RustOfflineLibrary.open(dataDir).use { library ->
                 // As left by a killed process: one pack installed, the
                 // import recorded as owed, nothing running here.
-                library.importPackFile(File(folder, "android-sample-v2.wpack")) { true }
+                library.installPack(File(folder, "android-sample.wpack"), acceptCustomPack = true)
                 PendingImport.write(
                     context,
                     PendingImport(
                         android.net.Uri.fromFile(folder),
-                        listOf("android-images-v2.wpack", "android-sample-v2.wpack"),
+                        listOf("android-images.wpack", "android-sample.wpack"),
                     ),
                 )
                 val before = FolderImportRun.state.value.finished
@@ -157,7 +161,7 @@ class PackFolderImportLibraryTest {
                 }
                 assertEquals(
                     setOf("android-images", "android-sample"),
-                    library.listPacks().map { it.snapshotId }.toSet(),
+                    library.listPacks().map { it.packId }.toSet(),
                 )
                 assertTrue(
                     FolderImportRun.state.value.message!!,
@@ -178,7 +182,7 @@ class PackFolderImportLibraryTest {
     fun aSystemStopLeavesTheImportOwed(): Unit = runBlocking {
         val folder = File(context.cacheDir, "stopped-${System.nanoTime()}").apply { mkdirs() }
         try {
-            val names = listOf("android-sample-v2.wpack", "android-images-v2.wpack")
+            val names = listOf("android-sample.wpack", "android-images.wpack")
             for (name in names) {
                 assets.open(name).use { input ->
                     File(folder, name).outputStream().use { input.copyTo(it) }
@@ -217,7 +221,7 @@ class PackFolderImportLibraryTest {
 
     @Test
     fun aStopIsHonouredBetweenPacks(): Unit = runBlocking {
-        val files = listOf(asset("android-sample-v2.wpack"), asset("android-images-v2.wpack"))
+        val files = listOf(asset("android-sample.wpack"), asset("android-images.wpack"))
         RustOfflineLibrary.open(dataDir).use { library ->
             var stop = false
             val results = importPackFolder(
@@ -227,7 +231,7 @@ class PackFolderImportLibraryTest {
                 onProgress = { _, _, _ -> stop = true },
                 shouldStop = { stop },
             )
-            assertEquals(listOf("android-sample-v2.wpack"), results.map { it.first })
+            assertEquals(listOf("android-sample.wpack"), results.map { it.first })
             assertEquals(1, library.listPacks().size)
             // A pack the copier fetched ahead is not left behind.
             assertTrue(!holding.exists())

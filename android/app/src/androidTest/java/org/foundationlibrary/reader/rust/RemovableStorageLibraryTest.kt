@@ -34,7 +34,7 @@ class RemovableStorageLibraryTest {
         dataDir = File(card, "library-test-${System.nanoTime()}")
         pack = File(context.cacheDir, "android-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
     }
@@ -50,16 +50,15 @@ class RemovableStorageLibraryTest {
         val dir = dataDir!!
         RustOfflineLibrary.open(dir).use { library ->
             val installed = library.installPack(pack, acceptCustomPack = true)
-            assertEquals("android-sample", installed.snapshotId)
-            library.activate(installed.snapshotId)
+            assertEquals("android-sample", installed.packId)
             assertEquals(listOf("Tide"), library.search("gravity").map { it.title })
             val page = library.openPage("enwiki", 1)!!
             assertTrue(page.html.contains("orbits the Earth"))
         }
         RustOfflineLibrary.open(dir).use { reopened ->
-            assertEquals("android-sample", reopened.activeSnapshot())
+            assertEquals(listOf("android-sample"), reopened.listPacks().map { it.packId })
             assertEquals(2, reopened.search("moon").size)
-            assertTrue(reopened.listPacks().none { it.damaged })
+            assertTrue(reopened.listPacks().all { it.available })
         }
     }
 }

@@ -77,14 +77,18 @@ class PackTrustUiTest {
     }
 
     private fun review(trust: PackTrust) = PackReview(
-        snapshotId = "moon-pack",
+        digest = "0".repeat(64),
+        packId = "moon-pack",
+        kind = uniffi.wiki_ffi.PackKind.ARTICLES,
         project = "enwiki",
+        lineage = "enwiki/moon-pack",
+        version = 1uL,
         trust = trust,
         trustLabel = packTrustLabel(trust),
         articles = 2uL,
+        images = 0uL,
         declaredBytes = 4096uL,
         licenseNotice = LICENSE_NOTICE,
-        identitySha256 = "0".repeat(64),
     )
 
     @Test

@@ -47,7 +47,7 @@ class SavedContentUiTest {
     fun startEmpty(): Unit = runBlocking {
         val pack = File(context.cacheDir, "saved-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         val library = OfflineLibraryHolder.get(context)
@@ -56,7 +56,6 @@ class SavedContentUiTest {
         } catch (_: LibraryException.AlreadyInstalled) {
             // A previous test in this process installed it.
         }
-        library.activate("android-sample")
         pack.delete()
         savedConsent = consent.getString(ReaderHistoryPreference.KEY, null)
         savedOffline = consent.getString(ReaderOfflinePreference.KEY, null)

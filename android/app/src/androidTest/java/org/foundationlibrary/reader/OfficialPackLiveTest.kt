@@ -42,22 +42,7 @@ class OfficialPackLiveTest {
         assumeTrue(phase == "download")
         val library = OfflineLibraryHolder.get(context)
         // Start clean: the test pack must come from GitHub in this run.
-        if (library.listPacks().any { it.snapshotId == TEST_PACK }) {
-            if (library.activeSnapshot() == TEST_PACK) {
-                val sample = File(context.cacheDir, "live-sample-v2.wpack")
-                InstrumentationRegistry.getInstrumentation().context.assets
-                    .open("android-sample-v2.wpack").use { input ->
-                        sample.outputStream().use { input.copyTo(it) }
-                    }
-                try {
-                    library.installPack(sample, acceptCustomPack = true)
-                } catch (_: LibraryException.AlreadyInstalled) {
-                }
-                sample.delete()
-                library.activate("android-sample")
-            }
-            library.removePack(TEST_PACK)
-        }
+        library.listPacks().filter { it.packId == TEST_PACK }.forEach { library.removePack(it.digest) }
 
         val catalog = library.refreshOfficialCatalog(context)
         assertEquals("foundation-wikipedia", catalog.publisher)
@@ -74,20 +59,19 @@ class OfficialPackLiveTest {
             reviews += review.trust
             true
         }
-        assertEquals(listOf(PackTrust.VERIFIED_PUBLISHER), reviews)
-        assertEquals(PackTrust.VERIFIED_PUBLISHER, installed.trust)
-        assertEquals(offered.bytes.toLong() to offered.bytes.toLong(), lastProgress)
-        library.activate(TEST_PACK)
-        assertEquals(TEST_PACK, library.activeSnapshot())
+        assertTrue(reviews.isNotEmpty() && reviews.all { it == PackTrust.VERIFIED_PUBLISHER })
+        assertTrue(installed.all { it.trust == PackTrust.VERIFIED_PUBLISHER })
+        assertEquals(TEST_PACK, installed.last().packId)
+        assertEquals(offered.downloadBytes.toLong(), lastProgress.second)
     }
 
     @Test
     fun phase2TheInstalledPackIsVerifiedAndReadableOffline(): Unit = runBlocking {
         assumeTrue(phase == "offline")
         val library = OfflineLibraryHolder.get(context)
-        val pack = library.listPacks().single { it.snapshotId == TEST_PACK }
+        val pack = library.listPacks().single { it.packId == TEST_PACK }
         assertEquals(PackTrust.VERIFIED_PUBLISHER, pack.trust)
-        assertTrue(pack.active)
+        assertTrue(pack.available)
         // The verified catalog is still available without a network.
         assertTrue(library.officialCatalog()!!.packs.single { it.packId == TEST_PACK }.installed)
 

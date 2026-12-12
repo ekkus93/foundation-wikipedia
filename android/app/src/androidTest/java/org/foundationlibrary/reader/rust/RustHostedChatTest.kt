@@ -36,12 +36,11 @@ class RustHostedChatTest {
         dataDir = File(context.filesDir, "chat-test-${System.nanoTime()}")
         pack = File(context.cacheDir, "chat-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         library = RustOfflineLibrary.open(dataDir)
-        val installed = library.installPack(pack, acceptCustomPack = true)
-        library.activate(installed.snapshotId)
+        library.installPack(pack, acceptCustomPack = true)
         historyDir = File(context.noBackupFilesDir, "chat-test-history-${System.nanoTime()}")
         history = RustChatHistory.open(historyDir)
     }

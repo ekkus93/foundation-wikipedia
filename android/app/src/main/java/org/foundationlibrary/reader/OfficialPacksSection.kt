@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import uniffi.wiki_ffi.OfficialCatalogInfo
 import uniffi.wiki_ffi.OfficialPackInfo
+import uniffi.wiki_ffi.PackKind
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
 
@@ -144,7 +145,7 @@ fun OfficialPacksSection(
                     .putLong(PackUpdatePreference.LAST_CHECK_KEY, System.currentTimeMillis())
                     .apply()
                 val count = catalog?.packs?.size ?: 0
-                val updates = catalog?.packs?.count { it.updatesInstalled != null } ?: 0
+                val updates = catalog?.packs?.count { it.updatesVersion != null } ?: 0
                 when {
                     count == 0 -> "No official packs are available yet."
                     updates > 0 -> packUpdatesFoundMessage(updates)
@@ -163,7 +164,11 @@ fun OfficialPacksSection(
         job = scope.launch {
             busy = true
             message = null
-            progress = DownloadProgress(pack.packId, pack.downloadedBytes.toLong(), pack.bytes.toLong())
+            progress = DownloadProgress(
+                pack.packId,
+                pack.downloadedBytes.toLong(),
+                pack.downloadBytes.toLong(),
+            )
             message = try {
                 val review: suspend (PackReview) -> Boolean = { review ->
                     val answer = CompletableDeferred<Boolean>()
@@ -174,31 +179,15 @@ fun OfficialPacksSection(
                 val onProgress = { done: Long, total: Long ->
                     progress = DownloadProgress(pack.packId, done, total)
                 }
-                val previous = pack.updatesInstalled
+                // With the image volumes it needs; an update replaces the
+                // installed version once the new one is in place.
+                library.downloadOfficialPack(context, pack.packId, onProgress, review)
+                onInstalled()
+                val previous = pack.updatesVersion
                 if (previous != null) {
-                    // UPD-002: installed beside the earlier version, which is kept.
-                    val outcome = library.updateOfficialPack(
-                        context,
-                        previous,
-                        pack.packId,
-                        onProgress,
-                        review,
-                    )
-                    onInstalled()
-                    packUpdatedMessage(
-                        outcome.installed.snapshotId,
-                        outcome.previousId,
-                        outcome.switched,
-                    )
+                    packUpdatedMessage(pack.title, previous, pack.version)
                 } else {
-                    val installed = library.downloadOfficialPack(
-                        context,
-                        pack.packId,
-                        onProgress,
-                        review,
-                    )
-                    onInstalled()
-                    "Installed ${installed.snapshotId}. Its articles are now in offline search."
+                    "Installed ${pack.title}. Its articles are now in offline search."
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 "Download paused. Choose Resume to continue."
@@ -311,24 +300,32 @@ fun OfficialPacksSection(
             "Pack list from ${current.publisher}, published ${current.generated}.",
             style = MaterialTheme.typography.bodySmall,
         )
-        for (pack in current.packs) {
+        // Image volumes are fetched with the article packs that use them.
+        for (pack in current.packs.filter { it.kind == PackKind.ARTICLES }) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(pack.title, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "${pack.project} · snapshot ${pack.snapshot} · " +
-                        formatStorage(pack.bytes.toLong()),
+                    "${pack.project} · snapshot ${pack.snapshot} · version ${pack.version} · " +
+                        formatStorage(
+                            (if (pack.installed) pack.bytes else pack.downloadBytes).toLong(),
+                        ) +
+                        if (!pack.installed && pack.downloadBytes > pack.bytes) {
+                            " with the images it uses"
+                        } else {
+                            ""
+                        },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (pack.installed) {
                     Text("Installed — see the installed packs list for its status.")
                 } else {
-                    pack.updatesInstalled?.let { previous ->
+                    pack.updatesVersion?.let { previous ->
                         Text(
-                            "Update for your installed pack $previous. It is installed beside " +
-                                "it; $previous is kept until you remove it.",
+                            "Update for your installed version $previous. The new version " +
+                                "replaces it once it is installed and verified.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -341,7 +338,7 @@ fun OfficialPacksSection(
                     if (pack.downloadedBytes > 0u) {
                         Text(
                             "Partly downloaded: ${formatStorage(pack.downloadedBytes.toLong())} " +
-                                "of ${formatStorage(pack.bytes.toLong())}.",
+                                "of ${formatStorage(pack.downloadBytes.toLong())}.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -356,7 +353,7 @@ fun OfficialPacksSection(
                         Text(
                             when {
                                 pack.downloadedBytes > 0u -> "Resume download"
-                                pack.updatesInstalled != null -> "Update"
+                                pack.updatesVersion != null -> "Update"
                                 else -> "Download"
                             },
                         )

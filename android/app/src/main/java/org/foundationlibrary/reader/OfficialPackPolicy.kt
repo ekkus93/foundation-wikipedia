@@ -131,15 +131,13 @@ fun automaticUpdateCheckDue(
         nowMillis - lastCheckMillis >= interval
 }
 
-/** What an update did, in plain words. Nothing is ever removed by it. */
-fun packUpdatedMessage(newId: String, previousId: String, switched: Boolean): String =
-    if (switched) {
-        "Updated to $newId and switched to it. The previous version, $previousId, is kept: " +
-            "switch back to it or remove it in the installed packs list."
-    } else {
-        "Installed $newId. The previous version, $previousId, is kept and unchanged; " +
-            "activate the new one to read it offline."
-    }
+/**
+ * UPD-002: what an update did, in plain words. The new version replaced the
+ * installed one once it was in place and verified.
+ */
+fun packUpdatedMessage(title: String, previousVersion: ULong, version: ULong): String =
+    "Updated $title from version $previousVersion to $version. Its articles are read from " +
+        "the new version; the old one was removed once the new one was in place."
 
 /** Shown when a catalog check finds updates for installed packs. */
 fun packUpdatesFoundMessage(count: Int): String =

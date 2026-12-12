@@ -16,16 +16,13 @@ import uniffi.wiki_ffi.SavedArticleInfo
 import uniffi.wiki_ffi.HostedChatRequest
 import uniffi.wiki_ffi.ArticleChat
 import uniffi.wiki_ffi.InstallReviewer
-import uniffi.wiki_ffi.InstalledPack
-import uniffi.wiki_ffi.MediaMigrationReport
-import uniffi.wiki_ffi.InstalledSnapshot
+import uniffi.wiki_ffi.LibraryPack
 import uniffi.wiki_ffi.PackNotices
 import uniffi.wiki_ffi.LibraryException
 import uniffi.wiki_ffi.LocalChatRequest
 import uniffi.wiki_ffi.OfflineLibrary
 import uniffi.wiki_ffi.PackImageFile
 import uniffi.wiki_ffi.PackReview
-import uniffi.wiki_ffi.PackUpdateOutcome
 import uniffi.wiki_ffi.PackSource
 import uniffi.wiki_ffi.CitedReaderPage
 import uniffi.wiki_ffi.DownloadObserver
@@ -65,26 +62,27 @@ class RustOfflineLibrary private constructor(
     }
 
     /**
-     * Verify and install a custom pack file as an inactive snapshot.
+     * Verify and install the pack file [pack], read in place (never moved).
      * [acceptCustomPack] must be the user's explicit confirmation.
      */
-    suspend fun installPack(pack: File, acceptCustomPack: Boolean): InstalledPack =
-        call { it.installPack(pack.absolutePath, acceptCustomPack) }
+    suspend fun installPack(pack: File, acceptCustomPack: Boolean): LibraryPack =
+        pack.inputStream().use { input ->
+            importPack(input, pack.length().coerceAtLeast(1)) { acceptCustomPack }
+        }
 
     /**
-     * Import a pack from a stream (e.g. an Android document-picker URI),
-     * without a temporary copy. Rust fully verifies it, then calls [approve]
-     * with the verified review; the pack is published only if it returns
-     * true. [approve] may suspend (e.g. to show a dialog and wait).
+     * Import a pack from a stream (e.g. an Android document-picker URI).
+     * Rust verifies its header and signature, then calls [approve] with the
+     * review before reading any content; the pack is installed only if it
+     * returns true and every byte then verifies. [approve] may suspend
+     * (e.g. to show a dialog and wait). A newer version replaces the
+     * installed one of its lineage.
      */
     suspend fun importPack(
         input: InputStream,
         maxBytes: Long = DEFAULT_MAX_PACK_BYTES,
-        // A folder import: an installed pack is skipped after only its
-        // manifest is read (a single import verifies it in full).
-        skipInstalled: Boolean = false,
         approve: suspend (PackReview) -> Boolean,
-    ): InstalledPack {
+    ): LibraryPack {
         require(maxBytes > 0) { "maxBytes must be positive" }
         val source = object : PackSource {
             override fun read(maxBytes: UInt): ByteArray {
@@ -99,18 +97,13 @@ class RustOfflineLibrary private constructor(
         val reviewer = object : InstallReviewer {
             override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
         }
-        return call {
-            if (skipInstalled) {
-                it.installNewPackStream(source, reviewer, maxBytes.toULong())
-            } else {
-                it.installPackStream(source, reviewer, maxBytes.toULong())
-            }
-        }
+        return call { it.installPackStream(source, reviewer, maxBytes.toULong()) }
     }
 
     /**
-     * Whether the pack at the start of [input] names an installed pack,
-     * reading only its manifest. Unverified: use it only to skip work.
+     * Whether installing the pack at the start of [input] would change
+     * nothing (its exact copy or a newer version is installed), reading only
+     * its header. A folder import uses it to skip copying such a pack.
      */
     suspend fun packIsInstalled(
         input: InputStream,
@@ -121,15 +114,16 @@ class RustOfflineLibrary private constructor(
     }
 
     /**
-     * Verify and install a pack already copied to a local [file] (a folder
-     * import's holding area), reading it in place with no spool copy.
-     * [approve] sees the verified review, as for [importPack].
+     * Verify and install a pack already copied into [holdingDir] (a folder
+     * import's copy): it is moved into the library, not copied again. If it
+     * is refused it is left where it was, for the caller to delete. [approve]
+     * sees the review, as for [importPack].
      */
     suspend fun importPackFile(
         file: File,
         maxBytes: Long = DEFAULT_MAX_PACK_BYTES,
         approve: suspend (PackReview) -> Boolean,
-    ): InstalledPack {
+    ): LibraryPack {
         require(maxBytes > 0) { "maxBytes must be positive" }
         val decide = approve
         val reviewer = object : InstallReviewer {
@@ -146,14 +140,27 @@ class RustOfflineLibrary private constructor(
         }
     }
 
-    suspend fun listPacks(): List<InstalledSnapshot> = call { it.listPacks() }
+    /**
+     * Where a folder import puts its copy of a pack before [importPackFile]:
+     * on the library's own storage, so installing moves it.
+     */
+    val holdingDir: File get() = File(library.holdingDir())
+
+    /** Installed article packs and image volumes, by lineage then version. */
+    suspend fun listPacks(): List<LibraryPack> = call { it.listPacks() }
+
+    /** Whether packs from before the single library are still on disk. */
+    suspend fun hasLegacyPacks(): Boolean = call { it.hasLegacyPacks() }
+
+    /** Delete the packs from before the single library (not read). */
+    suspend fun removeLegacyPacks() = call { it.removeLegacyPacks() }
 
     /**
      * SEC-002: the text licence an installed pack declares and a page of its
      * image credits, read from the verified pack with no network.
      */
-    suspend fun packNotices(snapshotId: String, offset: Long, limit: Int): PackNotices =
-        call { it.packNotices(snapshotId, offset.toULong(), limit.toUInt()) }
+    suspend fun packNotices(digest: String, offset: Long, limit: Int): PackNotices =
+        call { it.packNotices(digest, offset.toULong(), limit.toUInt()) }
 
     /** The last verified official catalog (no network); null before a refresh. */
     suspend fun officialCatalog(): OfficialCatalogInfo? = call { it.officialCatalog() }
@@ -175,16 +182,19 @@ class RustOfflineLibrary private constructor(
 
     /**
      * Download (resuming an earlier attempt) and install an official pack from
-     * the verified catalog. [approve] sees it only after its publisher
-     * signature and every byte verified. Cancelling the coroutine stops the
-     * download and keeps what arrived for a later resume.
+     * the verified catalog, with the image volumes it needs that are not
+     * installed (installed first). [approve] sees each after its publisher
+     * signature verified. UPD-002: if an older version is installed, this is
+     * its update; the older version is removed once the new one is in place.
+     * Cancelling the coroutine stops the download and keeps what arrived for
+     * a later resume. Returns what was installed, the pack last.
      */
     suspend fun downloadOfficialPack(
         app: android.content.Context,
         packId: String,
         onProgress: (done: Long, total: Long) -> Unit,
         approve: suspend (PackReview) -> Boolean,
-    ): InstalledPack {
+    ): List<LibraryPack> {
         val context = currentCoroutineContext()
         val observer = observer(context, onProgress)
         val decide = approve
@@ -197,33 +207,7 @@ class RustOfflineLibrary private constructor(
         }
     }
 
-    /**
-     * UPD-002: download, verify and install [packId] as the update of the
-     * installed [installedId], which is kept. If it was active, the new one
-     * becomes active once it opens verified. [approve] sees it only after
-     * its signature and every byte verified. Any failure leaves the earlier
-     * version as it was.
-     */
-    suspend fun updateOfficialPack(
-        app: android.content.Context,
-        installedId: String,
-        packId: String,
-        onProgress: (done: Long, total: Long) -> Unit,
-        approve: suspend (PackReview) -> Boolean,
-    ): PackUpdateOutcome {
-        val context = currentCoroutineContext()
-        val observer = observer(context, onProgress)
-        val decide = approve
-        val reviewer = object : InstallReviewer {
-            override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
-        }
-        return call {
-            RustTls.init(app)
-            it.updateOfficialPack(installedId, packId, observer, reviewer)
-        }
-    }
-
-    /** UX-004: whether an article is in the active pack, saved, or online only. */
+    /** UX-004: whether an article is in an installed pack, saved, or online only. */
     suspend fun offlineStatus(project: String, pageId: Long): ArticleOfflineStatus =
         call { it.articleOfflineStatus(project, pageId.toULong(), false) }
 
@@ -262,32 +246,11 @@ class RustOfflineLibrary private constructor(
         override fun isCancelled(): Boolean = !context.isActive
     }
 
-    /** Remove an inactive pack; the active pack is refused. */
-    suspend fun removePack(snapshotId: String) = call { it.removePack(snapshotId) }
-
-    suspend fun activate(snapshotId: String) = call { it.activate(snapshotId) }
-
     /**
-     * Verify and open every installed pack not yet open, several at once, so
-     * search across all packs does not wait for them (MOBPACK-002). Returns
-     * how many packs are open.
+     * Remove an installed pack by digest. An image volume still used by
+     * installed article packs is refused.
      */
-    suspend fun preparePacks(): Int = call { it.preparePacks().toInt() }
-
-    /**
-     * MOBPACK-002: move shared images out of the legacy flat directory into
-     * the fanned-out one until none is left or [stopMediaMigration] is
-     * called (it stops after the current batch).
-     */
-    suspend fun migrateSharedMedia(): MediaMigrationReport = call { it.migrateSharedMedia() }
-
-    /**
-     * Ask a running [migrateSharedMedia] to stop after its batch. Only sets
-     * a flag in Rust, so it may be called from any thread.
-     */
-    fun stopMediaMigration() = library.stopMediaMigration()
-
-    suspend fun activeSnapshot(): String? = call { it.activeSnapshot() }
+    suspend fun removePack(digest: String) = call { it.removePack(digest) }
 
     /**
      * ADR 0010: load the bundled embedding model from [model] (an app-private
@@ -330,7 +293,7 @@ class RustOfflineLibrary private constructor(
 
     /**
      * The exact article revision a chat citation points to, with the cited
-     * passage highlighted; `null` if the active pack no longer holds it.
+     * passage highlighted; `null` if no installed pack holds it.
      */
     suspend fun openReaderCitation(
         project: String,
@@ -345,7 +308,7 @@ class RustOfflineLibrary private constructor(
         }
     }
 
-    /** Resolve an in-app article link by title within the active pack. */
+    /** Resolve an in-app article link by title within the installed packs. */
     suspend fun openReaderTitle(project: String, title: String, dark: Boolean): ReaderPage? =
         call { it.openReaderTitle(project, title, dark) }
 
@@ -372,7 +335,7 @@ class RustOfflineLibrary private constructor(
 
     override fun close() = library.close()
 
-    /** Saved bookmarks and history with titles from this library's active pack. */
+    /** Saved bookmarks and history with titles from this library's installed packs. */
     internal suspend fun savedContent(state: RustReaderState): SavedContent =
         call { state.state.savedContent(it) }
 

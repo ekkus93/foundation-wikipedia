@@ -2,7 +2,6 @@ package org.foundationlibrary.reader
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Check
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.semantics.semantics
@@ -44,9 +43,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
-import uniffi.wiki_ffi.InstalledSnapshot
 import uniffi.wiki_ffi.LibraryException
-import uniffi.wiki_ffi.PackFormat
+import uniffi.wiki_ffi.LibraryPack
+import uniffi.wiki_ffi.PackKind
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
 
@@ -85,21 +84,6 @@ object OfflineLibraryHolder {
                 val loaded = EmbeddingModel.install(app, opened)
                 if (!embeddingModel.isCompleted) embeddingModel.complete(loaded)
             }
-            // MOBPACK-002: search covers every installed pack; open them
-            // now, in the background, rather than at the first search. A
-            // pack checked in full at an earlier start, with no file changed
-            // since, opens without the full check again.
-            background.launch {
-                val started = android.os.SystemClock.elapsedRealtime()
-                try {
-                    val open = opened.preparePacks()
-                    val took = android.os.SystemClock.elapsedRealtime() - started
-                    Log.i("FoundationLibrary", "Prepared $open offline packs in $took ms")
-                } catch (error: Exception) {
-                    Log.w("FoundationLibrary", "Preparing offline packs failed", error)
-                }
-                SharedMediaMigration.start(opened)
-            }
         }
     }
 
@@ -109,7 +93,6 @@ object OfflineLibraryHolder {
      * choice now points. Used to move the library (MOBPACK-004).
      */
     suspend fun <T> whileClosed(work: suspend () -> T): T = lock.withLock {
-        library?.let { SharedMediaMigration.stop(it) }
         library?.close()
         library = null
         OnDeviceModelsHolder.forget()
@@ -163,8 +146,10 @@ fun packErrorMessage(
     is LibraryException.ArticleTooComplex ->
         "This pack has an article too large or too deeply nested to display safely, " +
             "so it was not installed."
-    is LibraryException.SnapshotActive ->
-        "This pack is in use. Activate another pack before removing it."
+    is LibraryException.NewerVersionInstalled ->
+        "A newer version of this pack is already installed. Nothing was changed."
+    is LibraryException.ImagesInUse ->
+        "These images are used by installed article packs. Remove those packs first."
     is LibraryException.NotInstalled -> "That pack is no longer installed."
     is LibraryException.SourceFailed, is java.io.IOException ->
         "The selected file could not be read."
@@ -188,16 +173,6 @@ fun packErrorMessage(
     }
 }
 
-/** UPD-004: why this app cannot open an installed pack, if its format is another version's. */
-fun packFormatNote(format: PackFormat): String? = when (format) {
-    PackFormat.CURRENT -> null
-    PackFormat.NEEDS_NEWER_APP ->
-        "Made for a newer version of Foundation Library: update the app to read it, or remove it."
-    PackFormat.NO_LONGER_SUPPORTED ->
-        "Uses an older pack format this version no longer reads: remove it and install a " +
-            "current copy."
-}
-
 /** Logs the exception's type, message and stack to logcat. */
 internal fun logUnexpectedPackError(error: Throwable) {
     Log.w("FoundationLibrary", "Unexpected error shown as a generic pack error", error)
@@ -208,11 +183,18 @@ private fun formatBytes(bytes: ULong): String {
     return if (mib >= 1) "%.1f MB".format(mib) else "${bytes} bytes"
 }
 
+/** What a pack holds, in a few words. */
+internal fun packContents(kind: PackKind, articles: ULong, images: ULong): String = when (kind) {
+    PackKind.ARTICLES -> if (articles == 1uL) "1 article" else "$articles articles"
+    PackKind.IMAGES -> if (images == 1uL) "1 image for article packs" else "$images images for article packs"
+}
+
 /**
  * Pack manager for Settings › Wikipedia & Offline Data (MOBPACK-002):
- * import a custom `.wpack` with the system document picker, review its
- * verified status before installing, and activate or remove packs. A
- * folder of packs is confirmed once and installed pack by pack.
+ * import a `.wpack` with the system document picker, review its verified
+ * status before installing, and remove packs. Every installed pack is
+ * searched (ADR 0012); image volumes hold the images article packs share.
+ * A folder of packs is confirmed once and installed pack by pack.
  */
 @Composable
 fun OfflinePacksSection(
@@ -224,12 +206,14 @@ fun OfflinePacksSection(
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<RustOfflineLibrary?>(null) }
     var unavailable by remember { mutableStateOf(false) }
-    var packs by remember { mutableStateOf<List<InstalledSnapshot>>(emptyList()) }
+    var packs by remember { mutableStateOf<List<LibraryPack>>(emptyList()) }
+    var legacy by remember { mutableStateOf(false) }
+    var confirmLegacy by remember { mutableStateOf(false) }
     // False until the first listing, so "No offline packs" does not flash up while it loads.
     var packsListed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var confirmRemove by remember { mutableStateOf<InstalledSnapshot?>(null) }
+    var confirmRemove by remember { mutableStateOf<LibraryPack?>(null) }
     var pendingReview by remember { mutableStateOf<PackReview?>(null) }
     // Trust of the pack being imported: Not yet checked while Rust verifies
     // it, Verification failed if it was rejected, cleared otherwise.
@@ -238,6 +222,7 @@ fun OfflinePacksSection(
 
     suspend fun refresh(lib: RustOfflineLibrary) {
         packs = lib.listPacks()
+        legacy = lib.hasLegacyPacks()
         packsListed = true
     }
 
@@ -279,7 +264,11 @@ fun OfflinePacksSection(
                 } ?: throw java.io.IOException("unreadable document")
                 importTrust = null
                 refresh(lib)
-                "Installed ${installed.snapshotId}. Its articles are now in offline search."
+                when (installed.kind) {
+                    PackKind.ARTICLES ->
+                        "Installed ${installed.packId}. Its articles are now in offline search."
+                    PackKind.IMAGES -> "Installed the image volume ${installed.packId}."
+                }
             } catch (error: Exception) {
                 importTrust = if (error is LibraryException.VerificationFailed) {
                     PackTrust.VERIFICATION_FAILED
@@ -458,60 +447,103 @@ fun OfflinePacksSection(
     for (pack in packs) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Text(
-                pack.snapshotId + if (pack.active) " (active)" else "",
+                "${pack.packId} · version ${pack.version}",
                 style = MaterialTheme.typography.titleSmall,
             )
             PackTrustBadge(pack.trust)
-            if (!pack.damaged) {
-                Text("${pack.project} · ${pack.articles} articles")
+            Text(
+                "${pack.project} · ${packContents(pack.kind, pack.articles, pack.images)} · " +
+                    formatBytes(pack.bytes),
+            )
+            if (!pack.available) {
+                Text(
+                    "This pack's file is missing, so its articles are not shown. Restore the " +
+                        "storage it was on, or remove the pack.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
-            packFormatNote(pack.format)?.let { note ->
-                Text(note, style = MaterialTheme.typography.bodyMedium)
+            if (pack.missingVolumes.isNotEmpty()) {
+                Text(
+                    "Some of its images are in image volumes that are not installed; those " +
+                        "images are not shown.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!pack.active && !pack.damaged && pack.format == PackFormat.CURRENT) {
-                    PaperButton(enabled = !busy && !folderRunning, icon = Icons.Filled.Check, onClick = {
-                        val lib = library ?: return@PaperButton
-                        scope.launch {
-                            busy = true
-                            message = try {
-                                lib.activate(pack.snapshotId)
-                                refresh(lib)
-                                "${pack.snapshotId} is now active."
-                            } catch (error: Exception) {
-                                packErrorMessage(error)
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    }, modifier = Modifier.semantics {
-                        // QA-001: which pack, when several are listed.
-                        contentDescription = "Activate ${pack.snapshotId}"
-                    }) { Text("Activate") }
-                }
-                if (!pack.active) {
-                    DangerButton(
-                        enabled = !busy && !folderRunning,
-                        icon = Icons.Filled.Delete,
-                        onClick = { confirmRemove = pack },
-                        modifier = Modifier.semantics { contentDescription = "Remove ${pack.snapshotId}…" },
-                    ) { Text("Remove…") }
-                }
+                DangerButton(
+                    enabled = !busy && !folderRunning,
+                    icon = Icons.Filled.Delete,
+                    onClick = { confirmRemove = pack },
+                    modifier = Modifier.semantics { contentDescription = "Remove ${pack.packId}…" },
+                ) { Text("Remove…") }
             }
-            if (!pack.damaged) {
-                PackNoticesToggle(library, pack.snapshotId)
+            if (pack.kind == PackKind.ARTICLES && pack.available) {
+                PackNoticesToggle(library, pack.digest, pack.packId)
             }
         }
+    }
+    if (legacy) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Text("Packs in the old format", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Packs installed by an earlier version of the app are still on this storage. " +
+                    "This version does not read them: install current copies, then remove " +
+                    "these to free the space.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            DangerButton(
+                enabled = !busy && !folderRunning,
+                icon = Icons.Filled.Delete,
+                onClick = { confirmLegacy = true },
+            ) { Text("Remove old packs…") }
+        }
+    }
+    if (confirmLegacy) {
+        AlertDialog(
+            onDismissRequest = { confirmLegacy = false },
+            title = { Text("Remove the old packs?") },
+            text = {
+                Text(
+                    "Every pack in the old format is deleted. Installed packs, bookmarks and " +
+                        "history are kept.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLegacy = false
+                    val lib = library ?: return@TextButton
+                    scope.launch {
+                        busy = true
+                        message = try {
+                            lib.removeLegacyPacks()
+                            refresh(lib)
+                            "Removed the packs in the old format."
+                        } catch (error: Exception) {
+                            packErrorMessage(error)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLegacy = false }) { Text("Cancel") } },
+        )
     }
 
     confirmRemove?.let { pack ->
         AlertDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove ${pack.snapshotId}?") },
+            title = { Text("Remove ${pack.packId}?") },
             text = {
                 Text(
-                    "Its articles will no longer be available offline. Bookmarks and history are " +
-                        "kept. You can install the pack again later.",
+                    when (pack.kind) {
+                        PackKind.ARTICLES ->
+                            "Its articles will no longer be available offline. Bookmarks and " +
+                                "history are kept. You can install the pack again later."
+                        PackKind.IMAGES ->
+                            "Its images will no longer be shown. It can be removed only when no " +
+                                "installed article pack uses it."
+                    },
                 )
             },
             confirmButton = {
@@ -521,9 +553,9 @@ fun OfflinePacksSection(
                     scope.launch {
                         busy = true
                         message = try {
-                            lib.removePack(pack.snapshotId)
+                            lib.removePack(pack.digest)
                             refresh(lib)
-                            "Removed ${pack.snapshotId}."
+                            "Removed ${pack.packId}."
                         } catch (error: Exception) {
                             packErrorMessage(error)
                         } finally {
@@ -594,9 +626,9 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PackTrustBadge(review.trust)
-                Text("Pack: ${review.snapshotId}")
+                Text("Pack: ${review.packId} (version ${review.version})")
                 Text("Wikipedia edition: ${review.project}")
-                Text("Articles: ${review.articles}")
+                Text("Contents: ${packContents(review.kind, review.articles, review.images)}")
                 Text("Size: ${formatBytes(review.declaredBytes)}")
                 Text(review.licenseNotice)
             }

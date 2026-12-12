@@ -38,17 +38,17 @@ class CrossPackSearchTest {
     @Test
     fun anArticleOfAnInactivePackIsFoundOpenedAndDrawn(): Unit = runBlocking {
         RustOfflineLibrary.open(dataDir).use { library ->
-            for (name in listOf("android-sample-v2.wpack", "android-images-v2.wpack")) {
+            for (name in listOf("android-sample.wpack", IMAGE_VOLUME_FIXTURE, IMAGE_PACK_FIXTURE)) {
                 assets.open(name).use { input -> library.importPack(input) { true } }
             }
-            library.activate("android-sample")
+            val names = library.listPacks().associate { it.digest to it.packId }
 
             val hit = library.search("triangle").single()
             assertEquals("Right triangle", hit.title)
-            assertEquals("android-images", hit.snapshotId)
-            assertEquals("In android-images", offlineResultSource(hit.snapshotId))
-            // The active pack's articles are still found.
-            assertEquals("android-sample", library.search("gravity").single().snapshotId)
+            assertEquals("android-images", names[hit.pack])
+            assertEquals("In android-images", offlineResultSource(names.getValue(hit.pack)))
+            // The other pack's articles are found too.
+            assertEquals("android-sample", names[library.search("gravity").single().pack])
 
             val page = library.openPage(hit.project, hit.pageId.toLong())
             assertNotNull(page)

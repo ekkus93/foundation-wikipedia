@@ -101,8 +101,8 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
                                 // The copy must open and list every pack undamaged.
                                 kotlinx.coroutines.runBlocking {
                                     RustOfflineLibrary.open(dir).use { library ->
-                                        check(library.listPacks().none { it.damaged }) {
-                                            "A pack did not verify after copying; nothing was moved."
+                                        check(library.listPacks().all { it.available }) {
+                                            "A pack was missing after copying; nothing was moved."
                                         }
                                         library.savedArticles()
                                     }

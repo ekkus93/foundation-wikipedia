@@ -99,10 +99,8 @@ class OfficialPackPolicyTest {
     }
 
     @Test
-    fun anUpdateMessageSaysThePreviousVersionIsKept() {
-        val switched = packUpdatedMessage("science-20261201", "science", switched = true)
-        assertTrue(switched, switched.contains("switched to it") && switched.contains("science, is kept"))
-        val installed = packUpdatedMessage("science-20261201", "science", switched = false)
-        assertTrue(installed, installed.contains("kept and unchanged"))
+    fun anUpdateMessageNamesBothVersions() {
+        val text = packUpdatedMessage("Science 1", 2uL, 3uL)
+        assertTrue(text, text.contains("from version 2 to 3") && text.contains("Science 1"))
     }
 }

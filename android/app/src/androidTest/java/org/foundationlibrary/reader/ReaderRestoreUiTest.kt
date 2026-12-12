@@ -39,7 +39,7 @@ class ReaderRestoreUiTest {
     fun installFixturePack(): Unit = runBlocking {
         val pack = File(context.cacheDir, "restore-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         val library = OfflineLibraryHolder.get(context)
@@ -48,7 +48,6 @@ class ReaderRestoreUiTest {
         } catch (_: LibraryException.AlreadyInstalled) {
             // A previous test in this process installed it.
         }
-        library.activate("android-sample")
         pack.delete()
         // Start from no stored place: with history off and Moon not
         // bookmarked, no position is kept or restored unless a test sets one.

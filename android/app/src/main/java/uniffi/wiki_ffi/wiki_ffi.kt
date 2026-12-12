@@ -824,23 +824,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_localaiserver_models(
     ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_activate(
-    ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_active_snapshot(
-    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_download_official_pack(
     ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_new_pack_stream(
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_has_legacy_packs(
     ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack(
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_holding_dir(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_file(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_stream(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs(
-    ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_migrate_shared_media(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog(
     ): Int
@@ -864,21 +858,17 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat(
     ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_packs(
-    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_legacy_packs(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_search(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
-    ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_stop_media_migration(
-    ): Int
-    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_update_official_pack(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status(
     ): Int
@@ -1053,23 +1043,17 @@ external fun uniffi_wiki_ffi_fn_free_offlinelibrary(`handle`: Long,uniffi_out_er
 ): Unit
 external fun uniffi_wiki_ffi_fn_constructor_offlinelibrary_new(`dataDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_activate(`ptr`: Long,`snapshotId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-): Unit
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_active_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_download_official_pack(`ptr`: Long,`packId`: RustBuffer.ByValue,`observer`: Long,`reviewer`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_new_pack_stream(`ptr`: Long,`source`: Long,`reviewer`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack(`ptr`: Long,`packPath`: RustBuffer.ByValue,`acceptCustomPack`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_has_legacy_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_holding_dir(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_file(`ptr`: Long,`packPath`: RustBuffer.ByValue,`reviewer`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_stream(`ptr`: Long,`source`: Long,`reviewer`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_migrate_shared_media(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_official_catalog(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1083,7 +1067,7 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_title(`ptr`: L
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_pack_is_installed(`ptr`: Long,`source`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_pack_notices(`ptr`: Long,`snapshotId`: RustBuffer.ByValue,`offset`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_pack_notices(`ptr`: Long,`digest`: RustBuffer.ByValue,`offset`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_article_vectors(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
@@ -1093,22 +1077,18 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_local_chat(`ptr`: 
 ): Long
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_on_device_chat(`ptr`: Long,`request`: RustBuffer.ByValue,`models`: Long,`measurements`: RustBuffer.ByValue,`history`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): Int
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_read_image(`ptr`: Long,`sha256`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_refresh_official_catalog(`ptr`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_pack(`ptr`: Long,`snapshotId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_legacy_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_pack(`ptr`: Long,`digest`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search(`ptr`: Long,`query`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_stop_media_migration(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): Unit
-external fun uniffi_wiki_ffi_fn_method_offlinelibrary_update_official_pack(`ptr`: Long,`installedId`: RustBuffer.ByValue,`packId`: RustBuffer.ByValue,`observer`: Long,`reviewer`: Long,uniffi_out_err: UniffiRustCallStatus, 
-): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_article_offline_status(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`cachedOnline`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_saved_articles(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1425,37 +1405,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_localaiserver_models() != 48775) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_activate() != 47176) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_download_official_pack() != 35192) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_active_snapshot() != 5065) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_has_legacy_packs() != 29673) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_download_official_pack() != 16299) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_holding_dir() != 36511) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_new_pack_stream() != 15733) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_file() != 16523) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack() != 46300) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_stream() != 36288) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_file() != 44983) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_stream() != 12209) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs() != 4376) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_migrate_shared_media() != 27773) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs() != 24843) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog() != 56598) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page() != 27356) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page() != 56259) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_citation() != 8145) {
@@ -1467,10 +1438,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 49141) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_is_installed() != 1712) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_is_installed() != 40646) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices() != 20833) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices() != 7353) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_article_vectors() != 56460) {
@@ -1485,28 +1456,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_on_device_chat() != 52625) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_prepare_packs() != 62767) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 11081) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 26457) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog() != 19433) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack() != 9570) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_legacy_packs() != 17827) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 55324) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack() != 10156) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 15469) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_stop_media_migration() != 22522) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_update_official_pack() != 28381) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status() != 55889) {
@@ -1590,7 +1555,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_constructor_chathistory_new() != 51162) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new() != 26112) {
+    if (lib.uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new() != 52005) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_constructor_ondevicemodels_new() != 32178) {
@@ -3543,8 +3508,9 @@ public object FfiConverterTypeDownloadObserver: FfiConverter<DownloadObserver, L
 
 
 /**
- * Asked once, after full verification and before publication. Returning
- * false discards the staged pack. Called on the installing thread.
+ * Asked once, after the pack's header (and signature) verified and before
+ * any of its content is read. Returning false installs nothing. Called on
+ * the installing thread.
  */
 public interface InstallReviewer {
     
@@ -3554,8 +3520,9 @@ public interface InstallReviewer {
 }
 
 /**
- * Asked once, after full verification and before publication. Returning
- * false discards the staged pack. Called on the installing thread.
+ * Asked once, after the pack's header (and signature) verified and before
+ * any of its content is read. Returning false installs nothing. Called on
+ * the installing thread.
  */
 open class InstallReviewerImpl: Disposable, AutoCloseable, InstallReviewer
 {
@@ -4493,72 +4460,52 @@ public object FfiConverterTypeModelTaskObserver: FfiConverter<ModelTaskObserver,
 /**
  * One app-private offline library. Create a single instance per data
  * directory per process: it assumes exclusive ownership of that directory.
- *
- * Every installed pack is part of the library: search covers all of them,
- * and an article, an article link or an image is looked for in the active
- * pack first, then in the other packs in ID order. Installed snapshots are
- * immutable, so each is verified once when first used and kept open.
  */
 public interface OfflineLibraryInterface {
     
     /**
-     * Make an installed snapshot the active one, after verified opening.
-     */
-    fun `activate`(`snapshotId`: kotlin.String)
-    
-    fun `activeSnapshot`(): kotlin.String?
-    
-    /**
      * Download (resuming any earlier attempt) and install an official pack
-     * listed in the verified catalog. `reviewer` sees it, labelled Verified
-     * publisher, only after its signature and every byte verified.
+     * listed in the verified catalog, after the image volumes it needs
+     * that are not installed. `reviewer` sees each pack, labelled Verified
+     * publisher, once its signature verified. A newer version of an
+     * installed pack replaces it (UPD-002). Returns the packs installed.
      */
-    fun `downloadOfficialPack`(`packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): InstalledPack
+    fun `downloadOfficialPack`(`packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): List<LibraryPack>
     
     /**
-     * `install_pack_stream` for a batch (a folder import): a pack whose
-     * manifest names an installed pack returns `AlreadyInstalled` after
-     * only its manifest is read. The unverified name is used only to skip,
-     * so a damaged copy of an installed pack is skipped, not refused;
-     * anything installed is verified in full.
+     * Whether packs in the format before ADR 0012 are still on the device.
+     * This app cannot read them; [`Self::remove_legacy_packs`] frees their
+     * space. Cheap: it only looks for their directories.
      */
-    fun `installNewPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack
+    fun `hasLegacyPacks`(): kotlin.Boolean
     
     /**
-     * Verify and install a custom `.wpack` file as an inactive snapshot.
-     * `accept_custom_pack` must reflect the user's explicit confirmation of
-     * an unsigned custom pack; official-origin packs are always refused.
+     * The directory where the app should put a pack copy before calling
+     * [`Self::install_pack_file`]: on the library's storage, so installing
+     * moves it rather than copying it.
      */
-    fun `installPack`(`packPath`: kotlin.String, `acceptCustomPack`: kotlin.Boolean): InstalledPack
+    fun `holdingDir`(): kotlin.String
     
     /**
-     * Verify and install a pack the app already copied to a local file
-     * (a folder import's holding area). Reading the file in place needs no
-     * spool copy. `reviewer` must approve the verified pack, as for
-     * `install_pack_stream`; an installed pack returns `AlreadyInstalled`.
+     * Verify and install a pack the app already has in a local file (a
+     * folder import's copy). On the library's storage the file is moved
+     * into the library, not copied; if refused, it is left where it was.
      */
-    fun `installPackFile`(`packPath`: kotlin.String, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack
+    fun `installPackFile`(`packPath`: kotlin.String, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): LibraryPack
     
     /**
      * Verify and install a pack streamed by the app (no seeking needed),
-     * spooling at most `max_bytes`. `reviewer` sees the verified pack and
-     * must approve before it is published as an inactive snapshot.
+     * reading at most `max_bytes`. `reviewer` sees the pack once its header
+     * verified and must approve before any content is read. A pack whose
+     * exact copy or newer version is installed is refused after its header.
      */
-    fun `installPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack
+    fun `installPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): LibraryPack
     
     /**
-     * Installed snapshots in ID order, with the active one marked.
+     * Installed packs, article packs and image volumes, by lineage then
+     * version.
      */
-    fun `listPacks`(): List<InstalledSnapshot>
-    
-    /**
-     * MOBPACK-002: move shared images from the legacy flat `media/`
-     * directory into the fanned-out `shared-images/`, a batch at a time,
-     * until none is left or [`Self::stop_media_migration`] is called (it
-     * stops after the current batch). Safe to stop and call again; installs
-     * may run meanwhile. The app runs it in the background.
-     */
-    fun `migrateSharedMedia`(): MediaMigrationReport
+    fun `listPacks`(): List<LibraryPack>
     
     /**
      * The last verified official catalog, re-verified against the pinned
@@ -4567,9 +4514,9 @@ public interface OfflineLibraryInterface {
     fun `officialCatalog`(): OfficialCatalogInfo?
     
     /**
-     * Open one article of the active snapshot, sanitized for display with
-     * images under [`wiki_source::reader_document::READER_IMAGE_BASE`];
-     * `None` if not installed.
+     * Open one article, sanitized for display with images under
+     * [`wiki_source::reader_document::READER_IMAGE_BASE`]; `None` if neither
+     * an installed pack nor the saved articles hold it.
      */
     fun `openPage`(`project`: kotlin.String, `pageId`: kotlin.ULong): ArticlePage?
     
@@ -4595,20 +4542,19 @@ public interface OfflineLibraryInterface {
     fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage?
     
     /**
-     * Whether the pack streamed by `source` names an installed pack, after
-     * reading only its framing and manifest. Unverified: a folder import
-     * uses it only to avoid copying a pack it would skip.
+     * Whether installing the pack `source` streams would change nothing
+     * (its exact copy or a newer version is installed), after reading only
+     * its header. A folder import uses it to skip copying such a pack.
      */
     fun `packIsInstalled`(`source`: PackSource, `maxBytes`: kotlin.ULong): kotlin.Boolean
     
     /**
-     * The licence and image credits of an installed pack, active or not,
-     * read from the pack on disk with no network (SEC-002). Credits are
-     * distinct, in a fixed order, at most [`MAX_NOTICE_PAGE`] per call
-     * starting at `offset`. The pack's files are verified first; a pack
-     * changed after install is refused.
+     * The licence and image credits of an installed pack, read from the
+     * pack on disk with no network (SEC-002). Credits are distinct, in a
+     * fixed order, at most [`MAX_NOTICE_PAGE`] per call starting at
+     * `offset`. Every article read is checked against its digest.
      */
-    fun `packNotices`(`snapshotId`: kotlin.String, `offset`: kotlin.ULong, `limit`: kotlin.UInt): PackNotices
+    fun `packNotices`(`digest`: kotlin.String, `offset`: kotlin.ULong, `limit`: kotlin.UInt): PackNotices
     
     /**
      * Prepare an article's passage vectors so later questions about it use
@@ -4641,20 +4587,8 @@ public interface OfflineLibraryInterface {
     fun `prepareOnDeviceChat`(`request`: OnDeviceChatRequest, `models`: OnDeviceModels, `measurements`: DeviceMeasurements, `history`: ChatHistory?): ArticleChat
     
     /**
-     * Verify and open every installed pack not yet open, several at once,
-     * so the first search does not wait for them one by one. A pack that
-     * passed the full check at an earlier start, with no file changed
-     * since, opens without repeating it (`pack_stamp`). Returns how
-     * many packs are open. Packs that fail are left out of library-wide
-     * lookups, as in [`Self::search`]. The app calls this in the
-     * background when it starts; search calls it too.
-     */
-    fun `preparePacks`(): kotlin.UInt
-    
-    /**
-     * One image of an installed pack (the pack of the last opened article
-     * first), or else of a saved article (UX-004), by SHA-256, re-hashed on
-     * every read; `None` if none holds it.
+     * One image of an installed pack, or else of a saved article (UX-004),
+     * by SHA-256, re-hashed on every read; `None` if none holds it.
      */
     fun `readImage`(`sha256`: kotlin.String): PackImageFile?
     
@@ -4665,16 +4599,23 @@ public interface OfflineLibraryInterface {
     fun `refreshOfficialCatalog`(`observer`: DownloadObserver): OfficialCatalogInfo
     
     /**
-     * Remove an inactive installed snapshot (refused while active).
+     * Delete the packs in the format before ADR 0012 (and their images).
+     * It can take minutes for a large old library; it can be stopped and
+     * run again. Installed packs, saved articles and settings are kept.
      */
-    fun `removePack`(`snapshotId`: kotlin.String)
+    fun `removeLegacyPacks`()
     
     /**
-     * Full-text search of every installed pack, best match first, then
+     * Remove an installed pack. An image volume still used by installed
+     * article packs is refused with `ImagesInUse`.
+     */
+    fun `removePack`(`digest`: kotlin.String)
+    
+    /**
+     * Full-text search of every installed article, best match first, then
      * saved articles whose title contains every word of the query (UX-004).
-     * Each pack ranks its own articles; the lists are merged with a title
-     * equal to the query first, then by rank. An article in several packs
-     * is listed once, from the pack it opens from.
+     * One index ranks the whole library; an article several packs hold is
+     * listed once, from the copy that opens.
      */
     fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit>
     
@@ -4684,19 +4625,6 @@ public interface OfflineLibraryInterface {
      * lexical retrieval alone.
      */
     fun `setEmbeddingModel`(`path`: kotlin.String)
-    
-    /**
-     * Ask a running [`Self::migrate_shared_media`] to stop after its batch.
-     */
-    fun `stopMediaMigration`()
-    
-    /**
-     * UPD-002: download, verify and install `pack_id` as the update of the
-     * installed `installed_id`, keeping the earlier version installed. If
-     * the earlier version was active, the new one becomes active once it
-     * opens verified. Any failure leaves the earlier version as it was.
-     */
-    fun `updateOfficialPack`(`installedId`: kotlin.String, `packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): PackUpdateOutcome
     
     /**
      * Whether an article is in an installed pack, saved, cached or online
@@ -4732,11 +4660,6 @@ public interface OfflineLibraryInterface {
 /**
  * One app-private offline library. Create a single instance per data
  * directory per process: it assumes exclusive ownership of that directory.
- *
- * Every installed pack is part of the library: search covers all of them,
- * and an article, an article link or an image is looked for in the active
- * pack first, then in the other packs in ID order. Installed snapshots are
- * immutable, so each is verified once when first used and kept open.
  */
 open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 {
@@ -4764,7 +4687,7 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     }
     /**
      * Open (creating if needed) the library at an absolute app-private
-     * directory. Clears residue an interrupted install left in staging.
+     * directory. Clears what an interrupted install left behind.
      */
     constructor(`dataDir`: kotlin.String) :
         this(UniffiWithHandle, 
@@ -4848,42 +4771,14 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Make an installed snapshot the active one, after verified opening.
-     */
-    @Throws(LibraryException::class)override fun `activate`(`snapshotId`: kotlin.String)
-        = 
-    callWithHandle {
-    uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_activate(
-        it,
-        FfiConverterString.lower(`snapshotId`),_status)
-}
-    }
-    
-    
-
-    
-    @Throws(LibraryException::class)override fun `activeSnapshot`(): kotlin.String? {
-            return FfiConverterOptionalString.lift(
-    callWithHandle {
-    uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_active_snapshot(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
      * Download (resuming any earlier attempt) and install an official pack
-     * listed in the verified catalog. `reviewer` sees it, labelled Verified
-     * publisher, only after its signature and every byte verified.
+     * listed in the verified catalog, after the image volumes it needs
+     * that are not installed. `reviewer` sees each pack, labelled Verified
+     * publisher, once its signature verified. A newer version of an
+     * installed pack replaces it (UPD-002). Returns the packs installed.
      */
-    @Throws(LibraryException::class)override fun `downloadOfficialPack`(`packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): InstalledPack {
-            return FfiConverterTypeInstalledPack.lift(
+    @Throws(LibraryException::class)override fun `downloadOfficialPack`(`packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): List<LibraryPack> {
+            return FfiConverterSequenceTypeLibraryPack.lift(
     callWithHandle {
     uniffiRustCallWithError(LibraryException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_download_official_pack(
@@ -4897,19 +4792,16 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * `install_pack_stream` for a batch (a folder import): a pack whose
-     * manifest names an installed pack returns `AlreadyInstalled` after
-     * only its manifest is read. The unverified name is used only to skip,
-     * so a damaged copy of an installed pack is skipped, not refused;
-     * anything installed is verified in full.
-     */
-    @Throws(LibraryException::class)override fun `installNewPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack {
-            return FfiConverterTypeInstalledPack.lift(
+     * Whether packs in the format before ADR 0012 are still on the device.
+     * This app cannot read them; [`Self::remove_legacy_packs`] frees their
+     * space. Cheap: it only looks for their directories.
+     */override fun `hasLegacyPacks`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
     callWithHandle {
-    uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_install_new_pack_stream(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_has_legacy_packs(
         it,
-        FfiConverterTypePackSource.lower(`source`),FfiConverterTypeInstallReviewer.lower(`reviewer`),FfiConverterULong.lower(`maxBytes`),_status)
+        _status)
 }
     }
     )
@@ -4918,17 +4810,16 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Verify and install a custom `.wpack` file as an inactive snapshot.
-     * `accept_custom_pack` must reflect the user's explicit confirmation of
-     * an unsigned custom pack; official-origin packs are always refused.
-     */
-    @Throws(LibraryException::class)override fun `installPack`(`packPath`: kotlin.String, `acceptCustomPack`: kotlin.Boolean): InstalledPack {
-            return FfiConverterTypeInstalledPack.lift(
+     * The directory where the app should put a pack copy before calling
+     * [`Self::install_pack_file`]: on the library's storage, so installing
+     * moves it rather than copying it.
+     */override fun `holdingDir`(): kotlin.String {
+            return FfiConverterString.lift(
     callWithHandle {
-    uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_holding_dir(
         it,
-        FfiConverterString.lower(`packPath`),FfiConverterBoolean.lower(`acceptCustomPack`),_status)
+        _status)
 }
     }
     )
@@ -4937,13 +4828,12 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Verify and install a pack the app already copied to a local file
-     * (a folder import's holding area). Reading the file in place needs no
-     * spool copy. `reviewer` must approve the verified pack, as for
-     * `install_pack_stream`; an installed pack returns `AlreadyInstalled`.
+     * Verify and install a pack the app already has in a local file (a
+     * folder import's copy). On the library's storage the file is moved
+     * into the library, not copied; if refused, it is left where it was.
      */
-    @Throws(LibraryException::class)override fun `installPackFile`(`packPath`: kotlin.String, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack {
-            return FfiConverterTypeInstalledPack.lift(
+    @Throws(LibraryException::class)override fun `installPackFile`(`packPath`: kotlin.String, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): LibraryPack {
+            return FfiConverterTypeLibraryPack.lift(
     callWithHandle {
     uniffiRustCallWithError(LibraryException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_file(
@@ -4958,11 +4848,12 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     
     /**
      * Verify and install a pack streamed by the app (no seeking needed),
-     * spooling at most `max_bytes`. `reviewer` sees the verified pack and
-     * must approve before it is published as an inactive snapshot.
+     * reading at most `max_bytes`. `reviewer` sees the pack once its header
+     * verified and must approve before any content is read. A pack whose
+     * exact copy or newer version is installed is refused after its header.
      */
-    @Throws(LibraryException::class)override fun `installPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack {
-            return FfiConverterTypeInstalledPack.lift(
+    @Throws(LibraryException::class)override fun `installPackStream`(`source`: PackSource, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): LibraryPack {
+            return FfiConverterTypeLibraryPack.lift(
     callWithHandle {
     uniffiRustCallWithError(LibraryException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_stream(
@@ -4976,34 +4867,14 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Installed snapshots in ID order, with the active one marked.
+     * Installed packs, article packs and image volumes, by lineage then
+     * version.
      */
-    @Throws(LibraryException::class)override fun `listPacks`(): List<InstalledSnapshot> {
-            return FfiConverterSequenceTypeInstalledSnapshot.lift(
+    @Throws(LibraryException::class)override fun `listPacks`(): List<LibraryPack> {
+            return FfiConverterSequenceTypeLibraryPack.lift(
     callWithHandle {
     uniffiRustCallWithError(LibraryException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * MOBPACK-002: move shared images from the legacy flat `media/`
-     * directory into the fanned-out `shared-images/`, a batch at a time,
-     * until none is left or [`Self::stop_media_migration`] is called (it
-     * stops after the current batch). Safe to stop and call again; installs
-     * may run meanwhile. The app runs it in the background.
-     */
-    @Throws(LibraryException::class)override fun `migrateSharedMedia`(): MediaMigrationReport {
-            return FfiConverterTypeMediaMigrationReport.lift(
-    callWithHandle {
-    uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_migrate_shared_media(
         it,
         _status)
 }
@@ -5031,9 +4902,9 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Open one article of the active snapshot, sanitized for display with
-     * images under [`wiki_source::reader_document::READER_IMAGE_BASE`];
-     * `None` if not installed.
+     * Open one article, sanitized for display with images under
+     * [`wiki_source::reader_document::READER_IMAGE_BASE`]; `None` if neither
+     * an installed pack nor the saved articles hold it.
      */
     @Throws(LibraryException::class)override fun `openPage`(`project`: kotlin.String, `pageId`: kotlin.ULong): ArticlePage? {
             return FfiConverterOptionalTypeArticlePage.lift(
@@ -5107,9 +4978,9 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Whether the pack streamed by `source` names an installed pack, after
-     * reading only its framing and manifest. Unverified: a folder import
-     * uses it only to avoid copying a pack it would skip.
+     * Whether installing the pack `source` streams would change nothing
+     * (its exact copy or a newer version is installed), after reading only
+     * its header. A folder import uses it to skip copying such a pack.
      */
     @Throws(LibraryException::class)override fun `packIsInstalled`(`source`: PackSource, `maxBytes`: kotlin.ULong): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -5126,19 +4997,18 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * The licence and image credits of an installed pack, active or not,
-     * read from the pack on disk with no network (SEC-002). Credits are
-     * distinct, in a fixed order, at most [`MAX_NOTICE_PAGE`] per call
-     * starting at `offset`. The pack's files are verified first; a pack
-     * changed after install is refused.
+     * The licence and image credits of an installed pack, read from the
+     * pack on disk with no network (SEC-002). Credits are distinct, in a
+     * fixed order, at most [`MAX_NOTICE_PAGE`] per call starting at
+     * `offset`. Every article read is checked against its digest.
      */
-    @Throws(LibraryException::class)override fun `packNotices`(`snapshotId`: kotlin.String, `offset`: kotlin.ULong, `limit`: kotlin.UInt): PackNotices {
+    @Throws(LibraryException::class)override fun `packNotices`(`digest`: kotlin.String, `offset`: kotlin.ULong, `limit`: kotlin.UInt): PackNotices {
             return FfiConverterTypePackNotices.lift(
     callWithHandle {
     uniffiRustCallWithError(LibraryException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_pack_notices(
         it,
-        FfiConverterString.lower(`snapshotId`),FfiConverterULong.lower(`offset`),FfiConverterUInt.lower(`limit`),_status)
+        FfiConverterString.lower(`digest`),FfiConverterULong.lower(`offset`),FfiConverterUInt.lower(`limit`),_status)
 }
     }
     )
@@ -5225,32 +5095,8 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Verify and open every installed pack not yet open, several at once,
-     * so the first search does not wait for them one by one. A pack that
-     * passed the full check at an earlier start, with no file changed
-     * since, opens without repeating it (`pack_stamp`). Returns how
-     * many packs are open. Packs that fail are left out of library-wide
-     * lookups, as in [`Self::search`]. The app calls this in the
-     * background when it starts; search calls it too.
-     */
-    @Throws(LibraryException::class)override fun `preparePacks`(): kotlin.UInt {
-            return FfiConverterUInt.lift(
-    callWithHandle {
-    uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_packs(
-        it,
-        _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * One image of an installed pack (the pack of the last opened article
-     * first), or else of a saved article (UX-004), by SHA-256, re-hashed on
-     * every read; `None` if none holds it.
+     * One image of an installed pack, or else of a saved article (UX-004),
+     * by SHA-256, re-hashed on every read; `None` if none holds it.
      */
     @Throws(LibraryException::class)override fun `readImage`(`sha256`: kotlin.String): PackImageFile? {
             return FfiConverterOptionalTypePackImageFile.lift(
@@ -5285,15 +5131,17 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Remove an inactive installed snapshot (refused while active).
+     * Delete the packs in the format before ADR 0012 (and their images).
+     * It can take minutes for a large old library; it can be stopped and
+     * run again. Installed packs, saved articles and settings are kept.
      */
-    @Throws(LibraryException::class)override fun `removePack`(`snapshotId`: kotlin.String)
+    @Throws(LibraryException::class)override fun `removeLegacyPacks`()
         = 
     callWithHandle {
     uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_remove_pack(
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_remove_legacy_packs(
         it,
-        FfiConverterString.lower(`snapshotId`),_status)
+        _status)
 }
     }
     
@@ -5301,11 +5149,27 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Full-text search of every installed pack, best match first, then
+     * Remove an installed pack. An image volume still used by installed
+     * article packs is refused with `ImagesInUse`.
+     */
+    @Throws(LibraryException::class)override fun `removePack`(`digest`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_remove_pack(
+        it,
+        FfiConverterString.lower(`digest`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Full-text search of every installed article, best match first, then
      * saved articles whose title contains every word of the query (UX-004).
-     * Each pack ranks its own articles; the lists are merged with a title
-     * equal to the query first, then by rank. An article in several packs
-     * is listed once, from the pack it opens from.
+     * One index ranks the whole library; an article several packs hold is
+     * listed once, from the copy that opens.
      */
     @Throws(LibraryException::class)override fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit> {
             return FfiConverterSequenceTypeSearchHit.lift(
@@ -5336,41 +5200,6 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 }
     }
     
-    
-
-    
-    /**
-     * Ask a running [`Self::migrate_shared_media`] to stop after its batch.
-     */override fun `stopMediaMigration`()
-        = 
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_stop_media_migration(
-        it,
-        _status)
-}
-    }
-    
-    
-
-    
-    /**
-     * UPD-002: download, verify and install `pack_id` as the update of the
-     * installed `installed_id`, keeping the earlier version installed. If
-     * the earlier version was active, the new one becomes active once it
-     * opens verified. Any failure leaves the earlier version as it was.
-     */
-    @Throws(LibraryException::class)override fun `updateOfficialPack`(`installedId`: kotlin.String, `packId`: kotlin.String, `observer`: DownloadObserver, `reviewer`: InstallReviewer): PackUpdateOutcome {
-            return FfiConverterTypePackUpdateOutcome.lift(
-    callWithHandle {
-    uniffiRustCallWithError(LibraryException) { _status ->
-    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_update_official_pack(
-        it,
-        FfiConverterString.lower(`installedId`),FfiConverterString.lower(`packId`),FfiConverterTypeDownloadObserver.lower(`observer`),FfiConverterTypeInstallReviewer.lower(`reviewer`),_status)
-}
-    }
-    )
-    }
     
 
     
@@ -7596,19 +7425,54 @@ public object FfiConverterTypeHostedChatRequest: FfiConverterRustBuffer<HostedCh
 
 
 
-data class InstalledPack (
-    var `snapshotId`: kotlin.String
+/**
+ * One installed pack.
+ */
+data class LibraryPack (
+    /**
+     * The pack's identity (its manifest digest), used to remove it.
+     */
+    var `digest`: kotlin.String
+    , 
+    var `packId`: kotlin.String
+    , 
+    var `kind`: PackKind
     , 
     var `project`: kotlin.String
     , 
-    var `trust`: PackTrust
+    /**
+     * `YYYYMMDD` Wikimedia snapshot.
+     */
+    var `snapshot`: kotlin.String
     , 
     /**
-     * Accessible trust text, e.g. "Custom — integrity verified".
+     * Its place in a series, e.g. `enwiki/biology/03`; a newer version of
+     * the same lineage replaces it.
      */
+    var `lineage`: kotlin.String
+    , 
+    var `version`: kotlin.ULong
+    , 
+    var `trust`: PackTrust
+    , 
     var `trustLabel`: kotlin.String
     , 
     var `articles`: kotlin.ULong
+    , 
+    var `images`: kotlin.ULong
+    , 
+    var `bytes`: kotlin.ULong
+    , 
+    /**
+     * Article packs: image volumes they use that are not installed.
+     */
+    var `missingVolumes`: List<kotlin.String>
+    , 
+    /**
+     * False when the pack's file has gone (e.g. its storage was removed):
+     * its articles are not found until it returns.
+     */
+    var `available`: kotlin.Boolean
     
 ){
     
@@ -7622,110 +7486,58 @@ data class InstalledPack (
 /**
  * @suppress
  */
-public object FfiConverterTypeInstalledPack: FfiConverterRustBuffer<InstalledPack> {
-    override fun read(buf: ByteBuffer): InstalledPack {
-        return InstalledPack(
+public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
+    override fun read(buf: ByteBuffer): LibraryPack {
+        return LibraryPack(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterTypePackKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterTypePackTrust.read(buf),
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: InstalledPack) = (
-            FfiConverterString.allocationSize(value.`snapshotId`) +
-            FfiConverterString.allocationSize(value.`project`) +
-            FfiConverterTypePackTrust.allocationSize(value.`trust`) +
-            FfiConverterString.allocationSize(value.`trustLabel`) +
-            FfiConverterULong.allocationSize(value.`articles`)
-    )
-
-    override fun write(value: InstalledPack, buf: ByteBuffer) {
-            FfiConverterString.write(value.`snapshotId`, buf)
-            FfiConverterString.write(value.`project`, buf)
-            FfiConverterTypePackTrust.write(value.`trust`, buf)
-            FfiConverterString.write(value.`trustLabel`, buf)
-            FfiConverterULong.write(value.`articles`, buf)
-    }
-}
-
-
-
-/**
- * An installed snapshot as listed for the pack manager.
- */
-data class InstalledSnapshot (
-    var `snapshotId`: kotlin.String
-    , 
-    var `project`: kotlin.String
-    , 
-    var `trust`: PackTrust
-    , 
-    var `trustLabel`: kotlin.String
-    , 
-    var `articles`: kotlin.ULong
-    , 
-    var `active`: kotlin.Boolean
-    , 
-    /**
-     * Its installer manifest is unreadable; it can only be removed.
-     */
-    var `damaged`: kotlin.Boolean
-    , 
-    /**
-     * UPD-004: whether this app reads its format. A pack another app
-     * version installed in a format this one does not read is listed (so
-     * it can be removed), never opened.
-     */
-    var `format`: PackFormat
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeInstalledSnapshot: FfiConverterRustBuffer<InstalledSnapshot> {
-    override fun read(buf: ByteBuffer): InstalledSnapshot {
-        return InstalledSnapshot(
-            FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterTypePackTrust.read(buf),
-            FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
-            FfiConverterBoolean.read(buf),
-            FfiConverterTypePackFormat.read(buf),
         )
     }
 
-    override fun allocationSize(value: InstalledSnapshot) = (
-            FfiConverterString.allocationSize(value.`snapshotId`) +
+    override fun allocationSize(value: LibraryPack) = (
+            FfiConverterString.allocationSize(value.`digest`) +
+            FfiConverterString.allocationSize(value.`packId`) +
+            FfiConverterTypePackKind.allocationSize(value.`kind`) +
             FfiConverterString.allocationSize(value.`project`) +
+            FfiConverterString.allocationSize(value.`snapshot`) +
+            FfiConverterString.allocationSize(value.`lineage`) +
+            FfiConverterULong.allocationSize(value.`version`) +
             FfiConverterTypePackTrust.allocationSize(value.`trust`) +
             FfiConverterString.allocationSize(value.`trustLabel`) +
             FfiConverterULong.allocationSize(value.`articles`) +
-            FfiConverterBoolean.allocationSize(value.`active`) +
-            FfiConverterBoolean.allocationSize(value.`damaged`) +
-            FfiConverterTypePackFormat.allocationSize(value.`format`)
+            FfiConverterULong.allocationSize(value.`images`) +
+            FfiConverterULong.allocationSize(value.`bytes`) +
+            FfiConverterSequenceString.allocationSize(value.`missingVolumes`) +
+            FfiConverterBoolean.allocationSize(value.`available`)
     )
 
-    override fun write(value: InstalledSnapshot, buf: ByteBuffer) {
-            FfiConverterString.write(value.`snapshotId`, buf)
+    override fun write(value: LibraryPack, buf: ByteBuffer) {
+            FfiConverterString.write(value.`digest`, buf)
+            FfiConverterString.write(value.`packId`, buf)
+            FfiConverterTypePackKind.write(value.`kind`, buf)
             FfiConverterString.write(value.`project`, buf)
+            FfiConverterString.write(value.`snapshot`, buf)
+            FfiConverterString.write(value.`lineage`, buf)
+            FfiConverterULong.write(value.`version`, buf)
             FfiConverterTypePackTrust.write(value.`trust`, buf)
             FfiConverterString.write(value.`trustLabel`, buf)
             FfiConverterULong.write(value.`articles`, buf)
-            FfiConverterBoolean.write(value.`active`, buf)
-            FfiConverterBoolean.write(value.`damaged`, buf)
-            FfiConverterTypePackFormat.write(value.`format`, buf)
+            FfiConverterULong.write(value.`images`, buf)
+            FfiConverterULong.write(value.`bytes`, buf)
+            FfiConverterSequenceString.write(value.`missingVolumes`, buf)
+            FfiConverterBoolean.write(value.`available`, buf)
     }
 }
 
@@ -7825,61 +7637,6 @@ public object FfiConverterTypeLocalChatRequest: FfiConverterRustBuffer<LocalChat
 
 
 /**
- * What one [`OfflineLibrary::migrate_shared_media`] pass did.
- */
-data class MediaMigrationReport (
-    /**
-     * Images moved out of the legacy flat directory.
-     */
-    var `moved`: kotlin.ULong
-    , 
-    /**
-     * Legacy copies removed because the image was already filed.
-     */
-    var `duplicates`: kotlin.ULong
-    , 
-    /**
-     * Whether the legacy directory is gone: nothing is left to migrate.
-     */
-    var `finished`: kotlin.Boolean
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeMediaMigrationReport: FfiConverterRustBuffer<MediaMigrationReport> {
-    override fun read(buf: ByteBuffer): MediaMigrationReport {
-        return MediaMigrationReport(
-            FfiConverterULong.read(buf),
-            FfiConverterULong.read(buf),
-            FfiConverterBoolean.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: MediaMigrationReport) = (
-            FfiConverterULong.allocationSize(value.`moved`) +
-            FfiConverterULong.allocationSize(value.`duplicates`) +
-            FfiConverterBoolean.allocationSize(value.`finished`)
-    )
-
-    override fun write(value: MediaMigrationReport, buf: ByteBuffer) {
-            FfiConverterULong.write(value.`moved`, buf)
-            FfiConverterULong.write(value.`duplicates`, buf)
-            FfiConverterBoolean.write(value.`finished`, buf)
-    }
-}
-
-
-
-/**
  * The verified official catalog.
  */
 data class OfficialCatalogInfo (
@@ -7939,6 +7696,8 @@ public object FfiConverterTypeOfficialCatalogInfo: FfiConverterRustBuffer<Offici
 data class OfficialPackInfo (
     var `packId`: kotlin.String
     , 
+    var `kind`: PackKind
+    , 
     var `project`: kotlin.String
     , 
     /**
@@ -7946,32 +7705,44 @@ data class OfficialPackInfo (
      */
     var `snapshot`: kotlin.String
     , 
+    var `lineage`: kotlin.String
+    , 
+    var `version`: kotlin.ULong
+    , 
     var `title`: kotlin.String
     , 
     /**
-     * Exact download size.
+     * Exact download size of this pack.
      */
     var `bytes`: kotlin.ULong
     , 
     /**
-     * Already downloaded by an interrupted earlier attempt.
+     * What downloading it fetches in all: this pack and the image volumes
+     * it needs that are not installed.
+     */
+    var `downloadBytes`: kotlin.ULong
+    , 
+    /**
+     * Already downloaded by interrupted earlier attempts.
      */
     var `downloadedBytes`: kotlin.ULong
     , 
     /**
-     * Free space needed to finish: the rest of the download plus the
-     * installed copy (verification unpacks it before the download is
-     * deleted).
+     * Free space needed to finish: the rest of the download (it is moved
+     * into the library, not copied).
      */
     var `requiredFreeBytes`: kotlin.ULong
     , 
+    /**
+     * This exact pack is installed.
+     */
     var `installed`: kotlin.Boolean
     , 
     /**
-     * UPD-002: the installed pack this one would update (it replaces it
-     * with a newer snapshot), if any.
+     * UPD-002: an older version of this pack is installed, which installing
+     * this one replaces.
      */
-    var `updatesInstalled`: kotlin.String?
+    var `updatesVersion`: kotlin.ULong?
     
 ){
     
@@ -7989,39 +7760,51 @@ public object FfiConverterTypeOfficialPackInfo: FfiConverterRustBuffer<OfficialP
     override fun read(buf: ByteBuffer): OfficialPackInfo {
         return OfficialPackInfo(
             FfiConverterString.read(buf),
+            FfiConverterTypePackKind.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterBoolean.read(buf),
-            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalULong.read(buf),
         )
     }
 
     override fun allocationSize(value: OfficialPackInfo) = (
             FfiConverterString.allocationSize(value.`packId`) +
+            FfiConverterTypePackKind.allocationSize(value.`kind`) +
             FfiConverterString.allocationSize(value.`project`) +
             FfiConverterString.allocationSize(value.`snapshot`) +
+            FfiConverterString.allocationSize(value.`lineage`) +
+            FfiConverterULong.allocationSize(value.`version`) +
             FfiConverterString.allocationSize(value.`title`) +
             FfiConverterULong.allocationSize(value.`bytes`) +
+            FfiConverterULong.allocationSize(value.`downloadBytes`) +
             FfiConverterULong.allocationSize(value.`downloadedBytes`) +
             FfiConverterULong.allocationSize(value.`requiredFreeBytes`) +
             FfiConverterBoolean.allocationSize(value.`installed`) +
-            FfiConverterOptionalString.allocationSize(value.`updatesInstalled`)
+            FfiConverterOptionalULong.allocationSize(value.`updatesVersion`)
     )
 
     override fun write(value: OfficialPackInfo, buf: ByteBuffer) {
             FfiConverterString.write(value.`packId`, buf)
+            FfiConverterTypePackKind.write(value.`kind`, buf)
             FfiConverterString.write(value.`project`, buf)
             FfiConverterString.write(value.`snapshot`, buf)
+            FfiConverterString.write(value.`lineage`, buf)
+            FfiConverterULong.write(value.`version`, buf)
             FfiConverterString.write(value.`title`, buf)
             FfiConverterULong.write(value.`bytes`, buf)
+            FfiConverterULong.write(value.`downloadBytes`, buf)
             FfiConverterULong.write(value.`downloadedBytes`, buf)
             FfiConverterULong.write(value.`requiredFreeBytes`, buf)
             FfiConverterBoolean.write(value.`installed`, buf)
-            FfiConverterOptionalString.write(value.`updatesInstalled`, buf)
+            FfiConverterOptionalULong.write(value.`updatesVersion`, buf)
     }
 }
 
@@ -8295,12 +8078,9 @@ public object FfiConverterTypeOnlineSearchHit: FfiConverterRustBuffer<OnlineSear
 
 
 
-/**
- * One image credit of an installed pack, as plain text (SEC-002).
- */
 data class PackCredit (
     /**
-     * Wikimedia file name, `Map` for a drawn map, or empty.
+     * The Wikimedia file name, e.g. `Hypotenuse.svg`.
      */
     var `file`: kotlin.String
     , 
@@ -8309,12 +8089,12 @@ data class PackCredit (
     var `license`: kotlin.String
     , 
     /**
-     * The file's page, or an `https` link; empty if there is none.
+     * The file's Wikimedia description page; empty if unknown.
      */
     var `sourceLink`: kotlin.String
     , 
     /**
-     * What the pack did to the image; empty if nothing.
+     * How the stored image was derived from the original; empty if not.
      */
     var `note`: kotlin.String
     
@@ -8365,7 +8145,8 @@ public object FfiConverterTypePackCredit: FfiConverterRustBuffer<PackCredit> {
  */
 data class PackImageFile (
     /**
-     * `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+     * `image/png`, `image/jpeg`, `image/gif`, `image/webp` or
+     * `image/svg+xml`.
      */
     var `mime`: kotlin.String
     , 
@@ -8405,41 +8186,30 @@ public object FfiConverterTypePackImageFile: FfiConverterRustBuffer<PackImageFil
 
 
 /**
- * The pack-level notices of an installed pack: its declared text licence
- * and a page of its image credits (SEC-002). Everything is plain text from
- * the pack on disk; show it as text, never as markup.
+ * The licence and image credits of an installed pack (SEC-002).
  */
 data class PackNotices (
-    var `snapshotId`: kotlin.String
+    var `digest`: kotlin.String
     , 
     /**
-     * e.g. `CC BY-SA 4.0`, or `a licence this pack does not state`.
+     * The text licence's display name.
      */
     var `licenseName`: kotlin.String
     , 
-    /**
-     * Deed link of a known licence; empty otherwise.
-     */
     var `licenseLink`: kotlin.String
     , 
     /**
-     * Distinct image credits in the pack, up to the library's limit.
+     * Distinct credits in the pack (at most the collection limit).
      */
     var `totalCredits`: kotlin.ULong
     , 
     /**
-     * More credits exist than the library lists.
+     * More distinct credits existed than were collected.
      */
     var `truncated`: kotlin.Boolean
     , 
-    /**
-     * Where `credits` starts in the full list.
-     */
     var `offset`: kotlin.ULong
     , 
-    /**
-     * At most `limit` credits from `offset`, in a fixed order.
-     */
     var `credits`: List<PackCredit>
     
 ){
@@ -8468,7 +8238,7 @@ public object FfiConverterTypePackNotices: FfiConverterRustBuffer<PackNotices> {
     }
 
     override fun allocationSize(value: PackNotices) = (
-            FfiConverterString.allocationSize(value.`snapshotId`) +
+            FfiConverterString.allocationSize(value.`digest`) +
             FfiConverterString.allocationSize(value.`licenseName`) +
             FfiConverterString.allocationSize(value.`licenseLink`) +
             FfiConverterULong.allocationSize(value.`totalCredits`) +
@@ -8478,7 +8248,7 @@ public object FfiConverterTypePackNotices: FfiConverterRustBuffer<PackNotices> {
     )
 
     override fun write(value: PackNotices, buf: ByteBuffer) {
-            FfiConverterString.write(value.`snapshotId`, buf)
+            FfiConverterString.write(value.`digest`, buf)
             FfiConverterString.write(value.`licenseName`, buf)
             FfiConverterString.write(value.`licenseLink`, buf)
             FfiConverterULong.write(value.`totalCredits`, buf)
@@ -8491,36 +8261,37 @@ public object FfiConverterTypePackNotices: FfiConverterRustBuffer<PackNotices> {
 
 
 /**
- * What the user reviews before an import is published.
+ * What the person is shown before a pack is installed: its header is
+ * verified (and its signature, for an official pack) before any of its
+ * content is read; every byte is then checked as it installs.
  */
 data class PackReview (
-    var `snapshotId`: kotlin.String
+    var `digest`: kotlin.String
+    , 
+    var `packId`: kotlin.String
+    , 
+    var `kind`: PackKind
     , 
     var `project`: kotlin.String
     , 
-    /**
-     * Always `CustomIntegrityVerified` for an installable pack; never
-     * publisher-verified (official packs are refused on this path).
-     */
+    var `lineage`: kotlin.String
+    , 
+    var `version`: kotlin.ULong
+    , 
     var `trust`: PackTrust
     , 
     var `trustLabel`: kotlin.String
     , 
     var `articles`: kotlin.ULong
     , 
+    var `images`: kotlin.ULong
+    , 
     var `declaredBytes`: kotlin.ULong
     , 
     /**
-     * Plain-text licence and credits notice for the pack (SEC-002).
+     * Plain-language licence of the pack's text and images (SEC-002).
      */
     var `licenseNotice`: kotlin.String
-    , 
-    /**
-     * SHA-256 of the manifest identity transcript (covers every object's
-     * digest): an installer that reviews and installs in separate passes
-     * approves only the pack with this identity.
-     */
-    var `identitySha256`: kotlin.String
     
 ){
     
@@ -8539,88 +8310,47 @@ public object FfiConverterTypePackReview: FfiConverterRustBuffer<PackReview> {
         return PackReview(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterTypePackKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterTypePackTrust.read(buf),
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
-            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
         )
     }
 
     override fun allocationSize(value: PackReview) = (
-            FfiConverterString.allocationSize(value.`snapshotId`) +
+            FfiConverterString.allocationSize(value.`digest`) +
+            FfiConverterString.allocationSize(value.`packId`) +
+            FfiConverterTypePackKind.allocationSize(value.`kind`) +
             FfiConverterString.allocationSize(value.`project`) +
+            FfiConverterString.allocationSize(value.`lineage`) +
+            FfiConverterULong.allocationSize(value.`version`) +
             FfiConverterTypePackTrust.allocationSize(value.`trust`) +
             FfiConverterString.allocationSize(value.`trustLabel`) +
             FfiConverterULong.allocationSize(value.`articles`) +
+            FfiConverterULong.allocationSize(value.`images`) +
             FfiConverterULong.allocationSize(value.`declaredBytes`) +
-            FfiConverterString.allocationSize(value.`licenseNotice`) +
-            FfiConverterString.allocationSize(value.`identitySha256`)
+            FfiConverterString.allocationSize(value.`licenseNotice`)
     )
 
     override fun write(value: PackReview, buf: ByteBuffer) {
-            FfiConverterString.write(value.`snapshotId`, buf)
+            FfiConverterString.write(value.`digest`, buf)
+            FfiConverterString.write(value.`packId`, buf)
+            FfiConverterTypePackKind.write(value.`kind`, buf)
             FfiConverterString.write(value.`project`, buf)
+            FfiConverterString.write(value.`lineage`, buf)
+            FfiConverterULong.write(value.`version`, buf)
             FfiConverterTypePackTrust.write(value.`trust`, buf)
             FfiConverterString.write(value.`trustLabel`, buf)
             FfiConverterULong.write(value.`articles`, buf)
+            FfiConverterULong.write(value.`images`, buf)
             FfiConverterULong.write(value.`declaredBytes`, buf)
             FfiConverterString.write(value.`licenseNotice`, buf)
-            FfiConverterString.write(value.`identitySha256`, buf)
-    }
-}
-
-
-
-/**
- * UPD-002: what an update did.
- */
-data class PackUpdateOutcome (
-    var `installed`: InstalledPack
-    , 
-    /**
-     * The earlier version. It is kept installed so the user can switch
-     * back to it or remove it.
-     */
-    var `previousId`: kotlin.String
-    , 
-    /**
-     * The earlier version was active, and the new one now is.
-     */
-    var `switched`: kotlin.Boolean
-    
-){
-    
-
-    
-
-    
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypePackUpdateOutcome: FfiConverterRustBuffer<PackUpdateOutcome> {
-    override fun read(buf: ByteBuffer): PackUpdateOutcome {
-        return PackUpdateOutcome(
-            FfiConverterTypeInstalledPack.read(buf),
-            FfiConverterString.read(buf),
-            FfiConverterBoolean.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: PackUpdateOutcome) = (
-            FfiConverterTypeInstalledPack.allocationSize(value.`installed`) +
-            FfiConverterString.allocationSize(value.`previousId`) +
-            FfiConverterBoolean.allocationSize(value.`switched`)
-    )
-
-    override fun write(value: PackUpdateOutcome, buf: ByteBuffer) {
-            FfiConverterTypeInstalledPack.write(value.`installed`, buf)
-            FfiConverterString.write(value.`previousId`, buf)
-            FfiConverterBoolean.write(value.`switched`, buf)
     }
 }
 
@@ -9023,10 +8753,10 @@ data class SearchHit (
     var `title`: kotlin.String
     , 
     /**
-     * The installed pack the article opens from; empty for a saved
-     * article.
+     * The digest of the installed pack the article opens from; empty for
+     * a saved article.
      */
-    var `snapshotId`: kotlin.String
+    var `pack`: kotlin.String
     
 ){
     
@@ -9056,7 +8786,7 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterULong.allocationSize(value.`pageId`) +
             FfiConverterULong.allocationSize(value.`revisionId`) +
             FfiConverterString.allocationSize(value.`title`) +
-            FfiConverterString.allocationSize(value.`snapshotId`)
+            FfiConverterString.allocationSize(value.`pack`)
     )
 
     override fun write(value: SearchHit, buf: ByteBuffer) {
@@ -9064,7 +8794,7 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterULong.write(value.`pageId`, buf)
             FfiConverterULong.write(value.`revisionId`, buf)
             FfiConverterString.write(value.`title`, buf)
-            FfiConverterString.write(value.`snapshotId`, buf)
+            FfiConverterString.write(value.`pack`, buf)
     }
 }
 
@@ -9898,8 +9628,8 @@ sealed class LibraryException: kotlin.Exception() {
     }
     
     /**
-     * The pack claims official origin but arrived without its publisher
-     * signature (official packs install only from the signed catalog).
+     * The pack claims official origin but carries no valid publisher
+     * signature.
      */
     class UnsignedOfficialPack(
         ) : LibraryException() {
@@ -9908,7 +9638,7 @@ sealed class LibraryException: kotlin.Exception() {
     }
     
     /**
-     * The user has not accepted installing this custom pack.
+     * The user has not accepted installing this pack.
      */
     class ConfirmationRequired(
         ) : LibraryException() {
@@ -9917,7 +9647,8 @@ sealed class LibraryException: kotlin.Exception() {
     }
     
     /**
-     * The pack or snapshot failed integrity or layout verification.
+     * The pack failed integrity or layout verification, or an installed
+     * pack's file no longer matches.
      */
     class VerificationFailed(
         ) : LibraryException() {
@@ -9932,7 +9663,16 @@ sealed class LibraryException: kotlin.Exception() {
     }
     
     /**
-     * No snapshot is active, or the requested one is not installed.
+     * A newer version of this pack is installed; nothing was changed.
+     */
+    class NewerVersionInstalled(
+        ) : LibraryException() {
+        override val message
+            get() = ""
+    }
+    
+    /**
+     * No such pack is installed.
      */
     class NotInstalled(
         ) : LibraryException() {
@@ -9960,18 +9700,18 @@ sealed class LibraryException: kotlin.Exception() {
     }
     
     /**
-     * Filesystem or database failure.
+     * These images are still used by installed article packs.
      */
-    class Storage(
+    class ImagesInUse(
         ) : LibraryException() {
         override val message
             get() = ""
     }
     
     /**
-     * The snapshot is active; activate another before removing it.
+     * Filesystem or database failure.
      */
-    class SnapshotActive(
+    class Storage(
         ) : LibraryException() {
         override val message
             get() = ""
@@ -10016,8 +9756,8 @@ sealed class LibraryException: kotlin.Exception() {
     }
     
     /**
-     * UPD-004: the pack (or installed snapshot) was made by a later app
-     * version in a format this one does not read. Nothing was changed.
+     * UPD-004: the pack was made by a later app version in a format this
+     * one does not read. Nothing was changed.
      */
     class NeedsNewerApp(
         ) : LibraryException() {
@@ -10058,17 +9798,18 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             3 -> LibraryException.ConfirmationRequired()
             4 -> LibraryException.VerificationFailed()
             5 -> LibraryException.AlreadyInstalled()
-            6 -> LibraryException.NotInstalled()
-            7 -> LibraryException.MediaInvalid()
-            8 -> LibraryException.ArticleTooComplex()
-            9 -> LibraryException.Storage()
-            10 -> LibraryException.SnapshotActive()
-            11 -> LibraryException.SourceFailed()
-            12 -> LibraryException.Network()
-            13 -> LibraryException.Cancelled()
-            14 -> LibraryException.CatalogRejected()
-            15 -> LibraryException.NeedsNewerApp()
-            16 -> LibraryException.FormatNoLongerSupported()
+            6 -> LibraryException.NewerVersionInstalled()
+            7 -> LibraryException.NotInstalled()
+            8 -> LibraryException.MediaInvalid()
+            9 -> LibraryException.ArticleTooComplex()
+            10 -> LibraryException.ImagesInUse()
+            11 -> LibraryException.Storage()
+            12 -> LibraryException.SourceFailed()
+            13 -> LibraryException.Network()
+            14 -> LibraryException.Cancelled()
+            15 -> LibraryException.CatalogRejected()
+            16 -> LibraryException.NeedsNewerApp()
+            17 -> LibraryException.FormatNoLongerSupported()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -10095,6 +9836,10 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is LibraryException.NewerVersionInstalled -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
             is LibraryException.NotInstalled -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
@@ -10107,11 +9852,11 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is LibraryException.Storage -> (
+            is LibraryException.ImagesInUse -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is LibraryException.SnapshotActive -> (
+            is LibraryException.Storage -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -10164,48 +9909,52 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
                 buf.putInt(5)
                 Unit
             }
-            is LibraryException.NotInstalled -> {
+            is LibraryException.NewerVersionInstalled -> {
                 buf.putInt(6)
                 Unit
             }
-            is LibraryException.MediaInvalid -> {
+            is LibraryException.NotInstalled -> {
                 buf.putInt(7)
                 Unit
             }
-            is LibraryException.ArticleTooComplex -> {
+            is LibraryException.MediaInvalid -> {
                 buf.putInt(8)
                 Unit
             }
-            is LibraryException.Storage -> {
+            is LibraryException.ArticleTooComplex -> {
                 buf.putInt(9)
                 Unit
             }
-            is LibraryException.SnapshotActive -> {
+            is LibraryException.ImagesInUse -> {
                 buf.putInt(10)
                 Unit
             }
-            is LibraryException.SourceFailed -> {
+            is LibraryException.Storage -> {
                 buf.putInt(11)
                 Unit
             }
-            is LibraryException.Network -> {
+            is LibraryException.SourceFailed -> {
                 buf.putInt(12)
                 Unit
             }
-            is LibraryException.Cancelled -> {
+            is LibraryException.Network -> {
                 buf.putInt(13)
                 Unit
             }
-            is LibraryException.CatalogRejected -> {
+            is LibraryException.Cancelled -> {
                 buf.putInt(14)
                 Unit
             }
-            is LibraryException.NeedsNewerApp -> {
+            is LibraryException.CatalogRejected -> {
                 buf.putInt(15)
                 Unit
             }
-            is LibraryException.FormatNoLongerSupported -> {
+            is LibraryException.NeedsNewerApp -> {
                 buf.putInt(16)
+                Unit
+            }
+            is LibraryException.FormatNoLongerSupported -> {
+                buf.putInt(17)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -11023,20 +10772,19 @@ public object FfiConverterTypeOnDeviceProblem : FfiConverterRustBuffer<OnDeviceP
 
 
 /**
- * UPD-004: a pack's format compared with what this app reads.
+ * What a pack holds.
  */
 
-enum class PackFormat {
+enum class PackKind {
     
-    CURRENT,
     /**
-     * Made by a later app version: update the app to read it.
+     * Articles, with the search entries and titles that lead to them.
      */
-    NEEDS_NEWER_APP,
+    ARTICLES,
     /**
-     * An older format this app no longer reads: install a current pack.
+     * Images, shared by the article packs that name this volume.
      */
-    NO_LONGER_SUPPORTED;
+    IMAGES;
 
     
 
@@ -11048,16 +10796,16 @@ enum class PackFormat {
 /**
  * @suppress
  */
-public object FfiConverterTypePackFormat: FfiConverterRustBuffer<PackFormat> {
+public object FfiConverterTypePackKind: FfiConverterRustBuffer<PackKind> {
     override fun read(buf: ByteBuffer) = try {
-        PackFormat.values()[buf.getInt() - 1]
+        PackKind.values()[buf.getInt() - 1]
     } catch (e: IndexOutOfBoundsException) {
         throw RuntimeException("invalid enum value, something is very wrong!!", e)
     }
 
-    override fun allocationSize(value: PackFormat) = 4UL
+    override fun allocationSize(value: PackKind) = 4UL
 
-    override fun write(value: PackFormat, buf: ByteBuffer) {
+    override fun write(value: PackKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -11932,24 +11680,24 @@ public object FfiConverterSequenceTypeChatTurn: FfiConverterRustBuffer<List<Chat
 /**
  * @suppress
  */
-public object FfiConverterSequenceTypeInstalledSnapshot: FfiConverterRustBuffer<List<InstalledSnapshot>> {
-    override fun read(buf: ByteBuffer): List<InstalledSnapshot> {
+public object FfiConverterSequenceTypeLibraryPack: FfiConverterRustBuffer<List<LibraryPack>> {
+    override fun read(buf: ByteBuffer): List<LibraryPack> {
         val len = buf.getInt()
-        return List<InstalledSnapshot>(len) {
-            FfiConverterTypeInstalledSnapshot.read(buf)
+        return List<LibraryPack>(len) {
+            FfiConverterTypeLibraryPack.read(buf)
         }
     }
 
-    override fun allocationSize(value: List<InstalledSnapshot>): ULong {
+    override fun allocationSize(value: List<LibraryPack>): ULong {
         val sizeForLength = 4UL
-        val sizeForItems = value.map { FfiConverterTypeInstalledSnapshot.allocationSize(it) }.sum()
+        val sizeForItems = value.map { FfiConverterTypeLibraryPack.allocationSize(it) }.sum()
         return sizeForLength + sizeForItems
     }
 
-    override fun write(value: List<InstalledSnapshot>, buf: ByteBuffer) {
+    override fun write(value: List<LibraryPack>, buf: ByteBuffer) {
         buf.putInt(value.size)
         value.iterator().forEach {
-            FfiConverterTypeInstalledSnapshot.write(it, buf)
+            FfiConverterTypeLibraryPack.write(it, buf)
         }
     }
 }

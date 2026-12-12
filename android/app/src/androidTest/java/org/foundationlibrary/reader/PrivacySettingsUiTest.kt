@@ -48,7 +48,7 @@ class PrivacySettingsUiTest {
         saved = keys.associateWith { prefs.getString(it, null) }
         val pack = File(context.cacheDir, "privacy-ui-sample-v2.wpack")
         InstrumentationRegistry.getInstrumentation().context.assets
-            .open("android-sample-v2.wpack").use { input ->
+            .open("android-sample.wpack").use { input ->
                 pack.outputStream().use { input.copyTo(it) }
             }
         val library = OfflineLibraryHolder.get(context)
@@ -57,7 +57,6 @@ class PrivacySettingsUiTest {
         } catch (_: LibraryException.AlreadyInstalled) {
             // A previous test in this process installed it.
         }
-        library.activate("android-sample")
         pack.delete()
         prefs.edit()
             .putString(ReaderOfflinePreference.KEY, ReaderOfflinePreference.encode(true))

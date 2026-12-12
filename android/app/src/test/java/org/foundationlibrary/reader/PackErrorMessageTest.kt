@@ -32,8 +32,9 @@ class PackErrorMessageTest {
         assertTrue(newer, newer.contains("newer version") && newer.contains("Update the app"))
         assertTrue(older, older.contains("older format"))
         for (text in listOf(newer, older)) assertTrue(text, !text.contains("damaged"))
-        assertEquals(null, packFormatNote(uniffi.wiki_ffi.PackFormat.CURRENT))
-        assertTrue(packFormatNote(uniffi.wiki_ffi.PackFormat.NEEDS_NEWER_APP)!!.contains("update the app"))
-        assertTrue(packFormatNote(uniffi.wiki_ffi.PackFormat.NO_LONGER_SUPPORTED)!!.contains("current copy"))
+        val newerVersion = packErrorMessage(uniffi.wiki_ffi.LibraryException.NewerVersionInstalled())
+        assertTrue(newerVersion, newerVersion.contains("newer version") && newerVersion.contains("Nothing was changed"))
+        val inUse = packErrorMessage(uniffi.wiki_ffi.LibraryException.ImagesInUse())
+        assertTrue(inUse, inUse.contains("Remove those packs first"))
     }
 }

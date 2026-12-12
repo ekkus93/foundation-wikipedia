@@ -40,7 +40,7 @@ suspend fun runAutomaticUpdateCheck(context: Context): Int? {
     return try {
         val library = OfflineLibraryHolder.get(context)
         library.refreshOfficialCatalog(context.applicationContext)
-            .packs.count { it.updatesInstalled != null }
+            .packs.count { it.updatesVersion != null }
     } catch (error: CancellationException) {
         throw error
     } catch (_: Exception) {
