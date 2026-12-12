@@ -984,3 +984,41 @@ fn a_pack_whose_file_goes_missing_gives_way_to_another_copy() {
     assert_eq!(search_titles(&library, "newer"), vec!["Cell"]);
     assert!(search_titles(&library, "basic").is_empty());
 }
+
+#[test]
+fn a_pack_file_is_moved_into_the_library_and_left_alone_if_refused() {
+    let root = temp_root("adopt");
+    let library = open(&root);
+    let downloads = root.join("downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+
+    let bytes = biology().bytes();
+    let damaged = downloads.join("damaged.wpack");
+    let mut broken = bytes.clone();
+    let last = broken.len() - 1;
+    broken[last] ^= 1;
+    std::fs::write(&damaged, &broken).unwrap();
+    assert!(library.install_file(&damaged, u64::MAX, |_| true).is_err());
+    assert_eq!(std::fs::read(&damaged).unwrap(), broken);
+
+    let declined = downloads.join("declined.wpack");
+    std::fs::write(&declined, &bytes).unwrap();
+    assert!(matches!(
+        library.install_file(&declined, u64::MAX, |_| false),
+        Err(LibraryError::Declined)
+    ));
+    assert!(declined.exists());
+
+    let installed = library.install_file(&declined, u64::MAX, |_| true).unwrap();
+    assert!(!declined.exists());
+    assert_eq!(
+        std::fs::read(
+            root.join("packs")
+                .join(format!("{}.wpack", installed.digest))
+        )
+        .unwrap(),
+        bytes
+    );
+    assert!(files_in(&root.join("incoming")).is_empty());
+    assert_eq!(search_titles(&library, "basic"), vec!["Cell"]);
+}

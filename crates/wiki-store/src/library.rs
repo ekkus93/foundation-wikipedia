@@ -273,17 +273,36 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Writes everything read through it to `out`.
+/// Reads a pack, keeping `out` as its local copy: everything read is
+/// written to `out`, unless `out` already is the pack (an adopted file).
 struct Tee<'a, R> {
     input: R,
     out: &'a mut File,
+    copy: bool,
 }
 
 impl<R: Read> Read for Tee<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.input.read(buffer)?;
-        self.out.write_all(&buffer[..count])?;
+        if self.copy {
+            self.out.write_all(&buffer[..count])?;
+        }
         Ok(count)
+    }
+}
+
+/// Whether `file` and `dir` are on the same file system, so a rename moves
+/// the file without copying it.
+fn same_file_system(file: &Path, dir: &Path) -> io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(fs::metadata(file)?.dev() == fs::metadata(dir)?.dev())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (file, dir);
+        Ok(false)
     }
 }
 
@@ -601,7 +620,12 @@ impl Library {
             .write(true)
             .open(&part_path)?;
         let _writer = lock(&self.writer);
-        let result = self.install_into(&mut input, &mut part, &part_path, max_bytes, approve);
+        let mut tee = Tee {
+            input: &mut input,
+            out: &mut part,
+            copy: true,
+        };
+        let result = self.install_into(&mut tee, &part_path, max_bytes, approve);
         if result.is_err() {
             drop(part);
             let _ = fs::remove_file(&part_path);
@@ -609,16 +633,45 @@ impl Library {
         result
     }
 
+    /// Install a pack already in a file (a download, or a copy a folder
+    /// import made). The file is checked where it is and, if it is on the
+    /// library's file system, moved into the library rather than copied, so
+    /// it never needs twice its size. On failure the file is left where it
+    /// was.
+    pub fn install_file(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        approve: impl FnOnce(&PackSummary) -> bool,
+    ) -> Result<InstalledPack, LibraryError> {
+        if !same_file_system(path, &self.root.join(PACKS_DIR))? {
+            return self.install(
+                io::BufReader::with_capacity(1 << 20, File::open(path)?),
+                max_bytes,
+                approve,
+            );
+        }
+        let mut local = File::open(path)?;
+        let input = io::BufReader::with_capacity(1 << 20, local.try_clone()?);
+        let _writer = lock(&self.writer);
+        let mut tee = Tee {
+            input,
+            out: &mut local,
+            copy: false,
+        };
+        self.install_into(&mut tee, path, max_bytes, approve)
+    }
+
+    /// Install the pack `tee` reads; `part_path` is its local copy, moved
+    /// into the library once everything checks out.
     fn install_into<R: Read>(
         &self,
-        input: &mut R,
-        part: &mut File,
+        tee: &mut Tee<'_, R>,
         part_path: &Path,
         max_bytes: u64,
         approve: impl FnOnce(&PackSummary) -> bool,
     ) -> Result<InstalledPack, LibraryError> {
-        let mut tee = Tee { input, out: part };
-        let header = read_header(&mut tee, max_bytes)?;
+        let header = read_header(tee, max_bytes)?;
         let trust = verify(&header, &self.keyring).map_err(LibraryError::Signature)?;
         if let Some(blocker) = self.install_blocker(&header)? {
             return Err(blocker);
@@ -673,11 +726,12 @@ impl Library {
             .root
             .join(dir_for(manifest.kind))
             .join(format!("{digest}.wpack"));
-        let staged = self.stage(&header, &mut tee, part_path, &final_path, &digest);
+        let staged = self.stage(&header, tee, part_path, &final_path, &digest);
         if let Err(error) = staged {
             let _ = self.discard_staged(&digest);
             if !part_path.exists() {
-                let _ = fs::remove_file(&final_path);
+                // Moved into place, then publishing failed: put it back.
+                let _ = fs::rename(&final_path, part_path);
             }
             return Err(error);
         }
