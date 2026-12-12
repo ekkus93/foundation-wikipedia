@@ -98,6 +98,8 @@ pub enum SignatureError {
     OutsideValidity,
     /// The Ed25519 signature does not verify.
     BadSignature,
+    /// An official-origin `FWPACK02` pack carries no signature (ADR 0012).
+    Unsigned,
 }
 
 impl std::fmt::Display for SignatureError {
@@ -112,6 +114,7 @@ impl std::fmt::Display for SignatureError {
             Self::PublisherMismatch => "publisher key does not match the pack's publisher",
             Self::OutsideValidity => "pack snapshot is outside the key's validity",
             Self::BadSignature => "invalid publisher signature",
+            Self::Unsigned => "official pack carries no publisher signature",
         })
     }
 }
@@ -234,7 +237,7 @@ pub(crate) fn field<'a>(line: &'a str, name: &str) -> Result<&'a str, SignatureE
         .ok_or(SignatureError::Malformed)
 }
 
-pub(crate) fn is_date(value: &str) -> bool {
+pub fn is_date(value: &str) -> bool {
     value.len() == 8 && value.bytes().all(|b| b.is_ascii_digit())
 }
 

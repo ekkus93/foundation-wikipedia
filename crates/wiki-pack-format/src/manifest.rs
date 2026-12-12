@@ -154,7 +154,7 @@ impl PackMetadata {
     }
 }
 
-fn lowercase_sha256(value: &str) -> bool {
+pub(crate) fn lowercase_sha256(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()
@@ -205,7 +205,7 @@ pub enum ManifestError {
 /// Reject invisible/spoofing format characters and Unicode noncharacters in
 /// pack display identities and object paths. Retain meaningful ZWNJ/ZWJ in
 /// multilingual labels, matching the canonical article-title policy.
-fn unsafe_label_character(c: char) -> bool {
+pub(crate) fn unsafe_label_character(c: char) -> bool {
     let scalar = c as u32;
     matches!(
         c,
@@ -283,7 +283,7 @@ pub(crate) fn unsafe_component(component: &str) -> bool {
 /// ADR 0007): identity, origin, source snapshot, definition hash, licence,
 /// index metadata, counts and the object inventory. It is the byte string a
 /// future publisher signature (TRUST-001) covers; it carries no signature.
-fn append_field(bytes: &mut Vec<u8>, field: &str) {
+pub(crate) fn append_field(bytes: &mut Vec<u8>, field: &str) {
     bytes.extend_from_slice(&(field.len() as u64).to_be_bytes());
     bytes.extend_from_slice(field.as_bytes());
 }

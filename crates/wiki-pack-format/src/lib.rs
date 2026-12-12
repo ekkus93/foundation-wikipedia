@@ -13,6 +13,7 @@ pub mod publisher_catalog;
 pub mod signature;
 pub mod stage;
 pub mod trust;
+pub mod v2;
 
 /// SHA-256 of a domain-separated canonical byte transcript. This is a content
 /// digest only, not a publisher signature or proof of source authenticity.
