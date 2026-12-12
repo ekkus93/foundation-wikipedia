@@ -872,7 +872,7 @@ fn remove_installed_snapshot_with_sync(
     // next start must collect them: the `remove-*` residue says so until it
     // is deleted, and the owed mark from before then.
     // A library that never shared an image has none to collect.
-    let lease = if fs::symlink_metadata(shared_media::shared_media_dir(root)).is_ok() {
+    let lease = if shared_media::any_shared_media(root) {
         let lease = shared_media::exclusive_lease(root)?;
         shared_media::owe_collection(root, &lease)?;
         Some(lease)

@@ -564,7 +564,12 @@ mod tests {
         for sha256 in display.images.values() {
             assert_eq!(library.read_image(sha256.clone()).unwrap(), None);
         }
-        assert_eq!(std::fs::read_dir(dir.join("media")).unwrap().count(), 0);
+        // Its shared images were collected (MOBPACK-002 fan-out).
+        let left: usize = std::fs::read_dir(dir.join("shared-images"))
+            .unwrap()
+            .map(|prefix| std::fs::read_dir(prefix.unwrap().path()).unwrap().count())
+            .sum();
+        assert_eq!(left, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

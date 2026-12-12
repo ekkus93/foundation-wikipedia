@@ -543,14 +543,23 @@ mod tests {
             encode_media_index(&listed).unwrap(),
         )
         .unwrap();
-        fs::create_dir_all(root.join(MEDIA_DIR)).unwrap();
         for bytes in images {
-            fs::write(root.join(MEDIA_DIR).join(hex_sha256(bytes)), bytes).unwrap();
+            let path = shared_path(root, bytes);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
         }
     }
 
+    /// Where the library keeps its shared copy of `bytes`.
+    fn shared_path(root: &Path, bytes: &[u8]) -> PathBuf {
+        let sha256 = hex_sha256(bytes);
+        crate::shared_media::shared_media_dir(root)
+            .join(&sha256[..2])
+            .join(sha256)
+    }
+
     fn shared(root: &Path, bytes: &[u8]) -> bool {
-        root.join(MEDIA_DIR).join(hex_sha256(bytes)).exists()
+        shared_path(root, bytes).exists()
     }
 
     fn staging_residue(root: &Path) -> usize {
@@ -745,7 +754,7 @@ mod tests {
         fs::rename(saved_article_dir(&root, &key(66)).unwrap(), &saved).unwrap();
 
         // A damaged shared image is refused on read.
-        fs::write(root.join(MEDIA_DIR).join(hex_sha256(&image)), png(11)).unwrap();
+        fs::write(shared_path(&root, &image), png(11)).unwrap();
         assert!(read_saved_image(&root, &key(6), &hex_sha256(&image)).is_err());
     }
 
@@ -767,7 +776,9 @@ mod tests {
         let orphan = png(13);
         let staged = root.join("staging/install-saved-1-2-enwiki.8");
         fs::create_dir_all(staged.join(MEDIA_DIR)).unwrap();
-        fs::write(root.join(MEDIA_DIR).join(hex_sha256(&orphan)), &orphan).unwrap();
+        let orphan_path = shared_path(&root, &orphan);
+        fs::create_dir_all(orphan_path.parent().unwrap()).unwrap();
+        fs::write(orphan_path, &orphan).unwrap();
         let (removed, _) = crate::pack_install::reclaim_abandoned_staging(&root).unwrap();
         assert_eq!(removed, 1);
         assert!(!shared(&root, &orphan));

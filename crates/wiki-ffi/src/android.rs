@@ -159,6 +159,17 @@ pub fn pack_trust_description(trust: PackTrust) -> String {
     TrustStatus::from(trust).description().to_owned()
 }
 
+/// What one [`OfflineLibrary::migrate_shared_media`] pass did.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MediaMigrationReport {
+    /// Images moved out of the legacy flat directory.
+    pub moved: u64,
+    /// Legacy copies removed because the image was already filed.
+    pub duplicates: u64,
+    /// Whether the legacy directory is gone: nothing is left to migrate.
+    pub finished: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct InstalledPack {
     pub snapshot_id: String,
@@ -450,6 +461,8 @@ pub struct OfflineLibrary {
     /// Held while [`Self::prepare_packs`] runs, so a second call waits for
     /// it rather than verifying the same packs again.
     preparing: Mutex<()>,
+    /// Asks a running [`Self::migrate_shared_media`] to stop after its batch.
+    migration_stop: std::sync::atomic::AtomicBool,
     /// ADR 0010: the bundled embedding model and recent articles' vectors.
     embeddings: crate::article_vectors::ArticleEmbeddings,
 }
@@ -550,6 +563,7 @@ impl OfflineLibrary {
             refused: Mutex::new(BTreeSet::new()),
             last_pack: Mutex::new(None),
             preparing: Mutex::new(()),
+            migration_stop: std::sync::atomic::AtomicBool::new(false),
             embeddings: Default::default(),
         }))
     }
@@ -651,6 +665,31 @@ impl OfflineLibrary {
             trust_label: installed.trust.label().to_owned(),
             articles: installed.manifest.metadata.counts.articles,
         })
+    }
+
+    /// MOBPACK-002: move shared images from the legacy flat `media/`
+    /// directory into the fanned-out `shared-images/`, a batch at a time,
+    /// until none is left or [`Self::stop_media_migration`] is called (it
+    /// stops after the current batch). Safe to stop and call again; installs
+    /// may run meanwhile. The app runs it in the background.
+    pub fn migrate_shared_media(&self) -> Result<MediaMigrationReport, LibraryError> {
+        use std::sync::atomic::Ordering;
+        self.migration_stop.store(false, Ordering::SeqCst);
+        let done = wiki_store::shared_media::migrate_legacy_media(&self.root, |_| {
+            !self.migration_stop.load(Ordering::SeqCst)
+        })
+        .map_err(|_| LibraryError::Storage)?;
+        Ok(MediaMigrationReport {
+            moved: done.moved as u64,
+            duplicates: done.duplicates as u64,
+            finished: done.finished,
+        })
+    }
+
+    /// Ask a running [`Self::migrate_shared_media`] to stop after its batch.
+    pub fn stop_media_migration(&self) {
+        self.migration_stop
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Installed snapshots in ID order, with the active one marked.
@@ -3447,6 +3486,39 @@ mod pack_update_tests {
             restarted.list_packs().unwrap()[0].format,
             PackFormat::NoLongerSupported
         );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// MOBPACK-002: a library from before the image fan-out migrates its
+    /// legacy flat image directory on request.
+    #[test]
+    fn legacy_shared_images_migrate_on_request_and_stop_when_asked() {
+        let dir = temp("ffi-media-migration");
+        let root = dir.join("library");
+        std::fs::create_dir_all(root.join("media")).unwrap();
+        let bytes = b"one legacy image".to_vec();
+        let sha256 = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes));
+        std::fs::write(root.join("media").join(&sha256), &bytes).unwrap();
+        let library = OfflineLibrary::new(root.to_string_lossy().into_owned()).unwrap();
+
+        // A stop asked before a call does not carry over: each call clears
+        // it (a stop only ends the call already running).
+        library.stop_media_migration();
+        let done = library.migrate_shared_media().unwrap();
+        assert_eq!(
+            done,
+            MediaMigrationReport {
+                moved: 1,
+                duplicates: 0,
+                finished: true
+            }
+        );
+        let root = std::fs::canonicalize(&root).unwrap();
+        assert_eq!(
+            std::fs::read(root.join("shared-images").join(&sha256[..2]).join(&sha256)).unwrap(),
+            bytes
+        );
+        assert!(!root.join("media").exists());
         std::fs::remove_dir_all(dir).ok();
     }
 }

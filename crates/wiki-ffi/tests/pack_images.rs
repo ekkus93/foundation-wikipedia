@@ -58,7 +58,7 @@ fn a_pack_image_installs_activates_and_reads_back_verified() {
 
     // Bytes changed on disk after install are never served. Images live
     // once in the library's shared directory (MOBPACK-002).
-    let installed = dir.0.join("library/media").join(&digest);
+    let installed = shared_path(&dir.0.join("library"), &digest);
     assert!(!dir
         .0
         .join("library/snapshots/image-pack")
@@ -277,9 +277,21 @@ fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+/// Where the library keeps its shared copy of `digest` (MOBPACK-002
+/// fan-out by the digest's first two hex digits).
+fn shared_path(library_root: &std::path::Path, digest: &str) -> PathBuf {
+    library_root
+        .join("shared-images")
+        .join(&digest[..2])
+        .join(digest)
+}
+
 fn shared_names(library_root: &std::path::Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(library_root.join("media"))
+    let mut names: Vec<String> = fs::read_dir(library_root.join("shared-images"))
         .unwrap()
+        .map(|prefix| prefix.unwrap().path())
+        .filter(|prefix| prefix.is_dir())
+        .flat_map(|prefix| fs::read_dir(prefix).unwrap())
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
@@ -369,7 +381,7 @@ fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
     library.activate("first-pack".into()).unwrap();
     let mut damaged = RED_PNG;
     damaged[60] ^= 1;
-    fs::write(root.join("media").join(&red), damaged).unwrap();
+    fs::write(shared_path(&root, &red), damaged).unwrap();
     assert!(library.read_image(red.clone()).is_err());
     library
         .install_pack(second.to_string_lossy().into_owned(), true)
@@ -384,17 +396,18 @@ fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
     // image no pack lists stays until one is.
     assert!(!wiki_store::shared_media::collection_owed(&root).unwrap());
     let stray = "ab".repeat(32);
-    fs::write(root.join("media").join(&stray), b"stray").unwrap();
-    fs::write(root.join("media/notes.txt"), b"keep").unwrap();
+    fs::create_dir_all(shared_path(&root, &stray).parent().unwrap()).unwrap();
+    fs::write(shared_path(&root, &stray), b"stray").unwrap();
+    fs::write(root.join("shared-images/notes.txt"), b"keep").unwrap();
     wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
-    assert!(root.join("media").join(&stray).exists());
+    assert!(shared_path(&root, &stray).exists());
 
     // Residue of an interrupted install makes the start collect: the image
     // no pack lists goes, and a file not named by a digest stays.
     fs::create_dir_all(root.join("staging/install-1-2-3")).unwrap();
     wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
-    assert!(!root.join("media").join(&stray).exists());
-    assert!(root.join("media/notes.txt").exists());
+    assert!(!shared_path(&root, &stray).exists());
+    assert!(root.join("shared-images/notes.txt").exists());
 
     // With the first pack's index unreadable, removing the second pack
     // still succeeds but deletes nothing, not even its own green SVG.

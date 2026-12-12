@@ -17,6 +17,7 @@ import uniffi.wiki_ffi.HostedChatRequest
 import uniffi.wiki_ffi.ArticleChat
 import uniffi.wiki_ffi.InstallReviewer
 import uniffi.wiki_ffi.InstalledPack
+import uniffi.wiki_ffi.MediaMigrationReport
 import uniffi.wiki_ffi.InstalledSnapshot
 import uniffi.wiki_ffi.PackNotices
 import uniffi.wiki_ffi.LibraryException
@@ -272,6 +273,19 @@ class RustOfflineLibrary private constructor(
      * how many packs are open.
      */
     suspend fun preparePacks(): Int = call { it.preparePacks().toInt() }
+
+    /**
+     * MOBPACK-002: move shared images out of the legacy flat directory into
+     * the fanned-out one until none is left or [stopMediaMigration] is
+     * called (it stops after the current batch).
+     */
+    suspend fun migrateSharedMedia(): MediaMigrationReport = call { it.migrateSharedMedia() }
+
+    /**
+     * Ask a running [migrateSharedMedia] to stop after its batch. Only sets
+     * a flag in Rust, so it may be called from any thread.
+     */
+    fun stopMediaMigration() = library.stopMediaMigration()
 
     suspend fun activeSnapshot(): String? = call { it.activeSnapshot() }
 

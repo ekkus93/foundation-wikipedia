@@ -90,6 +90,7 @@ object OfflineLibraryHolder {
                 } catch (error: Exception) {
                     Log.w("FoundationLibrary", "Preparing offline packs failed", error)
                 }
+                SharedMediaMigration.start(opened)
             }
         }
     }
@@ -100,6 +101,7 @@ object OfflineLibraryHolder {
      * choice now points. Used to move the library (MOBPACK-004).
      */
     suspend fun <T> whileClosed(work: suspend () -> T): T = lock.withLock {
+        library?.let { SharedMediaMigration.stop(it) }
         library?.close()
         library = null
         OnDeviceModelsHolder.forget()

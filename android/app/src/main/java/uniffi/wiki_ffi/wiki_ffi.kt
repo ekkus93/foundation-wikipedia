@@ -840,6 +840,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_migrate_shared_media(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page(
@@ -873,6 +875,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_search(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_stop_media_migration(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_update_official_pack(
     ): Int
@@ -1065,6 +1069,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_stream(`ptr`:
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_migrate_shared_media(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_official_catalog(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_page(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1098,6 +1104,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_pack(`ptr`: Long,`s
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search(`ptr`: Long,`query`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_stop_media_migration(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_update_official_pack(`ptr`: Long,`installedId`: RustBuffer.ByValue,`packId`: RustBuffer.ByValue,`observer`: Long,`reviewer`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1441,6 +1449,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs() != 4376) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_migrate_shared_media() != 27773) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog() != 56598) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1490,6 +1501,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_stop_media_migration() != 22522) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_update_official_pack() != 28381) {
@@ -4538,6 +4552,15 @@ public interface OfflineLibraryInterface {
     fun `listPacks`(): List<InstalledSnapshot>
     
     /**
+     * MOBPACK-002: move shared images from the legacy flat `media/`
+     * directory into the fanned-out `shared-images/`, a batch at a time,
+     * until none is left or [`Self::stop_media_migration`] is called (it
+     * stops after the current batch). Safe to stop and call again; installs
+     * may run meanwhile. The app runs it in the background.
+     */
+    fun `migrateSharedMedia`(): MediaMigrationReport
+    
+    /**
      * The last verified official catalog, re-verified against the pinned
      * keys, without any network access. `None` before the first refresh.
      */
@@ -4661,6 +4684,11 @@ public interface OfflineLibraryInterface {
      * lexical retrieval alone.
      */
     fun `setEmbeddingModel`(`path`: kotlin.String)
+    
+    /**
+     * Ask a running [`Self::migrate_shared_media`] to stop after its batch.
+     */
+    fun `stopMediaMigration`()
     
     /**
      * UPD-002: download, verify and install `pack_id` as the update of the
@@ -4955,6 +4983,27 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     callWithHandle {
     uniffiRustCallWithError(LibraryException) { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * MOBPACK-002: move shared images from the legacy flat `media/`
+     * directory into the fanned-out `shared-images/`, a batch at a time,
+     * until none is left or [`Self::stop_media_migration`] is called (it
+     * stops after the current batch). Safe to stop and call again; installs
+     * may run meanwhile. The app runs it in the background.
+     */
+    @Throws(LibraryException::class)override fun `migrateSharedMedia`(): MediaMigrationReport {
+            return FfiConverterTypeMediaMigrationReport.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_migrate_shared_media(
         it,
         _status)
 }
@@ -5284,6 +5333,21 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(
         it,
         FfiConverterString.lower(`path`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Ask a running [`Self::migrate_shared_media`] to stop after its batch.
+     */override fun `stopMediaMigration`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_stop_media_migration(
+        it,
+        _status)
 }
     }
     
@@ -7755,6 +7819,61 @@ public object FfiConverterTypeLocalChatRequest: FfiConverterRustBuffer<LocalChat
             FfiConverterOptionalLong.write(value.`threadId`, buf)
             FfiConverterOptionalString.write(value.`selection`, buf)
             FfiConverterBoolean.write(value.`compactHistory`, buf)
+    }
+}
+
+
+
+/**
+ * What one [`OfflineLibrary::migrate_shared_media`] pass did.
+ */
+data class MediaMigrationReport (
+    /**
+     * Images moved out of the legacy flat directory.
+     */
+    var `moved`: kotlin.ULong
+    , 
+    /**
+     * Legacy copies removed because the image was already filed.
+     */
+    var `duplicates`: kotlin.ULong
+    , 
+    /**
+     * Whether the legacy directory is gone: nothing is left to migrate.
+     */
+    var `finished`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMediaMigrationReport: FfiConverterRustBuffer<MediaMigrationReport> {
+    override fun read(buf: ByteBuffer): MediaMigrationReport {
+        return MediaMigrationReport(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MediaMigrationReport) = (
+            FfiConverterULong.allocationSize(value.`moved`) +
+            FfiConverterULong.allocationSize(value.`duplicates`) +
+            FfiConverterBoolean.allocationSize(value.`finished`)
+    )
+
+    override fun write(value: MediaMigrationReport, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`moved`, buf)
+            FfiConverterULong.write(value.`duplicates`, buf)
+            FfiConverterBoolean.write(value.`finished`, buf)
     }
 }
 

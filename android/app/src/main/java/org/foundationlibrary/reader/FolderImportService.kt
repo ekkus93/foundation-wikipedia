@@ -76,6 +76,9 @@ object FolderImportRun {
         }
         stopRequested = false
         mutableState.update { State(running = true, finished = it.finished) }
+        // Filing a pack's images waits for each migration batch; let the
+        // import have the card to itself and resume the move afterwards.
+        SharedMediaMigration.pause(library)
         FolderImportService.start(app)
         job = scope.launch {
             var failed: List<FolderPackFile> = emptyList()
@@ -122,6 +125,7 @@ object FolderImportRun {
                     failedTree = tree.takeIf { failed.isNotEmpty() },
                 )
             }
+            SharedMediaMigration.start(library)
         }
         return true
     }
