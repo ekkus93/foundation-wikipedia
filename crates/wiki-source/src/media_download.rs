@@ -72,6 +72,15 @@ pub trait MediaFileTransport {
     fn is_too_large(_error: &Self::Error) -> bool {
         false
     }
+
+    /// True if `error` is the media host's definite answer that it will not
+    /// serve this file, now or on retry: an HTTP client error other than a
+    /// timeout (408) or a rate limit (429). Wikimedia's thumbnailer answers
+    /// 422 for originals it cannot scale. Server errors and failures to
+    /// reach the host are never refusals.
+    fn is_refused(_error: &Self::Error) -> bool {
+        false
+    }
 }
 
 /// `Accept` for a rendering: WebP first, any other pack format allowed.

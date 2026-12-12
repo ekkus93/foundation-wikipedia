@@ -650,6 +650,10 @@ impl<T: MediaFileTransport> MediaFileTransport for Counting<'_, T> {
     fn is_too_large(error: &Self::Error) -> bool {
         T::is_too_large(error)
     }
+
+    fn is_refused(error: &Self::Error) -> bool {
+        T::is_refused(error)
+    }
 }
 
 /// Optional offline maps (PACK-003): the Natural Earth base map and any
@@ -1045,7 +1049,7 @@ where
         );
         notices.extend(media.unrendered_left_out().iter().map(|(title, file)| {
             format!(
-                "{title}: {file} left out: it could be packed neither as a vector nor as Wikimedia's rendering, which failed"
+                "{title}: {file} left out: Wikimedia could not render it, and its original could not be packed"
             )
         }));
         notices.extend(media.unverified_left_out().iter().map(|(title, file)| {

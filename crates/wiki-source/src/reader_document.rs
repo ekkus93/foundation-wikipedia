@@ -254,8 +254,8 @@ pub const IMAGE_UNVERIFIED_NOTE: &str = "Image not included: its file could not 
 /// The note for an image too large to download, even as a rendering
 /// (PACK-005).
 pub const IMAGE_TOO_LARGE_NOTE: &str = "Image not included: its file is too large.";
-/// The note for an image that could be packed neither as a vector nor as
-/// Wikimedia's rendering, which failed (PACK-005).
+/// The note for an image Wikimedia could not render whose original could
+/// not be packed either (PACK-005).
 pub const IMAGE_UNRENDERED_NOTE: &str =
     "Image not included: it could not be converted for offline reading.";
 

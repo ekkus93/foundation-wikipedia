@@ -308,9 +308,9 @@ pub struct DumpMediaStore {
     too_large: Vec<(String, String)>,
     /// Downloads refused for being larger than their cap, by URL.
     oversized: HashSet<String>,
-    /// Genuine SVGs that could be packed neither as a vector nor as their
-    /// rendering, which failed (Wikimedia's thumbnailer fails on some
-    /// files), by URL.
+    /// Images whose rendering Wikimedia could not make and whose original
+    /// cannot be packed, by URL: a genuine SVG the sanitiser refuses, or a
+    /// rendering the thumbnailer refuses with no small original to use.
     unpackable: HashSet<String>,
     /// Images left out for that: (article, file).
     unrendered: Vec<(String, String)>,
@@ -522,10 +522,16 @@ impl DumpMediaStore {
                         return Ok(found);
                     }
                     None => {
+                        // Refused for good, with no original to pack (it is
+                        // too large or not a web format): left out, with a
+                        // note (owner, 2026-12-12).
+                        if T::is_refused(&error) {
+                            self.unpackable.insert(download.url.clone());
+                        }
                         return Err(format!(
                             "{}: download failed: {error:?}",
                             download.file_title
-                        ))
+                        ));
                     }
                 },
             };
@@ -673,8 +679,8 @@ impl DumpMediaStore {
     }
 
     /// Images left out for being too large to download: (article, file).
-    /// Images left out because they could be packed neither as a vector
-    /// nor as their rendering: (article, file).
+    /// Images left out because Wikimedia could not render them and their
+    /// original could not be packed: (article, file).
     pub fn unrendered_left_out(&self) -> &[(String, String)] {
         &self.unrendered
     }
@@ -860,8 +866,8 @@ where
                         .push((page.title.clone(), download.file_title.clone()));
                     continue;
                 }
-                // Neither a vector nor a rendering: left out, with a note
-                // (the owner's choice, 2026-12-12).
+                // No rendering and no original that can be packed: left
+                // out, with a note (the owner's choice, 2026-12-12).
                 Err(_) if media.unpackable.contains(&download.url) => {
                     extracted.leave_out_image(&download.file_title);
                     media
@@ -3441,6 +3447,48 @@ mod tests {
             offline.unpackable.is_empty(),
             "an outage still stops the build"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_image_wikimedia_refuses_to_render_with_no_original_is_left_out() {
+        // enwiki *Blue pigments*: `File:Van Gogh - Starry Night - Google Art
+        // Project.jpg` is a 696 MB JPEG, too large to download, and the
+        // thumbnailer answers 422 "Original too large to thumbnail"
+        // (chemistry pack 61, 2026-12-12).
+        struct Refusing {
+            status: &'static str,
+        }
+        impl MediaFileTransport for Refusing {
+            type Error = String;
+            fn get_media(&mut self, _: &str, _: &str, _: usize) -> Result<Vec<u8>, String> {
+                Err(self.status.to_owned())
+            }
+            fn is_refused(error: &String) -> bool {
+                error == "HttpStatus(422)"
+            }
+        }
+        let download = wiki_source::media_download::ImageDownload {
+            file_title: "File:Starry Night.jpg".into(),
+            url: "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/Starry_Night.jpg/1280px-Starry_Night.jpg".into(),
+            expected: None,
+            fallback: None,
+            original: None,
+        };
+        let dir = temp_dir_for("refused");
+        let mut media = DumpMediaStore::create(&dir).unwrap();
+        let mut refusing = Refusing {
+            status: "HttpStatus(422)",
+        };
+        assert!(media.fetch(&mut refusing, &download).is_err());
+        assert!(media.unpackable.contains(&download.url));
+        // Rate limits, server errors and outages may pass: the build stops.
+        let mut other = DumpMediaStore::create(&dir.join("other")).unwrap();
+        for status in ["HttpStatus(429)", "HttpStatus(503)", "connection refused"] {
+            let mut failing = Refusing { status };
+            assert!(other.fetch(&mut failing, &download).is_err());
+            assert!(other.unpackable.is_empty(), "{status}");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 

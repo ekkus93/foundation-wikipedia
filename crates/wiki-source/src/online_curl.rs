@@ -129,6 +129,11 @@ impl MediaFileTransport for CurlTransport {
         matches!(error, CurlTransportError::ResponseTooLarge)
     }
 
+    fn is_refused(error: &Self::Error) -> bool {
+        matches!(error, CurlTransportError::HttpStatus(status)
+            if (400..500).contains(status) && *status != 408 && *status != 429)
+    }
+
     /// Image bytes from Wikimedia's media hosts only (PACK-003).
     fn get_media(
         &mut self,
@@ -308,6 +313,30 @@ impl CurlTransport {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn only_a_definite_client_error_is_a_refusal() {
+        use crate::media_download::MediaFileTransport;
+        use CurlTransportError as E;
+        for refused in [400, 403, 404, 415, 422] {
+            assert!(
+                CurlTransport::is_refused(&E::HttpStatus(refused)),
+                "{refused}"
+            );
+        }
+        // Timeouts, rate limits, server trouble and no reply may pass.
+        for passing in [
+            E::HttpStatus(408),
+            E::HttpStatus(429),
+            E::HttpStatus(500),
+            E::HttpStatus(503),
+            E::Unreachable,
+            E::ProcessFailed,
+            E::ResponseTooLarge,
+        ] {
+            assert!(!CurlTransport::is_refused(&passing), "{passing:?}");
+        }
+    }
+
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
