@@ -26,19 +26,21 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use wiki_model::{valid_navigation_title, wikipedia_title_key, PageRecord};
+use wiki_model::PageRecord;
 use wiki_pack_format::container::{visit_objects, ContainerError as V1Error};
 use wiki_pack_format::manifest::{License, Origin, SourceSnapshot};
 use wiki_pack_format::v2::container::{write_pack, ContainerError};
 use wiki_pack_format::v2::manifest::{
     Counts, Manifest, Object, PackKind, ARTICLE_SHARD, IMAGE_INDEX, IMAGE_PREFIX, RECORD_TABLE,
 };
-use wiki_pack_format::v2::records::{Record, RecordTable, TitleEntry};
+use wiki_pack_format::v2::records::{Record, RecordTable};
 use wiki_pack_format::v2::signature::sign;
 use wiki_store::pack_media::{
     encode_media_index, parse_media_index, PackImage, MEDIA_INDEX_OBJECT,
 };
 use wiki_store::record_codec::decode_record_at;
+
+use crate::v2_pack::{ArticleNames, TitleTable};
 
 pub const DEFAULT_ARTICLES_PER_PACK: usize = 5_000;
 pub const REGISTRY_FILE: &str = "registry.json";
@@ -709,8 +711,7 @@ fn write_article_pack(
 ) -> Result<OutputPack, ConvertError> {
     let mut shard = Vec::new();
     let mut table = RecordTable::default();
-    // Normalised title → (priority, page): own title 0, alias 1, redirect 2.
-    let mut titles: BTreeMap<String, (u8, u64)> = BTreeMap::new();
+    let mut titles = TitleTable::default();
     let mut volumes: BTreeSet<String> = BTreeSet::new();
     for page in pages {
         let article = &articles[page];
@@ -730,57 +731,20 @@ fn write_article_pack(
             frame_sha256: article.sha256,
         });
         shard.extend_from_slice(&frame);
-        let names = std::iter::once((0_u8, &article.title))
-            .chain(article.aliases.iter().map(|alias| (1, alias)))
-            .chain(
-                redirects
-                    .get(page)
-                    .into_iter()
-                    .flatten()
-                    .map(|name| (2, name)),
-            );
-        for (priority, name) in names {
-            if !valid_navigation_title(name) {
-                report.titles_dropped += 1;
-                continue;
-            }
-            let key = wikipedia_title_key(name);
-            match titles.get(&key) {
-                Some((held, held_page)) if (*held, *held_page) <= (priority, *page) => {
-                    if *held_page != *page {
-                        report.titles_dropped += 1;
-                    }
-                }
-                Some(_) => {
-                    report.titles_dropped += 1;
-                    titles.insert(key, (priority, *page));
-                }
-                None => {
-                    titles.insert(key, (priority, *page));
-                }
-            }
-        }
+        titles.add(ArticleNames {
+            page_id: *page,
+            title: &article.title,
+            aliases: &article.aliases,
+            redirects: redirects.get(page).map_or(&[][..], Vec::as_slice),
+        });
         for sha in &article.images {
             if let Some(volume) = registry.images.get(sha) {
                 volumes.insert(volume.clone());
             }
         }
     }
-    // An article's own title must lead to it, even if another page's alias
-    // or redirect had the same spelling.
-    for page in pages {
-        let key = wikipedia_title_key(&articles[page].title);
-        if valid_navigation_title(&articles[page].title) {
-            titles.insert(key, (0, *page));
-        }
-    }
-    table.titles = titles
-        .into_iter()
-        .map(|(normalized, (_, page_id))| TitleEntry {
-            normalized,
-            page_id,
-        })
-        .collect();
+    report.titles_dropped += titles.dropped;
+    table.titles = titles.finish();
     let records = table
         .encode(shard.len() as u64)
         .map_err(|error| ConvertError::Input(format!("{pack_id}: {error}")))?;
