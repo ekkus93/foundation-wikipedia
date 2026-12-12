@@ -119,7 +119,7 @@ fn built_packs_install_and_read_back() {
     assert_eq!(volume.manifest.counts.images, 1);
 
     let root = temp_dir("install");
-    let mut library = Library::open(&root, &keyring()).unwrap();
+    let library = Library::open(&root, &keyring()).unwrap();
     for built in [&pack, &volume] {
         let bytes = built.bytes(None).unwrap();
         let installed = library
@@ -159,7 +159,7 @@ fn a_signed_pack_installs_as_official() {
     .unwrap();
     let bytes = pack.bytes(Some(&SECRET)).unwrap();
     let root = temp_dir("signed");
-    let mut library = Library::open(&root, &keyring()).unwrap();
+    let library = Library::open(&root, &keyring()).unwrap();
     let installed = library
         .install(&bytes[..], bytes.len() as u64, |_| true)
         .unwrap();

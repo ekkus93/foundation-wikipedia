@@ -260,7 +260,7 @@ fn open(root: &Path) -> Library {
     Library::open(root, &keyring()).unwrap()
 }
 
-fn install(library: &mut Library, bytes: &[u8]) -> Result<super::InstalledPack, LibraryError> {
+fn install(library: &Library, bytes: &[u8]) -> Result<super::InstalledPack, LibraryError> {
     library.install(bytes, u64::MAX, |_| true)
 }
 
@@ -308,17 +308,13 @@ fn biology() -> ArticlePack {
 #[test]
 fn an_article_pack_and_its_volume_install_whole_and_read_back() {
     let root = temp_root("basic");
-    let mut library = open(&root);
+    let library = open(&root);
     let images = [("image/png", png(10, 1)), ("image/png", png(20, 2))];
-    let installed = install(&mut library, &biology().bytes()).unwrap();
+    let installed = install(&library, &biology().bytes()).unwrap();
     assert_eq!(installed.kind, PackKind::Articles);
     assert_eq!(installed.articles, 2);
     assert_eq!(installed.publisher, None);
-    let vol = install(
-        &mut library,
-        &volume("enwiki/images/biology/01", 1, &images),
-    )
-    .unwrap();
+    let vol = install(&library, &volume("enwiki/images/biology/01", 1, &images)).unwrap();
 
     // Each pack is one file, kept as it arrived.
     assert_eq!(
@@ -377,8 +373,8 @@ fn an_article_pack_and_its_volume_install_whole_and_read_back() {
 fn the_library_survives_being_reopened() {
     let root = temp_root("reopen");
     {
-        let mut library = open(&root);
-        install(&mut library, &biology().bytes()).unwrap();
+        let library = open(&root);
+        install(&library, &biology().bytes()).unwrap();
     }
     let library = open(&root);
     assert_eq!(library.packs().unwrap().len(), 1);
@@ -388,12 +384,12 @@ fn the_library_survives_being_reopened() {
 #[test]
 fn the_same_pack_is_not_installed_twice() {
     let root = temp_root("twice");
-    let mut library = open(&root);
+    let library = open(&root);
     let bytes = biology().bytes();
-    install(&mut library, &bytes).unwrap();
+    install(&library, &bytes).unwrap();
     assert!(library.is_installed(bytes.as_slice(), u64::MAX).unwrap());
     assert!(matches!(
-        install(&mut library, &bytes),
+        install(&library, &bytes),
         Err(LibraryError::AlreadyInstalled)
     ));
     assert!(files_in(&root.join("incoming")).is_empty());
@@ -402,15 +398,15 @@ fn the_same_pack_is_not_installed_twice() {
 #[test]
 fn a_rebuilt_pack_with_the_same_name_is_a_different_pack() {
     let root = temp_root("rebuilt");
-    let mut library = open(&root);
-    install(&mut library, &biology().bytes()).unwrap();
+    let library = open(&root);
+    install(&library, &biology().bytes()).unwrap();
     let mut rebuilt = biology();
     rebuilt.version = 2;
     rebuilt.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
     assert!(!library
         .is_installed(rebuilt.bytes().as_slice(), u64::MAX)
         .unwrap());
-    install(&mut library, &rebuilt.bytes()).unwrap();
+    install(&library, &rebuilt.bytes()).unwrap();
     // The new version replaced the old one.
     let packs = library.packs().unwrap();
     assert_eq!(packs.len(), 1);
@@ -432,7 +428,7 @@ fn a_rebuilt_pack_with_the_same_name_is_a_different_pack() {
         .is_installed(biology().bytes().as_slice(), u64::MAX)
         .unwrap());
     assert!(matches!(
-        install(&mut library, &biology().bytes()),
+        install(&library, &biology().bytes()),
         Err(LibraryError::Superseded { installed: 2 })
     ));
 }
@@ -440,14 +436,14 @@ fn a_rebuilt_pack_with_the_same_name_is_a_different_pack() {
 #[test]
 fn a_damaged_or_declined_pack_leaves_nothing_behind() {
     let root = temp_root("damaged");
-    let mut library = open(&root);
+    let library = open(&root);
     let bytes = biology().bytes();
     for at in [bytes.len() / 2, bytes.len() - 1] {
         let mut damaged = bytes.clone();
         damaged[at] ^= 1;
-        assert!(install(&mut library, &damaged).is_err(), "damage at {at}");
+        assert!(install(&library, &damaged).is_err(), "damage at {at}");
     }
-    assert!(install(&mut library, &bytes[..bytes.len() - 3]).is_err());
+    assert!(install(&library, &bytes[..bytes.len() - 3]).is_err());
     assert!(matches!(
         library.install(bytes.as_slice(), u64::MAX, |_| false),
         Err(LibraryError::Declined)
@@ -457,13 +453,13 @@ fn a_damaged_or_declined_pack_leaves_nothing_behind() {
         assert!(files_in(&root.join(dir)).is_empty(), "{dir}");
     }
     assert!(search_titles(&library, "cell").is_empty());
-    install(&mut library, &bytes).unwrap();
+    install(&library, &bytes).unwrap();
 }
 
 #[test]
 fn an_article_that_disagrees_with_its_record_is_refused() {
     let root = temp_root("mismatch");
-    let mut library = open(&root);
+    let library = open(&root);
     let pack = biology();
     let (mut manifest, mut contents) = pack.parts();
     // Rename an article in the record table only.
@@ -472,7 +468,7 @@ fn an_article_that_disagrees_with_its_record_is_refused() {
     table.records[0].title = "Cellule".into();
     contents[1].1 = table.encode(shard_len).unwrap();
     manifest.objects = contents.iter().map(|(p, b)| object(p, b)).collect();
-    let error = install(&mut library, &write(&manifest, &contents)).unwrap_err();
+    let error = install(&library, &write(&manifest, &contents)).unwrap_err();
     assert!(
         matches!(error, LibraryError::ArticleMismatch(_)),
         "{error:?}"
@@ -484,10 +480,10 @@ fn an_article_that_disagrees_with_its_record_is_refused() {
 #[test]
 fn an_image_that_is_not_its_declared_type_is_refused() {
     let root = temp_root("spoofed");
-    let mut library = open(&root);
+    let library = open(&root);
     let fake = b"\xff\xd8\xff\xe0 not really a png".to_vec();
     let error = install(
-        &mut library,
+        &library,
         &volume("enwiki/images/biology/01", 1, &[("image/png", fake)]),
     )
     .unwrap_err();
@@ -500,8 +496,8 @@ fn an_image_that_is_not_its_declared_type_is_refused() {
 fn leftovers_of_an_interrupted_install_or_removal_are_cleared_on_open() {
     let root = temp_root("leftovers");
     let digest = {
-        let mut library = open(&root);
-        install(&mut library, &biology().bytes()).unwrap().digest
+        let library = open(&root);
+        install(&library, &biology().bytes()).unwrap().digest
     };
     // A copy cut off mid-install, and a file renamed into place whose
     // commit never happened.
@@ -521,8 +517,8 @@ fn leftovers_of_an_interrupted_install_or_removal_are_cleared_on_open() {
 fn a_pack_whose_file_went_missing_is_marked_unavailable_not_forgotten() {
     let root = temp_root("missing");
     let digest = {
-        let mut library = open(&root);
-        install(&mut library, &biology().bytes()).unwrap().digest
+        let library = open(&root);
+        install(&library, &biology().bytes()).unwrap().digest
     };
     std::fs::remove_file(root.join("packs").join(format!("{digest}.wpack"))).unwrap();
     let library = open(&root);
@@ -535,10 +531,10 @@ fn a_pack_whose_file_went_missing_is_marked_unavailable_not_forgotten() {
 #[test]
 fn damage_to_a_stored_pack_is_caught_when_read() {
     let root = temp_root("stored-damage");
-    let mut library = open(&root);
+    let library = open(&root);
     let image = png(30, 3);
     let vol = install(
-        &mut library,
+        &library,
         &volume(
             "enwiki/images/biology/01",
             1,
@@ -546,7 +542,7 @@ fn damage_to_a_stored_pack_is_caught_when_read() {
         ),
     )
     .unwrap();
-    let articles = install(&mut library, &biology().bytes()).unwrap();
+    let articles = install(&library, &biology().bytes()).unwrap();
     // The last byte of the volume is the image; in the article pack the
     // shard's last byte comes just before the record table.
     let records = biology().parts().1[1].1.len();
@@ -578,7 +574,7 @@ fn damage_to_a_stored_pack_is_caught_when_read() {
 #[test]
 fn one_copy_of_an_article_is_searchable_and_the_next_takes_over_when_it_goes() {
     let root = temp_root("copies");
-    let mut library = open(&root);
+    let library = open(&root);
     let older = ArticlePack::new(
         "enwiki/biology/01",
         vec![(article(12, "Cell", 100, "An older cell text."), vec![])],
@@ -587,8 +583,8 @@ fn one_copy_of_an_article_is_searchable_and_the_next_takes_over_when_it_goes() {
         "enwiki/cells/01",
         vec![(article(12, "Cell", 150, "A newer cell text."), vec![])],
     );
-    install(&mut library, &newer.bytes()).unwrap();
-    let old = install(&mut library, &older.bytes()).unwrap();
+    install(&library, &newer.bytes()).unwrap();
+    let old = install(&library, &older.bytes()).unwrap();
     // The higher revision wins, whichever was installed first.
     assert_eq!(
         library
@@ -627,7 +623,7 @@ fn one_copy_of_an_article_is_searchable_and_the_next_takes_over_when_it_goes() {
 #[test]
 fn search_ranks_the_whole_library_with_one_set_of_statistics() {
     let root = temp_root("ranking");
-    let mut library = open(&root);
+    let library = open(&root);
     // "enzyme" is common in one pack and rare in the other. Per-pack BM25
     // would favour the pack where it is rare; one index ranks the article
     // that is mostly about enzymes first.
@@ -648,12 +644,12 @@ fn search_ranks_the_whole_library_with_one_set_of_statistics() {
         vec![],
     ));
     install(
-        &mut library,
+        &library,
         &ArticlePack::new("enwiki/biology/01", filler).bytes(),
     )
     .unwrap();
     install(
-        &mut library,
+        &library,
         &ArticlePack::new(
             "enwiki/chemistry/01",
             vec![(
@@ -677,13 +673,13 @@ fn search_ranks_the_whole_library_with_one_set_of_statistics() {
 #[test]
 fn a_volume_in_use_is_kept_until_its_articles_go() {
     let root = temp_root("in-use");
-    let mut library = open(&root);
+    let library = open(&root);
     let vol = install(
-        &mut library,
+        &library,
         &volume("enwiki/images/biology/01", 1, &[("image/png", png(4, 4))]),
     )
     .unwrap();
-    let articles = install(&mut library, &biology().bytes()).unwrap();
+    let articles = install(&library, &biology().bytes()).unwrap();
     assert!(matches!(
         library.remove(&vol.digest),
         Err(LibraryError::VolumeInUse(_))
@@ -697,12 +693,12 @@ fn a_volume_in_use_is_kept_until_its_articles_go() {
 #[test]
 fn a_newer_volume_replaces_the_older_one() {
     let root = temp_root("volume-update");
-    let mut library = open(&root);
+    let library = open(&root);
     let first = png(5, 5);
     let second = png(6, 6);
-    install(&mut library, &biology().bytes()).unwrap();
+    install(&library, &biology().bytes()).unwrap();
     install(
-        &mut library,
+        &library,
         &volume(
             "enwiki/images/biology/01",
             1,
@@ -711,7 +707,7 @@ fn a_newer_volume_replaces_the_older_one() {
     )
     .unwrap();
     install(
-        &mut library,
+        &library,
         &volume(
             "enwiki/images/biology/01",
             2,
@@ -727,7 +723,7 @@ fn a_newer_volume_replaces_the_older_one() {
 #[test]
 fn an_official_pack_is_trusted_and_an_unsigned_one_refused() {
     let root = temp_root("official");
-    let mut library = open(&root);
+    let library = open(&root);
     let mut pack = biology();
     pack.origin = official();
     let mut seen = None;
@@ -748,7 +744,7 @@ fn an_official_pack_is_trusted_and_an_unsigned_one_refused() {
 
     // The same pack with its signature block emptied.
     let root = temp_root("unsigned");
-    let mut library = open(&root);
+    let library = open(&root);
     let (manifest, contents) = pack.parts();
     let mut unsigned = Vec::new();
     write_pack(&mut unsigned, &manifest, &[], |object, writer| {
@@ -756,7 +752,7 @@ fn an_official_pack_is_trusted_and_an_unsigned_one_refused() {
     })
     .unwrap();
     assert!(matches!(
-        install(&mut library, &unsigned),
+        install(&library, &unsigned),
         Err(LibraryError::Signature(_))
     ));
     assert!(library.packs().unwrap().is_empty());
@@ -769,16 +765,16 @@ fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
     newer.version = 2;
     newer.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
     {
-        let mut library = open(&root);
-        install(&mut library, &newer.bytes()).unwrap();
+        let library = open(&root);
+        install(&library, &newer.bytes()).unwrap();
     }
     // Recreate what an install of version 2 leaves if the app dies after
     // its commit but before version 1 is removed: version 1's file and its
     // pack row are still there.
     {
         let scratch = temp_root("superseded-scratch");
-        let mut other = open(&scratch);
-        let old = install(&mut other, &biology().bytes()).unwrap();
+        let other = open(&scratch);
+        let old = install(&other, &biology().bytes()).unwrap();
         drop(other);
         std::fs::copy(
             scratch.join("packs").join(format!("{}.wpack", old.digest)),
@@ -788,9 +784,9 @@ fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
         let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
         conn.execute(
             "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,
-                                articles,images,bytes,image_volumes,text_license)
+                                articles,images,bytes,image_volumes,text_license,state)
              VALUES (?1,'articles','enwiki-biology-01','enwiki','20261101',
-                     'enwiki/biology/01',1,2,0,1,'','CC-BY-SA-4.0')",
+                     'enwiki/biology/01',1,2,0,1,'','CC-BY-SA-4.0','ready')",
             [&old.digest],
         )
         .unwrap();
@@ -805,7 +801,7 @@ fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
 #[test]
 fn an_article_names_its_pack_and_licence_and_a_pack_lists_its_credits() {
     let root = temp_root("credits");
-    let mut library = open(&root);
+    let library = open(&root);
     let mut cell = article(12, "Cell", 100, "The cell.");
     let asset = |url: &str, creator: &str| wiki_model::MediaAsset {
         source_url: url.into(),
@@ -826,7 +822,7 @@ fn an_article_names_its_pack_and_licence_and_a_pack_lists_its_credits() {
         ),
     ];
     let installed = install(
-        &mut library,
+        &library,
         &ArticlePack::new("enwiki/biology/01", vec![(cell, vec![])]).bytes(),
     )
     .unwrap();
@@ -851,4 +847,140 @@ fn an_article_names_its_pack_and_licence_and_a_pack_lists_its_credits() {
         })
         .unwrap();
     assert_eq!(titles, vec!["Cell"]);
+}
+
+/// Hands out `open` bytes, then waits for the test before the rest.
+struct GatedReader {
+    bytes: Vec<u8>,
+    at: usize,
+    open: usize,
+    reached: Option<std::sync::mpsc::Sender<()>>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+impl std::io::Read for GatedReader {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.at == self.open {
+            if let Some(reached) = self.reached.take() {
+                reached.send(()).unwrap();
+                self.release.recv().unwrap();
+            }
+        }
+        let end = if self.at < self.open {
+            self.open
+        } else {
+            self.bytes.len()
+        };
+        let count = buffer.len().min(end - self.at);
+        buffer[..count].copy_from_slice(&self.bytes[self.at..self.at + count]);
+        self.at += count;
+        Ok(count)
+    }
+}
+
+#[test]
+fn the_library_can_be_read_while_a_pack_installs() {
+    fn shares<T: Send + Sync>(_: &T) {}
+    let root = temp_root("concurrent");
+    let library = open(&root);
+    shares(&library);
+    install(&library, &biology().bytes()).unwrap();
+    let physics = ArticlePack::new(
+        "enwiki/physics/01",
+        vec![(
+            article(77, "Force", 300, "A force is a push or a pull."),
+            vec![],
+        )],
+    )
+    .bytes();
+    let (reached_tx, reached) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    let gated = GatedReader {
+        open: physics.len() / 2,
+        bytes: physics,
+        at: 0,
+        reached: Some(reached_tx),
+        release: release_rx,
+    };
+    std::thread::scope(|scope| {
+        // Owned here, so a failed assertion still lets the install finish.
+        let release = release;
+        let installing = scope.spawn(|| library.install(gated, u64::MAX, |_| true));
+        reached.recv().unwrap();
+        // Mid-install: everything installed reads, the new pack is unseen.
+        assert_eq!(search_titles(&library, "basic"), vec!["Cell"]);
+        assert!(search_titles(&library, "force").is_empty());
+        assert_eq!(library.packs().unwrap().len(), 1);
+        assert!(library.article("enwiki", 77).unwrap().is_none());
+        release.send(()).unwrap();
+        installing.join().unwrap().unwrap();
+    });
+    assert_eq!(search_titles(&library, "force"), vec!["Force"]);
+    assert_eq!(library.packs().unwrap().len(), 2);
+}
+
+#[test]
+fn an_install_a_crash_interrupted_is_discarded_on_open() {
+    let root = temp_root("crash");
+    let library = open(&root);
+    let installed = install(&library, &biology().bytes()).unwrap();
+    drop(library);
+    // As if the process died after the file was put in place but before
+    // the pack was published.
+    let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    conn.execute(
+        "UPDATE packs SET state='staging' WHERE digest=?1",
+        [&installed.digest],
+    )
+    .unwrap();
+    drop(conn);
+    let library = open(&root);
+    assert!(library.packs().unwrap().is_empty());
+    assert!(search_titles(&library, "cell").is_empty());
+    assert!(files_in(&root.join("packs")).is_empty());
+    let rows: (i64, i64) = super::lock(&library.conn)
+        .query_row(
+            "SELECT (SELECT count(*) FROM articles), (SELECT count(*) FROM article_fts)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(rows, (0, 0));
+    // And it installs again cleanly.
+    install(&library, &biology().bytes()).unwrap();
+    assert_eq!(search_titles(&library, "basic"), vec!["Cell"]);
+}
+
+#[test]
+fn a_pack_whose_file_goes_missing_gives_way_to_another_copy() {
+    let root = temp_root("missing");
+    let library = open(&root);
+    let old = install(&library, &biology().bytes()).unwrap();
+    let newer = ArticlePack::new(
+        "enwiki/cells/01",
+        vec![(article(12, "Cell", 150, "The cell, newer copy."), vec![])],
+    );
+    let new = install(&library, &newer.bytes()).unwrap();
+    assert_eq!(search_titles(&library, "newer"), vec!["Cell"]);
+    assert!(search_titles(&library, "basic").is_empty());
+    drop(library);
+
+    let path = root.join("packs").join(format!("{}.wpack", new.digest));
+    let moved = root.join("aside.wpack");
+    std::fs::rename(&path, &moved).unwrap();
+    let library = open(&root);
+    let listed = library.pack(&new.digest).unwrap().unwrap();
+    assert!(!listed.available);
+    // The other copy is found and read instead.
+    assert!(search_titles(&library, "newer").is_empty());
+    assert_eq!(search_titles(&library, "basic"), vec!["Cell"]);
+    let found = library.article_with_source("enwiki", 12).unwrap().unwrap();
+    assert_eq!(found.pack, old.digest);
+    drop(library);
+
+    std::fs::rename(&moved, &path).unwrap();
+    let library = open(&root);
+    assert!(library.pack(&new.digest).unwrap().unwrap().available);
+    assert_eq!(search_titles(&library, "newer"), vec!["Cell"]);
+    assert!(search_titles(&library, "basic").is_empty());
 }

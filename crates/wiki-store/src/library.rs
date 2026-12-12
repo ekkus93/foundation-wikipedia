@@ -13,21 +13,29 @@
 //! checked and indexed as they pass; an article pack's frames are then read
 //! once from the local copy, checked against the record table, decoded and
 //! added to the search index. Only when everything matches is the file
-//! synced, renamed into place and the database transaction committed: the
-//! commit is the publish. A crash at any point leaves either the old library
-//! or the new one; [`Library::open`] removes leftovers.
+//! synced, renamed into place and published. Rows are written in short
+//! batches while the pack is *staging*, which readers never see, so the
+//! library can be read throughout an install; one small final transaction
+//! makes the pack *ready*. A crash at any point leaves either the old
+//! library or the new one; [`Library::open`] removes leftovers.
+//!
+//! **Concurrency.** One `Library` per directory per process. Every method
+//! takes `&self`: reads share one connection, each holding it only for its
+//! query; installs and removals run one at a time.
 //!
 //! **One copy of an article wins:** the highest revision, then the higher
 //! pack version, then the lower digest. Only the winning copy is in the
 //! search index. Every read re-checks the SHA-256 of the frame or image it
 //! returns.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 use wiki_model::{valid_navigation_title, wikipedia_title_key, Article, ArticleKey, PageRecord};
 use wiki_pack_format::manifest::Origin;
@@ -55,6 +63,10 @@ const MAX_RECORD_TABLE_BYTES: u64 = 256 << 20;
 const MAX_IMAGE_INDEX_BYTES: u64 = 64 << 20;
 const MAX_FRAME_BYTES: u64 = 64 << 20;
 const MAX_SEARCH_TEXT_BYTES: usize = 4 << 20;
+/// Articles or titles written per staging transaction.
+const ARTICLE_BATCH: usize = 256;
+/// Images written per staging transaction.
+const IMAGE_BATCH: usize = 2_000;
 
 #[derive(Debug)]
 pub enum LibraryError {
@@ -247,8 +259,18 @@ fn derivation_rank(derivation: Option<wiki_model::MediaDerivation>) -> u8 {
 
 pub struct Library {
     root: PathBuf,
-    conn: Connection,
+    conn: Mutex<Connection>,
+    /// Held by an install or removal for its whole run.
+    writer: Mutex<()>,
     keyring: Vec<TrustedKey>,
+}
+
+/// A lock whose holder panicked is still usable: every database change is a
+/// transaction, rolled back if it did not commit.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Writes everything read through it to `out`.
@@ -326,9 +348,10 @@ impl Library {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         Self::create_schema(&conn)?;
-        let mut library = Self {
+        let library = Self {
             root: root.to_path_buf(),
-            conn,
+            conn: Mutex::new(conn),
+            writer: Mutex::new(()),
             keyring: keyring.to_vec(),
         };
         library.recover()?;
@@ -362,7 +385,9 @@ impl Library {
                bytes INTEGER NOT NULL,
                image_volumes TEXT NOT NULL,
                text_license TEXT NOT NULL,
-               available INTEGER NOT NULL DEFAULT 1,
+               -- staging: being installed, never read; ready; missing:
+               -- its file has gone.
+               state TEXT NOT NULL CHECK (state IN ('staging','ready','missing')),
                UNIQUE (lineage, version)
              );
              CREATE TABLE IF NOT EXISTS articles (
@@ -405,18 +430,30 @@ impl Library {
         Ok(())
     }
 
-    /// Remove partial copies and files no row refers to; mark rows whose
-    /// file is missing as unavailable (never silently forgotten).
-    fn recover(&mut self) -> Result<(), LibraryError> {
+    /// Discard installs a crash interrupted, remove partial copies and
+    /// files no row refers to, and mark packs whose file is missing (never
+    /// silently forgotten). Search follows: a missing pack's articles are
+    /// found through another copy, if any.
+    fn recover(&self) -> Result<(), LibraryError> {
+        let staged: Vec<String> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare("SELECT digest FROM packs WHERE state='staging'")?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for digest in &staged {
+            self.discard_staged(digest)?;
+        }
         for entry in fs::read_dir(self.root.join(INCOMING_DIR))? {
             let path = entry?.path();
             if path.is_file() {
                 fs::remove_file(&path)?;
             }
         }
-        let known: BTreeMap<String, String> = {
-            let mut stmt = self.conn.prepare("SELECT digest, kind FROM packs")?;
-            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let known: BTreeMap<String, (String, String)> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare("SELECT digest, kind, state FROM packs")?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
             rows.collect::<Result<_, _>>()?
         };
         for kind in [PackKind::Articles, PackKind::Images] {
@@ -427,28 +464,47 @@ impl Library {
                 let digest = name.strip_suffix(".wpack");
                 let ours = digest
                     .and_then(|digest| known.get(digest))
-                    .is_some_and(|k| kind_from_name(k) == Some(kind));
+                    .is_some_and(|(k, _)| kind_from_name(k) == Some(kind));
                 if !ours && path.is_file() {
-                    // Renamed into place but never committed, or removed
+                    // Renamed into place but never published, or removed
                     // from the database but not yet deleted.
                     fs::remove_file(&path)?;
                 }
             }
         }
-        for (digest, kind) in &known {
+        for (digest, (kind, state)) in &known {
             let kind = kind_from_name(kind).ok_or_else(|| LibraryError::Corrupt(digest.clone()))?;
-            let present = self.pack_path(kind, digest).is_file();
-            self.conn.execute(
-                "UPDATE packs SET available=?1 WHERE digest=?2",
-                params![present, digest],
+            let now = if self.pack_path(kind, digest).is_file() {
+                "ready"
+            } else {
+                "missing"
+            };
+            if now == state {
+                continue;
+            }
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            tx.execute(
+                "UPDATE packs SET state=?1 WHERE digest=?2",
+                params![now, digest],
             )?;
+            let pages: Vec<(String, i64)> = {
+                let mut stmt = tx.prepare("SELECT project, page_id FROM articles WHERE pack=?1")?;
+                let rows = stmt.query_map(params![digest], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                rows.collect::<Result<_, _>>()?
+            };
+            for (project, page) in pages {
+                settle_winner(&tx, &self.root, &project, page)?;
+            }
+            tx.commit()?;
         }
-        // An install that committed but stopped before removing the versions
-        // it supersedes.
+        // An install that published but stopped before removing the
+        // versions it supersedes.
         let superseded: Vec<String> = {
-            let mut stmt = self.conn.prepare(
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare(
                 "SELECT old.digest FROM packs old JOIN packs new
-                 ON new.lineage=old.lineage AND new.version>old.version AND new.available=1",
+                 ON new.lineage=old.lineage AND new.version>old.version AND new.state='ready'",
             )?;
             let rows = stmt.query_map([], |row| row.get(0))?;
             rows.collect::<Result<_, _>>()?
@@ -456,6 +512,24 @@ impl Library {
         for digest in superseded {
             self.remove_unchecked(&digest)?;
         }
+        Ok(())
+    }
+
+    /// Remove a staging pack's rows and search entries (its file, if it was
+    /// renamed into place, is the caller's).
+    fn discard_staged(&self, digest: &str) -> Result<(), LibraryError> {
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM article_fts WHERE rowid IN
+               (SELECT fts_rowid FROM articles WHERE pack=?1 AND fts_rowid IS NOT NULL)",
+            params![digest],
+        )?;
+        tx.execute(
+            "DELETE FROM packs WHERE digest=?1 AND state='staging'",
+            params![digest],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -479,7 +553,8 @@ impl Library {
 
     fn install_blocker(&self, header: &Header) -> Result<Option<LibraryError>, LibraryError> {
         let digest = header.digest_hex();
-        let exists: bool = self.conn.query_row(
+        let conn = lock(&self.conn);
+        let exists: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM packs WHERE digest=?1)",
             params![digest],
             |row| row.get(0),
@@ -487,7 +562,7 @@ impl Library {
         if exists {
             return Ok(Some(LibraryError::AlreadyInstalled));
         }
-        let newest: Option<i64> = self.conn.query_row(
+        let newest: Option<i64> = conn.query_row(
             "SELECT MAX(version) FROM packs WHERE lineage=?1",
             params![header.manifest.lineage],
             |row| row.get(0),
@@ -506,7 +581,7 @@ impl Library {
     /// false installs nothing. Older versions of the same lineage are removed
     /// once the new one is in place.
     pub fn install<R: Read>(
-        &mut self,
+        &self,
         mut input: R,
         max_bytes: u64,
         approve: impl FnOnce(&PackSummary) -> bool,
@@ -525,6 +600,7 @@ impl Library {
             .read(true)
             .write(true)
             .open(&part_path)?;
+        let _writer = lock(&self.writer);
         let result = self.install_into(&mut input, &mut part, &part_path, max_bytes, approve);
         if result.is_err() {
             drop(part);
@@ -534,7 +610,7 @@ impl Library {
     }
 
     fn install_into<R: Read>(
-        &mut self,
+        &self,
         input: &mut R,
         part: &mut File,
         part_path: &Path,
@@ -572,11 +648,10 @@ impl Library {
         if publisher.is_none() && matches!(manifest.origin, Origin::Official { .. }) {
             return Err(LibraryError::Signature(SignatureError::Unsigned));
         }
-        let tx = self.conn.transaction()?;
-        tx.execute(
+        lock(&self.conn).execute(
             "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,publisher,
-                                key_id,articles,images,bytes,image_volumes,text_license)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+                                key_id,articles,images,bytes,image_volumes,text_license,state)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'staging')",
             params![
                 digest,
                 kind_name(manifest.kind),
@@ -594,39 +669,23 @@ impl Library {
                 manifest.license.text_spdx,
             ],
         )?;
-        let mut record_table = Vec::new();
-        match manifest.kind {
-            PackKind::Images => Self::stream_volume(&tx, &header, &mut tee, &digest)?,
-            PackKind::Articles => {
-                read_objects(&mut tee, &header, |object, _, reader| {
-                    if object.path == RECORD_TABLE {
-                        if object.bytes > MAX_RECORD_TABLE_BYTES {
-                            return Err(ContainerError::ResourceBudget);
-                        }
-                        reader.read_to_end(&mut record_table)?;
-                    }
-                    // The shard is copied and hashed as it streams past;
-                    // its frames are read back from the local copy below.
-                    Ok(())
-                })?;
-            }
-        }
-        part.sync_all()?;
-        if manifest.kind == PackKind::Articles {
-            Self::index_articles(&tx, &self.root, &header, part, &record_table, &digest)?;
-        }
         let final_path = self
             .root
             .join(dir_for(manifest.kind))
             .join(format!("{digest}.wpack"));
-        fs::rename(part_path, &final_path)?;
-        sync_dir(final_path.parent().expect("pack directory"))?;
-        tx.commit()?;
+        let staged = self.stage(&header, &mut tee, part_path, &final_path, &digest);
+        if let Err(error) = staged {
+            let _ = self.discard_staged(&digest);
+            if !part_path.exists() {
+                let _ = fs::remove_file(&final_path);
+            }
+            return Err(error);
+        }
         // Older versions of this lineage are superseded once this is ready.
         let older: Vec<String> = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT digest FROM packs WHERE lineage=?1 AND version<?2")?;
+            let conn = lock(&self.conn);
+            let mut stmt =
+                conn.prepare("SELECT digest FROM packs WHERE lineage=?1 AND version<?2")?;
             let rows = stmt.query_map(
                 params![manifest.lineage, as_i64(manifest.version)?],
                 |row| row.get(0),
@@ -639,19 +698,106 @@ impl Library {
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
     }
 
+    /// Copy, check and index a staging pack, put its file in place and
+    /// publish it.
+    fn stage<R: Read>(
+        &self,
+        header: &Header,
+        tee: &mut Tee<'_, R>,
+        part_path: &Path,
+        final_path: &Path,
+        digest: &str,
+    ) -> Result<(), LibraryError> {
+        let manifest = &header.manifest;
+        let mut record_table = Vec::new();
+        match manifest.kind {
+            PackKind::Images => self.stream_volume(header, tee, digest)?,
+            PackKind::Articles => {
+                read_objects(tee, header, |object, _, reader| {
+                    if object.path == RECORD_TABLE {
+                        if object.bytes > MAX_RECORD_TABLE_BYTES {
+                            return Err(ContainerError::ResourceBudget);
+                        }
+                        reader.read_to_end(&mut record_table)?;
+                    }
+                    // The shard is copied and hashed as it streams past;
+                    // its frames are read back from the local copy below.
+                    Ok(())
+                })?;
+            }
+        }
+        tee.out.sync_all()?;
+        if manifest.kind == PackKind::Articles {
+            self.index_articles(header, tee.out, &record_table, digest)?;
+        }
+        fs::rename(part_path, final_path)?;
+        sync_dir(final_path.parent().expect("pack directory"))?;
+        self.publish(digest)
+    }
+
+    /// Make a staging pack ready: its copies that won take over the search
+    /// entries of the copies they beat.
+    fn publish(&self, digest: &str) -> Result<(), LibraryError> {
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM article_fts WHERE rowid IN
+               (SELECT o.fts_rowid FROM articles n JOIN articles o
+                  ON o.project=n.project AND o.page_id=n.page_id AND o.pack<>n.pack
+                WHERE n.pack=?1 AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
+            params![digest],
+        )?;
+        tx.execute(
+            "UPDATE articles SET fts_rowid=NULL WHERE pack<>?1 AND fts_rowid IS NOT NULL
+               AND EXISTS (SELECT 1 FROM articles n WHERE n.pack=?1
+                           AND n.project=articles.project AND n.page_id=articles.page_id
+                           AND n.fts_rowid IS NOT NULL)",
+            params![digest],
+        )?;
+        tx.execute(
+            "UPDATE packs SET state='ready' WHERE digest=?1 AND state='staging'",
+            params![digest],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     fn stream_volume<R: Read>(
-        tx: &Transaction<'_>,
+        &self,
         header: &Header,
         input: &mut R,
         digest: &str,
     ) -> Result<(), LibraryError> {
+        type Pending = Vec<([u8; 32], String, u64, u64)>;
         let mut types: BTreeMap<String, (String, u64)> = BTreeMap::new();
         let mut bad_image: Option<LibraryError> = None;
-        let mut insert = tx.prepare(
-            "INSERT INTO images (sha256,pack,mime,offset,bytes) VALUES (?1,?2,?3,?4,?5)",
-        )?;
+        let mut pending: Pending = Vec::new();
+        let mut write_error: Option<LibraryError> = None;
+        let flush = |pending: &mut Pending| -> Result<(), LibraryError> {
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            {
+                let mut insert = tx.prepare(
+                    "INSERT INTO images (sha256,pack,mime,offset,bytes) VALUES (?1,?2,?3,?4,?5)",
+                )?;
+                for (raw, mime, offset, bytes) in pending.drain(..) {
+                    insert.execute(params![
+                        raw.to_vec(),
+                        digest,
+                        mime,
+                        as_i64(offset)?,
+                        as_i64(bytes)?
+                    ])?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        };
         read_objects(input, header, |object, offset, reader| {
-            if bad_image.is_some() {
+            if bad_image.is_some() || write_error.is_some() {
                 return Ok(());
             }
             if object.path == IMAGE_INDEX {
@@ -692,39 +838,33 @@ impl Library {
                 bad_image = Some(LibraryError::BadImage(sha));
                 return Ok(());
             }
-            let raw = match decode_sha(&sha) {
-                Some(raw) => raw,
-                None => {
-                    bad_image = Some(LibraryError::BadImage(sha));
-                    return Ok(());
-                }
+            let Some(raw) = decode_sha(&sha) else {
+                bad_image = Some(LibraryError::BadImage(sha));
+                return Ok(());
             };
-            insert
-                .execute(params![
-                    raw.to_vec(),
-                    digest,
-                    mime,
-                    offset as i64,
-                    object.bytes as i64
-                ])
-                .map_err(|error| ContainerError::Io(io::Error::other(error)))?;
+            pending.push((raw, mime, offset, object.bytes));
+            if pending.len() >= IMAGE_BATCH {
+                if let Err(error) = flush(&mut pending) {
+                    write_error = Some(error);
+                }
+            }
             Ok(())
         })?;
-        match bad_image {
-            Some(error) => Err(error),
-            None => Ok(()),
+        if let Some(error) = bad_image.or(write_error) {
+            return Err(error);
         }
+        flush(&mut pending)
     }
 
     fn index_articles(
-        tx: &Transaction<'_>,
-        root: &Path,
+        &self,
         header: &Header,
         part: &mut File,
         record_table: &[u8],
         digest: &str,
     ) -> Result<(), LibraryError> {
         let manifest = &header.manifest;
+        let version = as_i64(manifest.version)?;
         let (shard, shard_offset) = header
             .object_offsets()
             .into_iter()
@@ -748,160 +888,146 @@ impl Library {
                 .entry(title.page_id)
                 .or_default()
                 .push(&title.normalized);
-            tx.execute(
-                "INSERT INTO titles (pack,project,normalized,page_id) VALUES (?1,?2,?3,?4)",
-                params![
-                    digest,
-                    manifest.project,
-                    title.normalized,
-                    as_i64(title.page_id)?
-                ],
-            )?;
+        }
+        for batch in table.titles.chunks(ARTICLE_BATCH) {
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            {
+                let mut insert = tx.prepare(
+                    "INSERT INTO titles (pack,project,normalized,page_id) VALUES (?1,?2,?3,?4)",
+                )?;
+                for title in batch {
+                    insert.execute(params![
+                        digest,
+                        manifest.project,
+                        title.normalized,
+                        as_i64(title.page_id)?
+                    ])?;
+                }
+            }
+            tx.commit()?;
         }
         part.seek(SeekFrom::Start(shard_offset))?;
         let mut frame = Vec::new();
-        for record in &table.records {
-            frame.resize(record.frame_bytes as usize, 0);
-            part.read_exact(&mut frame)?;
-            let actual: [u8; 32] = Sha256::digest(&frame).into();
-            if actual != record.frame_sha256 {
-                return Err(LibraryError::ArticleMismatch(format!(
-                    "page {} frame digest",
-                    record.page_id
-                )));
+        for batch in table.records.chunks(ARTICLE_BATCH) {
+            // Read, check and prepare the batch without holding the
+            // database, then write it in one short transaction.
+            let mut prepared = Vec::with_capacity(batch.len());
+            for record in batch {
+                frame.resize(record.frame_bytes as usize, 0);
+                part.read_exact(&mut frame)?;
+                let actual: [u8; 32] = Sha256::digest(&frame).into();
+                if actual != record.frame_sha256 {
+                    return Err(LibraryError::ArticleMismatch(format!(
+                        "page {} frame digest",
+                        record.page_id
+                    )));
+                }
+                let PageRecord::Article(article) = decode_record_at(&frame, 0)?.record else {
+                    return Err(LibraryError::ArticleMismatch(format!(
+                        "page {} is not an article",
+                        record.page_id
+                    )));
+                };
+                let mismatch = |what: &str| {
+                    LibraryError::ArticleMismatch(format!("page {}: {what}", record.page_id))
+                };
+                if article.key.project != manifest.project || article.key.page_id != record.page_id
+                {
+                    return Err(mismatch("identity"));
+                }
+                if article.title != record.title {
+                    return Err(mismatch("title"));
+                }
+                if record.revision_id != Some(article.revision.revision_id) {
+                    return Err(mismatch("revision"));
+                }
+                if article.wikidata_id != record.wikidata_id {
+                    return Err(mismatch("Wikidata item"));
+                }
+                let own = wikipedia_title_key(&article.title);
+                let names = titles_by_page.get(&record.page_id);
+                if !names.is_some_and(|names| names.contains(&own.as_str())) {
+                    return Err(mismatch("title missing from the title index"));
+                }
+                let mut known: BTreeSet<String> = BTreeSet::new();
+                known.insert(own);
+                for alias in &article.aliases {
+                    known.insert(wikipedia_title_key(alias));
+                }
+                let redirects: Vec<&str> = names
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|name| !known.contains(*name))
+                    .collect();
+                let row = search_row(&article, &redirects)?;
+                prepared.push((record, article.revision.revision_id, row));
             }
-            let PageRecord::Article(article) = decode_record_at(&frame, 0)?.record else {
-                return Err(LibraryError::ArticleMismatch(format!(
-                    "page {} is not an article",
-                    record.page_id
-                )));
-            };
-            let mismatch = |what: &str| {
-                LibraryError::ArticleMismatch(format!("page {}: {what}", record.page_id))
-            };
-            if article.key.project != manifest.project || article.key.page_id != record.page_id {
-                return Err(mismatch("identity"));
-            }
-            if article.title != record.title {
-                return Err(mismatch("title"));
-            }
-            if record.revision_id != Some(article.revision.revision_id) {
-                return Err(mismatch("revision"));
-            }
-            if article.wikidata_id != record.wikidata_id {
-                return Err(mismatch("Wikidata item"));
-            }
-            let own = wikipedia_title_key(&article.title);
-            let names = titles_by_page.get(&record.page_id);
-            if !names.is_some_and(|names| names.contains(&own.as_str())) {
-                return Err(mismatch("title missing from the title index"));
-            }
-            tx.execute(
-                "INSERT INTO articles (pack,project,page_id,title,revision_id,wikidata_id,
-                                       frame_offset,frame_bytes,frame_sha256)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-                params![
-                    digest,
-                    manifest.project,
-                    as_i64(record.page_id)?,
-                    record.title,
-                    as_i64(article.revision.revision_id)?,
-                    record.wikidata_id,
-                    as_i64(shard_offset + record.frame_offset)?,
-                    as_i64(record.frame_bytes)?,
-                    record.frame_sha256.to_vec(),
-                ],
-            )?;
-            let redirects: Vec<&str> = names
-                .map(|names| {
-                    let mut known: BTreeSet<String> = BTreeSet::new();
-                    known.insert(own.clone());
-                    for alias in &article.aliases {
-                        known.insert(wikipedia_title_key(alias));
-                    }
-                    names
-                        .iter()
-                        .copied()
-                        .filter(|name| !known.contains(*name))
-                        .collect()
-                })
-                .unwrap_or_default();
-            Self::settle_winner(
-                tx,
-                root,
-                &manifest.project,
-                record.page_id,
-                Some((digest, &article, &redirects)),
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Make the search index hold exactly the winning copy of a page.
-    /// `fresh` is a copy being installed, already decoded; any other copy
-    /// that wins is read back from its pack file.
-    fn settle_winner(
-        tx: &Transaction<'_>,
-        root: &Path,
-        project: &str,
-        page_id: u64,
-        fresh: Option<(&str, &Article, &[&str])>,
-    ) -> Result<(), LibraryError> {
-        let page = as_i64(page_id)?;
-        let copies: Vec<(String, Option<i64>)> = {
-            let mut stmt = tx.prepare(
-                "SELECT a.pack, a.fts_rowid FROM articles a JOIN packs p ON p.digest=a.pack
-                 WHERE a.project=?1 AND a.page_id=?2 AND p.available=1
-                 ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC",
-            )?;
-            let rows =
-                stmt.query_map(params![project, page], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            rows.collect::<Result<_, _>>()?
-        };
-        let Some((winner, winner_row)) = copies.first().cloned() else {
-            return Ok(());
-        };
-        for (pack, row) in copies.iter().skip(1) {
-            if let Some(row) = row {
-                tx.execute("DELETE FROM article_fts WHERE rowid=?1", params![row])?;
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            for (record, revision, (title, body)) in prepared {
+                let page = as_i64(record.page_id)?;
+                let revision = as_i64(revision)?;
                 tx.execute(
-                    "UPDATE articles SET fts_rowid=NULL WHERE project=?1 AND page_id=?2 AND pack=?3",
-                    params![project, page, pack],
+                    "INSERT INTO articles (pack,project,page_id,title,revision_id,wikidata_id,
+                                           frame_offset,frame_bytes,frame_sha256)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![
+                        digest,
+                        manifest.project,
+                        page,
+                        record.title,
+                        revision,
+                        record.wikidata_id,
+                        as_i64(shard_offset + record.frame_offset)?,
+                        as_i64(record.frame_bytes)?,
+                        record.frame_sha256.to_vec(),
+                    ],
                 )?;
+                // The copy that wins now, among ready packs. If this one
+                // beats it, it gets a search entry, unseen until publish.
+                let current: Option<(i64, i64, String)> = tx
+                    .query_row(
+                        "SELECT a.revision_id, p.version, a.pack FROM articles a
+                         JOIN packs p ON p.digest=a.pack
+                         WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
+                         ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC LIMIT 1",
+                        params![manifest.project, page],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()?;
+                let wins = current.is_none_or(|(rev, ver, pack)| {
+                    (Reverse(revision), Reverse(version), digest)
+                        < (Reverse(rev), Reverse(ver), pack.as_str())
+                });
+                if wins {
+                    tx.execute(
+                        "INSERT INTO article_fts (title, body) VALUES (?1, ?2)",
+                        params![title, body],
+                    )?;
+                    let row = tx.last_insert_rowid();
+                    tx.execute(
+                        "UPDATE articles SET fts_rowid=?1
+                         WHERE project=?2 AND page_id=?3 AND pack=?4",
+                        params![row, manifest.project, page, digest],
+                    )?;
+                }
             }
+            tx.commit()?;
         }
-        if winner_row.is_some() {
-            return Ok(());
-        }
-        let (title, body) = match fresh {
-            Some((pack, article, redirects)) if pack == winner => search_row(article, redirects)?,
-            _ => {
-                let article = read_article_copy(tx, root, project, page, &winner)?;
-                let redirects = redirect_titles(tx, project, page, &winner, &article)?;
-                let refs: Vec<&str> = redirects.iter().map(String::as_str).collect();
-                search_row(&article, &refs)?
-            }
-        };
-        tx.execute(
-            "INSERT INTO article_fts (title, body) VALUES (?1, ?2)",
-            params![title, body],
-        )?;
-        let row = tx.last_insert_rowid();
-        tx.execute(
-            "UPDATE articles SET fts_rowid=?1 WHERE project=?2 AND page_id=?3 AND pack=?4",
-            params![row, project, page, winner],
-        )?;
         Ok(())
     }
 
     /// Remove an installed pack. An image volume still named by an installed
     /// article pack is kept unless a newer version of it is installed.
-    pub fn remove(&mut self, digest: &str) -> Result<(), LibraryError> {
+    pub fn remove(&self, digest: &str) -> Result<(), LibraryError> {
+        let _writer = lock(&self.writer);
         let Some(pack) = self.pack(digest)? else {
             return Err(LibraryError::NotInstalled);
         };
         if pack.kind == PackKind::Images {
-            let replaced: bool = self.conn.query_row(
+            let replaced: bool = lock(&self.conn).query_row(
                 "SELECT EXISTS(SELECT 1 FROM packs WHERE lineage=?1 AND version>?2)",
                 params![pack.lineage, as_i64(pack.version)?],
                 |row| row.get(0),
@@ -921,11 +1047,13 @@ impl Library {
         self.remove_unchecked(digest)
     }
 
-    fn remove_unchecked(&mut self, digest: &str) -> Result<(), LibraryError> {
+    /// Remove a pack; the caller holds the writer lock (or is opening).
+    fn remove_unchecked(&self, digest: &str) -> Result<(), LibraryError> {
         let Some(pack) = self.pack(digest)? else {
             return Err(LibraryError::NotInstalled);
         };
-        let tx = self.conn.transaction()?;
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
         let pages: Vec<(String, i64, Option<i64>)> = {
             let mut stmt =
                 tx.prepare("SELECT project, page_id, fts_rowid FROM articles WHERE pack=?1")?;
@@ -943,10 +1071,11 @@ impl Library {
         // A page another pack also holds is searchable again through it.
         for (project, page, row) in &pages {
             if row.is_some() {
-                Self::settle_winner(&tx, &self.root, project, *page as u64, None)?;
+                settle_winner(&tx, &self.root, project, *page)?;
             }
         }
         tx.commit()?;
+        drop(conn);
         match fs::remove_file(self.pack_path(pack.kind, digest)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -959,7 +1088,7 @@ impl Library {
     /// One installed pack.
     pub fn pack(&self, digest: &str) -> Result<Option<InstalledPack>, LibraryError> {
         Ok(self
-            .packs_where("WHERE digest=?1", params![digest])?
+            .packs_where("AND digest=?1", params![digest])?
             .into_iter()
             .next())
     }
@@ -974,10 +1103,11 @@ impl Library {
         filter: &str,
         args: P,
     ) -> Result<Vec<InstalledPack>, LibraryError> {
-        let mut stmt = self.conn.prepare(&format!(
+        let conn = lock(&self.conn);
+        let mut stmt = conn.prepare(&format!(
             "SELECT digest,kind,pack_id,project,snapshot,lineage,version,publisher,key_id,
-                    articles,images,bytes,image_volumes,available,text_license
-             FROM packs {filter} ORDER BY lineage, version"
+                    articles,images,bytes,image_volumes,state='ready',text_license
+             FROM packs WHERE state<>'staging' {filter} ORDER BY lineage, version"
         ))?;
         let rows = stmt.query_map(args, |row| {
             Ok((
@@ -1042,11 +1172,11 @@ impl Library {
         page_id: u64,
     ) -> Result<Option<FoundArticle>, LibraryError> {
         let page = as_i64(page_id)?;
-        let winner: Option<(String, String)> = self
-            .conn
+        let conn = lock(&self.conn);
+        let winner: Option<(String, String)> = conn
             .query_row(
                 "SELECT a.pack, p.text_license FROM articles a JOIN packs p ON p.digest=a.pack
-                 WHERE a.project=?1 AND a.page_id=?2 AND p.available=1
+                 WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
                  ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC LIMIT 1",
                 params![project, page],
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -1055,7 +1185,7 @@ impl Library {
         let Some((pack, text_license)) = winner else {
             return Ok(None);
         };
-        let article = read_article_copy(&self.conn, &self.root, project, page, &pack)?;
+        let article = read_article_copy(&conn, &self.root, project, page, &pack)?;
         Ok(Some(FoundArticle {
             article,
             pack,
@@ -1071,8 +1201,8 @@ impl Library {
         mut visit: impl FnMut(Article) -> Result<(), E>,
     ) -> Result<(), E> {
         let pages: Vec<(String, i64)> = {
-            let mut stmt = self
-                .conn
+            let conn = lock(&self.conn);
+            let mut stmt = conn
                 .prepare("SELECT project, page_id FROM articles WHERE pack=?1 ORDER BY page_id")
                 .map_err(LibraryError::from)?;
             let rows = stmt
@@ -1081,9 +1211,8 @@ impl Library {
             rows.collect::<Result<_, _>>().map_err(LibraryError::from)?
         };
         for (project, page) in pages {
-            visit(read_article_copy(
-                &self.conn, &self.root, &project, page, digest,
-            )?)?;
+            let article = read_article_copy(&lock(&self.conn), &self.root, &project, page, digest)?;
+            visit(article)?;
         }
         Ok(())
     }
@@ -1141,11 +1270,10 @@ impl Library {
             return Ok(None);
         }
         let key = wikipedia_title_key(title);
-        let page: Option<i64> = self
-            .conn
+        let page: Option<i64> = lock(&self.conn)
             .query_row(
                 "SELECT t.page_id FROM titles t JOIN packs p ON p.digest=t.pack
-                 WHERE t.project=?1 AND t.normalized=?2 AND p.available=1
+                 WHERE t.project=?1 AND t.normalized=?2 AND p.state='ready'
                  ORDER BY p.version DESC, t.pack ASC LIMIT 1",
                 params![project, key],
                 |row| row.get(0),
@@ -1162,12 +1290,11 @@ impl Library {
         let Some(raw) = decode_sha(sha256) else {
             return Ok(None);
         };
-        let found: Option<(String, String, i64, i64)> = self
-            .conn
+        let found: Option<(String, String, i64, i64)> = lock(&self.conn)
             .query_row(
                 "SELECT i.pack, i.mime, i.offset, i.bytes FROM images i
                  JOIN packs p ON p.digest=i.pack
-                 WHERE i.sha256=?1 AND p.available=1 LIMIT 1",
+                 WHERE i.sha256=?1 AND p.state='ready' LIMIT 1",
                 params![raw.to_vec()],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
@@ -1200,11 +1327,13 @@ impl Library {
         let Some(expression) = query_expression_matching(query, terms) else {
             return Ok(Vec::new());
         };
-        let mut stmt = self.conn.prepare(
+        let conn = lock(&self.conn);
+        let mut stmt = conn.prepare(
             "SELECT a.project, a.page_id, a.revision_id, a.title,
                     bm25(article_fts, 8.0, 1.0) AS rank
              FROM article_fts JOIN articles a ON a.fts_rowid = article_fts.rowid
-             WHERE article_fts MATCH ?1
+             JOIN packs p ON p.digest = a.pack
+             WHERE article_fts MATCH ?1 AND p.state = 'ready'
              ORDER BY rank, a.project, a.page_id LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![expression, limit.min(100) as i64], |row| {
@@ -1311,6 +1440,56 @@ fn read_article_copy(
         PageRecord::Article(article) if article.key.page_id == page as u64 => Ok(*article),
         _ => Err(LibraryError::Corrupt(format!("article {page}"))),
     }
+}
+
+/// Make the search index hold exactly the winning copy of a page among
+/// ready and missing packs: the winner, if its pack is ready, has the only
+/// search entry. Staging copies are left alone.
+fn settle_winner(
+    conn: &Connection,
+    root: &Path,
+    project: &str,
+    page: i64,
+) -> Result<(), LibraryError> {
+    let copies: Vec<(String, Option<i64>, bool)> = {
+        let mut stmt = conn.prepare(
+            "SELECT a.pack, a.fts_rowid, p.state='ready' FROM articles a
+             JOIN packs p ON p.digest=a.pack
+             WHERE a.project=?1 AND a.page_id=?2 AND p.state IN ('ready','missing')
+             ORDER BY p.state='ready' DESC, a.revision_id DESC, p.version DESC, a.pack ASC",
+        )?;
+        let rows = stmt.query_map(params![project, page], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let winner = copies.first().filter(|(_, _, ready)| *ready).cloned();
+    for (pack, row, _) in copies.iter().skip(usize::from(winner.is_some())) {
+        if let Some(row) = row {
+            conn.execute("DELETE FROM article_fts WHERE rowid=?1", params![row])?;
+            conn.execute(
+                "UPDATE articles SET fts_rowid=NULL WHERE project=?1 AND page_id=?2 AND pack=?3",
+                params![project, page, pack],
+            )?;
+        }
+    }
+    let Some((winner, None, _)) = winner else {
+        return Ok(());
+    };
+    let article = read_article_copy(conn, root, project, page, &winner)?;
+    let redirects = redirect_titles(conn, project, page, &winner, &article)?;
+    let refs: Vec<&str> = redirects.iter().map(String::as_str).collect();
+    let (title, body) = search_row(&article, &refs)?;
+    conn.execute(
+        "INSERT INTO article_fts (title, body) VALUES (?1, ?2)",
+        params![title, body],
+    )?;
+    let row = conn.last_insert_rowid();
+    conn.execute(
+        "UPDATE articles SET fts_rowid=?1 WHERE project=?2 AND page_id=?3 AND pack=?4",
+        params![row, project, page, winner],
+    )?;
+    Ok(())
 }
 
 /// The redirect titles a pack records for a page: its titles other than the

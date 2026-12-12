@@ -296,7 +296,7 @@ fn converted_packs_install_and_read_back_with_each_image_shipped_once() {
     assert_eq!(volumes.iter().map(|v| v.images).sum::<u64>(), 3);
 
     let library_root = temp_dir("library");
-    let mut library = Library::open(&library_root, &keyring()).unwrap();
+    let library = Library::open(&library_root, &keyring()).unwrap();
     for pack in &report.packs {
         library
             .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
@@ -408,7 +408,7 @@ fn signed_conversions_install_as_official_packs() {
     )
     .unwrap();
     let library_root = temp_dir("signed-library");
-    let mut library = Library::open(&library_root, &keyring()).unwrap();
+    let library = Library::open(&library_root, &keyring()).unwrap();
     for pack in &report.packs {
         let installed = library
             .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)

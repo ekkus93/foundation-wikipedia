@@ -91,8 +91,8 @@ Reads seek to the offsets recorded in the database. Nothing is unpacked, so the 
 
 **Install is one pass** (stream or file):
 1. **Header and trust.** Read the header and decide trust from the signature block. Refuse an official-origin pack without a valid publisher signature, and a superseded or already-installed digest.
-2. **Copy while verifying.** Copy the bytes into `<dir>/<digest>.wpack.part`, hashing each object as it passes and checking it against the transcript. For an image volume, collect the index rows as the images go by. For an article pack, decode each article **once** to check it, fill its rows and add its text to the FTS index, all in an open transaction.
-3. **Publish.** On any mismatch, delete the `.part` file and roll back. Otherwise fsync the file once, rename it into place, fsync the directory, then commit the transaction. The commit is the publish.
+2. **Copy while verifying.** Copy the bytes into `<dir>/<digest>.wpack.part`, hashing each object as it passes and checking it against the transcript. For an image volume, collect the index rows as the images go by. For an article pack, decode each article **once** to check it, fill its rows and add its text to the FTS index. Rows are written in short transactions while the pack's row is marked *staging*; readers never see a staging pack, so the library stays readable (search, articles, images) for the whole install, which on the phone runs in the background.
+3. **Publish.** On any mismatch, delete the `.part` file and the staging rows. Otherwise fsync the file once, rename it into place, fsync the directory, then run one small transaction that marks the pack *ready* and moves search entries to the copies it now wins. That transaction is the publish; opening the library discards any pack a crash left staging. A pack whose file has gone is marked *missing*: it drops out of search and reads, and another copy of each of its articles, if installed, takes over.
 4. **Recovery.** On start, a `.part` file, or a file with no `ready` row, is removed. A `ready` row whose file is missing marks that pack unavailable, never silently.
 
 The folder import's holding copy becomes the install itself: the copier writes the `.part` file, and the processor verifies and indexes it. Images that are already present can never be met at install, because each volume is installed once.
@@ -135,7 +135,7 @@ Saved articles move into the user-state database, with their images in a small u
 
 ## Consequences
 
-- Install work per pack becomes one read of its bytes, one decode of its articles, one fsync and one transaction. Nothing per image touches the file system.
+- Install work per pack becomes one read of its bytes, one decode of its articles, one fsync and one publishing transaction (rows are written in short batches before it). Nothing per image touches the file system.
 - Startup opens one database. Listing packs reads one table. A library move copies a few hundred large files and keeps every verification record.
 - Updates touch only the packs that changed, and superseded versions never shadow new ones.
 - Packs from an SD card can be official and trusted, with no Internet.

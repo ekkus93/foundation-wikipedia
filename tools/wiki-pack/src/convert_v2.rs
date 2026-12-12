@@ -89,7 +89,7 @@ pub fn install(args: Vec<OsString>) -> Result<(), String> {
         return Err(format!("usage: {INSTALL_USAGE}"));
     }
     let started = std::time::Instant::now();
-    let mut library = wiki_store::library::Library::open(&root, OFFICIAL_KEYS)
+    let library = wiki_store::library::Library::open(&root, OFFICIAL_KEYS)
         .map_err(|error| error.to_string())?;
     println!("opened in {} ms", started.elapsed().as_millis());
     for path in packs {
