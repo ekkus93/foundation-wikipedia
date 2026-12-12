@@ -841,11 +841,13 @@ impl Library {
                 WHERE n.pack=?1 AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
             params![digest],
         )?;
+        // Driven by the new pack's articles, so its cost does not grow with
+        // the library (ARCH-001 scale test).
         tx.execute(
-            "UPDATE articles SET fts_rowid=NULL WHERE pack<>?1 AND fts_rowid IS NOT NULL
-               AND EXISTS (SELECT 1 FROM articles n WHERE n.pack=?1
-                           AND n.project=articles.project AND n.page_id=articles.page_id
-                           AND n.fts_rowid IS NOT NULL)",
+            "UPDATE articles SET fts_rowid=NULL WHERE rowid IN
+               (SELECT o.rowid FROM articles n JOIN articles o
+                  ON o.project=n.project AND o.page_id=n.page_id AND o.pack<>n.pack
+                WHERE n.pack=?1 AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
             params![digest],
         )?;
         tx.execute(
