@@ -9,7 +9,7 @@ const PAGE = 50;
  * image in it. It is read from the pack on disk, so it works with no
  * connection. Links are shown as text and are never opened from here.
  */
-export default function PackNoticesView({ snapshotId, onClose }: { snapshotId: string; onClose: () => void }) {
+export default function PackNoticesView({ digest, name, onClose }: { digest: string; name: string; onClose: () => void }) {
   const [credits, setCredits] = useState<PackCredit[]>([]);
   const [first, setFirst] = useState<PackNotices | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +19,7 @@ export default function PackNoticesView({ snapshotId, onClose }: { snapshotId: s
     setBusy(true);
     try {
       const page = parsePackNotices(await invoke<unknown>("offline_pack_notices", {
-        snapshotId,
+        digest,
         offset,
         limit: Math.min(PAGE, MAX_NOTICE_PAGE),
       }));
@@ -37,12 +37,12 @@ export default function PackNoticesView({ snapshotId, onClose }: { snapshotId: s
     void load(0);
     // Reload only when another pack is chosen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshotId]);
+  }, [digest]);
 
   const total = first?.totalCredits ?? 0;
   return (
-    <section className="pack-notices" aria-label={`Licence and credits for ${snapshotId}`}>
-      <h3>Licence and credits: {snapshotId}</h3>
+    <section className="pack-notices" aria-label={`Licence and credits for ${name}`}>
+      <h3>Licence and credits: {name}</h3>
       {error && <p role="alert">{error}</p>}
       {!first && !error && <p role="status">Reading the pack…</p>}
       {first && (

@@ -223,7 +223,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
     }).then((result) => {
       if (!requestEpoch.current.matches(epoch)) return;
       if (result === null) {
-        setNotice("The cited revision is no longer in the active pack, so the passage cannot be shown.");
+        setNotice("The cited revision is no longer in an installed pack, so the passage cannot be shown.");
         return;
       }
       if (!Array.isArray(result) || result.length !== 5 || typeof result[4] !== "boolean") throw new Error("invalid citation");

@@ -163,15 +163,21 @@ pub async fn builder_job_pack(app: tauri::AppHandle, job_id: String) -> Result<S
 #[serde(rename_all = "camelCase")]
 pub struct OfficialPackDto {
     pack_id: String,
+    /// `articles` or `images` (an image volume article packs share).
+    kind: &'static str,
     project: String,
     snapshot: String,
+    lineage: String,
+    version: u64,
     title: String,
     bytes: u64,
+    /// This pack plus the image volumes it needs that are not installed.
+    download_bytes: u64,
     downloaded_bytes: u64,
     required_free_bytes: u64,
     installed: bool,
-    /// UPD-002: the installed pack this one updates, if any.
-    updates_installed: Option<String>,
+    /// UPD-002: the installed version this one replaces, if any.
+    updates_version: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -194,14 +200,21 @@ fn catalog_dto(catalog: OfficialCatalogInfo, free_bytes: Option<u64>) -> Officia
             .into_iter()
             .map(|pack| OfficialPackDto {
                 pack_id: pack.pack_id,
+                kind: match pack.kind {
+                    wiki_ffi::android::PackKind::Articles => "articles",
+                    wiki_ffi::android::PackKind::Images => "images",
+                },
                 project: pack.project,
                 snapshot: pack.snapshot,
+                lineage: pack.lineage,
+                version: pack.version,
                 title: pack.title,
                 bytes: pack.bytes,
+                download_bytes: pack.download_bytes,
                 downloaded_bytes: pack.downloaded_bytes,
                 required_free_bytes: pack.required_free_bytes,
                 installed: pack.installed,
-                updates_installed: pack.updates_installed,
+                updates_version: pack.updates_version,
             })
             .collect(),
         free_bytes,
@@ -221,6 +234,9 @@ fn official_message(error: LibraryError) -> String {
             "The pack failed publisher verification and was not installed."
         }
         LibraryError::AlreadyInstalled => "This pack is already installed.",
+        LibraryError::NewerVersionInstalled => {
+            "A newer version of this pack is already installed. Nothing was changed."
+        }
         LibraryError::Storage => "Storage error. Check free space and try again.",
         _ => "The official pack request failed.",
     }
@@ -284,8 +300,11 @@ pub async fn builder_official_catalog(
 }
 
 /// Download (resuming) and install an official pack from the verified
-/// catalog. It installs only after its publisher signature and every byte
-/// verify; it is then listed as Verified publisher.
+/// catalog, with any image volumes it needs. Each installs only after its
+/// publisher signature and every byte verify; it is then listed as
+/// Verified publisher. UPD-002: if an older version of the pack is
+/// installed, this is its update, and the older version is removed once
+/// the new one is in place. Returns the pack's digest.
 #[tauri::command]
 pub async fn builder_install_official(
     app: tauri::AppHandle,
@@ -308,54 +327,10 @@ pub async fn builder_install_official(
         });
         library(&app)?
             .download_official_pack(pack_id, observer, Arc::new(Approve))
-            .map(|installed| installed.snapshot_id)
-            .map_err(official_message)
-    })
-    .await
-}
-
-/// UPD-002: what an update did.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OfficialUpdateDto {
-    installed: String,
-    previous: String,
-    switched: bool,
-}
-
-/// UPD-002: download, verify and install `pack_id` as the update of the
-/// installed `installed_id`, which is kept. If that was the active pack, the
-/// new one becomes active once it opens verified; any failure leaves the
-/// earlier version as it was.
-#[tauri::command]
-pub async fn builder_update_official(
-    app: tauri::AppHandle,
-    installed_id: String,
-    pack_id: String,
-) -> Result<OfficialUpdateDto, String> {
-    let cancel = app.state::<OfficialDownloadState>().cancel.clone();
-    cancel.store(false, Ordering::SeqCst);
-    blocking(move || {
-        struct Approve;
-        impl wiki_ffi::android::InstallReviewer for Approve {
-            // The user chose Update for this catalog pack; the library
-            // calls this only after full publisher verification.
-            fn approve(&self, _review: wiki_ffi::android::PackReview) -> bool {
-                true
-            }
-        }
-        let observer = Arc::new(Progress {
-            app: app.clone(),
-            cancel,
-        });
-        library(&app)?
-            .update_official_pack(installed_id, pack_id, observer, Arc::new(Approve))
-            .map(|outcome| OfficialUpdateDto {
-                installed: outcome.installed.snapshot_id,
-                previous: outcome.previous_id,
-                switched: outcome.switched,
-            })
-            .map_err(official_message)
+            .map_err(official_message)?
+            .pop()
+            .map(|pack| pack.digest)
+            .ok_or_else(|| "The official pack request failed.".to_owned())
     })
     .await
 }

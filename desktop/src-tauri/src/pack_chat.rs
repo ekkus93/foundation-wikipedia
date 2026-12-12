@@ -290,7 +290,7 @@ fn prepare(
 }
 
 /// Prepare (no request is sent; a local provider's model list is read) a
-/// question about an article of the active pack.
+/// question about an article of an installed pack.
 #[tauri::command]
 pub async fn prepare_pack_chat(
     app: tauri::AppHandle,

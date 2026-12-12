@@ -12,7 +12,7 @@ import {
   reportLines,
   officialSpace,
   parseBuilderOverview,
-  officialUpdateText,
+  officialInstallText,
   comparisonSummary,
   parsePackComparison,
   rebaseInputProblem,
@@ -110,32 +110,33 @@ test("statuses say what happened and what can be done", () => {
 test("official packs show the space they need", () => {
   const catalog = parseOfficialCatalog({
     publisher: "Foundation Library", sequence: 1, generated: "20261116", freeBytes: 1_000_000,
-    packs: [{ packId: "test-sample", project: "enwiki", snapshot: "20261101", title: "Test", bytes: 9000,
-      downloadedBytes: 0, requiredFreeBytes: 20_000, installed: false }],
+    packs: [{ packId: "test-sample", kind: "articles", project: "enwiki", snapshot: "20261101",
+      lineage: "enwiki/test/01", version: 1, title: "Test", bytes: 9000, downloadBytes: 12_000,
+      downloadedBytes: 0, requiredFreeBytes: 20_000, installed: false, updatesVersion: null }],
   });
   assert.equal(snapshotDate(catalog.packs[0].snapshot), "2026-11-01");
   assert.deepEqual(officialSpace(catalog.packs[0], catalog.freeBytes), { fits: true, note: "Needs 20 KB free; 1.0 MB available." });
   assert.equal(officialSpace(catalog.packs[0], 5_000).fits, false);
   assert.equal(officialSpace(catalog.packs[0], null).note, "Needs 20 KB free.");
-  assert.equal(catalog.packs[0].updatesInstalled, null);
+  assert.equal(catalog.packs[0].updatesVersion, null);
+  assert.equal(catalog.packs[0].downloadBytes, 12_000);
   assert.equal(parseOfficialCatalog(null), null);
   assert.throws(() => parseOfficialCatalog({ publisher: "x", sequence: -1, generated: "x", packs: [], freeBytes: null }));
 });
 
-test("an official update names the installed pack it replaces and keeps it (UPD-002)", () => {
-  const catalog = parseOfficialCatalog({
-    publisher: "foundation", sequence: 2, generated: "20261203", freeBytes: null,
-    packs: [{ packId: "science-20261201", project: "enwiki", snapshot: "20261201", title: "Science", bytes: 9000,
-      downloadedBytes: 0, requiredFreeBytes: 18_000, installed: false, updatesInstalled: "science" }],
-  });
-  assert.equal(catalog.packs[0].updatesInstalled, "science");
-  assert.match(officialUpdateText("science-20261201", "science", true), /switched to it.*science, is kept/);
-  assert.match(officialUpdateText("science-20261201", "science", false), /kept and unchanged/);
-  assert.throws(() => parseOfficialCatalog({
-    publisher: "x", sequence: 1, generated: "x", freeBytes: null,
-    packs: [{ packId: "a", project: "enwiki", snapshot: "1", title: "A", bytes: 1, downloadedBytes: 0,
-      requiredFreeBytes: 1, installed: false, updatesInstalled: 7 }],
-  }));
+test("an official update names the version it replaces (UPD-002)", () => {
+  const entry = { packId: "science-01", kind: "articles", project: "enwiki", snapshot: "20261201",
+    lineage: "enwiki/science/01", version: 3, title: "Science 1", bytes: 9000, downloadBytes: 9000,
+    downloadedBytes: 0, requiredFreeBytes: 18_000, installed: false, updatesVersion: 2 };
+  const catalog = parseOfficialCatalog({ publisher: "foundation", sequence: 2, generated: "20261203",
+    freeBytes: null, packs: [entry] });
+  assert.equal(catalog.packs[0].updatesVersion, 2);
+  assert.match(officialInstallText(catalog.packs[0]), /from version 2 to 3/);
+  assert.match(officialInstallText({ ...catalog.packs[0], updatesVersion: null }), /Verified publisher/);
+  for (const bad of [{ updatesVersion: "2" }, { kind: "video" }, { version: -1 }]) {
+    assert.throws(() => parseOfficialCatalog({ publisher: "x", sequence: 1, generated: "x",
+      freeBytes: null, packs: [{ ...entry, ...bad }] }));
+  }
 });
 
 test("a rebuild compares articles and images with the earlier pack (UPD-003)", () => {

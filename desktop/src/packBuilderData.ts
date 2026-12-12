@@ -120,15 +120,22 @@ export interface BuilderOverview {
 
 export interface OfficialPack {
   packId: string;
+  /** An article pack, or an image volume article packs share (ADR 0012). */
+  kind: "articles" | "images";
   project: string;
   snapshot: string;
+  /** Its place in a series, e.g. `enwiki/biology/03`. */
+  lineage: string;
+  version: number;
   title: string;
   bytes: number;
+  /** This pack plus the image volumes it needs that are not installed. */
+  downloadBytes: number;
   downloadedBytes: number;
   requiredFreeBytes: number;
   installed: boolean;
-  /** UPD-002: the installed pack this one updates, if any. */
-  updatesInstalled: string | null;
+  /** UPD-002: the installed version this one replaces, if any. */
+  updatesVersion: number | null;
 }
 
 export interface OfficialCatalog {
@@ -282,16 +289,22 @@ export function parseOfficialCatalog(value: unknown): OfficialCatalog | null {
     generated: text(catalog.generated),
     packs: list(catalog.packs, (entry) => {
       const pack = record(entry);
+      const kind = text(pack.kind);
+      if (kind !== "articles" && kind !== "images") throw new Error("Invalid pack kind");
       return {
         packId: text(pack.packId),
+        kind,
         project: text(pack.project),
         snapshot: text(pack.snapshot),
+        lineage: text(pack.lineage),
+        version: count(pack.version),
         title: text(pack.title),
         bytes: count(pack.bytes),
+        downloadBytes: count(pack.downloadBytes),
         downloadedBytes: count(pack.downloadedBytes),
         requiredFreeBytes: count(pack.requiredFreeBytes),
         installed: flag(pack.installed),
-        updatesInstalled: optionalText(pack.updatesInstalled),
+        updatesVersion: optionalCount(pack.updatesVersion),
       };
     }),
     freeBytes: optionalCount(catalog.freeBytes),
@@ -434,11 +447,11 @@ export function progressPercent(done: number, total: number): number | null {
   return Math.min(100, Math.floor((done * 100) / total));
 }
 
-/** UPD-002: what an update did, in plain words. Nothing is removed by it. */
-export function officialUpdateText(installed: string, previous: string, switched: boolean): string {
-  return switched
-    ? `Updated to ${installed} and switched to it. The previous version, ${previous}, is kept: activate it again under Installed to switch back, or remove it there.`
-    : `Installed ${installed}. The previous version, ${previous}, is kept and unchanged; activate the new one under Installed to read it.`;
+/** UPD-002: what installing an official pack did, in plain words. */
+export function officialInstallText(pack: OfficialPack): string {
+  return pack.updatesVersion !== null
+    ? `Updated ${pack.title} from version ${pack.updatesVersion} to ${pack.version}. Its articles are read from the new version; the old one was removed once the new one was in place.`
+    : `Installed ${pack.title} as a Verified publisher pack. Its articles are now found by search.`;
 }
 
 /** UPD-003: an article in a pack comparison. */

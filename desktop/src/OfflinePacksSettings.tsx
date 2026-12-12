@@ -3,28 +3,42 @@ import { invoke } from "@tauri-apps/api/core";
 import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
 import PackNoticesView from "./PackNoticesView";
 
+type PackKind = "articles" | "images";
+
 /** A verified pack awaiting the user's confirmation. */
 interface PackReview {
   path: string;
-  snapshotId: string;
+  digest: string;
+  packId: string;
+  kind: PackKind;
   project: string;
+  lineage: string;
+  version: number;
   trustLabel: string;
   trustDescription: string;
   articles: number;
+  images: number;
   declaredBytes: number;
   licenseNotice: string;
 }
 
 interface InstalledPack {
-  snapshotId: string;
+  /** The pack's identity, used to remove it and list its notices. */
+  digest: string;
+  packId: string;
+  kind: PackKind;
   project: string;
+  lineage: string;
+  version: number;
   trustLabel: string;
   trustDescription: string;
   articles: number;
-  active: boolean;
-  damaged: boolean;
-  /** UPD-004: why this app cannot open the pack (another format), if so. */
-  formatNote: string | null;
+  images: number;
+  bytes: number;
+  /** Article packs: image volumes they use that are not installed. */
+  missingVolumes: string[];
+  /** False when the pack's file has gone; it is not read until it returns. */
+  available: boolean;
 }
 
 const text = (value: unknown, max = 512): string => {
@@ -39,6 +53,15 @@ const flag = (value: unknown): boolean => {
   if (typeof value !== "boolean") throw new Error("Invalid offline pack data");
   return value;
 };
+const kind = (value: unknown): PackKind => {
+  if (value !== "articles" && value !== "images") throw new Error("Invalid offline pack data");
+  return value;
+};
+const digest = (value: unknown): string => {
+  const hex = text(value, 64);
+  if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error("Invalid offline pack data");
+  return hex;
+};
 
 /** Validate the native review DTO before showing it. */
 export function parsePackReview(value: unknown, path: string): PackReview {
@@ -46,11 +69,16 @@ export function parsePackReview(value: unknown, path: string): PackReview {
   if (typeof value !== "object" || value === null) throw new Error("Invalid offline pack data");
   return {
     path,
-    snapshotId: text(record.snapshot_id, 256),
+    digest: digest(record.digest),
+    packId: text(record.pack_id, 256),
+    kind: kind(record.kind),
     project: text(record.project, 64),
+    lineage: text(record.lineage, 256),
+    version: count(record.version),
     trustLabel: text(record.trust_label, 64),
     trustDescription: text(record.trust_description),
     articles: count(record.articles),
+    images: count(record.images),
     declaredBytes: count(record.declared_bytes),
     licenseNotice: text(record.license_notice, 512),
   };
@@ -58,19 +86,26 @@ export function parsePackReview(value: unknown, path: string): PackReview {
 
 /** Validate the native installed-pack list. */
 export function parseInstalledPacks(value: unknown): InstalledPack[] {
-  if (!Array.isArray(value) || value.length > 1000) throw new Error("Invalid offline pack data");
+  if (!Array.isArray(value) || value.length > 10_000) throw new Error("Invalid offline pack data");
   return value.map((item) => {
     const record = item as Record<string, unknown>;
     if (typeof item !== "object" || item === null) throw new Error("Invalid offline pack data");
+    const missing = record.missing_volumes;
+    if (!Array.isArray(missing) || missing.length > 4096) throw new Error("Invalid offline pack data");
     return {
-      snapshotId: text(record.snapshot_id, 256),
+      digest: digest(record.digest),
+      packId: text(record.pack_id, 256),
+      kind: kind(record.kind),
       project: text(record.project, 64),
+      lineage: text(record.lineage, 256),
+      version: count(record.version),
       trustLabel: text(record.trust_label, 64),
       trustDescription: text(record.trust_description),
       articles: count(record.articles),
-      active: flag(record.active),
-      damaged: flag(record.damaged),
-      formatNote: record.format_note === null || record.format_note === undefined ? null : text(record.format_note),
+      images: count(record.images),
+      bytes: count(record.bytes),
+      missingVolumes: missing.map((volume) => text(volume, 256)),
+      available: flag(record.available),
     };
   });
 }
@@ -90,15 +125,25 @@ function TrustStatus({ label, description }: { label: string; description: strin
   );
 }
 
+/** What a pack holds, in a few words. */
+function packContents(pack: { kind: PackKind; articles: number; images: number }): string {
+  return pack.kind === "articles"
+    ? `${pack.articles} article${pack.articles === 1 ? "" : "s"}`
+    : `${pack.images} image${pack.images === 1 ? "" : "s"} for article packs`;
+}
+
 /**
- * Settings › Wikipedia & Offline Data: import a custom `.wpack` (verified
- * and reviewed before installing), and activate or remove installed packs.
- * With Work offline on, the reader searches and reads the active pack.
+ * Settings › Wikipedia & Offline Data: import a `.wpack` (verified and
+ * reviewed before installing), and remove installed packs. Every installed
+ * pack is searched and read together (ADR 0012); image volumes hold the
+ * images article packs share.
  */
 export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath?: string | null } = {}) {
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
+  const [legacy, setLegacy] = useState(false);
   const [review, setReview] = useState<PackReview | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [confirmLegacy, setConfirmLegacy] = useState(false);
   const [noticesFor, setNoticesFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -106,6 +151,7 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
   async function refresh() {
     try {
       setPacks(parseInstalledPacks(await invoke<unknown>("list_offline_packs")));
+      setLegacy((await invoke<unknown>("has_legacy_offline_packs")) === true);
     } catch (error) {
       setMessage(String(error));
     }
@@ -148,32 +194,35 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
 
   const install = (pending: PackReview) => run(async () => {
     setReview(null);
-    const id = text(await invoke<unknown>("install_offline_pack", { path: pending.path }), 256);
+    digest(await invoke<unknown>("install_offline_pack", { path: pending.path }));
     await refresh();
-    return `Installed ${id}. Activate it to read it offline.`;
+    return pending.kind === "articles"
+      ? `Installed ${pending.packId}. Its articles are now found by search.`
+      : `Installed the image volume ${pending.packId}.`;
   });
 
-  const activate = (id: string) => run(async () => {
-    await invoke("activate_offline_pack", { snapshotId: id });
-    await refresh();
-    return `${id} is now the active pack. Turn on Work offline to read it.`;
-  });
-
-  const remove = (id: string) => run(async () => {
+  const remove = (pack: InstalledPack) => run(async () => {
     setConfirmRemove(null);
-    setNoticesFor((open) => (open === id ? null : open));
-    await invoke("remove_offline_pack", { snapshotId: id });
+    setNoticesFor((open) => (open === pack.digest ? null : open));
+    await invoke("remove_offline_pack", { digest: pack.digest });
     await refresh();
-    return `Removed ${id}.`;
+    return `Removed ${pack.packId}.`;
+  });
+
+  const removeLegacy = () => run(async () => {
+    setConfirmLegacy(false);
+    await invoke("remove_legacy_offline_packs");
+    await refresh();
+    return "Removed the packs in the old format.";
   });
 
   return (
     <section className="offline-packs" aria-label="Offline packs">
       <h2>Offline packs</h2>
       <p>
-        Read Wikipedia without a connection from installed packs. Turn on <em>Work offline</em> in
-        the reader to search and read the active pack. Custom packs are checked for integrity
-        before installing and are never shown as coming from a verified publisher.
+        Read Wikipedia without a connection from installed packs. With <em>Work offline</em> on,
+        the reader searches every installed pack. Custom packs are checked for integrity before
+        installing and are never shown as coming from a verified publisher.
       </p>
       <button type="button" disabled={busy || review !== null} onClick={() => void importPack()}>
         Import a .wpack file
@@ -185,9 +234,9 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
           <h3>Install this pack?</h3>
           <TrustStatus label={review.trustLabel} description={review.trustDescription} />
           <dl>
-            <dt>Pack</dt><dd>{review.snapshotId}</dd>
+            <dt>Pack</dt><dd>{review.packId} (version {review.version})</dd>
             <dt>Wikipedia edition</dt><dd>{review.project}</dd>
-            <dt>Articles</dt><dd>{review.articles}</dd>
+            <dt>Contents</dt><dd>{packContents(review)}</dd>
             <dt>Size</dt><dd>{formatBytes(review.declaredBytes)}</dd>
             <dt>Licence</dt><dd>{review.licenseNotice}</dd>
           </dl>
@@ -200,36 +249,48 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
       {packs === null ? <p>Loading…</p> : packs.length === 0 ? <p>No offline packs are installed.</p> : (
         <ul className="installed-packs">
           {packs.map((pack) => (
-            <li key={pack.snapshotId}>
-              <strong>{pack.snapshotId}</strong>{pack.active ? " (active)" : ""}
+            <li key={pack.digest}>
+              <strong>{pack.packId}</strong> <span>version {pack.version}</span>
               <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />
-              {!pack.damaged && <span>{pack.project} · {pack.articles} articles</span>}
-              {pack.formatNote && <p role="note">{pack.formatNote}</p>}
+              <span>{pack.project} · {packContents(pack)} · {formatBytes(pack.bytes)}</span>
+              {!pack.available && <p role="note">This pack's file is missing, so its articles are not shown. Restore the file, or remove the pack.</p>}
+              {pack.missingVolumes.length > 0 && <p role="note">Some of its images are in image volumes that are not installed; those images are not shown.</p>}
               <div>
-                {!pack.damaged && (
-                  <button type="button" aria-label={`Licence and credits of ${pack.snapshotId}`} aria-expanded={noticesFor === pack.snapshotId}
-                    onClick={() => setNoticesFor(noticesFor === pack.snapshotId ? null : pack.snapshotId)}>Licence and credits</button>
+                {pack.kind === "articles" && pack.available && (
+                  <button type="button" aria-label={`Licence and credits of ${pack.packId}`} aria-expanded={noticesFor === pack.digest}
+                    onClick={() => setNoticesFor(noticesFor === pack.digest ? null : pack.digest)}>Licence and credits</button>
                 )}
-                {!pack.active && !pack.damaged && !pack.formatNote && (
-                  <button type="button" disabled={busy} aria-label={`Activate ${pack.snapshotId}`}
-                    onClick={() => void activate(pack.snapshotId)}>Activate</button>
-                )}
-                {!pack.active && (confirmRemove === pack.snapshotId ? (
+                {confirmRemove === pack.digest ? (
                   <>
-                    <span>Remove {pack.snapshotId}? </span>
-                    <button type="button" disabled={busy} aria-label={`Remove ${pack.snapshotId}`}
-                      onClick={() => void remove(pack.snapshotId)}>Remove</button>
+                    <span>Remove {pack.packId}? </span>
+                    <button type="button" disabled={busy} aria-label={`Remove ${pack.packId}`}
+                      onClick={() => void remove(pack)}>Remove</button>
                     <button type="button" disabled={busy} onClick={() => setConfirmRemove(null)}>Cancel</button>
                   </>
                 ) : (
-                  <button type="button" disabled={busy} aria-label={`Remove ${pack.snapshotId}…`}
-                    onClick={() => setConfirmRemove(pack.snapshotId)}>Remove…</button>
-                ))}
+                  <button type="button" disabled={busy} aria-label={`Remove ${pack.packId}…`}
+                    onClick={() => setConfirmRemove(pack.digest)}>Remove…</button>
+                )}
               </div>
-              {noticesFor === pack.snapshotId && <PackNoticesView snapshotId={pack.snapshotId} onClose={() => setNoticesFor(null)} />}
+              {noticesFor === pack.digest && <PackNoticesView digest={pack.digest} name={pack.packId} onClose={() => setNoticesFor(null)} />}
             </li>
           ))}
         </ul>
+      )}
+      {legacy && (
+        <div role="note">
+          <h3>Packs in the old format</h3>
+          <p>Packs installed by an earlier version of the app are still on disk. This version does not read them; install current copies, then remove these to free the space.</p>
+          {confirmLegacy ? (
+            <>
+              <span>Remove every pack in the old format? </span>
+              <button type="button" disabled={busy} onClick={() => void removeLegacy()}>Remove</button>
+              <button type="button" disabled={busy} onClick={() => setConfirmLegacy(false)}>Cancel</button>
+            </>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => setConfirmLegacy(true)}>Remove old packs…</button>
+          )}
+        </div>
       )}
       <SavedArticlesList />
     </section>

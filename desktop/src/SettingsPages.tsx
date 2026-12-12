@@ -37,16 +37,20 @@ interface StorageUsage {
   packs: [string, number][];
   downloads: number;
   staging: number;
+  legacy: number;
   personal_data: number;
 }
 
 function parseUsage(value: unknown): StorageUsage {
   const item = value as Record<string, unknown>;
   const count = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0);
-  const packs = Array.isArray(item?.packs) ? item.packs.slice(0, 1000)
+  const packs = Array.isArray(item?.packs) ? item.packs.slice(0, 10_000)
     .filter((pack): pack is [string, number] => Array.isArray(pack) && typeof pack[0] === "string")
     .map(([id, bytes]) => [id.slice(0, 256), count(bytes)] as [string, number]) : [];
-  return { packs, downloads: count(item?.downloads), staging: count(item?.staging), personal_data: count(item?.personal_data) };
+  return {
+    packs, downloads: count(item?.downloads), staging: count(item?.staging), legacy: count(item?.legacy),
+    personal_data: count(item?.personal_data),
+  };
 }
 
 export function StorageSettings({ onOpenPacks }: { onOpenPacks: () => void }) {
@@ -70,6 +74,7 @@ export function StorageSettings({ onOpenPacks }: { onOpenPacks: () => void }) {
       <ul>
         <li>Partial pack downloads (kept to resume): {formatBytes(usage.downloads)}</li>
         <li>Interrupted installs (cleared automatically): {formatBytes(usage.staging)}</li>
+        {usage.legacy > 0 && <li>Packs in the old format (not read; remove them under Manage packs): {formatBytes(usage.legacy)}</li>}
         <li>Personal reading data (bookmarks, history, chats, settings): {formatBytes(usage.personal_data)}</li>
       </ul>
       <p>Online articles are not stored; their images are cached only by the system web view.</p>
@@ -109,10 +114,10 @@ export function AdvancedSettings() {
     <h2>Check installed packs</h2>
     <button type="button" onClick={() => void invoke<unknown>("list_offline_packs").then((packs) => {
       const list = Array.isArray(packs) ? packs as Array<Record<string, unknown>> : [];
-      const damaged = list.filter((pack) => pack?.damaged === true).length;
+      const missing = list.filter((pack) => pack?.available === false).length;
       setCheck(list.length === 0 ? "No packs are installed."
-        : damaged === 0 ? `${list.length} pack${list.length === 1 ? "" : "s"} listed; none is damaged. Each pack is fully verified again when it is opened.`
-          : `${damaged} of ${list.length} packs are damaged; remove and reinstall them in Wikipedia & Offline Data.`);
+        : missing === 0 ? `${list.length} pack${list.length === 1 ? "" : "s"} listed; every pack's file is present. Each article and image is verified again when it is read.`
+          : `${missing} of ${list.length} packs' files are missing; restore them or remove the packs in Wikipedia & Offline Data.`);
     }).catch(() => setCheck("Installed packs could not be checked."))}>Check</button>
     {check && <p role="status">{check}</p>}
   </section>;

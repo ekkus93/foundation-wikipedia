@@ -103,7 +103,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
   if (article.source !== "pack") {
     return <section className="article-chat" aria-label="Ask about this article">
       <p>Chat answers questions from an article's own text, which needs the article from an installed pack.
-        Turn on <em>Work offline</em> and open the article from the active pack.</p>
+        Turn on <em>Work offline</em> and open the article from an installed pack.</p>
     </section>;
   }
 

@@ -14,7 +14,7 @@ import {
   parseJobLog,
   parseJobProgress,
   parseOfficialCatalog,
-  officialUpdateText,
+  officialInstallText,
   comparisonSummary,
   parsePackComparison,
   rebaseInputProblem,
@@ -31,6 +31,7 @@ import {
   type JobLogLine,
   type JobProgress,
   type OfficialCatalog,
+  type OfficialPack,
 } from "./packBuilderData";
 import {
   MAX_DEPTH,
@@ -166,20 +167,16 @@ function OfficialPacks() {
 
   useEffect(() => { void load(false); }, []);
 
-  async function install(packId: string, updatesInstalled: string | null) {
-    setWorking(packId);
+  async function install(pack: OfficialPack) {
+    setWorking(pack.packId);
     setStatus(null);
     setProgress(null);
     const stop = await listen<[number, number]>("official-download-progress", (event) => setProgress(event.payload));
     try {
-      if (updatesInstalled !== null) {
-        const outcome = await invoke<{ installed: string; previous: string; switched: boolean }>(
-          "builder_update_official", { installedId: updatesInstalled, packId });
-        setStatus(officialUpdateText(outcome.installed, outcome.previous, outcome.switched));
-      } else {
-        const installed = await invoke<string>("builder_install_official", { packId });
-        setStatus(`Installed ${installed} as a Verified publisher pack. Activate it under Installed.`);
-      }
+      // With any image volumes it needs; an update replaces the installed
+      // version once the new one is in place.
+      await invoke<string>("builder_install_official", { packId: pack.packId });
+      setStatus(officialInstallText(pack));
     } catch (problem) {
       setStatus(problemText(problem, "The pack was not installed."));
     } finally {
@@ -204,19 +201,20 @@ function OfficialPacks() {
       {catalog && <>
         <p>Catalog {catalog.sequence} from {catalog.publisher}, published {snapshotDate(catalog.generated)}.</p>
         <ul className="installed-packs">
-          {catalog.packs.map((pack) => {
+          {catalog.packs.filter((pack) => pack.kind === "articles").map((pack) => {
             const space = officialSpace(pack, catalog.freeBytes);
             return (
               <li key={pack.packId}>
                 <strong>{pack.title}</strong> <span>({pack.packId})</span>
                 <div className="pack-trust"><strong>Verified publisher</strong><span>Signed by the project's publisher key.</span></div>
-                <span>{pack.project} · Wikimedia snapshot {snapshotDate(pack.snapshot)} · {formatBytes(pack.bytes)} download</span>
+                <span>{pack.project} · Wikimedia snapshot {snapshotDate(pack.snapshot)} · version {pack.version} · {formatBytes(pack.installed ? pack.bytes : pack.downloadBytes)} download</span>
+                {!pack.installed && pack.downloadBytes > pack.bytes && <span> (with the images it uses)</span>}
                 {pack.downloadedBytes > 0 && !pack.installed && <span> · {formatBytes(pack.downloadedBytes)} already downloaded</span>}
-                {pack.updatesInstalled !== null && !pack.installed && <p>Update for your installed pack {pack.updatesInstalled}. It is installed beside it; {pack.updatesInstalled} is kept until you remove it.</p>}
+                {pack.updatesVersion !== null && !pack.installed && <p>Update for your installed version {pack.updatesVersion}. The new version replaces it once it is installed and verified.</p>}
                 <div>
                   {pack.installed ? <span>Installed</span> : <>
-                    <button type="button" disabled={working !== null || !space.fits} onClick={() => void install(pack.packId, pack.updatesInstalled)}>
-                      {pack.downloadedBytes > 0 ? "Resume download and install" : pack.updatesInstalled !== null ? "Update" : "Download and install"}</button>
+                    <button type="button" disabled={working !== null || !space.fits} onClick={() => void install(pack)}>
+                      {pack.downloadedBytes > 0 ? "Resume download and install" : pack.updatesVersion !== null ? "Update" : "Download and install"}</button>
                     <small> {space.note}</small>
                   </>}
                 </div>

@@ -1,12 +1,12 @@
 //! DUI-001: installed offline packs on the desktop.
 //!
 //! The desktop uses the same shared `OfflineLibrary` as Android (verified
-//! install, activation, offline search and reading), in a private folder of
-//! the app's data directory. Pack HTML is untrusted: it is sanitized with
-//! the pack sanitizer, which removes image sources (no offline media yet)
-//! and turns article links into `https://foundation.invalid/wiki/<Title>`
-//! for in-app navigation within the active pack. Nothing here uses the
-//! network.
+//! install into one library, offline search and reading across every
+//! installed pack; ADR 0012), in a private folder of the app's data
+//! directory. Pack HTML is untrusted: it is sanitized with the pack
+//! sanitizer, which points images at the app's `packimage` scheme and turns
+//! article links into `https://foundation.invalid/wiki/<Title>` for in-app
+//! navigation. Nothing here uses the network.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,8 @@ use serde::Serialize;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
-    pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackReview, PackSource,
+    pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackKind, PackReview,
+    PackSource,
 };
 
 /// Packs larger than this are refused by the import dialog (the shared
@@ -83,17 +84,6 @@ pub(crate) fn prepare_vectors_in_background(app: &tauri::AppHandle, project: Str
 const NEEDS_NEWER_APP: &str = "This pack was made for a newer version of Foundation Library. Update the app to use it. Nothing was changed.";
 const NO_LONGER_SUPPORTED: &str = "This pack uses an older format this version of Foundation Library no longer reads. Install a current copy of it. Nothing was changed.";
 
-/// UPD-004: why an installed pack cannot be opened, if its format is not
-/// one this app reads.
-fn format_note(format: wiki_ffi::android::PackFormat) -> Option<String> {
-    use wiki_ffi::android::PackFormat;
-    match format {
-        PackFormat::Current => None,
-        PackFormat::NeedsNewerApp => Some("Made for a newer version of Foundation Library: update the app to read it, or remove it.".into()),
-        PackFormat::NoLongerSupported => Some("Uses an older pack format this version no longer reads: remove it and install a current copy.".into()),
-    }
-}
-
 /// Plain-language text for a failed pack operation.
 fn message(error: LibraryError) -> String {
     match error {
@@ -111,8 +101,13 @@ fn message(error: LibraryError) -> String {
         LibraryError::ArticleTooComplex => {
             "This pack has an article too large or too deeply nested to display safely, so it was not installed."
         }
-        LibraryError::SnapshotActive => "This pack is in use. Activate another pack before removing it.",
-        LibraryError::NotInstalled => "No offline pack is active.",
+        LibraryError::NewerVersionInstalled => {
+            "A newer version of this pack is already installed. Nothing was changed."
+        }
+        LibraryError::ImagesInUse => {
+            "These images are used by installed article packs. Remove those packs first."
+        }
+        LibraryError::NotInstalled => "This pack is not installed.",
         LibraryError::Storage => "Storage error. Check free space and try again.",
         LibraryError::NeedsNewerApp => NEEDS_NEWER_APP,
         LibraryError::FormatNoLongerSupported => NO_LONGER_SUPPORTED,
@@ -145,13 +140,26 @@ pub async fn pick_offline_pack(app: tauri::AppHandle) -> Result<Option<String>, 
     .await
 }
 
+/// `articles` or `images` (an image volume article packs share).
+fn kind_name(kind: PackKind) -> &'static str {
+    match kind {
+        PackKind::Articles => "articles",
+        PackKind::Images => "images",
+    }
+}
+
 #[derive(Serialize)]
 pub struct PackReviewDto {
-    snapshot_id: String,
+    digest: String,
+    pack_id: String,
+    kind: &'static str,
     project: String,
+    lineage: String,
+    version: u64,
     trust_label: String,
     trust_description: String,
     articles: u64,
+    images: u64,
     declared_bytes: u64,
     license_notice: String,
 }
@@ -194,7 +202,7 @@ struct SamePack(String);
 
 impl InstallReviewer for SamePack {
     fn approve(&self, review: PackReview) -> bool {
-        !self.0.is_empty() && review.identity_sha256 == self.0
+        !self.0.is_empty() && review.digest == self.0
     }
 }
 
@@ -206,8 +214,8 @@ fn pack_path(path: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Fully verify a pack and describe it for the user's confirmation,
-/// without installing anything.
+/// Verify a pack's header and describe it for the user's confirmation,
+/// without installing anything (its content is verified on install).
 #[tauri::command]
 pub async fn review_offline_pack(
     app: tauri::AppHandle,
@@ -230,14 +238,19 @@ pub async fn review_offline_pack(
                 // Remember exactly which pack the user is shown, so install
                 // can refuse a different file at the same path.
                 if let Ok(mut reviewed) = app.state::<ReviewedPack>().0.lock() {
-                    *reviewed = Some((path.clone(), review.identity_sha256.clone()));
+                    *reviewed = Some((path.clone(), review.digest.clone()));
                 }
                 Ok(PackReviewDto {
                     trust_description: pack_trust_description(review.trust),
-                    snapshot_id: review.snapshot_id,
+                    digest: review.digest,
+                    pack_id: review.pack_id,
+                    kind: kind_name(review.kind),
                     project: review.project,
+                    lineage: review.lineage,
+                    version: review.version,
                     trust_label: review.trust_label,
                     articles: review.articles,
+                    images: review.images,
                     declared_bytes: review.declared_bytes,
                     license_notice: review.license_notice,
                 })
@@ -249,8 +262,9 @@ pub async fn review_offline_pack(
     .await
 }
 
-/// Install a reviewed custom pack after the user confirmed it (verified
-/// again; it never replaces an installed pack).
+/// Install a reviewed pack after the user confirmed it (verified in full;
+/// a newer version replaces the installed one of its lineage). Returns its
+/// digest. The file is read, never moved.
 #[tauri::command]
 pub async fn install_offline_pack(app: tauri::AppHandle, path: String) -> Result<String, String> {
     blocking(move || {
@@ -279,22 +293,29 @@ pub async fn install_offline_pack(app: tauri::AppHandle, path: String) -> Result
                 }
                 other => message(other),
             })?;
-        Ok(installed.snapshot_id)
+        Ok(installed.digest)
     })
     .await
 }
 
 #[derive(Serialize)]
 pub struct InstalledPackDto {
-    snapshot_id: String,
+    /// The pack's identity, used to remove it and list its notices.
+    digest: String,
+    pack_id: String,
+    kind: &'static str,
     project: String,
+    lineage: String,
+    version: u64,
     trust_label: String,
     trust_description: String,
     articles: u64,
-    active: bool,
-    damaged: bool,
-    /// UPD-004: set when this app does not read the pack's format.
-    format_note: Option<String>,
+    images: u64,
+    bytes: u64,
+    /// Article packs: image volumes they use that are not installed.
+    missing_volumes: Vec<String>,
+    /// False when the pack's file has gone; it is not read until it returns.
+    available: bool,
 }
 
 #[tauri::command]
@@ -306,17 +327,35 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
             .into_iter()
             .map(|pack| InstalledPackDto {
                 trust_description: pack_trust_description(pack.trust),
-                snapshot_id: pack.snapshot_id,
+                digest: pack.digest,
+                pack_id: pack.pack_id,
+                kind: kind_name(pack.kind),
                 project: pack.project,
+                lineage: pack.lineage,
+                version: pack.version,
                 trust_label: pack.trust_label,
                 articles: pack.articles,
-                active: pack.active,
-                damaged: pack.damaged,
-                format_note: format_note(pack.format),
+                images: pack.images,
+                bytes: pack.bytes,
+                missing_volumes: pack.missing_volumes,
+                available: pack.available,
             })
             .collect())
     })
     .await
+}
+
+/// Whether packs from before the single library (ADR 0012) are still on
+/// disk; they are not read and can only be removed.
+#[tauri::command]
+pub async fn has_legacy_offline_packs(app: tauri::AppHandle) -> Result<bool, String> {
+    blocking(move || Ok(library(&app)?.has_legacy_packs())).await
+}
+
+/// Delete the packs from before the single library.
+#[tauri::command]
+pub async fn remove_legacy_offline_packs(app: tauri::AppHandle) -> Result<(), String> {
+    blocking(move || library(&app)?.remove_legacy_packs().map_err(message)).await
 }
 
 /// One image credit shown on the licence and credits screen (SEC-002).
@@ -378,13 +417,13 @@ fn notices_message(error: LibraryError) -> String {
 #[tauri::command]
 pub async fn offline_pack_notices(
     app: tauri::AppHandle,
-    snapshot_id: String,
+    digest: String,
     offset: u64,
     limit: u32,
 ) -> Result<PackNoticesDto, String> {
     blocking(move || {
         library(&app)?
-            .pack_notices(snapshot_id, offset, limit)
+            .pack_notices(digest, offset, limit)
             .map(notices_dto)
             .map_err(notices_message)
     })
@@ -392,19 +431,11 @@ pub async fn offline_pack_notices(
 }
 
 #[tauri::command]
-pub async fn activate_offline_pack(
-    app: tauri::AppHandle,
-    snapshot_id: String,
-) -> Result<(), String> {
-    blocking(move || library(&app)?.activate(snapshot_id).map_err(message)).await
+pub async fn remove_offline_pack(app: tauri::AppHandle, digest: String) -> Result<(), String> {
+    blocking(move || library(&app)?.remove_pack(digest).map_err(message)).await
 }
 
-#[tauri::command]
-pub async fn remove_offline_pack(app: tauri::AppHandle, snapshot_id: String) -> Result<(), String> {
-    blocking(move || library(&app)?.remove_pack(snapshot_id).map_err(message)).await
-}
-
-/// Search the active pack (no network). `(project, page ID, title)`.
+/// Search every installed pack (no network). `(project, page ID, title)`.
 #[tauri::command]
 pub async fn search_offline_packs(
     app: tauri::AppHandle,
@@ -422,7 +453,7 @@ pub async fn search_offline_packs(
 }
 
 /// `(page ID, revision ID, title, sanitized body HTML)` of an installed
-/// article, or `None` if the active pack does not have it.
+/// article, or `None` if no installed pack has it.
 pub type OfflineArticle = Option<(u64, u64, String, String)>;
 
 /// Where the article frame loads pack images: the app's `packimage`
@@ -448,7 +479,8 @@ fn with_attribution(body: String, attribution: &str) -> String {
     format!("{body}{attribution}")
 }
 
-/// Serve `packimage://localhost/<sha256>` from the active pack, re-hashed;
+/// Serve `packimage://localhost/<sha256>` from the installed image volumes
+/// (or a saved article), re-hashed;
 /// anything else is 404. Only `GET` of a bare digest path is answered.
 pub fn pack_image_response(
     app: &tauri::AppHandle,
@@ -568,7 +600,7 @@ mod tests {
     #[test]
     fn pack_notices_reach_the_screen_as_plain_optional_text() {
         let dto = notices_dto(wiki_ffi::android::PackNotices {
-            snapshot_id: "p".into(),
+            digest: "p".into(),
             license_name: "CC BY-SA 4.0".into(),
             license_link: String::new(),
             total_credits: 1,
@@ -599,9 +631,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
-        let missing = library
-            .pack_notices("nothing-here".into(), 0, 10)
-            .unwrap_err();
+        let missing = library.pack_notices("0".repeat(64), 0, 10).unwrap_err();
         assert_eq!(notices_message(missing), "This pack is not installed.");
         let bad = library.pack_notices("../escape".into(), 0, 10).unwrap_err();
         assert_eq!(
@@ -668,7 +698,8 @@ mod tests {
         let official = message(LibraryError::UnsignedOfficialPack);
         assert!(official.contains("not installed"));
         assert!(!official.to_lowercase().contains("verified publisher"));
-        assert!(message(LibraryError::SnapshotActive).contains("Activate another pack"));
+        assert!(message(LibraryError::ImagesInUse).contains("Remove those packs first"));
+        assert!(message(LibraryError::NewerVersionInstalled).contains("Nothing was changed"));
         // UPD-004: another format is named, never called damage.
         assert!(message(LibraryError::NeedsNewerApp).contains("newer version"));
         assert!(message(LibraryError::FormatNoLongerSupported).contains("older format"));
@@ -678,22 +709,20 @@ mod tests {
         ] {
             assert!(!text.contains("damaged"), "{text}");
         }
-        assert_eq!(format_note(wiki_ffi::android::PackFormat::Current), None);
-        assert!(format_note(wiki_ffi::android::PackFormat::NeedsNewerApp)
-            .unwrap()
-            .contains("update the app"));
     }
 }
 
 /// Bytes used on disk, by area (STATE-002 Storage settings).
 #[derive(Serialize)]
 pub struct StorageUsageDto {
-    /// `(pack ID, bytes)` of each installed snapshot.
+    /// `(pack ID, bytes)` of each installed pack and image volume.
     packs: Vec<(String, u64)>,
     /// Partial downloads kept for resuming.
     downloads: u64,
     /// Interrupted-install residue (cleared automatically).
     staging: u64,
+    /// Packs from before the single library, not read, removable.
+    legacy: u64,
     /// The private reading-state database (bookmarks, history, chats, settings).
     personal_data: u64,
 }
@@ -724,6 +753,9 @@ fn tree_bytes(path: &std::path::Path, budget: &mut usize) -> u64 {
     total
 }
 
+/// What the library held before ADR 0012, beside the new library.
+const LEGACY_ENTRIES: &[&str] = &["snapshots", "staging", "media", "shared-images", "verified"];
+
 #[tauri::command]
 pub async fn offline_storage_usage(app: tauri::AppHandle) -> Result<StorageUsageDto, String> {
     blocking(move || {
@@ -731,20 +763,24 @@ pub async fn offline_storage_usage(app: tauri::AppHandle) -> Result<StorageUsage
             .path()
             .app_data_dir()
             .map_err(|_| "Cannot find the app data directory")?;
-        let library = base.join("offline-library");
+        let root = base.join("offline-library");
         let mut budget = 200_000;
-        let mut packs = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(library.join("snapshots")) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                packs.push((name, tree_bytes(&entry.path(), &mut budget)));
-            }
-        }
+        let mut packs: Vec<(String, u64)> = library(&app)?
+            .list_packs()
+            .map_err(message)?
+            .into_iter()
+            .map(|pack| (pack.pack_id, pack.bytes))
+            .collect();
         packs.sort();
+        let legacy = LEGACY_ENTRIES
+            .iter()
+            .map(|name| tree_bytes(&root.join(name), &mut budget))
+            .sum();
         Ok(StorageUsageDto {
             packs,
-            downloads: tree_bytes(&library.join("downloads"), &mut budget),
-            staging: tree_bytes(&library.join("staging"), &mut budget),
+            downloads: tree_bytes(&root.join("library-holding"), &mut budget),
+            staging: tree_bytes(&root.join("library").join("incoming"), &mut budget),
+            legacy,
             personal_data: tree_bytes(&base.join("reader-state"), &mut budget),
         })
     })
