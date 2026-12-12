@@ -162,6 +162,8 @@ A `.wpack` is a portable, versioned installable artifact containing a manifest, 
 
 Installation verifies format compatibility, manifest signature policy, object hashes, required media, index consistency and disk availability, stages objects, and **atomically activates** the installed pack. The installed store deduplicates identical article/media objects across packs and individual saves, regardless of whether transport archives include redundant bytes. Removing a pack releases only objects with no remaining owner. Cached articles are evictable; explicitly saved offline articles are not.
 
+**Scale.** The installed store must stay fast for a full subject library — hundreds of packs and hundreds of thousands of images — on a phone's microSD card (exFAT behind Android's FUSE storage layer, where every lookup in a directory scans its whole listing). No directory may grow without bound: shared objects are fanned out (e.g. by hash prefix), and no single directory should hold more than a few thousand entries. The work of installing, opening, listing or removing one pack must not grow with the size of the rest of the library, and searching must stay usable as the number of installed packs grows. Performance claims at this scale need measurements on a real phone (2026-12-11: one flat shared-image directory of about 110,000 files made filing each image of a new pack take about a fifth of a second on the owner's A54; see TODO ARCH-001).
+
 ## 8. Official packs, custom packs and visible trust
 
 - **Official packs:** curated/built and published by the project, discoverable in a verified catalog, signed by a recognized publisher key, versioned against a specific Wikimedia source snapshot, eligible for official update notification/download.
@@ -267,7 +269,7 @@ The reusable definition and built artifact are separate products; rebuilding can
 
 Android app is Kotlin/Compose with WebView only for article body. It can search, read online and offline, show the FAB/chat, use local/LAN/remote LLM profiles, import custom `.wpack` via system document picker, browse/install/update official packs, validate/remove packs and read articles with all visuals locally. **It cannot import raw Wikimedia snapshots or build packs.**
 
-Display actual pack download size and storage requirements, official trust state versus custom-integrity state, and offline media requirements. Allow safe background/resumable downloading subject to OS policies. When a link points outside installed packs, fetch/cache if online, show “not installed” offline without breaking history. Audio/video preview is available offline; online playback follows data/Wi-Fi policy.
+Display actual pack download size and storage requirements, official trust state versus custom-integrity state, and offline media requirements. Allow safe background/resumable downloading subject to OS policies. A multi-pack import (a folder of packs) runs in the background and must survive the app being closed by the system: an import cut off by the low-memory killer resumes, or is offered for resumption, when the app next opens, without redoing installed packs. When a link points outside installed packs, fetch/cache if online, show “not installed” offline without breaking history. Audio/video preview is available offline; online playback follows data/Wi-Fi policy.
 
 ## 19. Publisher catalog and update strategy
 
@@ -309,6 +311,8 @@ These choices are deliberately unresolved; their **required behavior and evaluat
 | Curated category rules | Bounded useful topical coverage and reproducibility |
 | Android model/runtime | Real-device speed/RAM/thermal/citation QA/license compatibility |
 | Offline image resolution policy | Visual readability and zoom against actual science/math diagrams |
+| Pack granularity on the device (many ≤500-article packs, larger packs, or merged per-subject indexes) | Search, startup, pack-list and install latency on a real phone at ~150 and ~540 installed packs; build and resume cost on the desktop |
+| Prebuilt search index shipped in packs | Install time saved on the phone versus pack size added; verification cost of a shipped index |
 
 ## 24. Development and completion policy
 
