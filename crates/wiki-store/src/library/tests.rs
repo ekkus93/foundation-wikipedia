@@ -1010,7 +1010,9 @@ fn a_pack_file_is_moved_into_the_library_and_left_alone_if_refused() {
     assert!(declined.exists());
 
     let installed = library.install_file(&declined, u64::MAX, |_| true).unwrap();
-    assert!(!declined.exists());
+    // Moved where the library can tell it shares the file system (Unix);
+    // elsewhere it is copied and the caller removes its own file.
+    assert_eq!(declined.exists(), !cfg!(unix));
     assert_eq!(
         std::fs::read(
             root.join("packs")
