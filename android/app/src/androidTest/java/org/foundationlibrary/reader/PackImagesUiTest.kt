@@ -18,7 +18,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -27,7 +26,6 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import uniffi.wiki_ffi.LibraryException
 
 /**
  * PACK-003 on device/emulator: an article's figures are stored in the pack
@@ -48,17 +46,8 @@ class PackImagesUiTest {
     fun installImagePack(): Unit = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val pack = File(context.cacheDir, "images-sample-v2.wpack")
-        instrumentation.context.assets.open("android-images.wpack").use { input ->
-            pack.outputStream().use { input.copyTo(it) }
-        }
         val library = OfflineLibraryHolder.get(context)
-        try {
-            library.installPack(pack, acceptCustomPack = true)
-        } catch (_: LibraryException.AlreadyInstalled) {
-            // A previous test in this process installed it.
-        }
-        pack.delete()
+        installFixturePacks(library, IMAGE_VOLUME_FIXTURE, IMAGE_PACK_FIXTURE)
         val images = library.openPage("enwiki", 3)?.images.orEmpty()
         imageSha256 = images["Red_square.png"] ?: error("the fixture article has no pack image")
         svgSha256 = images["Blue_square.svg"] ?: error("the fixture article has no pack SVG")

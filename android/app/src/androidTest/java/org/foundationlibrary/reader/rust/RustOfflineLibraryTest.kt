@@ -112,16 +112,17 @@ class RustOfflineLibraryTest {
     }
 
     @Test
-    fun tamperedStreamsAreRejectedBeforeReview(): Unit = runBlocking {
+    fun tamperedStreamsAreRefusedAndLeaveNothing(): Unit = runBlocking {
         RustOfflineLibrary.open(dataDir).use { library ->
+            // A flipped content byte: the header is intact, so the pack may
+            // be reviewed (ADR 0012) before its content fails its digest.
+            // Header damage is refused before any review (hostile_packs.rs).
             val tampered = packBytes()
             tampered[tampered.size / 2] = (tampered[tampered.size / 2].toInt() xor 1).toByte()
-            var reviewed = false
             val error = runCatching {
-                library.importPack(tampered.inputStream()) { reviewed = true; true }
+                library.importPack(tampered.inputStream()) { true }
             }.exceptionOrNull()
-            assertTrue(error is LibraryException.VerificationFailed)
-            assertFalse(reviewed)
+            assertTrue(error.toString(), error is LibraryException.VerificationFailed)
             assertTrue(library.listPacks().isEmpty())
             val text = packErrorMessage(error!!)
             assertTrue(text.contains("failed verification"))
