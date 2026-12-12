@@ -61,7 +61,15 @@ object OfflineLibraryHolder {
      * The library at the chosen location (MOBPACK-004). Throws
      * [LibraryUnavailableException] while the chosen card is out.
      */
-    suspend fun get(context: Context): RustOfflineLibrary = lock.withLock {
+    @Volatile private var testLibrary: RustOfflineLibrary? = null
+
+    /** Tests only: make [get] return [library] (null to stop). */
+    @androidx.annotation.VisibleForTesting
+    fun useForTest(library: RustOfflineLibrary?) {
+        testLibrary = library
+    }
+
+    suspend fun get(context: Context): RustOfflineLibrary = testLibrary ?: lock.withLock {
         library ?: run {
             val opening = android.os.SystemClock.elapsedRealtime()
             RustOfflineLibrary.open(LibraryLocation.libraryDir(context)).also {
@@ -373,7 +381,7 @@ fun OfflinePacksSection(
     }
 
     fun importFolder(lib: RustOfflineLibrary, tree: Uri, files: List<FolderPackFile>) {
-        if (FolderImportService.mayNotify(context) ||
+        if (FolderImportNotices.mayNotify(context) ||
             android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU
         ) {
             startFolder(lib, tree, files)
@@ -418,7 +426,7 @@ fun OfflinePacksSection(
     ) { Text("Import a folder of packs") }
     if (folderRunning) {
         PaperButton(
-            onClick = { FolderImportRun.requestStop() },
+            onClick = { FolderImportRun.requestStop(context) },
             enabled = !folderRun.stopping,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (folderRun.stopping) "Stopping after this pack…" else "Stop after this pack") }

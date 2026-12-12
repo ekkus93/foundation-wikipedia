@@ -95,37 +95,123 @@ class PackFolderImportLibraryTest {
     }
 
     /**
-     * The run belongs to the process, not the screen, so it goes on when the
-     * user switches apps; the foreground service is up while it runs and
-     * gone once it has finished.
+     * The run belongs to the process, not the screen, and is handed to
+     * WorkManager: it goes on when the user switches apps, and once it has
+     * finished nothing is owed any more.
      */
     @Test
-    fun aProcessWideRunInstallsTheFolderAndStopsItsService(): Unit = runBlocking {
+    fun aProcessWideRunInstallsTheFolderAndLeavesNothingOwed(): Unit = runBlocking {
         val files = listOf(asset("android-sample-v2.wpack"), asset("android-images-v2.wpack"))
         RustOfflineLibrary.open(dataDir).use { library ->
             val before = FolderImportRun.state.value.finished
             // A tree the app holds no grant for: the run goes on without
             // keeping a permission.
             val tree = android.net.Uri.parse("content://org.foundationlibrary.test/tree/none")
-            assertTrue(FolderImportRun.start(context, library, tree, files))
-            assertTrue(FolderImportRun.state.value.running)
-            assertEquals(false, FolderImportRun.start(context, library, tree, files))
-            val done = kotlinx.coroutines.withTimeout(120_000) {
-                FolderImportRun.state.first { !it.running }
+            withLibrary(library) {
+                assertTrue(FolderImportRun.start(context, library, tree, files))
+                assertTrue(FolderImportRun.state.value.running)
+                assertEquals(false, FolderImportRun.start(context, library, tree, files))
+                val done = kotlinx.coroutines.withTimeout(120_000) {
+                    FolderImportRun.state.first { !it.running }
+                }
+                assertEquals(before + 1, done.finished)
+                assertTrue(done.message!!, done.message!!.startsWith("Installed 2 packs."))
             }
-            assertEquals(before + 1, done.finished)
-            assertTrue(done.message!!, done.message!!.startsWith("Installed 2 packs."))
             assertEquals(2, library.listPacks().size)
-            val manager = context.getSystemService(android.app.ActivityManager::class.java)
-            kotlinx.coroutines.withTimeout(10_000) {
-                @Suppress("DEPRECATION")
-                while (manager.getRunningServices(100).any {
-                        it.service.className == FolderImportService::class.java.name
-                    }
-                ) {
-                    kotlinx.coroutines.delay(100)
+            assertEquals(null, PendingImport.read(context))
+        }
+    }
+
+    /**
+     * MOBPACK-002, found on the A54 2026-12-11: the low-memory killer closed
+     * the app mid-import and nothing resumed it. An import still owed when
+     * a new process starts is run again from the recorded folder, skipping
+     * what is installed, with no one reopening the screen.
+     */
+    @Test
+    fun anImportOwedFromAKilledProcessResumesFromItsFolder(): Unit = runBlocking {
+        val folder = File(context.cacheDir, "owed-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            for (name in listOf("android-sample-v2.wpack", "android-images-v2.wpack")) {
+                assets.open(name).use { input ->
+                    File(folder, name).outputStream().use { input.copyTo(it) }
                 }
             }
+            RustOfflineLibrary.open(dataDir).use { library ->
+                // As left by a killed process: one pack installed, the
+                // import recorded as owed, nothing running here.
+                library.importPackFile(File(folder, "android-sample-v2.wpack")) { true }
+                PendingImport.write(
+                    context,
+                    PendingImport(
+                        android.net.Uri.fromFile(folder),
+                        listOf("android-images-v2.wpack", "android-sample-v2.wpack"),
+                    ),
+                )
+                val before = FolderImportRun.state.value.finished
+                withLibrary(library) {
+                    FolderImportRun.enqueue(context)
+                    kotlinx.coroutines.withTimeout(120_000) {
+                        FolderImportRun.state.first { it.finished > before }
+                    }
+                }
+                assertEquals(
+                    setOf("android-images", "android-sample"),
+                    library.listPacks().map { it.snapshotId }.toSet(),
+                )
+                assertTrue(
+                    FolderImportRun.state.value.message!!,
+                    FolderImportRun.state.value.message!!.contains("1 was already installed."),
+                )
+                assertEquals(null, PendingImport.read(context))
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    /**
+     * Stopped by the system (not by the person): the run says it is not
+     * finished and the import stays owed, to be run again.
+     */
+    @Test
+    fun aSystemStopLeavesTheImportOwed(): Unit = runBlocking {
+        val folder = File(context.cacheDir, "stopped-${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val names = listOf("android-sample-v2.wpack", "android-images-v2.wpack")
+            for (name in names) {
+                assets.open(name).use { input ->
+                    File(folder, name).outputStream().use { input.copyTo(it) }
+                }
+            }
+            val pending = PendingImport(android.net.Uri.fromFile(folder), names)
+            PendingImport.write(context, pending)
+            RustOfflineLibrary.open(dataDir).use { library ->
+                var installing = 0
+                val finished = FolderImportRun.run(
+                    context,
+                    library,
+                    pending,
+                    systemStopped = { installing >= 1 },
+                    onProgress = { installing++ },
+                )
+                assertEquals(false, finished)
+                assertEquals(pending, PendingImport.read(context))
+                assertEquals(1, library.listPacks().size)
+            }
+        } finally {
+            PendingImport.clear(context)
+            folder.deleteRecursively()
+        }
+    }
+
+    /** The library the worker opens is the one under test. */
+    private suspend fun withLibrary(library: RustOfflineLibrary, block: suspend () -> Unit) {
+        OfflineLibraryHolder.useForTest(library)
+        try {
+            block()
+        } finally {
+            OfflineLibraryHolder.useForTest(null)
         }
     }
 

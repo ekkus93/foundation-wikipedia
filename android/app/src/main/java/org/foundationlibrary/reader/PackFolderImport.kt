@@ -59,10 +59,19 @@ private fun compareNaturally(a: String, b: String): Int {
 
 /**
  * The `.wpack` files directly inside a folder chosen with the system's
- * folder picker (`OpenDocumentTree`), in [packFileNames] order.
+ * folder picker (`OpenDocumentTree`), or a `file:` directory, in
+ * [packFileNames] order.
  */
 suspend fun listFolderPacks(context: Context, tree: Uri): List<FolderPackFile> =
     withContext(Dispatchers.IO) {
+        if (tree.scheme == "file") {
+            // A plain directory (app-private, or a test's).
+            val dir = File(tree.path ?: return@withContext emptyList())
+            val names = dir.list()?.toList() ?: emptyList()
+            return@withContext packFileNames(names).map { name ->
+                FolderPackFile(name) { File(dir, name).inputStream() }
+            }
+        }
         val resolver = context.contentResolver
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(
             tree,
@@ -157,6 +166,9 @@ suspend fun importPackFolder(
                         review.trust == PackTrust.VERIFIED_PUBLISHER
                 }
                 FolderImportOutcome.Installed(installed.snapshotId)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                // Stopped, not failed: the pack is tried again on resume.
+                throw error
             } catch (error: LibraryException.AlreadyInstalled) {
                 FolderImportOutcome.AlreadyInstalled
             } catch (error: Exception) {

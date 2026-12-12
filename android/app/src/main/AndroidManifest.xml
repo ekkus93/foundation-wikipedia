@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- MOBPACK-001: tell Wi-Fi from mobile data before downloading packs. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!--
@@ -26,10 +27,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!--
+            MOBPACK-002: a folder import runs as WorkManager work in the
+            foreground (FolderImportWorker), resumed after the app is killed
+            or the phone restarts. WorkManager's foreground service declares
+            the data-sync type here.
+        -->
         <service
-            android:name=".FolderImportService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
         <!--
             MOB-003 "Ask about this" in the reader's text-selection menu.
             Exported because the WebView leaves non-exported PROCESS_TEXT

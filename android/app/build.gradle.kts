@@ -129,6 +129,8 @@ dependencies {
     // bundles the Android JNA native dispatch library).
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // MOBPACK-002: folder imports resume after the app is killed or the phone restarts.
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
     // Must equal the rustls-platform-verifier-android version in Cargo.lock
     // (guarded by scripts/test_android_verifier_pin.py). Its AAR adds the
     // INTERNET permission and a network security config that allows

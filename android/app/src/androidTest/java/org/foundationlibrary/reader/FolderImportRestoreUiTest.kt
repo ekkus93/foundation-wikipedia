@@ -132,7 +132,7 @@ class FolderImportRestoreUiTest {
     fun anAcceptedFolderStartsAfterRecreationOnceTheNotificationQuestionIsAnswered() {
         val context = compose.activity
         // A fresh install has not been allowed to notify; CI installs fresh.
-        assumeFalse(FolderImportService.mayNotify(context))
+        assumeFalse(FolderImportNotices.mayNotify(context))
         val restorer = StateRestorationTester(compose)
         val reads = AtomicInteger()
         showSection(restorer) {
