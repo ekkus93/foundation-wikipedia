@@ -438,6 +438,68 @@ pub fn verify_container_with_budget<R: Read>(
     result
 }
 
+/// Stream every object of a v1 envelope through `visit` with its offset
+/// from the start of the file, checking each object's length and SHA-256
+/// and that nothing follows the last object. `visit` may read all, part or
+/// none of an object; the rest is read and hashed for it. For converting
+/// v1 packs to `FWPACK02` (ADR 0012); nothing is trusted until Ok.
+pub fn visit_objects<R, F>(
+    input: &mut R,
+    max_input_bytes: u64,
+    mut visit: F,
+) -> Result<Manifest, ContainerError>
+where
+    R: Read,
+    F: FnMut(&Object, u64, &mut dyn Read) -> io::Result<()>,
+{
+    let (manifest, consumed) = read_manifest_header(input, max_input_bytes)?;
+    let mut offset = consumed.len() as u64;
+    for object in canonical_objects(&manifest) {
+        let mut reader = HashingReader {
+            input: &mut *input,
+            remaining: object.bytes,
+            digest: Sha256::new(),
+        };
+        visit(object, offset, &mut reader)?;
+        io::copy(&mut reader, &mut io::sink())?;
+        if !format!("{:x}", reader.digest.finalize()).eq_ignore_ascii_case(&object.sha256) {
+            return Err(ContainerError::ObjectDigest(object.path.clone()));
+        }
+        offset += object.bytes;
+    }
+    let mut extra = [0];
+    loop {
+        match input.read(&mut extra) {
+            Ok(0) => return Ok(manifest),
+            Ok(_) => return Err(ContainerError::TrailingBytes),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(ContainerError::Io(error)),
+        }
+    }
+}
+
+struct HashingReader<'a, R: ?Sized> {
+    input: &'a mut R,
+    remaining: u64,
+    digest: Sha256,
+}
+
+impl<R: Read + ?Sized> Read for HashingReader<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.remaining == 0 {
+            return Ok(0);
+        }
+        let allowed = self.remaining.min(buffer.len() as u64) as usize;
+        let count = self.input.read(&mut buffer[..allowed])?;
+        if count == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        self.digest.update(&buffer[..count]);
+        self.remaining -= count as u64;
+        Ok(count)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

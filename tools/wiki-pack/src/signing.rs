@@ -43,7 +43,7 @@ fn parse_hex32(text: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn read_secret(path: &Path) -> Result<[u8; 32], String> {
+pub(crate) fn read_secret(path: &Path) -> Result<[u8; 32], String> {
     let meta = fs::symlink_metadata(path).map_err(|error| format!("cannot read key: {error}"))?;
     if !meta.is_file() || meta.len() > 256 {
         return Err("the signing key must be a small regular file".into());

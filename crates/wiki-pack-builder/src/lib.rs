@@ -4,6 +4,7 @@
 //! production API until its canonical TODO tasks are implemented.
 
 pub mod build_job;
+pub mod convert_v2;
 pub mod curated;
 pub mod curated_preview;
 pub mod dump_categories;

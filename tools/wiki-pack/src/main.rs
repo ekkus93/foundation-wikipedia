@@ -3,6 +3,7 @@
 mod audit_diagnostic;
 mod audit_public_dump;
 mod build_dump_pack;
+mod convert_v2;
 mod css_graph_diagnostic;
 mod curated_catalog;
 mod fetch_public_dump;
@@ -86,6 +87,8 @@ fn usage() {
     println!("       wiki-pack export-official [--json] <object-dir> <pack-id> <project> <snapshot> <publisher> <metadata.json> <output.wpack>");
     println!("       wiki-pack signing-key-generate <new-secret-key-file>");
     println!("       wiki-pack sign-pack <secret-key-file> <official.wpack>");
+    println!("       {}", convert_v2::USAGE);
+    println!("       {}", convert_v2::INSTALL_USAGE);
     println!("       wiki-pack verify-pack-signature <file.wpack> <file.wpack.sig> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
     println!("       wiki-pack catalog-entry <official.wpack> <official.wpack.sig> <title> <pack-url> <signature-url> [--replaces <earlier-pack-id>]...");
     println!("       wiki-pack catalog-build <publisher> <sequence> <generated-YYYYMMDD> <output-catalog.json> <entry.json>...");
@@ -1312,6 +1315,18 @@ fn main() {
                 std::process::exit(2);
             };
             if let Err(error) = signing::generate_key(PathBuf::from(path)) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        Some("library-install") => {
+            if let Err(error) = convert_v2::install(args.collect()) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        Some("convert-v2") => {
+            if let Err(error) = convert_v2::run(args.collect()) {
                 eprintln!("{error}");
                 std::process::exit(1);
             }
