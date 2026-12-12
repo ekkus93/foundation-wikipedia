@@ -23,9 +23,9 @@ use wiki_store::offline_reader::VerifiedOfflineCatalogReader;
 use wiki_store::pack_install::{
     install_custom_pack, install_custom_pack_stream, install_custom_pack_stream_unless_installed,
     installed_media_credits, installed_shard_inventory, installed_text_license,
-    list_installed_snapshots, reclaim_abandoned_staging, remove_installed_snapshot,
-    repair_installed_search_index, PackInstallError, PackInstallReview, CATALOG_OBJECT,
-    SEARCH_OBJECT,
+    list_installed_snapshots, pack_header_names_installed, reclaim_abandoned_staging,
+    remove_installed_snapshot, repair_installed_search_index, PackInstallError, PackInstallReview,
+    CATALOG_OBJECT, SEARCH_OBJECT,
 };
 use wiki_store::search_index::TermMatch;
 
@@ -603,6 +603,54 @@ impl OfflineLibrary {
         max_bytes: u64,
     ) -> Result<InstalledPack, LibraryError> {
         self.stream_install(source, reviewer, max_bytes, true)
+    }
+
+    /// Whether the pack streamed by `source` names an installed pack, after
+    /// reading only its framing and manifest. Unverified: a folder import
+    /// uses it only to avoid copying a pack it would skip.
+    pub fn pack_is_installed(
+        &self,
+        source: Arc<dyn PackSource>,
+        max_bytes: u64,
+    ) -> Result<bool, LibraryError> {
+        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
+            return Err(LibraryError::InvalidInput);
+        }
+        let mut reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
+        Ok(pack_header_names_installed(
+            &self.root,
+            &mut reader,
+            max_bytes,
+        )?)
+    }
+
+    /// Verify and install a pack the app already copied to a local file
+    /// (a folder import's holding area). Reading the file in place needs no
+    /// spool copy. `reviewer` must approve the verified pack, as for
+    /// `install_pack_stream`; an installed pack returns `AlreadyInstalled`.
+    pub fn install_pack_file(
+        &self,
+        pack_path: String,
+        reviewer: Arc<dyn InstallReviewer>,
+        max_bytes: u64,
+    ) -> Result<InstalledPack, LibraryError> {
+        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
+            return Err(LibraryError::InvalidInput);
+        }
+        let path = PathBuf::from(&pack_path);
+        if !path.is_absolute() {
+            return Err(LibraryError::InvalidInput);
+        }
+        let mut file = File::open(&path).map_err(|_| LibraryError::InvalidInput)?;
+        let approve = |review: &PackInstallReview<'_>| reviewer.approve(pack_review(review));
+        let installed = install_custom_pack(&self.root, &mut file, max_bytes, approve)?;
+        Ok(InstalledPack {
+            snapshot_id: installed.snapshot_id,
+            project: installed.manifest.project.clone(),
+            trust: installed.trust.into(),
+            trust_label: installed.trust.label().to_owned(),
+            articles: installed.manifest.metadata.counts.articles,
+        })
     }
 
     /// Installed snapshots in ID order, with the active one marked.

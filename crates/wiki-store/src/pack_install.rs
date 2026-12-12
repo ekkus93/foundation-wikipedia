@@ -231,18 +231,42 @@ pub fn install_custom_pack_stream_unless_installed<R: Read>(
     max_spool_bytes: u64,
     confirm: impl FnOnce(&PackInstallReview<'_>) -> bool,
 ) -> Result<InstalledPack, PackInstallError> {
+    let (installed, consumed) = header_names_installed_pack(root, input, max_spool_bytes)?;
+    if installed {
+        return Err(PackInstallError::AlreadyInstalled);
+    }
+    let mut replay = io::Cursor::new(consumed).chain(input);
+    install_custom_pack_stream(root, &mut replay, max_spool_bytes, confirm)
+}
+
+/// Whether the manifest at the start of `input` names an installed pack,
+/// reading only the envelope's framing and manifest. Nothing is verified:
+/// the answer may only be used to skip work (a folder import does not copy
+/// a pack it would skip), never to trust or install anything.
+pub fn pack_header_names_installed<R: Read>(
+    root: &Path,
+    input: &mut R,
+    max_input_bytes: u64,
+) -> Result<bool, PackInstallError> {
+    Ok(header_names_installed_pack(root, input, max_input_bytes)?.0)
+}
+
+fn header_names_installed_pack<R: Read>(
+    root: &Path,
+    input: &mut R,
+    max_input_bytes: u64,
+) -> Result<(bool, Vec<u8>), PackInstallError> {
     let (manifest, consumed) =
-        read_manifest_header(input, max_spool_bytes).map_err(PackInstallError::Container)?;
+        read_manifest_header(input, max_input_bytes).map_err(PackInstallError::Container)?;
     let (snapshots, _) = prepare_root(root)?;
     if safe_id(&manifest.pack_id) {
         match fs::symlink_metadata(snapshots.join(&manifest.pack_id)) {
-            Ok(_) => return Err(PackInstallError::AlreadyInstalled),
+            Ok(_) => return Ok((true, consumed)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
     }
-    let mut replay = io::Cursor::new(consumed).chain(input);
-    install_custom_pack_stream(root, &mut replay, max_spool_bytes, confirm)
+    Ok((false, consumed))
 }
 
 pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
@@ -1986,6 +2010,35 @@ mod tests {
         ));
         assert_eq!(full.position(), bytes.len() as u64);
         assert_eq!(staging_entries(&root), 0);
+    }
+
+    /// A folder import asks before copying a pack whether it is installed:
+    /// only the manifest is read, nothing is staged, and the answer changes
+    /// once the pack is installed.
+    #[test]
+    fn a_pack_header_says_whether_it_is_installed_after_reading_only_its_manifest() {
+        let dir = test_dir("header-installed");
+        let root = dir.0.join("root");
+        fs::create_dir_all(&root).unwrap();
+        let tree = dir.0.join("tree");
+        snapshot_tree(&tree, 3015, true);
+        let bytes = pack_bytes(&tree, "mars-header");
+        let manifest_end = 12 + u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as u64;
+
+        let mut before = Cursor::new(&bytes);
+        assert!(!pack_header_names_installed(&root, &mut before, 1 << 30).unwrap());
+        assert_eq!(before.position(), manifest_end);
+        assert_eq!(staging_entries(&root), 0);
+
+        install_custom_pack(&root, &mut Cursor::new(&bytes), 1 << 30, |_| true).unwrap();
+        let mut after = Cursor::new(&bytes);
+        assert!(pack_header_names_installed(&root, &mut after, 1 << 30).unwrap());
+        assert_eq!(after.position(), manifest_end);
+
+        // Not a pack at all: refused, not reported as new.
+        assert!(
+            pack_header_names_installed(&root, &mut Cursor::new(b"not a pack"), 1 << 30).is_err()
+        );
     }
 
     #[test]

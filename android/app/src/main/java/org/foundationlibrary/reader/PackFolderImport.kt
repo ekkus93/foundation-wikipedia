@@ -3,8 +3,13 @@ package org.foundationlibrary.reader
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import uniffi.wiki_ffi.LibraryException
@@ -88,43 +93,150 @@ suspend fun listFolderPacks(context: Context, tree: Uri): List<FolderPackFile> =
         }
     }
 
+/** Packs the copier may hold ahead of the one being installed. */
+private const val PACKS_COPIED_AHEAD = 3
+
+/** Space the copier leaves free on the holding area's disk. */
+private const val HOLDING_FREE_MARGIN_BYTES = 1L shl 30
+
+/** One file handed from the copier to the installer, in folder order. */
+private class Copied(val name: String, val file: File?, val outcome: FolderImportOutcome?)
+
 /**
- * Install each of [files] in turn (MOBPACK-002, folder import). The person
+ * Install each of [files] (MOBPACK-002, folder import). The person
  * confirmed the folder once, so a pack is installed without its own dialog,
  * but only when Rust verified it: a custom pack's integrity, or an official
  * pack's publisher signature. Anything else is refused, as the single-file
- * dialog would refuse it. One file's failure does not stop the rest; an
- * installed pack is reported, not reinstalled. [shouldStop] is checked
- * between files.
+ * dialog would refuse it.
+ *
+ * Two stages run at once: a copier copies each file into the private
+ * [holding] directory (at most [PACKS_COPIED_AHEAD] ahead, leaving
+ * [HOLDING_FREE_MARGIN_BYTES] free), while the installer verifies and
+ * installs the copies one at a time, in folder order, reading each in place
+ * and deleting it once handled. A pack the copier sees is installed is not
+ * copied. One file's failure, in either stage, does not stop the rest.
+ * [shouldStop] is checked between files; [holding] is emptied at the start
+ * and the end.
  */
 suspend fun importPackFolder(
     library: RustOfflineLibrary,
     files: List<FolderPackFile>,
+    holding: File,
     onProgress: (done: Int, total: Int, name: String) -> Unit = { _, _, _ -> },
     shouldStop: () -> Boolean = { false },
     report: (Throwable) -> Unit = ::logUnexpectedPackError,
-): List<Pair<String, FolderImportOutcome>> {
+): List<Pair<String, FolderImportOutcome>> = coroutineScope {
+    withContext(Dispatchers.IO) {
+        holding.deleteRecursively()
+        if (!holding.mkdirs() && !holding.isDirectory) {
+            throw java.io.IOException("cannot create the holding directory")
+        }
+    }
+    val queue = Channel<Copied>(PACKS_COPIED_AHEAD)
+    val copier = launch(Dispatchers.IO) {
+        try {
+            for ((index, file) in files.withIndex()) {
+                if (shouldStop()) break
+                queue.send(copyIntoHolding(library, file, index, holding, report))
+            }
+        } finally {
+            queue.close()
+        }
+    }
     val results = mutableListOf<Pair<String, FolderImportOutcome>>()
-    for ((index, file) in files.withIndex()) {
-        if (shouldStop()) break
-        onProgress(index, files.size, file.name)
-        val outcome = try {
-            val installed = withContext(Dispatchers.IO) { file.open() }?.use { input ->
-                library.importPack(input, skipInstalled = true) { review ->
+    try {
+        for (copied in queue) {
+            if (shouldStop()) {
+                copied.file?.delete()
+                break
+            }
+            onProgress(results.size, files.size, copied.name)
+            val outcome = copied.outcome ?: try {
+                val installed = library.importPackFile(copied.file!!) { review ->
                     review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
                         review.trust == PackTrust.VERIFIED_PUBLISHER
                 }
-            } ?: throw java.io.IOException("unreadable document")
-            FolderImportOutcome.Installed(installed.snapshotId)
-        } catch (error: LibraryException.AlreadyInstalled) {
-            FolderImportOutcome.AlreadyInstalled
-        } catch (error: Exception) {
-            FolderImportOutcome.Failed(packErrorMessage(error, report))
+                FolderImportOutcome.Installed(installed.snapshotId)
+            } catch (error: LibraryException.AlreadyInstalled) {
+                FolderImportOutcome.AlreadyInstalled
+            } catch (error: Exception) {
+                FolderImportOutcome.Failed(packErrorMessage(error, report))
+            } finally {
+                withContext(Dispatchers.IO) { copied.file?.delete() }
+            }
+            results += copied.name to outcome
         }
-        results += file.name to outcome
+    } finally {
+        copier.cancel()
+        withContext(NonCancellable + Dispatchers.IO) {
+            copier.join()
+            holding.deleteRecursively()
+        }
     }
-    return results
+    results
 }
+
+/** The copier's stage for one file: skip it, copy it, or say why not. */
+private suspend fun copyIntoHolding(
+    library: RustOfflineLibrary,
+    file: FolderPackFile,
+    index: Int,
+    holding: File,
+    report: (Throwable) -> Unit,
+): Copied {
+    val failed = { error: Exception ->
+        Copied(file.name, null, FolderImportOutcome.Failed(packErrorMessage(error, report)))
+    }
+    return try {
+        val installed = file.open()?.use { library.packIsInstalled(it) }
+            ?: throw java.io.IOException("unreadable document")
+        if (installed) return Copied(file.name, null, FolderImportOutcome.AlreadyInstalled)
+        val target = File(holding, "pack-$index.wpack")
+        val partial = File(holding, "pack-$index.part")
+        try {
+            val copied = file.open()?.use { input ->
+                partial.outputStream().use { output -> copyLeavingSpace(input, output, holding) }
+            } ?: throw java.io.IOException("unreadable document")
+            if (copied <= 0 || !partial.renameTo(target)) {
+                throw java.io.IOException("the copy into the holding area failed")
+            }
+        } catch (error: Exception) {
+            partial.delete()
+            target.delete()
+            throw error
+        }
+        Copied(file.name, target, null)
+    } catch (error: kotlinx.coroutines.CancellationException) {
+        throw error
+    } catch (error: LibraryException.AlreadyInstalled) {
+        Copied(file.name, null, FolderImportOutcome.AlreadyInstalled)
+    } catch (error: Exception) {
+        failed(error)
+    }
+}
+
+/** Copy [input] to [output], refusing to fill the holding area's disk. */
+private fun copyLeavingSpace(input: InputStream, output: java.io.OutputStream, holding: File): Long {
+    val buffer = ByteArray(1 shl 20)
+    var total = 0L
+    var sinceCheck = 0L
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        output.write(buffer, 0, count)
+        total += count
+        sinceCheck += count
+        if (sinceCheck >= 64L shl 20) {
+            sinceCheck = 0
+            if (holding.usableSpace < HOLDING_FREE_MARGIN_BYTES) throw HoldingAreaFull()
+        }
+    }
+    if (holding.usableSpace < HOLDING_FREE_MARGIN_BYTES) throw HoldingAreaFull()
+    return total
+}
+
+/** The holding area's disk is nearly full; the pack was not copied. */
+class HoldingAreaFull : java.io.IOException("not enough free space to copy this pack")
 
 /** One message for a finished (or stopped) folder import. */
 fun folderImportSummary(

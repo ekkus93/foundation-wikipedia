@@ -41,6 +41,10 @@ object FolderImportRun {
         val message: String? = null,
         /** Bumped when a run finishes, so the pack list is refreshed. */
         val finished: Int = 0,
+        /** Files the last run could not install, for "Retry failed packs". */
+        val failed: List<FolderPackFile> = emptyList(),
+        /** The folder those files are in. */
+        val failedTree: Uri? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -74,21 +78,31 @@ object FolderImportRun {
         mutableState.update { State(running = true, finished = it.finished) }
         FolderImportService.start(app)
         job = scope.launch {
+            var failed: List<FolderPackFile> = emptyList()
             val summary = try {
                 val results = importPackFolder(
                     library,
                     files,
+                    holding = holdingDir(library),
                     onProgress = { done, total, name ->
                         val line = "Installing ${done + 1} of $total: $name…"
                         mutableState.update { it.copy(message = line) }
                     },
                     shouldStop = { stopRequested },
                 )
+                val failedNames = results
+                    .filter { it.second is FolderImportOutcome.Failed }
+                    .map { it.first }
+                    .toSet()
+                failed = files.filter { it.name in failedNames }
                 folderImportSummary(results, files.size)
             } catch (error: Exception) {
+                failed = files
                 packErrorMessage(error)
             } finally {
-                if (kept) {
+                // Kept while there are packs to retry; the picker's grant
+                // covers the retry if it was not persistable.
+                if (kept && failed.isEmpty()) {
                     try {
                         resolver.releasePersistableUriPermission(
                             tree,
@@ -100,7 +114,13 @@ object FolderImportRun {
                 }
             }
             mutableState.update {
-                State(running = false, message = summary, finished = it.finished + 1)
+                State(
+                    running = false,
+                    message = summary,
+                    finished = it.finished + 1,
+                    failed = failed,
+                    failedTree = tree.takeIf { failed.isNotEmpty() },
+                )
             }
         }
         return true
@@ -222,3 +242,10 @@ class FolderImportService : Service() {
         }
     }
 }
+
+/**
+ * The private holding area a folder import copies packs into before
+ * installing them: beside the library, so on the same disk.
+ */
+fun holdingDir(library: RustOfflineLibrary): java.io.File =
+    java.io.File(library.dataDir.absoluteFile.parentFile, "import-holding")

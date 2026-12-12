@@ -834,6 +834,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_file(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_stream(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs(
@@ -847,6 +849,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_page(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_is_installed(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices(
     ): Int
@@ -1055,6 +1059,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_new_pack_stream(`p
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack(`ptr`: Long,`packPath`: RustBuffer.ByValue,`acceptCustomPack`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_file(`ptr`: Long,`packPath`: RustBuffer.ByValue,`reviewer`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_stream(`ptr`: Long,`source`: Long,`reviewer`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1069,6 +1075,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_page(`ptr`: Lo
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_title(`ptr`: Long,`project`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`dark`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_pack_is_installed(`ptr`: Long,`source`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Byte
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_pack_notices(`ptr`: Long,`snapshotId`: RustBuffer.ByValue,`offset`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_article_vectors(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1424,6 +1432,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack() != 46300) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_file() != 44983) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_install_pack_stream() != 12209) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1443,6 +1454,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 49141) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_is_installed() != 1712) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_notices() != 20833) {
@@ -4504,6 +4518,14 @@ public interface OfflineLibraryInterface {
     fun `installPack`(`packPath`: kotlin.String, `acceptCustomPack`: kotlin.Boolean): InstalledPack
     
     /**
+     * Verify and install a pack the app already copied to a local file
+     * (a folder import's holding area). Reading the file in place needs no
+     * spool copy. `reviewer` must approve the verified pack, as for
+     * `install_pack_stream`; an installed pack returns `AlreadyInstalled`.
+     */
+    fun `installPackFile`(`packPath`: kotlin.String, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack
+    
+    /**
      * Verify and install a pack streamed by the app (no seeking needed),
      * spooling at most `max_bytes`. `reviewer` sees the verified pack and
      * must approve before it is published as an inactive snapshot.
@@ -4548,6 +4570,13 @@ public interface OfflineLibraryInterface {
      * installed pack has it.
      */
     fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage?
+    
+    /**
+     * Whether the pack streamed by `source` names an installed pack, after
+     * reading only its framing and manifest. Unverified: a folder import
+     * uses it only to avoid copying a pack it would skip.
+     */
+    fun `packIsInstalled`(`source`: PackSource, `maxBytes`: kotlin.ULong): kotlin.Boolean
     
     /**
      * The licence and image credits of an installed pack, active or not,
@@ -4880,6 +4909,26 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
+     * Verify and install a pack the app already copied to a local file
+     * (a folder import's holding area). Reading the file in place needs no
+     * spool copy. `reviewer` must approve the verified pack, as for
+     * `install_pack_stream`; an installed pack returns `AlreadyInstalled`.
+     */
+    @Throws(LibraryException::class)override fun `installPackFile`(`packPath`: kotlin.String, `reviewer`: InstallReviewer, `maxBytes`: kotlin.ULong): InstalledPack {
+            return FfiConverterTypeInstalledPack.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_file(
+        it,
+        FfiConverterString.lower(`packPath`),FfiConverterTypeInstallReviewer.lower(`reviewer`),FfiConverterULong.lower(`maxBytes`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Verify and install a pack streamed by the app (no seeking needed),
      * spooling at most `max_bytes`. `reviewer` sees the verified pack and
      * must approve before it is published as an inactive snapshot.
@@ -5001,6 +5050,25 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_open_reader_title(
         it,
         FfiConverterString.lower(`project`),FfiConverterString.lower(`title`),FfiConverterBoolean.lower(`dark`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether the pack streamed by `source` names an installed pack, after
+     * reading only its framing and manifest. Unverified: a folder import
+     * uses it only to avoid copying a pack it would skip.
+     */
+    @Throws(LibraryException::class)override fun `packIsInstalled`(`source`: PackSource, `maxBytes`: kotlin.ULong): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_pack_is_installed(
+        it,
+        FfiConverterTypePackSource.lower(`source`),FfiConverterULong.lower(`maxBytes`),_status)
 }
     }
     )

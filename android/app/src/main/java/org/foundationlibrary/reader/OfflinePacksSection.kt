@@ -138,6 +138,9 @@ fun packErrorMessage(
     is LibraryUnavailableException ->
         "Your offline data is on ${error.volumeName}, which is not available. Insert it, or " +
             "choose phone storage in Settings › Storage."
+    is HoldingAreaFull ->
+        "Not enough free space to copy this pack before installing it. Free some space and " +
+            "retry."
     is LibraryException.VerificationFailed ->
         "This pack failed verification: it is damaged or was modified. Nothing was installed."
     is LibraryException.UnsignedOfficialPack ->
@@ -421,6 +424,15 @@ fun OfflinePacksSection(
             "The import goes on if you switch to another app.",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+    val retryTree = folderRun.failedTree
+    if (!folderRunning && retryTree != null && folderRun.failed.isNotEmpty()) {
+        val count = folderRun.failed.size
+        PaperButton(
+            onClick = { library?.let { importFolder(it, retryTree, folderRun.failed) } },
+            enabled = library != null && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (count == 1) "Retry the failed pack" else "Retry $count failed packs") }
     }
     Text(
         "Custom packs are checked for integrity before installing. They are never shown as " +

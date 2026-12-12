@@ -45,6 +45,8 @@ import uniffi.wiki_ffi.SearchHit
 class RustOfflineLibrary private constructor(
     private val library: OfflineLibrary,
     private val dispatcher: CoroutineDispatcher,
+    /** The directory this library owns. */
+    val dataDir: File,
 ) : AutoCloseable {
 
     companion object {
@@ -57,7 +59,7 @@ class RustOfflineLibrary private constructor(
             dispatcher: CoroutineDispatcher = Dispatchers.IO,
         ): RustOfflineLibrary = withContext(dispatcher) {
             requireOffMainThread()
-            RustOfflineLibrary(OfflineLibrary(dataDir.absolutePath), dispatcher)
+            RustOfflineLibrary(OfflineLibrary(dataDir.absolutePath), dispatcher, dataDir)
         }
     }
 
@@ -102,6 +104,44 @@ class RustOfflineLibrary private constructor(
             } else {
                 it.installPackStream(source, reviewer, maxBytes.toULong())
             }
+        }
+    }
+
+    /**
+     * Whether the pack at the start of [input] names an installed pack,
+     * reading only its manifest. Unverified: use it only to skip work.
+     */
+    suspend fun packIsInstalled(
+        input: InputStream,
+        maxBytes: Long = DEFAULT_MAX_PACK_BYTES,
+    ): Boolean {
+        require(maxBytes > 0) { "maxBytes must be positive" }
+        return call { it.packIsInstalled(streamSource(input), maxBytes.toULong()) }
+    }
+
+    /**
+     * Verify and install a pack already copied to a local [file] (a folder
+     * import's holding area), reading it in place with no spool copy.
+     * [approve] sees the verified review, as for [importPack].
+     */
+    suspend fun importPackFile(
+        file: File,
+        maxBytes: Long = DEFAULT_MAX_PACK_BYTES,
+        approve: suspend (PackReview) -> Boolean,
+    ): InstalledPack {
+        require(maxBytes > 0) { "maxBytes must be positive" }
+        val decide = approve
+        val reviewer = object : InstallReviewer {
+            override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
+        }
+        return call { it.installPackFile(file.absolutePath, reviewer, maxBytes.toULong()) }
+    }
+
+    private fun streamSource(input: InputStream): PackSource = object : PackSource {
+        override fun read(maxBytes: UInt): ByteArray {
+            val buffer = ByteArray(maxBytes.toInt())
+            val count = input.read(buffer)
+            return if (count <= 0) ByteArray(0) else buffer.copyOf(count)
         }
     }
 

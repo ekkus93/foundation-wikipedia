@@ -24,6 +24,7 @@ class PackFolderImportLibraryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val assets = InstrumentationRegistry.getInstrumentation().context.assets
     private lateinit var dataDir: File
+    private val holding get() = File(dataDir.parentFile, "${dataDir.name}-holding")
 
     @Before
     fun setUp() {
@@ -33,6 +34,7 @@ class PackFolderImportLibraryTest {
     @After
     fun tearDown() {
         dataDir.deleteRecursively()
+        holding.deleteRecursively()
     }
 
     private fun asset(name: String) = FolderPackFile(name) { assets.open(name) }
@@ -53,6 +55,7 @@ class PackFolderImportLibraryTest {
             val results = importPackFolder(
                 library,
                 files,
+                holding = holding,
                 onProgress = { done, total, name -> progress += "${done + 1}/$total $name" },
                 report = { throw AssertionError("unexpected error", it) },
             )
@@ -86,6 +89,8 @@ class PackFolderImportLibraryTest {
             assertTrue(installed.all { it.trust == uniffi.wiki_ffi.PackTrust.CUSTOM_INTEGRITY_VERIFIED })
             // Installed, not activated: the person chooses which to read.
             assertTrue(installed.none { it.active })
+            // Every copy in the holding area is gone once the run ends.
+            assertTrue(!holding.exists())
         }
     }
 
@@ -132,11 +137,14 @@ class PackFolderImportLibraryTest {
             val results = importPackFolder(
                 library,
                 files,
+                holding = holding,
                 onProgress = { _, _, _ -> stop = true },
                 shouldStop = { stop },
             )
             assertEquals(listOf("android-sample-v2.wpack"), results.map { it.first })
             assertEquals(1, library.listPacks().size)
+            // A pack the copier fetched ahead is not left behind.
+            assertTrue(!holding.exists())
             assertTrue(
                 folderImportSummary(results, files.size).contains("Stopped; 1 pack was not tried."),
             )
