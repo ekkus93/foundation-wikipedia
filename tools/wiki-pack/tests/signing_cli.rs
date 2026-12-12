@@ -54,6 +54,78 @@ fn write_pack(path: &Path, origin: Origin) {
     fs::write(path, bytes).unwrap();
 }
 
+/// Throwaway key for the v2 pack; never pinned in the app.
+const PACK_SECRET: [u8; 32] = [7; 32];
+
+fn hex32(bytes: &[u8; 32]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+fn write_v2_pack(path: &Path, signed: bool) {
+    use wiki_model::{Article, ArticleKey, Block, BlockContent, Revision, ARTICLE_SCHEMA_VERSION};
+    use wiki_pack_builder::v2_pack::{article_pack, PackLabel};
+    use wiki_pack_builder::wiki_pack_format::manifest::{SourceKind, SourceSnapshot};
+    let article = Article {
+        schema_version: ARTICLE_SCHEMA_VERSION,
+        key: ArticleKey {
+            project: "enwiki".into(),
+            page_id: 3,
+        },
+        revision: Revision {
+            revision_id: 30,
+            timestamp: "2026-10-10T00:00:00Z".into(),
+            content_sha256: "a".repeat(64),
+        },
+        title: "Force".into(),
+        display_title: "Force".into(),
+        language: "en".into(),
+        namespace: 0,
+        aliases: vec![],
+        wikidata_id: None,
+        lead: vec![Block {
+            ordinal: 0,
+            content: BlockContent::Paragraph("A push or a pull.".into()),
+        }],
+        sections: vec![],
+        references: vec![],
+        links: vec![],
+        media: vec![],
+        rendered_html: "<p>A push or a pull.</p>".into(),
+        is_disambiguation: false,
+    };
+    let origin = if signed {
+        Origin::Official {
+            publisher: "foundation".into(),
+        }
+    } else {
+        Origin::Custom {
+            definition_id: "physics".into(),
+        }
+    };
+    let label = PackLabel {
+        pack_id: "enwiki-physics-01".into(),
+        project: "enwiki".into(),
+        snapshot: "20261101".into(),
+        origin,
+        lineage: "enwiki/physics/01".into(),
+        version: 1,
+        source: SourceSnapshot {
+            kind: SourceKind::PublicDump,
+            snapshot_id: "enwiki-20261101".into(),
+            manifest_sha256: "a".repeat(64),
+        },
+        definition_sha256: "b".repeat(64),
+        text_spdx: "CC-BY-SA-4.0".into(),
+    };
+    let built = article_pack(&label, vec![(article, vec![])], vec![]).unwrap();
+    let secret = signed.then_some(&PACK_SECRET);
+    fs::write(path, built.bytes(secret).unwrap()).unwrap();
+}
+
 #[test]
 fn generate_sign_and_verify_with_a_pinned_key_and_refuse_everything_else() {
     let dir = temp_dir();
@@ -234,76 +306,60 @@ fn a_catalog_built_from_a_signed_pack_signs_verifies_and_refuses_tampering() {
         .find_map(|line| line.strip_prefix("public-key "))
         .unwrap()
         .to_owned();
+    // The pack is signed with a throwaway key given to catalog-entry.
     let pack = dir.join("official.wpack");
-    write_pack(
-        &pack,
-        Origin::Official {
-            publisher: "foundation".into(),
-        },
-    );
-    assert!(
-        run(&[OsStr::new("sign-pack"), key.as_os_str(), pack.as_os_str()])
-            .status
-            .success()
-    );
-    let pack_sig = dir.join("official.wpack.sig");
-
-    let entry_out = run(&[
-        OsStr::new("catalog-entry"),
-        pack.as_os_str(),
-        pack_sig.as_os_str(),
-        OsStr::new("Signed sample"),
-        OsStr::new("https://example.org/signed-pack.wpack"),
-        OsStr::new("https://example.org/signed-pack.wpack.sig"),
-    ]);
+    let custom = dir.join("custom.wpack");
+    write_v2_pack(&pack, true);
+    write_v2_pack(&custom, false);
+    let pack_key = hex32(&wiki_pack_builder::wiki_pack_format::signature::public_key(
+        &PACK_SECRET,
+    ));
+    let entry_for = |pack: &Path, url: &str| {
+        run(&[
+            OsStr::new("catalog-entry"),
+            pack.as_os_str(),
+            OsStr::new("Signed sample"),
+            OsStr::new(url),
+            OsStr::new("foundation"),
+            OsStr::new(&pack_key),
+            OsStr::new("20260101"),
+        ])
+    };
+    let entry_out = entry_for(&pack, "https://example.org/enwiki-physics-01.wpack");
     assert!(entry_out.status.success(), "{}", text(&entry_out.stderr));
     let entry: serde_json::Value = serde_json::from_slice(&entry_out.stdout).unwrap();
-    assert_eq!(entry["pack_id"], "signed-pack");
+    assert_eq!(entry["pack_id"], "enwiki-physics-01");
+    assert_eq!(entry["kind"], "articles");
+    assert_eq!(entry["lineage"], "enwiki/physics/01");
+    assert_eq!(entry["version"], 1);
     assert_eq!(entry["bytes"], fs::metadata(&pack).unwrap().len());
-    let signature_text = fs::read_to_string(&pack_sig).unwrap();
-    let transcript = entry["transcript_sha256"].as_str().unwrap();
-    assert!(signature_text.contains(&format!("transcript-sha256 {transcript}\n")));
+    assert_eq!(entry["digest"].as_str().unwrap().len(), 64);
+    assert!(entry.get("image_volumes").is_none(), "omitted when empty");
     let entry_file = dir.join("entry.json");
     fs::write(&entry_file, &entry_out.stdout).unwrap();
 
-    // An http URL is refused when building the entry.
-    let http = run(&[
-        OsStr::new("catalog-entry"),
-        pack.as_os_str(),
-        pack_sig.as_os_str(),
-        OsStr::new("Signed sample"),
-        OsStr::new("http://example.org/signed-pack.wpack"),
-        OsStr::new("https://example.org/signed-pack.wpack.sig"),
-    ]);
-    assert!(!http.status.success());
-
-    // UPD-002: an entry can name the earlier packs it updates; naming
-    // itself, or an option without a value, is refused.
-    let with_replaces = |extra: &[&str]| {
-        let mut args = vec![
-            OsStr::new("catalog-entry"),
-            pack.as_os_str(),
-            pack_sig.as_os_str(),
-            OsStr::new("Signed sample"),
-            OsStr::new("https://example.org/signed-pack.wpack"),
-            OsStr::new("https://example.org/signed-pack.wpack.sig"),
-        ];
-        args.extend(extra.iter().map(OsStr::new));
-        run(&args)
-    };
-    let update = with_replaces(&["--replaces", "signed-pack-20261001", "--replaces", "older"]);
-    assert!(update.status.success(), "{}", text(&update.stderr));
-    let update: serde_json::Value = serde_json::from_slice(&update.stdout).unwrap();
-    assert_eq!(
-        update["replaces"],
-        serde_json::json!(["signed-pack-20261001", "older"])
-    );
-    assert!(entry.get("replaces").is_none(), "omitted when empty");
-    assert!(!with_replaces(&["--replaces", "signed-pack"])
+    // An http URL, a custom pack, or a pack under an unpinned key without
+    // the key given, is refused.
+    assert!(!entry_for(&pack, "http://example.org/x.wpack")
         .status
         .success());
-    assert!(!with_replaces(&["--replaces"]).status.success());
-    assert_eq!(with_replaces(&["--other", "x"]).status.code(), Some(2));
+    assert!(!entry_for(&custom, "https://example.org/x.wpack")
+        .status
+        .success());
+    assert!(!run(&[
+        OsStr::new("catalog-entry"),
+        pack.as_os_str(),
+        OsStr::new("Signed sample"),
+        OsStr::new("https://example.org/x.wpack"),
+    ])
+    .status
+    .success());
+    assert_eq!(
+        run(&[OsStr::new("catalog-entry"), pack.as_os_str()])
+            .status
+            .code(),
+        Some(2)
+    );
 
     let catalog = dir.join("catalog.json");
     let built = run(&[
@@ -343,8 +399,8 @@ fn a_catalog_built_from_a_signed_pack_signs_verifies_and_refuses_tampering() {
     assert!(text(&ok.stdout).contains("Verified catalog: foundation sequence 3 (1 packs"));
     // The throwaway key is not pinned in the app.
     assert!(text(&verify(&catalog, &catalog_sig, true).stderr).contains("unrecognized"));
-    // A pack signature is not a catalog signature.
-    assert!(!verify(&catalog, &pack_sig, false).status.success());
+    // A pack is not a catalog signature.
+    assert!(!verify(&catalog, &pack, false).status.success());
     // One changed byte fails.
     let tampered = dir.join("tampered.json");
     fs::write(

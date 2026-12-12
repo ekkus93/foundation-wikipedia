@@ -1,114 +1,53 @@
-//! Opt-in check that real packs on this machine still install under the
-//! current media rules (TRUST-003): set `FOUNDATION_REAL_PACKS` to one or
-//! more `.wpack` paths separated by `:` and run with `--ignored`. Nothing
-//! here downloads anything; the packs stay where they are. Use absolute
-//! paths: the test runs from the crate directory.
+//! Opt-in check that real packs on this machine install into one library
+//! under the current rules (TRUST-003, ADR 0012): set `FOUNDATION_REAL_PACKS`
+//! to `FWPACK02` paths separated by `:` (image volumes before the article
+//! packs that use them) and run with `--ignored`. Nothing is downloaded;
+//! the packs are streamed and stay where they are. Use absolute paths: the
+//! test runs from the crate directory. Official packs must verify against
+//! the built-in publisher keys.
 
 mod support;
 
-use support::test_dir;
-use wiki_ffi::android::OfflineLibrary;
+use support::{install, test_dir};
+use wiki_pack_format::v2::container::read_header;
+use wiki_pack_format::v2::manifest::IMAGE_PREFIX;
 
 #[test]
 #[ignore = "needs real packs: FOUNDATION_REAL_PACKS=a.wpack:b.wpack"]
 fn real_packs_install_and_serve_every_image() {
     let paths = std::env::var("FOUNDATION_REAL_PACKS").expect("FOUNDATION_REAL_PACKS");
-    for (n, path) in paths.split(':').filter(|p| !p.is_empty()).enumerate() {
-        let dir = test_dir(&format!("real-pack-{n}"));
-        let library =
-            OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()).unwrap();
-        let installed = library
-            .install_pack(path.to_owned(), true)
-            .unwrap_or_else(|error| panic!("{path}: {error:?}"));
-        library.activate(installed.snapshot_id.clone()).unwrap();
-        let index = dir
-            .0
-            .join("library/snapshots")
-            .join(&installed.snapshot_id)
-            .join("media/index.json");
-        let mut types = std::collections::BTreeMap::<String, usize>::new();
-        if let Ok(bytes) = std::fs::read(&index) {
-            for image in wiki_store::pack_media::parse_media_index(&bytes).unwrap() {
-                let digest = image.sha256.clone();
-                let served = library.read_image(digest).unwrap().expect("listed image");
-                assert_eq!(served.mime, image.mime, "{path}: {}", image.sha256);
-                *types.entry(image.mime).or_default() += 1;
+    let dir = test_dir("real-packs");
+    let library = support::library(&dir.0);
+    for path in paths.split(':').filter(|p| !p.is_empty()) {
+        let path = std::path::Path::new(path);
+        let started = std::time::Instant::now();
+        let pack = install(&library, path).unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
+        let took = started.elapsed();
+        let header = read_header(&mut std::fs::File::open(path).unwrap(), u64::MAX).unwrap();
+        let mut served = std::collections::BTreeMap::<String, usize>::new();
+        for object in &header.manifest.objects {
+            if let Some(digest) = object.path.strip_prefix(IMAGE_PREFIX) {
+                let image = library
+                    .read_image(digest.to_owned())
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{path:?}: image {digest} not served"));
+                *served.entry(image.mime).or_default() += 1;
             }
         }
         println!(
-            "{path}: installed {} ({} articles), images served: {types:?}",
-            installed.snapshot_id, installed.articles
+            "{path:?}: {} v{} ({:?}, \"{}\"), {} articles, images served {served:?}, in {took:?}",
+            pack.lineage, pack.version, pack.kind, pack.trust_label, pack.articles
         );
     }
-}
-
-/// Opt-in check that a real signed official pack installs as the app's
-/// download path installs it (UPD-001): set `FOUNDATION_REAL_OFFICIAL_PACK`
-/// to an absolute `.wpack` path with its signature beside it as
-/// `<path>.sig`. The signature must verify against the built-in publisher
-/// keys; nothing is downloaded.
-#[test]
-#[ignore = "needs a real signed pack: FOUNDATION_REAL_OFFICIAL_PACK=a.wpack (with a.wpack.sig)"]
-fn a_real_signed_official_pack_installs_as_verified_publisher() {
-    use wiki_pack_format::signature::{PackSignature, OFFICIAL_KEYS};
-    use wiki_pack_format::trust::TrustStatus;
-    use wiki_store::pack_install::{install_official_pack, PublisherProof};
-
-    let path =
-        std::env::var("FOUNDATION_REAL_OFFICIAL_PACK").expect("FOUNDATION_REAL_OFFICIAL_PACK");
-    let signature = PackSignature::parse(&std::fs::read(format!("{path}.sig")).unwrap()).unwrap();
-    let dir = test_dir("real-official-pack");
-    let root = dir.0.join("library");
-    std::fs::create_dir_all(&root).unwrap();
-    let mut file = std::fs::File::open(&path).unwrap();
-    let size = file.metadata().unwrap().len();
-    let mut reviewed = None;
-    let installed = install_official_pack(
-        &root,
-        &mut file,
-        size,
-        PublisherProof {
-            signature: &signature,
-            keyring: OFFICIAL_KEYS,
-        },
-        |review| {
-            reviewed = Some(review.trust);
-            true
-        },
-    )
-    .unwrap_or_else(|error| panic!("{path}: {error:?}"));
-    assert_eq!(reviewed, Some(TrustStatus::VerifiedPublisher));
-    assert_eq!(installed.trust, TrustStatus::VerifiedPublisher);
-
-    let library = OfflineLibrary::new(root.to_string_lossy().into_owned()).unwrap();
     let listed = library.list_packs().unwrap();
-    let pack = listed
-        .iter()
-        .find(|pack| pack.snapshot_id == installed.snapshot_id)
-        .expect("listed");
-    assert_eq!(pack.trust_label, TrustStatus::VerifiedPublisher.label());
-    library.activate(installed.snapshot_id.clone()).unwrap();
-    let index = root
-        .join("snapshots")
-        .join(&installed.snapshot_id)
-        .join("media/index.json");
-    let mut images = 0;
-    if let Ok(bytes) = std::fs::read(&index) {
-        for image in wiki_store::pack_media::parse_media_index(&bytes).unwrap() {
-            let served = library
-                .read_image(image.sha256.clone())
-                .unwrap()
-                .expect("listed image");
-            assert_eq!(served.mime, image.mime);
-            images += 1;
-        }
+    for pack in &listed {
+        assert!(pack.available, "{}", pack.lineage);
+        assert!(
+            pack.missing_volumes.is_empty(),
+            "{}: {:?}",
+            pack.lineage,
+            pack.missing_volumes
+        );
     }
-    let source = &installed.manifest.metadata.source;
-    println!(
-        "{path}: installed {} as {:?} (\"{}\"), {} articles, {images} images served, source {source:?}",
-        installed.snapshot_id,
-        installed.trust,
-        pack.trust_label,
-        installed.manifest.metadata.counts.articles,
-    );
+    println!("{} packs installed", listed.len());
 }

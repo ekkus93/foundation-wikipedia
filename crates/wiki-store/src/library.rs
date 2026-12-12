@@ -89,10 +89,16 @@ pub enum LibraryError {
     ArticleMismatch(String),
     /// An image is not what the volume's index says it is.
     BadImage(String),
+    /// An article is too large or too deeply nested to display safely
+    /// (TRUST-003); the pack is refused.
+    ArticleTooComplex(String),
     /// A stored file no longer matches what was installed.
     Corrupt(String),
     /// A volume still used by installed article packs.
     VolumeInUse(Vec<String>),
+    /// The library's directory, one of its directories or its database is
+    /// a symlink or not what it should be; nothing is followed or written.
+    UnsafeDirectory(PathBuf),
     NotInstalled,
 }
 
@@ -113,11 +119,21 @@ impl std::fmt::Display for LibraryError {
             Self::Declined => f.write_str("the pack was not installed"),
             Self::ArticleMismatch(what) => write!(f, "article does not match its record: {what}"),
             Self::BadImage(sha) => write!(f, "image {sha} is not what the pack says it is"),
+            Self::ArticleTooComplex(title) => {
+                write!(f, "article {title} is too complex to display safely")
+            }
             Self::Corrupt(what) => write!(f, "stored pack is damaged: {what}"),
             Self::VolumeInUse(packs) => {
                 write!(f, "images still used by {} installed pack(s)", packs.len())
             }
             Self::NotInstalled => f.write_str("no such pack is installed"),
+            Self::UnsafeDirectory(path) => {
+                write!(
+                    f,
+                    "{} is a symlink or not a plain directory",
+                    path.display()
+                )
+            }
         }
     }
 }
@@ -169,6 +185,9 @@ pub struct PackSummary {
     pub digest: String,
     pub pack_id: String,
     pub kind: PackKind,
+    pub project: String,
+    /// SPDX identifier of the article text licence.
+    pub text_license: String,
     pub lineage: String,
     pub version: u64,
     pub trust: Trust,
@@ -355,8 +374,27 @@ impl Library {
     /// for official packs, and clear anything an interrupted install or
     /// removal left behind.
     pub fn open(root: &Path, keyring: &[TrustedKey]) -> Result<Self, LibraryError> {
+        fs::create_dir_all(root)?;
+        let plain_dir = |path: &Path| {
+            fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.is_symlink())
+        };
+        if !plain_dir(root) {
+            return Err(LibraryError::UnsafeDirectory(root.to_path_buf()));
+        }
         for dir in [PACKS_DIR, IMAGES_DIR, INCOMING_DIR] {
-            fs::create_dir_all(root.join(dir))?;
+            let path = root.join(dir);
+            match fs::create_dir(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+            if !plain_dir(&path) {
+                return Err(LibraryError::UnsafeDirectory(path));
+            }
+        }
+        let database = root.join(DATABASE);
+        if fs::symlink_metadata(&database).is_ok_and(|meta| !meta.is_file()) {
+            return Err(LibraryError::UnsafeDirectory(database));
         }
         let conn = Connection::open(root.join(DATABASE))?;
         // One process owns the library, so no shared-memory file has to be
@@ -682,6 +720,8 @@ impl Library {
             digest: digest.clone(),
             pack_id: manifest.pack_id.clone(),
             kind: manifest.kind,
+            project: manifest.project.clone(),
+            text_license: manifest.license.text_spdx.clone(),
             lineage: manifest.lineage.clone(),
             version: manifest.version,
             trust: trust.clone(),
@@ -999,6 +1039,9 @@ impl Library {
                 if article.wikidata_id != record.wikidata_id {
                     return Err(mismatch("Wikidata item"));
                 }
+                if !wiki_model::html_within_display_limits(&article.rendered_html) {
+                    return Err(LibraryError::ArticleTooComplex(article.title.clone()));
+                }
                 let own = wikipedia_title_key(&article.title);
                 let names = titles_by_page.get(&record.page_id);
                 if !names.is_some_and(|names| names.contains(&own.as_str())) {
@@ -1245,6 +1288,23 @@ impl Library {
             pack,
             text_license,
         }))
+    }
+
+    /// The digest of the pack the winning copy of an article is read from.
+    pub fn article_pack(
+        &self,
+        project: &str,
+        page_id: u64,
+    ) -> Result<Option<String>, LibraryError> {
+        Ok(lock(&self.conn)
+            .query_row(
+                "SELECT a.pack FROM articles a JOIN packs p ON p.digest=a.pack
+                 WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
+                 ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC LIMIT 1",
+                params![project, as_i64(page_id)?],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Every article of one installed article pack, in page order, each

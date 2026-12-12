@@ -1022,3 +1022,69 @@ fn a_pack_file_is_moved_into_the_library_and_left_alone_if_refused() {
     assert!(files_in(&root.join("incoming")).is_empty());
     assert_eq!(search_titles(&library, "basic"), vec!["Cell"]);
 }
+
+#[test]
+fn a_pack_with_an_article_too_complex_to_display_is_refused() {
+    let root = temp_root("complex");
+    let library = open(&root);
+    let mut deep = article(5, "Deep", 1, "Nested.");
+    deep.rendered_html = "<div>".repeat(10_000);
+    let pack = ArticlePack::new("enwiki/deep/01", vec![(deep, vec![])]);
+    assert!(matches!(
+        install(&library, &pack.bytes()),
+        Err(LibraryError::ArticleTooComplex(title)) if title == "Deep"
+    ));
+    assert!(library.packs().unwrap().is_empty());
+    assert!(files_in(&root.join("packs")).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_library_directory_or_database_is_refused_and_never_followed() {
+    use std::os::unix::fs::symlink;
+    for name in ["packs", "images", "incoming", "library.sqlite"] {
+        let root = temp_root("symlinked");
+        let elsewhere = temp_root("elsewhere");
+        symlink(&elsewhere, root.join(name)).unwrap();
+        assert!(
+            matches!(
+                Library::open(&root, &keyring()),
+                Err(LibraryError::UnsafeDirectory(path)) if path == root.join(name)
+            ),
+            "{name}"
+        );
+        assert!(
+            files_in(&elsewhere).is_empty(),
+            "{name}: nothing written through"
+        );
+    }
+    let real = temp_root("real-root");
+    let link = real.with_extension("link");
+    symlink(&real, &link).unwrap();
+    assert!(matches!(
+        Library::open(&link, &keyring()),
+        Err(LibraryError::UnsafeDirectory(_))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_planted_where_a_pack_will_go_is_replaced_not_written_through() {
+    use std::os::unix::fs::symlink;
+    let root = temp_root("planted");
+    let library = open(&root);
+    let bytes = biology().bytes();
+    let digest = {
+        let header =
+            wiki_pack_format::v2::container::read_header(&mut bytes.as_slice(), u64::MAX).unwrap();
+        header.digest_hex()
+    };
+    let target = temp_root("planted-target").join("victim");
+    std::fs::write(&target, b"keep me").unwrap();
+    symlink(&target, root.join("packs").join(format!("{digest}.wpack"))).unwrap();
+    install(&library, &bytes).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"keep me");
+    let placed = root.join("packs").join(format!("{digest}.wpack"));
+    assert!(!std::fs::symlink_metadata(&placed).unwrap().is_symlink());
+    assert_eq!(std::fs::read(&placed).unwrap(), bytes);
+}

@@ -57,10 +57,7 @@ fn library_with_tide(dir: &Path) -> Arc<OfflineLibrary> {
     ];
     let pack = build_pack_of(dir, "tide-pack", vec![tide]);
     let library = library(dir);
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate("tide-pack".into()).unwrap();
+    install(&library, &pack).unwrap();
     library
 }
 

@@ -13,7 +13,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use support::{article, build_pack_of, test_dir};
+use support::{article, build_pack_of, install, test_dir};
 use wiki_ffi::android::OfflineLibrary;
 
 /// Articles in the synthetic pack.
@@ -23,9 +23,10 @@ const PARAGRAPHS: usize = 60;
 
 // Measured in a debug build on the development machine (2026-12-03):
 // install 2.1 s, activate 0.63–0.78 s, search p95 8.8–9.4 ms, open p95
-// 8.6–9.2 ms. Budgets are about ten times those.
-const INSTALL_BUDGET: Duration = Duration::from_secs(20);
-const ACTIVATE_BUDGET: Duration = Duration::from_secs(8);
+// 8.6–9.2 ms. Budgets are about ten times those. Since ADR 0012 there is
+// no activation: install indexes the pack into the library, so the
+// install budget covers both.
+const INSTALL_BUDGET: Duration = Duration::from_secs(28);
 const SEARCH_P95_BUDGET: Duration = Duration::from_millis(100);
 const OPEN_P95_BUDGET: Duration = Duration::from_millis(100);
 
@@ -69,15 +70,9 @@ fn core_library_operations_stay_within_their_budgets() {
         OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()).unwrap();
 
     let started = Instant::now();
-    let installed = library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
+    let installed = install(&library, &pack).unwrap();
     let install = started.elapsed();
     assert_eq!(installed.articles, ARTICLES);
-
-    let started = Instant::now();
-    library.activate(installed.snapshot_id).unwrap();
-    let activate = started.elapsed();
 
     let mut searches = Vec::new();
     let mut opens = Vec::new();
@@ -95,11 +90,9 @@ fn core_library_operations_stay_within_their_budgets() {
         }
     }
     let (search, open) = (p95(searches), p95(opens));
-    println!(
-        "install {install:?}, activate {activate:?}, search p95 {search:?}, open p95 {open:?}"
-    );
+    println!("install {install:?}, search p95 {search:?}, open p95 {open:?}");
     assert!(install < INSTALL_BUDGET, "install took {install:?}");
-    assert!(activate < ACTIVATE_BUDGET, "activate took {activate:?}");
+
     assert!(search < SEARCH_P95_BUDGET, "search p95 {search:?}");
     assert!(open < OPEN_P95_BUDGET, "article open p95 {open:?}");
 }

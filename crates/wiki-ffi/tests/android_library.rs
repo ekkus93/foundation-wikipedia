@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use wiki_ffi::android::{
-    pack_trust_description, pack_trust_label, LibraryError, OfflineLibrary, PackTrust,
+    pack_trust_description, pack_trust_label, LibraryError, OfflineLibrary, PackKind, PackTrust,
 };
 use wiki_model::ArticleKey;
 
@@ -12,57 +12,78 @@ mod support;
 use support::*;
 
 #[test]
-fn install_activate_search_and_open_through_the_exported_api() {
+fn install_search_and_open_through_the_exported_api() {
     let dir = test_dir("lifecycle");
     let pack = build_pack(&dir.0, "moon-pack");
-    let pack_path = pack.to_string_lossy().into_owned();
     let library = library(&dir.0);
 
-    assert_eq!(library.active_snapshot().unwrap(), None);
+    // Nothing installed: nothing found, not an error.
+    assert!(library.search("moon".into(), 10).unwrap().is_empty());
+    let declined = std::sync::Arc::new(Reviewer {
+        decline: true,
+        ..Default::default()
+    });
     assert_eq!(
-        library.search("moon".into(), 10),
-        Err(LibraryError::NotInstalled)
-    );
-    assert_eq!(
-        library.install_pack(pack_path.clone(), false),
+        library.install_pack_stream(source(&pack), declined, 1 << 30),
         Err(LibraryError::ConfirmationRequired)
     );
-    let installed = library.install_pack(pack_path.clone(), true).unwrap();
-    assert_eq!(installed.snapshot_id, "moon-pack");
+    let installed = install(&library, &pack).unwrap();
+    assert_eq!(installed.pack_id, "moon-pack");
+    assert_eq!(installed.lineage, "enwiki/moon-pack");
     assert_eq!(installed.project, "enwiki");
+    assert_eq!(installed.kind, PackKind::Articles);
     assert_eq!(installed.trust, PackTrust::CustomIntegrityVerified);
     assert_eq!(installed.trust_label, "Custom — integrity verified");
     assert_eq!(installed.articles, 2);
+    assert!(installed.available);
     let listed = library.list_packs().unwrap();
-    assert_eq!(listed[0].trust, PackTrust::CustomIntegrityVerified);
-    assert_eq!(listed[0].trust_label, "Custom — integrity verified");
+    assert_eq!(listed, vec![installed.clone()]);
     assert_eq!(
-        library.install_pack(pack_path, true),
+        install(&library, &pack),
         Err(LibraryError::AlreadyInstalled)
     );
 
-    library.activate("moon-pack".into()).unwrap();
-    assert_eq!(
-        library.active_snapshot().unwrap().as_deref(),
-        Some("moon-pack")
-    );
+    // Installed packs are searched at once; there is nothing to activate.
     let hits = library.search("gravity".into(), 10).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!((hits[0].page_id, hits[0].title.as_str()), (2, "Tide"));
+    assert_eq!(hits[0].pack, installed.digest);
     let page = library.open_page("enwiki".into(), 1).unwrap().unwrap();
     assert_eq!(page.title, "Moon");
     assert_eq!(page.revision_id, 7001);
     assert!(page.html.contains("orbits the Earth"));
     assert_eq!(library.open_page("enwiki".into(), 99).unwrap(), None);
 
-    // A new instance (app restart) reopens the active snapshot from disk.
+    // A new instance (app restart) finds the same library.
     drop(library);
     let restarted = self::library(&dir.0);
-    assert_eq!(
-        restarted.active_snapshot().unwrap().as_deref(),
-        Some("moon-pack")
-    );
+    assert_eq!(restarted.list_packs().unwrap(), listed);
     assert_eq!(restarted.search("moon".into(), 10).unwrap().len(), 2);
+}
+
+#[test]
+fn a_newer_version_replaces_the_installed_one_and_an_older_is_refused() {
+    let dir = test_dir("versions");
+    let library = library(&dir.0);
+    let mut moon = article(1, "Moon", "The Moon orbits the Earth.");
+    let v1 = build_pack_version(&dir.0, "moon-pack", 1, vec![moon.clone()]);
+    moon.revision.revision_id = 9001;
+    let v2 = build_pack_version(&dir.0, "moon-pack", 2, vec![moon]);
+    install(&library, &v1).unwrap();
+    let newer = install(&library, &v2).unwrap();
+    assert_eq!(library.list_packs().unwrap(), vec![newer]);
+    assert_eq!(
+        library
+            .open_page("enwiki".into(), 1)
+            .unwrap()
+            .unwrap()
+            .revision_id,
+        9001
+    );
+    assert_eq!(
+        install(&library, &v1),
+        Err(LibraryError::NewerVersionInstalled)
+    );
 }
 
 #[test]
@@ -73,22 +94,27 @@ fn invalid_input_and_corruption_fail_closed() {
         Err(LibraryError::InvalidInput)
     ));
     let library = library(&dir.0);
+    let reviewer = || std::sync::Arc::new(Reviewer::default());
     assert_eq!(
-        library.install_pack("relative.wpack".into(), true),
+        library.install_pack_file("relative.wpack".into(), reviewer(), 1 << 30),
         Err(LibraryError::InvalidInput)
     );
     assert_eq!(
-        library.install_pack(dir.0.join("missing.wpack").to_string_lossy().into(), true),
+        library.install_pack_file(
+            dir.0.join("missing.wpack").to_string_lossy().into(),
+            reviewer(),
+            1 << 30
+        ),
         Err(LibraryError::InvalidInput)
     );
     let garbage = dir.0.join("garbage.wpack");
     fs::write(&garbage, b"not a pack").unwrap();
     assert_eq!(
-        library.install_pack(garbage.to_string_lossy().into(), true),
+        install(&library, &garbage),
         Err(LibraryError::VerificationFailed)
     );
     assert_eq!(
-        library.activate("absent".into()),
+        library.remove_pack("0".repeat(64)),
         Err(LibraryError::NotInstalled)
     );
     assert_eq!(
@@ -97,10 +123,7 @@ fn invalid_input_and_corruption_fail_closed() {
     );
 
     let pack = build_pack(&dir.0, "moon-pack");
-    library
-        .install_pack(pack.to_string_lossy().into(), true)
-        .unwrap();
-    library.activate("moon-pack".into()).unwrap();
+    let digest = install(&library, &pack).unwrap().digest;
     for (query, limit) in [("", 5), ("   ", 5), ("moon", 0)] {
         assert_eq!(
             library.search(query.into(), limit),
@@ -112,23 +135,26 @@ fn invalid_input_and_corruption_fail_closed() {
         Err(LibraryError::InvalidInput)
     );
 
-    // Corrupt the installed shard: a restarted library must refuse it.
-    let shard = dir.0.join("library/snapshots/moon-pack/articles.shard");
-    let mut bytes = fs::read(&shard).unwrap();
-    let last = bytes.len() - 1;
-    bytes[last] ^= 0xff;
-    fs::write(&shard, bytes).unwrap();
+    // Corrupt the installed articles: a restarted library refuses to show
+    // them.
+    damage_object(
+        &installed_file(&dir.0, &digest),
+        wiki_pack_format::v2::manifest::ARTICLE_SHARD,
+        3,
+    );
     drop(library);
     let restarted = self::library(&dir.0);
-    assert_eq!(
-        restarted.search("moon".into(), 5),
-        Err(LibraryError::VerificationFailed)
-    );
+    let last = restarted.search("moon".into(), 5).unwrap();
+    let damaged = last.iter().any(|hit| {
+        restarted.open_page(hit.project.clone(), hit.page_id)
+            == Err(LibraryError::VerificationFailed)
+    });
+    assert!(damaged, "the damaged article was refused");
 }
 
 fn android_fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/synthetic/wpack/android-sample-v2.wpack")
+        .join("../../fixtures/synthetic/wpack/android-sample.wpack")
 }
 
 /// The Android instrumented test installs this committed pack. It must stay
@@ -233,19 +259,24 @@ mod streamed {
         );
     }
 
-    /// A folder import skips an installed pack from its manifest alone; a
+    /// A folder import skips an installed pack from its header alone; a
     /// single import still verifies it in full and reports the verdict.
     #[test]
     fn a_batch_import_skips_an_installed_pack_without_verifying_it_again() {
         let dir = test_dir("stream-new");
         let bytes = fs::read(build_pack(&dir.0, "moon-pack")).unwrap();
         let library = library(&dir.0);
+        assert!(!library
+            .pack_is_installed(BytesSource::new(bytes.clone()), 1 << 30)
+            .unwrap());
         let fresh = Reviewer::new(true);
         library
-            .install_new_pack_stream(BytesSource::new(bytes.clone()), fresh.clone(), 1 << 30)
+            .install_pack_stream(BytesSource::new(bytes.clone()), fresh.clone(), 1 << 30)
             .unwrap();
         assert_eq!(fresh.seen.lock().unwrap().len(), 1);
 
+        // A damaged copy of the installed pack (same header): a single
+        // import says it is installed, without reading its content.
         let mut damaged = bytes.clone();
         let last = damaged.len() - 1;
         damaged[last] ^= 0x01;
@@ -255,14 +286,12 @@ mod streamed {
                 Reviewer::new(true),
                 1 << 30
             ),
-            Err(LibraryError::VerificationFailed)
-        );
-        let again = Reviewer::new(true);
-        assert_eq!(
-            library.install_new_pack_stream(BytesSource::new(damaged), again.clone(), 1 << 30),
             Err(LibraryError::AlreadyInstalled)
         );
-        assert!(again.seen.lock().unwrap().is_empty());
+        // Its header names the installed pack: skipped, nothing read on.
+        let source = BytesSource::new(damaged);
+        assert!(library.pack_is_installed(source.clone(), 1 << 30).unwrap());
+        assert_eq!(*source.calls.lock().unwrap(), 1);
         assert_eq!(library.list_packs().unwrap().len(), 1);
     }
 
@@ -278,7 +307,8 @@ mod streamed {
             Err(LibraryError::ConfirmationRequired)
         );
         let review = declined.seen.lock().unwrap()[0].clone();
-        assert_eq!(review.snapshot_id, "moon-pack");
+        assert_eq!(review.pack_id, "moon-pack");
+        assert_eq!(review.kind, PackKind::Articles);
         assert_eq!(review.trust, PackTrust::CustomIntegrityVerified);
         assert_eq!(review.trust_label, "Custom — integrity verified");
         assert_eq!(review.articles, 2);
@@ -303,7 +333,7 @@ mod streamed {
 
     impl InstallReviewer for SameIdentity {
         fn approve(&self, review: PackReview) -> bool {
-            review.identity_sha256 == self.0
+            review.digest == self.0
         }
     }
 
@@ -322,7 +352,7 @@ mod streamed {
             1 << 30,
         );
         let reviewed = review.seen.lock().unwrap()[0].clone();
-        assert_eq!(reviewed.identity_sha256.len(), 64);
+        assert_eq!(reviewed.digest.len(), 64);
 
         let other = Reviewer::new(false);
         let _ = library.install_pack_stream(
@@ -330,16 +360,13 @@ mod streamed {
             other.clone(),
             1 << 30,
         );
-        assert_ne!(
-            other.seen.lock().unwrap()[0].identity_sha256,
-            reviewed.identity_sha256
-        );
+        assert_ne!(other.seen.lock().unwrap()[0].digest, reviewed.digest);
 
         // The file at the reviewed path was replaced: nothing is installed.
         assert_eq!(
             library.install_pack_stream(
                 BytesSource::new(swapped_bytes),
-                Arc::new(SameIdentity(reviewed.identity_sha256.clone())),
+                Arc::new(SameIdentity(reviewed.digest.clone())),
                 1 << 30
             ),
             Err(LibraryError::ConfirmationRequired)
@@ -349,7 +376,7 @@ mod streamed {
         library
             .install_pack_stream(
                 BytesSource::new(reviewed_bytes),
-                Arc::new(SameIdentity(reviewed.identity_sha256)),
+                Arc::new(SameIdentity(reviewed.digest)),
                 1 << 30,
             )
             .unwrap();
@@ -385,13 +412,18 @@ mod streamed {
             assert!(
                 matches!(
                     result,
-                    Err(LibraryError::VerificationFailed | LibraryError::Storage)
+                    Err(LibraryError::VerificationFailed
+                        | LibraryError::Storage
+                        | LibraryError::SourceFailed)
                 ),
                 "{label}: {result:?}"
             );
+            // The header is reviewed before any content is read, so a
+            // pack damaged after its header may have been shown; it is
+            // still never installed.
             assert!(
-                reviewer.seen.lock().unwrap().is_empty(),
-                "{label}: no review"
+                reviewer.seen.lock().unwrap().len() <= 1,
+                "{label}: reviewed once at most"
             );
         }
         // A spool budget smaller than the pack is refused.
@@ -406,36 +438,42 @@ mod streamed {
     }
 
     #[test]
-    fn packs_are_listed_and_only_inactive_ones_removed() {
+    fn packs_are_listed_and_removed_by_digest() {
         let dir = test_dir("manage");
         let library = library(&dir.0);
+        let mut digests = Vec::new();
         for id in ["moon-pack", "tide-pack"] {
             let bytes = fs::read(build_pack(&dir.0, id)).unwrap();
-            library
-                .install_pack_stream(BytesSource::new(bytes), Reviewer::new(true), 1 << 30)
-                .unwrap();
+            digests.push(
+                library
+                    .install_pack_stream(BytesSource::new(bytes), Reviewer::new(true), 1 << 30)
+                    .unwrap()
+                    .digest,
+            );
         }
-        library.activate("moon-pack".into()).unwrap();
         let listed = library.list_packs().unwrap();
         assert_eq!(
             listed
                 .iter()
-                .map(|p| (p.snapshot_id.as_str(), p.active))
+                .map(|p| p.pack_id.as_str())
                 .collect::<Vec<_>>(),
-            [("moon-pack", true), ("tide-pack", false)]
+            ["moon-pack", "tide-pack"]
         );
+        library.remove_pack(digests[1].clone()).unwrap();
         assert_eq!(
-            library.remove_pack("moon-pack".into()),
-            Err(LibraryError::SnapshotActive)
-        );
-        library.remove_pack("tide-pack".into()).unwrap();
-        assert_eq!(
-            library.remove_pack("tide-pack".into()),
+            library.remove_pack(digests[1].clone()),
             Err(LibraryError::NotInstalled)
         );
+        assert_eq!(
+            library.remove_pack("tide-pack".into()),
+            Err(LibraryError::InvalidInput)
+        );
         assert_eq!(library.list_packs().unwrap().len(), 1);
-        // The remaining active pack still searches.
+        // The remaining pack still searches; both held the same pages, so
+        // nothing was lost.
         assert_eq!(library.search("moon".into(), 5).unwrap().len(), 2);
+        library.remove_pack(digests[0].clone()).unwrap();
+        assert!(library.search("moon".into(), 5).unwrap().is_empty());
     }
 }
 
@@ -451,14 +489,12 @@ fn library_opens_through_a_symlinked_app_directory() {
     let through_link = user0.join("app/files/offline-library");
     let library = OfflineLibrary::new(through_link.to_string_lossy().into_owned()).unwrap();
     let pack = build_pack(&dir.0, "moon-pack");
-    library
-        .install_pack(pack.to_string_lossy().into(), true)
-        .unwrap();
-    library.activate("moon-pack".into()).unwrap();
+    let digest = install(&library, &pack).unwrap().digest;
     assert_eq!(library.search("moon".into(), 5).unwrap().len(), 2);
     assert!(real
-        .join("app/files/offline-library/snapshots/moon-pack")
-        .is_dir());
+        .join("app/files/offline-library/library/packs")
+        .join(format!("{digest}.wpack"))
+        .is_file());
 }
 
 /// AI-003: hosted article chat over an installed pack, without network I/O.
@@ -477,10 +513,7 @@ mod hosted_chat {
     fn active_library(dir: &Path) -> Arc<OfflineLibrary> {
         let pack = build_pack(dir, "moon-pack");
         let library = library(dir);
-        library
-            .install_pack(pack.to_string_lossy().into_owned(), true)
-            .unwrap();
-        library.activate("moon-pack".into()).unwrap();
+        install(&library, &pack).unwrap();
         library
     }
 
@@ -748,10 +781,7 @@ mod reader {
     fn active_library(dir: &Path) -> std::sync::Arc<OfflineLibrary> {
         let pack = build_pack(dir, "moon-pack");
         let library = library(dir);
-        library
-            .install_pack(pack.to_string_lossy().into_owned(), true)
-            .unwrap();
-        library.activate("moon-pack".into()).unwrap();
+        install(&library, &pack).unwrap();
         library
     }
 
@@ -848,10 +878,11 @@ mod reader {
                 "{bad:?}"
             );
         }
-        let inactive = super::library(&dir.0.join("empty"));
+        // An empty library has no such article: not found, not an error.
+        let empty = super::library(&dir.0.join("empty"));
         assert_eq!(
-            inactive.open_reader_title("enwiki".into(), "Moon".into(), false),
-            Err(LibraryError::NotInstalled)
+            empty.open_reader_title("enwiki".into(), "Moon".into(), false),
+            Ok(None)
         );
     }
 }
@@ -871,10 +902,7 @@ mod local_chat {
     fn active_library(dir: &Path) -> Arc<OfflineLibrary> {
         let pack = build_pack(dir, "moon-pack");
         let library = library(dir);
-        library
-            .install_pack(pack.to_string_lossy().into_owned(), true)
-            .unwrap();
-        library.activate("moon-pack".into()).unwrap();
+        install(&library, &pack).unwrap();
         library
     }
 
@@ -1257,10 +1285,7 @@ mod reader_state {
         let dir = test_dir(label);
         let pack = build_pack(&dir.0, "moon-pack");
         let library = library(&dir.0);
-        library
-            .install_pack(pack.to_string_lossy().into_owned(), true)
-            .unwrap();
-        library.activate("moon-pack".into()).unwrap();
+        install(&library, &pack).unwrap();
         let state = ReaderState::new(dir.0.join("state").to_string_lossy().into_owned()).unwrap();
         (dir, library, state)
     }
@@ -1466,38 +1491,30 @@ fn no_official_catalog_is_offered_before_a_verified_refresh() {
     assert_eq!(library.official_catalog(), None);
 }
 
+/// A damaged library database fails closed: the library does not open,
+/// and the installed pack files are left untouched for a later repair.
 #[test]
-fn a_damaged_search_index_is_rebuilt_on_open_without_any_download() {
-    let dir = test_dir("index-repair");
+fn a_damaged_library_database_fails_closed_and_keeps_the_pack_files() {
+    let dir = test_dir("index-damaged");
     let pack = build_pack(&dir.0, "moon-pack");
-    {
+    let digest = {
         let library = library(&dir.0);
-        library
-            .install_pack(pack.to_string_lossy().into_owned(), true)
-            .unwrap();
-        library.activate("moon-pack".into()).unwrap();
+        let digest = install(&library, &pack).unwrap().digest;
         assert_eq!(library.search("moon".into(), 10).unwrap().len(), 2);
+        digest
+    };
+    let file = installed_file(&dir.0, &digest);
+    let before = fs::read(&file).unwrap();
+    let database = dir.0.join("library/library/library.sqlite");
+    for side in ["-wal", "-shm"] {
+        let _ = fs::remove_file(format!("{}{side}", database.display()));
     }
-    // Simulate corruption while the app is not running.
-    let index = dir.0.join("library/snapshots/moon-pack/search.sqlite");
-    fs::write(&index, b"corrupted").unwrap();
-    let reopened = library(&dir.0);
-    let hits = reopened.search("moon".into(), 10).unwrap();
-    assert_eq!(hits.len(), 2);
-    assert_ne!(fs::read(&index).unwrap(), b"corrupted");
-
-    // Damaged canonical content is not "repaired": it fails verification.
-    drop(reopened);
-    let shard = dir.0.join("library/snapshots/moon-pack/articles.shard");
-    let mut bytes = fs::read(&shard).unwrap();
-    bytes[0] ^= 1;
-    fs::write(&shard, bytes).unwrap();
-    fs::write(&index, b"corrupted").unwrap();
-    let damaged = library(&dir.0);
-    assert_eq!(
-        damaged.search("moon".into(), 10),
-        Err(LibraryError::VerificationFailed)
-    );
+    fs::write(&database, b"corrupted").unwrap();
+    assert!(matches!(
+        OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()),
+        Err(LibraryError::Storage)
+    ));
+    assert_eq!(fs::read(&file).unwrap(), before);
 }
 
 #[test]
@@ -1528,22 +1545,16 @@ fn page_bookmarks_reopen_the_newest_installed_revision_after_a_snapshot_update()
     let dir = test_dir("bookmark-update");
     let library = library(&dir.0);
     let older = build_pack_at(&dir.0, "moon-older", 7000);
-    library
-        .install_pack(older.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate("moon-older".into()).unwrap();
+    let older = install(&library, &older).unwrap().digest;
     let state = ReaderState::new(dir.0.join("state").to_string_lossy().into_owned()).unwrap();
     assert!(state
         .toggle_bookmark("enwiki".into(), 1, 7001, None)
         .unwrap());
 
-    // A newer snapshot of the same page replaces the active pack.
+    // A newer snapshot of the same page arrives in another pack.
     let newer = build_pack_at(&dir.0, "moon-newer", 8000);
-    library
-        .install_pack(newer.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate("moon-newer".into()).unwrap();
-    library.remove_pack("moon-older".into()).unwrap();
+    install(&library, &newer).unwrap();
+    library.remove_pack(older).unwrap();
 
     // The bookmark survived and is page-level: reopening it by page ID
     // (as both apps do) gives the newest installed revision.
@@ -1574,10 +1585,7 @@ fn the_offline_status_names_pack_articles_and_online_only_ones() {
     let dir = test_dir("offline-status");
     let pack = build_pack(&dir.0, "moon-pack");
     let library = library(&dir.0);
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate("moon-pack".into()).unwrap();
+    install(&library, &pack).unwrap();
     let in_pack = library
         .article_offline_status("enwiki".into(), 1, true)
         .unwrap();

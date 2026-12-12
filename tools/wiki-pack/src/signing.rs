@@ -160,52 +160,60 @@ fn read_bounded(path: &Path, limit: usize, what: &str) -> Result<Vec<u8>, String
     fs::read(path).map_err(|error| format!("cannot read {what}: {error}"))
 }
 
-/// Print the catalog entry (JSON) for a signed official pack: every pack
-/// byte is verified and its signature must name this exact manifest.
-/// `replaces` names earlier official packs this one updates (UPD-002).
+/// Print the catalog entry (JSON) for a signed official `FWPACK02` pack:
+/// its embedded signature must verify against the given key (or the
+/// pinned keyring) and every object byte must match its manifest.
 pub fn catalog_entry(
     pack: PathBuf,
-    signature_file: PathBuf,
     title: String,
     url: String,
-    signature_url: String,
-    replaces: Vec<String>,
+    key: Option<(String, String, String)>,
 ) -> Result<(), String> {
-    let parsed = PackSignature::parse(&read_bounded(
-        &signature_file,
-        MAX_SIGNATURE_FILE_BYTES,
-        "signature",
-    )?)
-    .map_err(|error| error.to_string())?;
+    use wiki_pack_builder::wiki_pack_format::v2::{container, signature as v2_signature};
     let file = File::open(&pack).map_err(|error| format!("cannot open pack: {error}"))?;
     let bytes = file
         .metadata()
         .map_err(|error| format!("cannot read pack: {error}"))?
         .len();
-    let manifest = verify_container(&mut BufReader::new(file))
+    let mut input = BufReader::with_capacity(1 << 20, file);
+    let header = container::read_header(&mut input, bytes)
         .map_err(|error| format!("pack failed verification: {error:?}"))?;
-    let transcript = signature::transcript_digest(&manifest).map_err(|error| error.to_string())?;
-    if transcript != parsed.transcript_sha256 {
-        return Err("the signature is for a different pack".into());
+    let given = given_keyring(key)?;
+    let keyring = given.as_deref().unwrap_or(OFFICIAL_KEYS);
+    match v2_signature::verify(&header, keyring) {
+        Ok(v2_signature::Trust::Official { .. }) => {}
+        Ok(v2_signature::Trust::Custom) => {
+            return Err("a custom pack cannot be listed in the official catalog".into())
+        }
+        Err(error) => return Err(format!("pack signature: {error}")),
     }
+    container::read_objects(&mut input, &header, |_, _, _| Ok(()))
+        .map_err(|error| format!("pack failed verification: {error:?}"))?;
+    let manifest = &header.manifest;
     let entry = CatalogPack {
         pack_id: manifest.pack_id.clone(),
+        kind: manifest.kind.name().to_owned(),
         project: manifest.project.clone(),
         snapshot: manifest.snapshot.clone(),
+        lineage: manifest.lineage.clone(),
+        version: manifest.version,
         title,
         url,
         bytes,
-        signature_url,
-        transcript_sha256: hex(&transcript),
-        replaces,
+        digest: header.digest_hex(),
+        image_volumes: manifest.image_volumes.clone(),
     };
-    // Validate the entry in a throwaway catalog before printing it.
+    // Validate the entry in a throwaway catalog before printing it; its
+    // image volumes are checked when the catalog is built.
     Catalog {
         format: CATALOG_FORMAT.into(),
         publisher: "check".into(),
         sequence: 1,
         generated: manifest.snapshot.clone(),
-        packs: vec![entry.clone()],
+        packs: vec![CatalogPack {
+            image_volumes: Vec::new(),
+            ..entry.clone()
+        }],
     }
     .validate()
     .map_err(|error| error.to_string())?;

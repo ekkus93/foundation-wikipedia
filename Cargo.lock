@@ -2519,6 +2519,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "wiki-model",
  "wiki-pack-builder",
  "wiki-source",
  "wiki-store",

@@ -1,30 +1,27 @@
-//! PACK-003 through the exported library API: a pack with an image installs,
-//! activates and reopens, the page reports the image's digest, and the image
-//! reads back verified. An image changed on disk after install is refused.
+//! PACK-003 through the exported library API: an article pack and its
+//! image volume install, the page reports each image's digest, and the
+//! image reads back verified. An image changed on disk after install is
+//! refused.
 
 mod support;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use support::{
-    blue_svg, build_image_pack, build_image_pack_with_svg, library, red_png_sha256, test_dir,
-    RED_PNG,
+    blue_svg, build_image_pack, damage_object, image_volume_path, install, install_image_pack,
+    installed_file, library, red_png_sha256, test_dir, with_images, RED_PNG,
 };
-use wiki_store::pack_media::media_object_path;
+use wiki_ffi::android::LibraryError;
+use wiki_pack_format::v2::container::{read_header, read_objects};
+use wiki_pack_format::v2::manifest::ARTICLE_SHARD;
 
 #[test]
-fn a_pack_image_installs_activates_and_reads_back_verified() {
+fn a_pack_image_installs_and_reads_back_verified() {
     let dir = test_dir("pack-images");
     let digest = red_png_sha256();
-    let pack = build_image_pack(&dir.0, "image-pack");
-
     let library = library(&dir.0);
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
-    // Activation reopens the snapshot from its installed manifest.
-    library.activate("image-pack".into()).unwrap();
+    install_image_pack(&library, &dir.0, "image-pack");
     let opened = library.open_page("enwiki".into(), 3).unwrap().unwrap();
     assert_eq!(opened.images.get("Red_square.png"), Some(&digest));
     assert!(
@@ -41,7 +38,13 @@ fn a_pack_image_installs_activates_and_reads_back_verified() {
     assert_eq!(svg.mime, "image/svg+xml");
     assert_eq!(svg.bytes, blue_svg());
     assert_eq!(library.read_image("ab".repeat(32)).unwrap(), None);
-    assert_eq!(library.read_image("../manifest.json".into()).unwrap(), None);
+    assert!(
+        library.read_image("../manifest.json".into()).is_err()
+            || library
+                .read_image("../manifest.json".into())
+                .unwrap()
+                .is_none()
+    );
 
     // The reader document points the image at the app's local URL.
     let reader = library
@@ -56,25 +59,34 @@ fn a_pack_image_installs_activates_and_reads_back_verified() {
     )));
     assert!(!reader.document.contains("upload.wikimedia.org"));
 
-    // Bytes changed on disk after install are never served. Images live
-    // once in the library's shared directory (MOBPACK-002).
-    let installed = shared_path(&dir.0.join("library"), &digest);
-    assert!(!dir
-        .0
-        .join("library/snapshots/image-pack")
-        .join(media_object_path(&digest))
-        .exists());
-    let mut swapped = RED_PNG;
-    swapped[60] ^= 1;
-    fs::write(&installed, swapped).unwrap();
+    // Bytes changed on disk after install are never served.
+    let volume = library
+        .list_packs()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.kind == wiki_ffi::android::PackKind::Images)
+        .unwrap();
+    damage_object(
+        &installed_file(&dir.0, &volume.digest),
+        &format!("images/{digest}"),
+        20,
+    );
     assert!(library.read_image(digest).is_err());
+    // The other image is untouched.
+    assert_eq!(
+        library.read_image(svg_digest).unwrap().unwrap().bytes,
+        blue_svg()
+    );
 }
 
-/// A custom pack cannot carry an SVG that is not exactly what the
-/// sanitiser writes, however it is labelled.
+/// A volume cannot carry an SVG that is not exactly what the sanitiser
+/// writes, however it is labelled.
 #[test]
-fn a_pack_with_an_unsanitised_svg_is_refused() {
+fn a_volume_with_an_unsanitised_svg_is_refused() {
     let dir = test_dir("pack-images-hostile-svg");
+    let library = library(&dir.0);
+    build_image_pack(&dir.0, "honest");
+    let honest = image_volume_path(&dir.0, "honest");
     let clean = String::from_utf8(blue_svg()).unwrap();
     for svg in [
         clean.replace("/></svg>", "/><script>alert(1)</script></svg>"),
@@ -84,47 +96,93 @@ fn a_pack_with_an_unsanitised_svg_is_refused() {
         clean.replace("<rect", "<!-- x --><rect"),
         "<html><script>alert(1)</script></html>".to_owned(),
     ] {
-        let pack = build_image_pack_with_svg(&dir.0, "hostile-svg", svg.as_bytes());
-        let library = library(&dir.0.join(format!("lib-{}", svg.len())));
+        let header = read_header(&mut fs::File::open(&honest).unwrap(), u64::MAX).unwrap();
+        let volume = wiki_pack_builder::v2_pack::BuiltPack {
+            manifest: header.manifest,
+            contents: vec![],
+        };
+        let hostile = with_images(volume, vec![("image/svg+xml", svg.clone().into_bytes())]);
+        let path = dir.0.join("hostile.wpack");
+        fs::write(&path, hostile.bytes(None).unwrap()).unwrap();
         assert!(
             matches!(
-                library.install_pack(pack.to_string_lossy().into_owned(), true),
-                Err(wiki_ffi::android::LibraryError::MediaInvalid)
+                install(&library, &path),
+                Err(LibraryError::MediaInvalid | LibraryError::VerificationFailed)
             ),
             "{svg}"
         );
-        fs::remove_file(pack).unwrap();
-        fs::remove_dir_all(dir.0.join("hostile-svg-tree")).unwrap();
     }
+    assert!(library.list_packs().unwrap().is_empty());
 }
 
-fn android_image_fixture_path() -> PathBuf {
+fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/synthetic/wpack/android-images-v2.wpack")
+        .join("../../fixtures/synthetic/wpack")
+        .join(name)
 }
 
-/// The Android image test installs this committed pack. It must stay
-/// exactly what `build_image_pack` produces; regenerate after an intentional
-/// change with `WPACK_WRITE_FIXTURE=1 cargo test -p wiki-ffi --test
-/// pack_images committed_android_image_fixture` and update its provenance hash.
+/// The Android image test installs these committed packs: the article
+/// pack and its image volume. They must stay exactly what
+/// `build_image_pack` produces; regenerate after an intentional change
+/// with `WPACK_WRITE_FIXTURE=1 cargo test -p wiki-ffi --test pack_images
+/// committed_android_image_fixture` and update their provenance hashes.
 #[test]
 fn committed_android_image_fixture_matches_the_builder() {
     let first = test_dir("image-fixture-a");
     let second = test_dir("image-fixture-b");
-    let bytes = fs::read(build_image_pack(&first.0, "android-images")).unwrap();
+    let pack = fs::read(build_image_pack(&first.0, "android-images")).unwrap();
+    let volume = fs::read(image_volume_path(&first.0, "android-images")).unwrap();
     assert_eq!(
-        bytes,
+        pack,
         fs::read(build_image_pack(&second.0, "android-images")).unwrap(),
         "the pack builder must be deterministic"
     );
+    assert_eq!(
+        volume,
+        fs::read(image_volume_path(&second.0, "android-images")).unwrap()
+    );
+    let (pack_path, volume_path) = (
+        fixture("android-images.wpack"),
+        fixture("android-images-volume.wpack"),
+    );
     if std::env::var_os("WPACK_WRITE_FIXTURE").is_some() {
-        fs::write(android_image_fixture_path(), &bytes).unwrap();
+        fs::write(&pack_path, &pack).unwrap();
+        fs::write(&volume_path, &volume).unwrap();
     }
-    assert_eq!(fs::read(android_image_fixture_path()).unwrap(), bytes);
+    assert_eq!(fs::read(pack_path).unwrap(), pack);
+    assert_eq!(fs::read(volume_path).unwrap(), volume);
+}
+
+/// Every article in the article pack at `path`, in shard order.
+fn articles_in(path: &Path) -> Vec<wiki_model::Article> {
+    let mut file = std::io::BufReader::new(fs::File::open(path).unwrap());
+    let header = read_header(&mut file, u64::MAX).unwrap();
+    let mut shard = Vec::new();
+    read_objects(&mut file, &header, |object, _, reader| {
+        if object.path == ARTICLE_SHARD {
+            std::io::Read::read_to_end(reader, &mut shard)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut articles = Vec::new();
+    let mut at = 0;
+    while at < shard.len() {
+        let length = u64::from_le_bytes(shard[at..at + 8].try_into().unwrap()) as usize;
+        if let wiki_model::PageRecord::Article(article) =
+            wiki_store::record_codec::decode_record_at(&shard, at)
+                .unwrap()
+                .record
+        {
+            articles.push(*article);
+        }
+        at += 8 + length;
+    }
+    articles
 }
 
 /// Opt-in audit of a real built pack (PACK-003 evidence): set
-/// `PACK003_PACK=<file.wpack>` and run with `--ignored --nocapture`. Every
+/// `PACK003_PACK=<volume.wpack>:<articles.wpack>` and run with `--ignored --nocapture`. Every
 /// article's every required image must read back verified, and the reader
 /// document must load each one locally and nothing else.
 /// `PACK003_SHOW_SIZES` lists every image's size, format and source;
@@ -134,28 +192,18 @@ fn committed_android_image_fixture_matches_the_builder() {
 #[test]
 #[ignore = "needs a built pack; see PACK-003 evidence"]
 fn audit_a_real_pack_for_complete_local_images() {
-    let Some(pack) = std::env::var_os("PACK003_PACK") else {
-        panic!("set PACK003_PACK to a .wpack file");
+    let Some(packs) = std::env::var_os("PACK003_PACK") else {
+        panic!("set PACK003_PACK to .wpack files separated by ':', image volumes first");
     };
     let dir = test_dir("pack-audit");
     let library = library(&dir.0);
-    let installed = library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate(installed.snapshot_id.clone()).unwrap();
-    let snapshot = dir.0.join("library/snapshots").join(&installed.snapshot_id);
-    let catalog =
-        wiki_store::catalog::SnapshotCatalog::open_read_only(&snapshot.join("catalog.sqlite"))
-            .unwrap();
     let mut articles = Vec::new();
-    catalog
-        .visit_records(&snapshot, |record| {
-            if let wiki_model::PageRecord::Article(article) = record {
-                articles.push(*article);
-            }
-            Ok::<(), wiki_store::catalog::CatalogError>(())
-        })
-        .unwrap();
+    for path in packs.to_string_lossy().split(':').filter(|p| !p.is_empty()) {
+        let pack = install(&library, std::path::Path::new(path)).unwrap();
+        if pack.kind == wiki_ffi::android::PackKind::Articles {
+            articles.extend(articles_in(std::path::Path::new(path)));
+        }
+    }
     let (mut figures, mut bytes) = (0, 0);
     for article in &articles {
         let page = library
@@ -264,196 +312,70 @@ fn content_counts(html: &str) -> ContentCounts {
     }
 }
 
-fn green_svg() -> Vec<u8> {
-    wiki_store::pack_svg::sanitize_svg(
-        b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\" \
-          viewBox=\"0 0 32 32\"><rect width=\"32\" height=\"32\" fill=\"#00d400\"/></svg>",
+/// An image two article packs use is stored once, in its volume, and the
+/// volume cannot be removed while either uses it.
+#[test]
+fn a_shared_volume_is_kept_while_any_pack_uses_it() {
+    let dir = test_dir("shared-volume");
+    let library = library(&dir.0);
+    let first = install_image_pack(&library, &dir.0, "first-pack");
+    let mut page = support::article(4, "Red square", "A red square.");
+    page.media = vec![wiki_model::MediaAsset {
+        source_url: "https://upload.wikimedia.org/wikipedia/commons/8/8a/Red_square.png".into(),
+        mime_type: "image/png".into(),
+        sha256: Some(red_png_sha256()),
+        license: "CC0".into(),
+        creator: "Synthetic test image".into(),
+        attribution: "Synthetic test image, CC0".into(),
+        is_av_preview: false,
+        derivation: None,
+    }];
+    let second = wiki_pack_builder::v2_pack::article_pack(
+        &support::label("second-pack", 1),
+        vec![(page, vec![])],
+        vec!["enwiki/images/first-pack".into()],
     )
-    .unwrap()
-}
+    .unwrap();
+    let second_path = dir.0.join("second-pack.wpack");
+    fs::write(&second_path, second.bytes(None).unwrap()).unwrap();
+    let second = install(&library, &second_path).unwrap();
+    assert!(second.missing_volumes.is_empty());
 
-fn sha(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-/// Where the library keeps its shared copy of `digest` (MOBPACK-002
-/// fan-out by the digest's first two hex digits).
-fn shared_path(library_root: &std::path::Path, digest: &str) -> PathBuf {
-    library_root
-        .join("shared-images")
-        .join(&digest[..2])
-        .join(digest)
-}
-
-fn shared_names(library_root: &std::path::Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(library_root.join("shared-images"))
+    let volume = library
+        .list_packs()
         .unwrap()
-        .map(|prefix| prefix.unwrap().path())
-        .filter(|prefix| prefix.is_dir())
-        .flat_map(|prefix| fs::read_dir(prefix).unwrap())
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-fn sorted(mut names: Vec<String>) -> Vec<String> {
-    names.sort();
-    names
-}
-
-/// MOBPACK-002: an image two packs share is stored once, and removing one
-/// pack keeps every image the other still lists.
-#[test]
-fn identical_images_are_stored_once_and_survive_removing_another_pack() {
-    let dir = test_dir("shared-media");
-    let root = dir.0.join("library");
-    let (red, blue, green) = (red_png_sha256(), sha(&blue_svg()), sha(&green_svg()));
-    let first = build_image_pack(&dir.0, "first-pack");
-    let second = build_image_pack_with_svg(&dir.0, "second-pack", &green_svg());
-    let library = library(&dir.0);
-    library
-        .install_pack(first.to_string_lossy().into_owned(), true)
+        .into_iter()
+        .find(|p| p.kind == wiki_ffi::android::PackKind::Images)
         .unwrap();
-    let installed = wiki_store::pack_install::install_custom_pack(
-        &root,
-        &mut fs::File::open(&second).unwrap(),
-        1 << 30,
-        |_| true,
-    )
-    .unwrap();
-    // The red PNG was already installed, so only the green SVG is new.
-    assert_eq!(installed.shared_media_bytes, RED_PNG.len() as u64);
+    assert_eq!(library.list_packs().unwrap().len(), 3, "one volume");
     assert_eq!(
-        shared_names(&root),
-        sorted(vec![red.clone(), blue.clone(), green.clone()])
+        library.remove_pack(volume.digest.clone()),
+        Err(LibraryError::ImagesInUse)
     );
-    for (pack, digest) in [("first-pack", &red), ("second-pack", &green)] {
-        assert!(!root
-            .join("snapshots")
-            .join(pack)
-            .join(media_object_path(digest))
-            .exists());
-    }
-
-    library.activate("second-pack".into()).unwrap();
-    library.remove_pack("first-pack".into()).unwrap();
+    library.remove_pack(first.digest).unwrap();
     assert_eq!(
-        shared_names(&root),
-        sorted(vec![red.clone(), green.clone()])
+        library.remove_pack(volume.digest.clone()),
+        Err(LibraryError::ImagesInUse)
     );
     assert_eq!(
-        library.read_image(red.clone()).unwrap().unwrap().bytes,
+        library.read_image(red_png_sha256()).unwrap().unwrap().bytes,
         RED_PNG
     );
-    assert_eq!(
-        library.read_image(green.clone()).unwrap().unwrap().bytes,
-        green_svg()
-    );
-
-    // Reinstalling the first pack shares the red PNG again; removing the
-    // second then leaves exactly the first pack's images.
-    library
-        .install_pack(first.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate("first-pack".into()).unwrap();
-    library.remove_pack("second-pack".into()).unwrap();
-    assert_eq!(shared_names(&root), sorted(vec![red.clone(), blue]));
-    assert_eq!(library.read_image(red).unwrap().unwrap().bytes, RED_PNG);
+    library.remove_pack(second.digest).unwrap();
+    library.remove_pack(volume.digest).unwrap();
+    assert_eq!(library.read_image(red_png_sha256()).unwrap(), None);
+    assert!(library.list_packs().unwrap().is_empty());
 }
 
-/// A damaged shared copy is replaced by the next pack that carries the
-/// image; unlisted images are collected at the next start only when a
-/// collection is owed; and nothing is collected while any pack's media
-/// index cannot be read.
-#[test]
-fn shared_images_are_repaired_collected_and_never_collected_on_a_guess() {
-    let dir = test_dir("shared-media-repair");
-    let root = dir.0.join("library");
-    let red = red_png_sha256();
-    let first = build_image_pack(&dir.0, "first-pack");
-    let second = build_image_pack_with_svg(&dir.0, "second-pack", &green_svg());
-    let library = library(&dir.0);
-    library
-        .install_pack(first.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate("first-pack".into()).unwrap();
-    let mut damaged = RED_PNG;
-    damaged[60] ^= 1;
-    fs::write(shared_path(&root, &red), damaged).unwrap();
-    assert!(library.read_image(red.clone()).is_err());
-    library
-        .install_pack(second.to_string_lossy().into_owned(), true)
-        .unwrap();
-    assert_eq!(
-        library.read_image(red.clone()).unwrap().unwrap().bytes,
-        RED_PNG
-    );
-
-    // A start does not read every shared image when nothing was left
-    // unfinished: after finished installs no collection is owed, and an
-    // image no pack lists stays until one is.
-    assert!(!wiki_store::shared_media::collection_owed(&root).unwrap());
-    let stray = "ab".repeat(32);
-    fs::create_dir_all(shared_path(&root, &stray).parent().unwrap()).unwrap();
-    fs::write(shared_path(&root, &stray), b"stray").unwrap();
-    fs::write(root.join("shared-images/notes.txt"), b"keep").unwrap();
-    wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
-    assert!(shared_path(&root, &stray).exists());
-
-    // Residue of an interrupted install makes the start collect: the image
-    // no pack lists goes, and a file not named by a digest stays.
-    fs::create_dir_all(root.join("staging/install-1-2-3")).unwrap();
-    wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
-    assert!(!shared_path(&root, &stray).exists());
-    assert!(root.join("shared-images/notes.txt").exists());
-
-    // With the first pack's index unreadable, removing the second pack
-    // still succeeds but deletes nothing, not even its own green SVG.
-    fs::copy(
-        root.join("snapshots/first-pack")
-            .join(wiki_store::pack_media::MEDIA_INDEX_OBJECT),
-        dir.0.join("first-index.json"),
-    )
-    .unwrap();
-    fs::write(
-        root.join("snapshots/first-pack")
-            .join(wiki_store::pack_media::MEDIA_INDEX_OBJECT),
-        b"not an index",
-    )
-    .unwrap();
-    let before = shared_names(&root);
-    library.remove_pack("second-pack".into()).unwrap();
-    assert_eq!(shared_names(&root), before);
-
-    // That collection is still owed, so the next start makes it once the
-    // index reads again: the second pack's green SVG goes.
-    assert!(wiki_store::shared_media::collection_owed(&root).unwrap());
-    let green = sha(&green_svg());
-    assert!(before.contains(&green));
-    fs::copy(
-        dir.0.join("first-index.json"),
-        root.join("snapshots/first-pack")
-            .join(wiki_store::pack_media::MEDIA_INDEX_OBJECT),
-    )
-    .unwrap();
-    wiki_store::pack_install::reclaim_abandoned_staging(&root).unwrap();
-    assert!(!shared_names(&root).contains(&green));
-    assert!(!wiki_store::shared_media::collection_owed(&root).unwrap());
-}
 /// SEC-002: the pack's licence and image credits are listed from the
-/// installed pack, with no pack active and no network.
+/// installed pack, with no network.
 #[test]
 fn an_installed_pack_lists_its_licence_and_image_credits() {
     let dir = test_dir("pack-notices");
     let library = library(&dir.0);
-    let pack = build_image_pack(&dir.0, "image-pack");
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
+    let pack = install_image_pack(&library, &dir.0, "image-pack").digest;
 
-    let notices = library.pack_notices("image-pack".into(), 0, 50).unwrap();
+    let notices = library.pack_notices(pack.clone(), 0, 50).unwrap();
     assert_eq!(notices.license_name, "CC BY-SA 4.0");
     assert_eq!(
         notices.license_link,
@@ -474,26 +396,21 @@ fn an_installed_pack_lists_its_licence_and_image_credits() {
     assert_eq!(notices.credits[1].note, "");
 
     // Paging: one at a time, past the end is empty, never an error.
-    let second = library.pack_notices("image-pack".into(), 1, 1).unwrap();
+    let second = library.pack_notices(pack.clone(), 1, 1).unwrap();
     assert_eq!(second.credits.len(), 1);
     assert_eq!(second.credits[0].file, "Red_square.png");
     assert_eq!(second.total_credits, 2);
-    let past = library.pack_notices("image-pack".into(), 9, 5).unwrap();
+    let past = library.pack_notices(pack.clone(), 9, 5).unwrap();
     assert!(past.credits.is_empty());
 
     // Bad identifiers and missing packs are refused before any work.
     assert!(library.pack_notices("../x".into(), 0, 5).is_err());
-    assert!(library.pack_notices("image-pack".into(), 0, 0).is_err());
-    assert!(library.pack_notices("no-such-pack".into(), 0, 5).is_err());
+    assert!(library.pack_notices(pack.clone(), 0, 0).is_err());
+    assert!(library.pack_notices("0".repeat(64), 0, 5).is_err());
 
     // A pack changed on disk after install is refused, not listed.
-    let shard = dir.0.join("library/snapshots/image-pack/articles.shard");
-    assert!(shard.is_file());
-    let mut bytes = fs::read(&shard).unwrap();
-    let last = bytes.len() - 1;
-    bytes[last] ^= 1;
-    fs::write(&shard, bytes).unwrap();
-    assert!(library.pack_notices("image-pack".into(), 0, 5).is_err());
+    damage_object(&installed_file(&dir.0, &pack), ARTICLE_SHARD, 10);
+    assert!(library.pack_notices(pack, 0, 5).is_err());
 }
 
 #[test]
@@ -501,10 +418,8 @@ fn a_text_only_pack_lists_a_licence_and_no_credits() {
     let dir = test_dir("pack-notices-text");
     let library = library(&dir.0);
     let pack = support::build_pack(&dir.0, "text-pack");
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
-    let notices = library.pack_notices("text-pack".into(), 0, 50).unwrap();
+    let digest = install(&library, &pack).unwrap().digest;
+    let notices = library.pack_notices(digest, 0, 50).unwrap();
     assert_eq!(notices.total_credits, 0);
     assert!(notices.credits.is_empty());
     assert!(!notices.truncated);

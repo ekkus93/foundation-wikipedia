@@ -4,17 +4,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use wiki_ffi::android::LibraryError;
+use wiki_ffi::android::{LibraryError, OfflineLibrary};
 use wiki_ffi::saved_offline::OfflineAvailability;
 
 mod support;
 use support::*;
 
-fn install(library: &wiki_ffi::android::OfflineLibrary, pack: PathBuf) -> String {
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap()
-        .snapshot_id
+/// Install `pack` and return its digest.
+fn add(library: &OfflineLibrary, pack: PathBuf) -> String {
+    install(library, &pack).unwrap().digest
 }
 
 /// Two maths packs: "Hypotenuse" is in the first, and the second's
@@ -52,27 +50,23 @@ fn search_and_reading_cover_every_installed_pack() {
     let dir = test_dir("cross-pack");
     let (first, second) = two_packs(&dir.0);
     let library = library(&dir.0);
-    install(&library, first);
-    install(&library, second);
+    let maths_01 = add(&library, first);
+    let maths_02 = add(&library, second);
 
-    // No pack is active yet: every installed pack is still searched.
-    assert_eq!(library.active_snapshot().unwrap(), None);
-    // Both packs are verified and opened together, once.
-    assert_eq!(library.prepare_packs().unwrap(), 2);
-    assert_eq!(library.prepare_packs().unwrap(), 2);
     let hits = library.search("hypotenuse".into(), 10).unwrap();
     let found: Vec<_> = hits
         .iter()
-        .map(|hit| (hit.title.as_str(), hit.snapshot_id.as_str()))
+        .map(|hit| (hit.title.as_str(), hit.pack.as_str()))
         .collect();
     // The article titled as asked comes first, though another pack's
     // article mentions the word too.
-    assert_eq!(found[0], ("Hypotenuse", "maths-01"));
-    assert!(found.contains(&("Right angle", "maths-02")), "{found:?}");
+    assert_eq!(found[0], ("Hypotenuse", maths_01.as_str()));
+    assert!(
+        found.contains(&("Right angle", maths_02.as_str())),
+        "{found:?}"
+    );
 
-    library.activate("maths-02".into()).unwrap();
-    // An article of another pack opens, and a link from the active pack
-    // into it resolves.
+    // An article of either pack opens, and a link between packs resolves.
     let page = library.open_page("enwiki".into(), 10).unwrap().unwrap();
     assert_eq!(
         (page.title.as_str(), page.revision_id),
@@ -91,8 +85,8 @@ fn search_and_reading_cover_every_installed_pack() {
         OfflineAvailability::PackOwned
     );
 
-    // An article in two packs is listed once, from the active pack, and
-    // that is the copy that opens.
+    // An article in two packs is listed once: the newer revision, which is
+    // the copy that opens, whichever pack was installed first.
     let triangles: Vec<_> = library
         .search("triangle".into(), 10)
         .unwrap()
@@ -101,23 +95,8 @@ fn search_and_reading_cover_every_installed_pack() {
         .collect();
     assert_eq!(triangles.len(), 1, "{triangles:?}");
     assert_eq!(
-        (triangles[0].revision_id, triangles[0].snapshot_id.as_str()),
-        (9111, "maths-02")
-    );
-    let opened = library.open_page("enwiki".into(), 11).unwrap().unwrap();
-    assert_eq!(opened.revision_id, 9111);
-
-    // With the other pack active, its copy is the one listed and opened.
-    library.activate("maths-01".into()).unwrap();
-    let triangle = library
-        .search("triangle".into(), 10)
-        .unwrap()
-        .into_iter()
-        .find(|hit| hit.page_id == 11)
-        .unwrap();
-    assert_eq!(
-        (triangle.revision_id, triangle.snapshot_id.as_str()),
-        (9011, "maths-01")
+        (triangles[0].revision_id, triangles[0].pack.as_str()),
+        (9111, maths_02.as_str())
     );
     assert_eq!(
         library
@@ -125,27 +104,57 @@ fn search_and_reading_cover_every_installed_pack() {
             .unwrap()
             .unwrap()
             .revision_id,
-        9011
+        9111
     );
 
-    // A removed pack's articles are gone; the limit still holds.
-    library.remove_pack("maths-02".into()).unwrap();
+    // A removed pack's articles are gone, and the copy it beat returns.
+    library.remove_pack(maths_02).unwrap();
     assert!(library
         .search("hypotenuse".into(), 10)
         .unwrap()
         .iter()
-        .all(|hit| hit.snapshot_id == "maths-01"));
+        .all(|hit| hit.pack == maths_01));
     assert_eq!(library.open_page("enwiki".into(), 20).unwrap(), None);
+    let triangle = library
+        .search("triangle".into(), 10)
+        .unwrap()
+        .into_iter()
+        .find(|hit| hit.page_id == 11)
+        .unwrap();
+    assert_eq!((triangle.revision_id, triangle.pack), (9011, maths_01));
     assert_eq!(library.search("triangle".into(), 1).unwrap().len(), 1);
 }
 
 #[test]
-fn an_image_is_read_from_the_pack_its_article_came_from() {
+fn the_newer_copy_wins_in_either_install_order() {
+    let dir = test_dir("cross-pack-order");
+    let (first, second) = two_packs(&dir.0);
+    let library = library(&dir.0);
+    add(&library, second);
+    add(&library, first);
+    assert_eq!(
+        library
+            .open_page("enwiki".into(), 11)
+            .unwrap()
+            .unwrap()
+            .revision_id,
+        9111
+    );
+    let triangles = library
+        .search("triangle".into(), 10)
+        .unwrap()
+        .into_iter()
+        .filter(|hit| hit.page_id == 11)
+        .count();
+    assert_eq!(triangles, 1);
+}
+
+#[test]
+fn an_image_is_read_from_its_volume_whichever_pack_was_opened() {
     let dir = test_dir("cross-pack-images");
     let library = library(&dir.0);
-    install(&library, build_pack(&dir.0, "moon-pack"));
-    install(&library, build_image_pack(&dir.0, "images-pack"));
-    library.activate("moon-pack".into()).unwrap();
+    add(&library, build_pack(&dir.0, "moon-pack"));
+    install_image_pack(&library, &dir.0, "images-pack");
 
     let page = library.open_page("enwiki".into(), 3).unwrap().unwrap();
     assert_eq!(page.title, "Right triangle");
@@ -154,7 +163,7 @@ fn an_image_is_read_from_the_pack_its_article_came_from() {
     let image = library.read_image(red.clone()).unwrap().unwrap();
     assert_eq!(image.mime, "image/png");
     assert_eq!(image.bytes, RED_PNG);
-    // Found again after an article of the active pack was opened.
+    // Found again after an article of another pack was opened.
     library.open_page("enwiki".into(), 1).unwrap().unwrap();
     assert_eq!(
         library.read_image(red.clone()).unwrap().unwrap().bytes,
@@ -163,55 +172,80 @@ fn an_image_is_read_from_the_pack_its_article_came_from() {
     assert_eq!(library.read_image("0".repeat(64)).unwrap(), None);
 }
 
-fn shard_files(dir: &Path) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            found.extend(shard_files(&path));
-        } else if path.extension().is_some_and(|ext| ext == "shard") {
-            found.push(path);
-        }
-    }
-    found
+fn pack_file(dir: &Path, digest: &str) -> PathBuf {
+    dir.join("library/library/packs")
+        .join(format!("{digest}.wpack"))
 }
 
 #[test]
-fn a_damaged_pack_is_left_out_of_search_unless_it_is_the_active_one() {
+fn a_damaged_article_is_refused_never_served() {
     let dir = test_dir("cross-pack-damaged");
     let (first, second) = two_packs(&dir.0);
     let library = library(&dir.0);
-    install(&library, first);
-    install(&library, second);
-    library.activate("maths-02".into()).unwrap();
+    let maths_01 = add(&library, first);
+    add(&library, second);
 
-    // Damage the inactive pack before it was ever opened.
-    let snapshot = dir.0.join("library/snapshots/maths-01");
-    let shards = shard_files(&snapshot);
-    assert!(!shards.is_empty());
-    for shard in shards {
-        let mut bytes = fs::read(&shard).unwrap();
-        let middle = bytes.len() / 2;
-        bytes[middle] ^= 0x55;
-        fs::write(&shard, bytes).unwrap();
+    // Damage the end of the first pack (its shard holds the articles).
+    let path = pack_file(&dir.0, &maths_01);
+    let mut bytes = fs::read(&path).unwrap();
+    let end = bytes.len();
+    for byte in &mut bytes[end - 400..end - 300] {
+        *byte ^= 0x55;
     }
-    // Preparing opens only the sound pack.
-    assert_eq!(library.prepare_packs().unwrap(), 1);
-    let hits = library.search("hypotenuse".into(), 10).unwrap();
-    assert!(
-        hits.iter().all(|hit| hit.snapshot_id == "maths-02"),
-        "{hits:?}"
-    );
-    assert!(!hits.is_empty());
-    assert_eq!(library.open_page("enwiki".into(), 10).unwrap(), None);
-    // Activating it still fails, as before.
+    fs::write(&path, bytes).unwrap();
+    // Either article of that pack is refused or still intact; it is never
+    // served altered.
+    for page_id in [10, 11] {
+        match library.open_page("enwiki".into(), page_id) {
+            Err(LibraryError::VerificationFailed) => {}
+            Ok(Some(page)) => assert!(page.html.contains("triangle")),
+            other => panic!("{page_id}: {other:?}"),
+        }
+    }
+    // The other pack is untouched.
+    assert!(library.open_page("enwiki".into(), 20).unwrap().is_some());
+}
+
+#[test]
+fn a_pack_whose_file_is_gone_drops_out_and_the_other_copy_takes_over() {
+    let dir = test_dir("cross-pack-missing");
+    let (first, second) = two_packs(&dir.0);
+    let library = library(&dir.0);
+    let maths_01 = add(&library, first);
+    let maths_02 = add(&library, second);
+    drop(library);
+
+    let path = pack_file(&dir.0, &maths_02);
+    let held = dir.0.join("held.wpack");
+    fs::rename(&path, &held).unwrap();
+    let library = support::library(&dir.0);
+    let listed = library.list_packs().unwrap();
+    let gone = listed.iter().find(|p| p.digest == maths_02).unwrap();
+    assert!(!gone.available);
+    assert_eq!(library.open_page("enwiki".into(), 20).unwrap(), None);
+    let triangle = library
+        .search("triangle".into(), 10)
+        .unwrap()
+        .into_iter()
+        .find(|hit| hit.page_id == 11)
+        .unwrap();
     assert_eq!(
-        library.activate("maths-01".into()),
-        Err(LibraryError::VerificationFailed)
+        (triangle.revision_id, triangle.pack.as_str()),
+        (9011, maths_01.as_str())
     );
+    drop(library);
+
+    // When the file returns, so does the pack.
+    fs::rename(&held, &path).unwrap();
+    let library = support::library(&dir.0);
+    assert!(library.list_packs().unwrap().iter().all(|p| p.available));
     assert_eq!(
-        library.active_snapshot().unwrap().as_deref(),
-        Some("maths-02")
+        library
+            .open_page("enwiki".into(), 11)
+            .unwrap()
+            .unwrap()
+            .revision_id,
+        9111
     );
 }
 
@@ -223,8 +257,8 @@ fn a_search_shows_articles_with_every_word_before_any_with_some() {
     let dir = test_dir("all-words");
     let (first, second) = two_packs(&dir.0);
     let library = library(&dir.0);
-    install(&library, first);
-    install(&library, second);
+    add(&library, first);
+    add(&library, second);
     let titles = |query: &str| -> Vec<String> {
         let mut titles: Vec<String> = library
             .search(query.into(), 20)

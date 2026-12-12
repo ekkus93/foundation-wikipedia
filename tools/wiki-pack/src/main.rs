@@ -90,7 +90,7 @@ fn usage() {
     println!("       {}", convert_v2::USAGE);
     println!("       {}", convert_v2::INSTALL_USAGE);
     println!("       wiki-pack verify-pack-signature <file.wpack> <file.wpack.sig> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
-    println!("       wiki-pack catalog-entry <official.wpack> <official.wpack.sig> <title> <pack-url> <signature-url> [--replaces <earlier-pack-id>]...");
+    println!("       wiki-pack catalog-entry <official.wpack> <title> <pack-url> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
     println!("       wiki-pack catalog-build <publisher> <sequence> <generated-YYYYMMDD> <output-catalog.json> <entry.json>...");
     println!("       wiki-pack sign-catalog <secret-key-file> <catalog.json>");
     println!("       wiki-pack verify-catalog <catalog.json> <catalog.json.sig> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
@@ -1370,31 +1370,22 @@ fn main() {
         }
         Some("catalog-entry") => {
             let fields: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
-            let usage = "catalog-entry requires <official.wpack> <official.wpack.sig> <title> <pack-url> <signature-url> [--replaces <earlier-pack-id>]...";
-            if fields.len() < 5 {
-                eprintln!("{usage}");
-                std::process::exit(2);
-            }
-            let (required, options) = fields.split_at(5);
-            let mut replaces = Vec::new();
-            let mut options = options.iter();
-            while let Some(option) = options.next() {
-                match (option.as_str(), options.next()) {
-                    ("--replaces", Some(id)) => replaces.push(id.clone()),
-                    _ => {
-                        eprintln!("{usage}");
-                        std::process::exit(2);
-                    }
+            let (pack, title, url, key) = match fields.as_slice() {
+                [pack, title, url] => (pack, title, url, None),
+                [pack, title, url, publisher, public, from] => (
+                    pack,
+                    title,
+                    url,
+                    Some((publisher.clone(), public.clone(), from.clone())),
+                ),
+                _ => {
+                    eprintln!("catalog-entry requires <official.wpack> <title> <pack-url> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
+                    std::process::exit(2);
                 }
-            }
-            if let Err(error) = signing::catalog_entry(
-                PathBuf::from(&required[0]),
-                PathBuf::from(&required[1]),
-                required[2].clone(),
-                required[3].clone(),
-                required[4].clone(),
-                replaces,
-            ) {
+            };
+            if let Err(error) =
+                signing::catalog_entry(PathBuf::from(pack), title.clone(), url.clone(), key)
+            {
                 eprintln!("{error}");
                 std::process::exit(1);
             }

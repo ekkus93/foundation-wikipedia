@@ -356,8 +356,14 @@ fn parse_transcript(bytes: &[u8]) -> Result<Manifest, ContainerError> {
         bytes,
         at: TRANSCRIPT_PREFIX.len(),
     };
-    if input.u32()? != super::manifest::MANIFEST_VERSION {
-        return Err(ContainerError::UnsupportedFormat { newer: true });
+    // Every FWPACK02 pack so far has manifest version 3: a later one is
+    // from a newer app; an earlier one was never written.
+    match input.u32()? {
+        super::manifest::MANIFEST_VERSION => {}
+        found if found > super::manifest::MANIFEST_VERSION => {
+            return Err(ContainerError::UnsupportedFormat { newer: true })
+        }
+        _ => return Err(ContainerError::InvalidTranscript),
     }
     let pack_id = input.field()?;
     let project = input.field()?;

@@ -5,19 +5,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use wiki_ffi::android::OfflineLibrary;
+use wiki_ffi::android::{
+    InstallReviewer, LibraryError, LibraryPack, OfflineLibrary, PackReview, PackSource,
+};
 use wiki_model::{
-    Article, ArticleKey, Block, BlockContent, MediaAsset, PageRecord, Revision,
-    ARTICLE_SCHEMA_VERSION,
+    Article, ArticleKey, Block, BlockContent, MediaAsset, Revision, ARTICLE_SCHEMA_VERSION,
 };
-use wiki_pack_format::export::{custom_manifest_from_tree, write_custom_tree};
-use wiki_pack_format::manifest::PackMetadata;
-use wiki_store::catalog::SnapshotCatalog;
-use wiki_store::pack_install::snapshot_pack_metadata;
-use wiki_store::pack_media::{
-    encode_media_index, media_object_path, PackImage, MEDIA_DIR, MEDIA_INDEX_OBJECT,
-};
-use wiki_store::record_codec::append_record_frame;
+use wiki_pack_builder::v2_pack::{article_pack, image_volume, BuiltPack, PackLabel};
+use wiki_pack_format::manifest::{Origin, SourceKind, SourceSnapshot};
+use wiki_pack_format::v2::container::read_header;
+use wiki_pack_format::v2::manifest::Object;
 
 pub struct TestDir(pub PathBuf);
 
@@ -117,38 +114,91 @@ pub fn build_pack_at(dir: &Path, pack_id: &str, revision_base: u64) -> PathBuf {
     build_pack_of(dir, pack_id, articles)
 }
 
-/// A custom pack of exactly `articles` (revision IDs as given).
+/// The label of a custom test pack: lineage `enwiki/<pack_id>`.
+pub fn label(pack_id: &str, version: u64) -> PackLabel {
+    PackLabel {
+        pack_id: pack_id.into(),
+        project: "enwiki".into(),
+        snapshot: "20261101".into(),
+        origin: Origin::Custom {
+            definition_id: "moon".into(),
+        },
+        lineage: format!("enwiki/{pack_id}"),
+        version,
+        source: SourceSnapshot {
+            kind: SourceKind::PublicDump,
+            snapshot_id: "enwiki-20261101".into(),
+            manifest_sha256: "0".repeat(64),
+        },
+        definition_sha256: "0".repeat(64),
+        text_spdx: "CC-BY-SA-4.0".into(),
+    }
+}
+
+/// A custom article pack of exactly `articles` (revision IDs as given).
 pub fn build_pack_of(dir: &Path, pack_id: &str, articles: Vec<Article>) -> PathBuf {
-    let tree = dir.join(format!("{pack_id}-tree"));
-    fs::create_dir_all(&tree).unwrap();
-    let mut shard = Vec::new();
-    let mut frames = Vec::new();
-    for article in articles {
-        let offset = shard.len() as u64;
-        append_record_frame(&mut shard, &PageRecord::Article(Box::new(article))).unwrap();
-        frames.push((offset, shard.len() as u64 - offset));
-    }
-    fs::write(tree.join("articles.shard"), &shard).unwrap();
-    let mut catalog = SnapshotCatalog::open(&tree.join("catalog.sqlite")).unwrap();
-    for (offset, bytes) in frames {
-        catalog
-            .insert_verified(&tree, "articles.shard", offset, bytes)
-            .unwrap();
-    }
-    drop(catalog);
-    let metadata = snapshot_pack_metadata(
-        &tree,
-        PackMetadata::synthetic_fixture().source,
-        &"0".repeat(64),
-        "CC-BY-SA-4.0",
-    )
-    .unwrap();
-    let manifest =
-        custom_manifest_from_tree(&tree, pack_id, "enwiki", "20261101", "moon", metadata).unwrap();
-    let path = dir.join(format!("{pack_id}.wpack"));
-    let mut file = fs::File::create(&path).unwrap();
-    write_custom_tree(&tree, &manifest, &mut file).unwrap();
+    build_pack_version(dir, pack_id, 1, articles)
+}
+
+/// [`build_pack_of`] as `version` of its lineage.
+pub fn build_pack_version(
+    dir: &Path,
+    pack_id: &str,
+    version: u64,
+    articles: Vec<Article>,
+) -> PathBuf {
+    let articles = articles.into_iter().map(|a| (a, vec![])).collect();
+    let built = article_pack(&label(pack_id, version), articles, vec![]).unwrap();
+    let path = dir.join(format!("{pack_id}-v{version}.wpack"));
+    fs::write(&path, built.bytes(None).unwrap()).unwrap();
     path
+}
+
+/// Reads a pack file for [`OfflineLibrary::install_pack_stream`].
+pub struct FileSource(pub std::sync::Mutex<fs::File>);
+
+impl PackSource for FileSource {
+    fn read(&self, max_bytes: u32) -> Result<Vec<u8>, LibraryError> {
+        use std::io::Read;
+        let mut buffer = vec![0; max_bytes as usize];
+        let count = self
+            .0
+            .lock()
+            .unwrap()
+            .read(&mut buffer)
+            .map_err(|_| LibraryError::SourceFailed)?;
+        buffer.truncate(count);
+        Ok(buffer)
+    }
+}
+
+/// Approves (or declines) every pack and records what it was shown.
+#[derive(Default)]
+pub struct Reviewer {
+    pub decline: bool,
+    pub seen: std::sync::Mutex<Vec<PackReview>>,
+}
+
+impl InstallReviewer for Reviewer {
+    fn approve(&self, review: PackReview) -> bool {
+        self.seen.lock().unwrap().push(review);
+        !self.decline
+    }
+}
+
+pub fn source(path: &Path) -> std::sync::Arc<FileSource> {
+    std::sync::Arc::new(FileSource(std::sync::Mutex::new(
+        fs::File::open(path).unwrap(),
+    )))
+}
+
+/// Install the pack file at `path`, approved, streamed as the app does.
+pub fn install(library: &OfflineLibrary, path: &Path) -> Result<LibraryPack, LibraryError> {
+    library.install_pack_stream(
+        source(path),
+        std::sync::Arc::new(Reviewer::default()),
+        fs::metadata(path).unwrap().len(),
+    )
 }
 
 pub fn library(dir: &Path) -> std::sync::Arc<OfflineLibrary> {
@@ -179,11 +229,23 @@ pub fn blue_svg() -> Vec<u8> {
     .unwrap()
 }
 
-/// A one-article pack ("Right triangle", page 3) with two figures stored as
-/// pack images (PACK-003): [`RED_PNG`] and [`blue_svg`], a vector.
-/// Deterministic.
+/// The image volume [`build_image_pack`] writes beside its article pack.
+pub fn image_volume_path(dir: &Path, pack_id: &str) -> PathBuf {
+    dir.join(format!("{pack_id}-images.wpack"))
+}
+
+/// A one-article pack ("Right triangle", page 3) with two figures (PACK-003):
+/// [`RED_PNG`] and [`blue_svg`], a vector, held in an image volume written
+/// to [`image_volume_path`]. Deterministic.
 pub fn build_image_pack(dir: &Path, pack_id: &str) -> PathBuf {
     build_image_pack_with_svg(dir, pack_id, &blue_svg())
+}
+
+/// Install [`build_image_pack`]'s article pack and image volume.
+pub fn install_image_pack(library: &OfflineLibrary, dir: &Path, pack_id: &str) -> LibraryPack {
+    let pack = build_image_pack(dir, pack_id);
+    install(library, &image_volume_path(dir, pack_id)).unwrap();
+    install(library, &pack).unwrap()
 }
 
 /// [`build_image_pack`] with `svg` as the stored bytes of the SVG figure.
@@ -196,7 +258,7 @@ pub fn build_image_pack_with_svg(dir: &Path, pack_id: &str, svg: &[u8]) -> PathB
         MediaAsset {
             source_url: "https://upload.wikimedia.org/wikipedia/commons/8/8a/Red_square.png".into(),
             mime_type: "image/png".into(),
-            sha256: Some(digest.clone()),
+            sha256: Some(digest),
             license: "CC0".into(),
             creator: "Synthetic test image".into(),
             attribution: "Synthetic test image, CC0".into(),
@@ -207,7 +269,7 @@ pub fn build_image_pack_with_svg(dir: &Path, pack_id: &str, svg: &[u8]) -> PathB
             source_url: "https://upload.wikimedia.org/wikipedia/commons/b/b1/Blue_square.svg"
                 .into(),
             mime_type: "image/svg+xml".into(),
-            sha256: Some(svg_digest.clone()),
+            sha256: Some(svg_digest),
             license: "CC0".into(),
             creator: "Synthetic test image".into(),
             attribution: "Synthetic test image, CC0".into(),
@@ -227,47 +289,87 @@ pub fn build_image_pack_with_svg(dir: &Path, pack_id: &str, svg: &[u8]) -> PathB
         "<figcaption>A blue square (vector)</figcaption></figure></article>"
     )
     .into();
-
-    let tree = dir.join(format!("{pack_id}-tree"));
-    fs::create_dir_all(tree.join(MEDIA_DIR)).unwrap();
-    let mut shard = Vec::new();
-    append_record_frame(&mut shard, &PageRecord::Article(Box::new(page))).unwrap();
-    fs::write(tree.join("articles.shard"), &shard).unwrap();
-    let mut catalog = SnapshotCatalog::open(&tree.join("catalog.sqlite")).unwrap();
-    catalog
-        .insert_verified(&tree, "articles.shard", 0, shard.len() as u64)
-        .unwrap();
-    drop(catalog);
-    fs::write(tree.join(media_object_path(&digest)), RED_PNG).unwrap();
-    fs::write(tree.join(media_object_path(&svg_digest)), svg).unwrap();
-    fs::write(
-        tree.join(MEDIA_INDEX_OBJECT),
-        encode_media_index(&[
-            PackImage {
-                sha256: digest,
-                mime: "image/png".into(),
-                bytes: RED_PNG.len() as u64,
-            },
-            PackImage {
-                sha256: svg_digest,
-                mime: "image/svg+xml".into(),
-                bytes: svg.len() as u64,
-            },
-        ])
-        .unwrap(),
+    let volume_lineage = format!("enwiki/images/{pack_id}");
+    let built = article_pack(
+        &label(pack_id, 1),
+        vec![(page, vec![])],
+        vec![volume_lineage.clone()],
     )
     .unwrap();
-    let metadata = snapshot_pack_metadata(
-        &tree,
-        PackMetadata::synthetic_fixture().source,
-        &"0".repeat(64),
-        "CC-BY-SA-4.0",
-    )
-    .unwrap();
-    let manifest =
-        custom_manifest_from_tree(&tree, pack_id, "enwiki", "20261101", "images", metadata)
-            .unwrap();
     let path = dir.join(format!("{pack_id}.wpack"));
-    write_custom_tree(&tree, &manifest, &mut fs::File::create(&path).unwrap()).unwrap();
+    fs::write(&path, built.bytes(None).unwrap()).unwrap();
+    let mut volume_label = label(&format!("{pack_id}-images"), 1);
+    volume_label.lineage = volume_lineage;
+    let volume = image_volume(
+        &volume_label,
+        vec![
+            ("image/png".into(), RED_PNG.to_vec()),
+            ("image/svg+xml".into(), svg.to_vec()),
+        ],
+    )
+    .unwrap();
+    fs::write(image_volume_path(dir, pack_id), volume.bytes(None).unwrap()).unwrap();
     path
+}
+
+/// `volume` holding exactly `images` as declared, with an index listing
+/// them, bypassing the builder's checks of the images themselves.
+pub fn with_images(volume: BuiltPack, images: Vec<(&str, Vec<u8>)>) -> BuiltPack {
+    let mut entries: Vec<(String, &str, Vec<u8>)> = images
+        .into_iter()
+        .map(|(mime, bytes)| (format!("{:x}", Sha256::digest(&bytes)), mime, bytes))
+        .collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let listed: Vec<String> = entries
+        .iter()
+        .map(|(digest, mime, bytes)| {
+            format!(
+                "{{\"sha256\":\"{digest}\",\"mime\":\"{mime}\",\"bytes\":{}}}",
+                bytes.len()
+            )
+        })
+        .collect();
+    let index = format!("{{\"version\":1,\"images\":[{}]}}\n", listed.join(","));
+    let mut contents = vec![("image-index.json".to_owned(), index.into_bytes())];
+    for (digest, _, bytes) in entries {
+        contents.push((format!("images/{digest}"), bytes));
+    }
+    contents.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut manifest = volume.manifest;
+    manifest.counts.images = contents.len() as u64 - 1;
+    manifest.objects = contents
+        .iter()
+        .map(|(path, bytes)| Object {
+            path: path.clone(),
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+            bytes: bytes.len() as u64,
+        })
+        .collect();
+    BuiltPack { manifest, contents }
+}
+
+/// The installed file of the pack with `digest` in [`library`]'s library.
+pub fn installed_file(dir: &Path, digest: &str) -> PathBuf {
+    let library = dir.join("library").join("library");
+    let pack = library.join("packs").join(format!("{digest}.wpack"));
+    if pack.exists() {
+        pack
+    } else {
+        library.join("images").join(format!("{digest}.wpack"))
+    }
+}
+
+/// Flip the byte `from_end` bytes before the end of object `object` in the
+/// pack file at `path`.
+pub fn damage_object(path: &Path, object: &str, from_end: u64) {
+    let header = read_header(&mut fs::File::open(path).unwrap(), u64::MAX).unwrap();
+    let (bytes, offset) = header
+        .object_offsets()
+        .into_iter()
+        .find(|(o, _)| o.path == object)
+        .map(|(o, offset)| (o.bytes, offset))
+        .unwrap_or_else(|| panic!("no object {object}"));
+    let mut file = fs::read(path).unwrap();
+    file[(offset + bytes - 1 - from_end) as usize] ^= 1;
+    fs::write(path, file).unwrap();
 }

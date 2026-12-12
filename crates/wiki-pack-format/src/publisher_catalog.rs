@@ -10,9 +10,14 @@
 //! values are refused).
 //!
 //! A catalog lists packs; it never makes one trusted. Each pack must still
-//! verify against its own signature and every object byte before it is
-//! installed. A monotonically increasing `sequence` lets clients refuse a
-//! replayed older catalog.
+//! verify against its own embedded signature and every object byte before
+//! it is installed. A monotonically increasing `sequence` lets clients
+//! refuse a replayed older catalog.
+//!
+//! Format v2 lists `FWPACK02` article packs and image volumes (ADR 0012):
+//! one entry per lineage, its newest version. An installed pack of the
+//! same lineage with a lower version has this entry as its update. An
+//! article pack names the image volumes it needs, each listed too.
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
@@ -20,45 +25,55 @@ use sha2::{Digest, Sha256};
 
 use crate::manifest::{safe_id, valid_wiki_project};
 use crate::signature::{field, hex, is_date, key_id, unhex, SignatureError, TrustedKey};
+use crate::v2::manifest::{valid_lineage, PackKind};
 
 const HEADER: &str = "foundation-wikipedia/catalog-signature/v1";
 /// Domain separation from pack signatures (`pack-signature/v1`).
 pub const CATALOG_SIGNED_PREFIX: &[u8] = b"foundation-wikipedia/catalog-signature/v1\0";
 /// The catalog document's `format` value.
-pub const CATALOG_FORMAT: &str = "foundation-wikipedia/catalog/v1";
+pub const CATALOG_FORMAT: &str = "foundation-wikipedia/catalog/v2";
 /// A catalog larger than this is refused before hashing or parsing.
 pub const MAX_CATALOG_BYTES: usize = 1 << 20;
 pub const MAX_CATALOG_PACKS: usize = 1024;
 const MAX_URL_BYTES: usize = 2048;
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_SIGNATURE_FILE_BYTES: usize = 512;
-/// At most this many earlier packs named by one pack's `replaces`.
-pub const MAX_REPLACED_PACKS: usize = 16;
+/// At most this many image volumes named by one article pack.
+pub const MAX_PACK_VOLUMES: usize = 64;
 
 /// One downloadable official pack.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CatalogPack {
     pub pack_id: String,
+    /// `articles` or `images`.
+    pub kind: String,
     pub project: String,
     /// `YYYYMMDD` Wikimedia snapshot.
     pub snapshot: String,
+    /// The pack's series position, e.g. `enwiki/biology/03`.
+    pub lineage: String,
+    pub version: u64,
     pub title: String,
     /// HTTPS URL of the `.wpack`.
     pub url: String,
     /// Exact size of the `.wpack`, for disk estimates and download bounds.
     pub bytes: u64,
-    /// HTTPS URL of the pack's `.wpack.sig`.
-    pub signature_url: String,
-    /// The pack's manifest identity-transcript SHA-256 (lowercase hex); its
-    /// signature file must name the same transcript.
-    pub transcript_sha256: String,
-    /// Earlier official packs this one supersedes (UPD-002): an installed
-    /// pack with one of these IDs, the same project and an older snapshot
-    /// is offered this pack as its update. Omitted when empty, so catalogs
-    /// without updates keep their exact earlier form.
+    /// The pack's identity: its manifest transcript SHA-256 (lowercase hex).
+    pub digest: String,
+    /// Article packs: the lineages of the image volumes their articles use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub replaces: Vec<String>,
+    pub image_volumes: Vec<String>,
+}
+
+impl CatalogPack {
+    pub fn pack_kind(&self) -> Option<PackKind> {
+        match self.kind.as_str() {
+            "articles" => Some(PackKind::Articles),
+            "images" => Some(PackKind::Images),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +104,7 @@ pub enum CatalogError {
     Signature(SignatureError),
     /// The signature is for different catalog bytes.
     DigestMismatch,
-    /// Signed, but not a valid v1 catalog (the reason is for diagnostics).
+    /// Signed, but not a valid catalog (the reason is for diagnostics).
     Invalid(&'static str),
     /// Older than a catalog this client already accepted.
     Rollback { accepted: u64, offered: u64 },
@@ -199,19 +214,40 @@ impl Catalog {
         if self.packs.len() > MAX_CATALOG_PACKS {
             return Err(Invalid("too many packs"));
         }
-        let mut seen = std::collections::HashSet::new();
+        use std::collections::HashSet;
+        let mut ids = HashSet::new();
+        let mut lineages = HashSet::new();
+        let mut digests = HashSet::new();
+        let volumes: HashSet<&str> = self
+            .packs
+            .iter()
+            .filter(|pack| pack.pack_kind() == Some(PackKind::Images))
+            .map(|pack| pack.lineage.as_str())
+            .collect();
         for pack in &self.packs {
             if pack.pack_id.is_empty() || !safe_id(&pack.pack_id) {
                 return Err(Invalid("pack_id"));
             }
-            if !seen.insert(pack.pack_id.as_str()) {
+            if !ids.insert(pack.pack_id.as_str()) {
                 return Err(Invalid("duplicate pack_id"));
             }
+            let Some(kind) = pack.pack_kind() else {
+                return Err(Invalid("kind"));
+            };
             if !valid_wiki_project(&pack.project) {
                 return Err(Invalid("project"));
             }
             if !is_date(&pack.snapshot) {
                 return Err(Invalid("snapshot must be YYYYMMDD"));
+            }
+            if !valid_lineage(&pack.lineage) {
+                return Err(Invalid("lineage"));
+            }
+            if !lineages.insert(pack.lineage.as_str()) {
+                return Err(Invalid("a lineage is listed twice"));
+            }
+            if pack.version == 0 {
+                return Err(Invalid("version must be positive"));
             }
             let title_chars = pack.title.chars().count();
             if title_chars == 0
@@ -221,23 +257,33 @@ impl Catalog {
             {
                 return Err(Invalid("title"));
             }
-            if !https_url(&pack.url) || !https_url(&pack.signature_url) {
+            if !https_url(&pack.url) {
                 return Err(Invalid("pack URLs must be HTTPS"));
             }
             if pack.bytes == 0 {
                 return Err(Invalid("pack size"));
             }
-            if !lower_hex_64(&pack.transcript_sha256) {
-                return Err(Invalid("transcript_sha256"));
+            if !lower_hex_64(&pack.digest) {
+                return Err(Invalid("digest"));
             }
-            if pack.replaces.len() > MAX_REPLACED_PACKS {
-                return Err(Invalid("too many replaced packs"));
+            if !digests.insert(pack.digest.as_str()) {
+                return Err(Invalid("duplicate digest"));
             }
-            let mut replaced = std::collections::HashSet::new();
-            for id in &pack.replaces {
-                if id.is_empty() || !safe_id(id) || *id == pack.pack_id || !replaced.insert(id) {
-                    return Err(Invalid("replaces"));
-                }
+            if kind == PackKind::Images && !pack.image_volumes.is_empty() {
+                return Err(Invalid("an image volume names image volumes"));
+            }
+            if pack.image_volumes.len() > MAX_PACK_VOLUMES {
+                return Err(Invalid("too many image volumes"));
+            }
+            if !pack.image_volumes.windows(2).all(|pair| pair[0] < pair[1]) {
+                return Err(Invalid("image volumes must be sorted and distinct"));
+            }
+            if !pack
+                .image_volumes
+                .iter()
+                .all(|volume| volumes.contains(volume.as_str()))
+            {
+                return Err(Invalid("an image volume is not in the catalog"));
             }
         }
         Ok(())
@@ -352,27 +398,35 @@ mod tests {
         }
     }
 
-    fn pack(id: &str) -> CatalogPack {
+    fn pack(id: &str, kind: &str, digest: char) -> CatalogPack {
         CatalogPack {
-            pack_id: id.into(),
+            pack_id: format!("enwiki-{}", id.replace('/', "-")),
+            kind: kind.into(),
             project: "enwiki".into(),
             snapshot: "20261101".into(),
+            lineage: format!("enwiki/{id}"),
+            version: 1,
             title: "Physics".into(),
-            url: format!("https://example.org/{id}.wpack"),
+            url: format!("https://example.org/enwiki-{}.wpack", id.replace('/', "-")),
             bytes: 4096,
-            signature_url: format!("https://example.org/{id}.wpack.sig"),
-            transcript_sha256: "ab".repeat(32),
-            replaces: vec![],
+            digest: digest.to_string().repeat(64),
+            image_volumes: vec![],
         }
     }
 
     fn catalog() -> Catalog {
+        let mut physics = pack("physics/01", "articles", 'a');
+        physics.image_volumes = vec!["enwiki/images/physics/01".into()];
         Catalog {
             format: CATALOG_FORMAT.into(),
             publisher: "foundation".into(),
             sequence: 5,
             generated: "20261116".into(),
-            packs: vec![pack("physics"), pack("biology")],
+            packs: vec![
+                physics,
+                pack("biology/01", "articles", 'b'),
+                pack("images/physics/01", "images", 'c'),
+            ],
         }
     }
 
@@ -447,18 +501,17 @@ mod tests {
     }
 
     #[test]
-    fn replaced_packs_are_listed_only_when_present() {
-        // Catalogs published before UPD-002 have no `replaces` and parse.
-        let mut plain = catalog();
-        let bytes = plain.to_bytes().unwrap();
-        assert!(!String::from_utf8(bytes).unwrap().contains("replaces"));
-        plain.packs[0].replaces = vec!["physics-20261001".into()];
-        let (bytes, signature) = signed(&plain);
-        assert!(String::from_utf8(bytes.clone())
-            .unwrap()
-            .contains("\"replaces\": [\n        \"physics-20261001\""));
+    fn image_volumes_are_listed_only_for_article_packs_that_use_them() {
+        let bytes = catalog().to_bytes().unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert_eq!(text.matches("image_volumes").count(), 1);
+        let (bytes, signature) = signed(&catalog());
         let verified = verify(&bytes, &signature, &[trusted(&SECRET)], None).unwrap();
-        assert_eq!(verified.packs[0].replaces, ["physics-20261001"]);
+        assert_eq!(
+            verified.packs[0].image_volumes,
+            ["enwiki/images/physics/01"]
+        );
+        assert_eq!(verified.packs[2].pack_kind(), Some(PackKind::Images));
     }
 
     #[test]
@@ -519,7 +572,7 @@ mod tests {
         c.packs[0].url = "http://example.org/x.wpack".into();
         cases.push((c, "plain http"));
         let mut c = catalog();
-        c.packs[1].pack_id = "physics".into();
+        c.packs[1].pack_id = c.packs[0].pack_id.clone();
         cases.push((c, "duplicate"));
         let mut c = catalog();
         c.packs[0].pack_id = "../escape".into();
@@ -528,28 +581,41 @@ mod tests {
         c.sequence = 0;
         cases.push((c, "sequence"));
         let mut c = catalog();
-        c.packs[0].transcript_sha256 = "AB".repeat(32);
+        c.packs[0].digest = "AB".repeat(32);
         cases.push((c, "uppercase hex"));
+        let mut c = catalog();
+        c.packs[1].digest = c.packs[0].digest.clone();
+        cases.push((c, "duplicate digest"));
+        let mut c = catalog();
+        c.packs[1].lineage = c.packs[0].lineage.clone();
+        cases.push((c, "a lineage twice"));
+        let mut c = catalog();
+        c.packs[0].lineage = "enwiki/../x".into();
+        cases.push((c, "lineage path"));
+        let mut c = catalog();
+        c.packs[0].version = 0;
+        cases.push((c, "version"));
+        let mut c = catalog();
+        c.packs[0].kind = "maps".into();
+        cases.push((c, "kind"));
+        let mut c = catalog();
+        c.packs[0].image_volumes = vec!["enwiki/images/missing/01".into()];
+        cases.push((c, "a volume not listed"));
+        let mut c = catalog();
+        c.packs[2].image_volumes = vec!["enwiki/images/physics/01".into()];
+        cases.push((c, "a volume naming volumes"));
+        let mut c = catalog();
+        c.packs[0].image_volumes = vec![
+            "enwiki/images/physics/01".into(),
+            "enwiki/images/physics/01".into(),
+        ];
+        cases.push((c, "a volume twice"));
         let mut c = catalog();
         c.packs[0].bytes = 0;
         cases.push((c, "size"));
         let mut c = catalog();
-        c.format = "foundation-wikipedia/catalog/v2".into();
+        c.format = "foundation-wikipedia/catalog/v1".into();
         cases.push((c, "format"));
-        let mut c = catalog();
-        c.packs[0].replaces = vec!["physics".into()];
-        cases.push((c, "replaces itself"));
-        let mut c = catalog();
-        c.packs[0].replaces = vec!["old".into(), "old".into()];
-        cases.push((c, "replaces twice"));
-        let mut c = catalog();
-        c.packs[0].replaces = vec!["../old".into()];
-        cases.push((c, "replaces a path"));
-        let mut c = catalog();
-        c.packs[0].replaces = (0..=MAX_REPLACED_PACKS)
-            .map(|n| format!("old-{n}"))
-            .collect();
-        cases.push((c, "replaces too many"));
         for (case, name) in cases {
             assert!(case.to_bytes().is_err(), "{name}: the tool refuses it");
             let bytes = serde_json::to_vec(&case).unwrap();
@@ -561,7 +627,7 @@ mod tests {
                 "{name}"
             );
         }
-        let unknown_field = br#"{"format":"foundation-wikipedia/catalog/v1","publisher":"foundation","sequence":1,"generated":"20261116","packs":[],"mirror":"x"}"#;
+        let unknown_field = br#"{"format":"foundation-wikipedia/catalog/v2","publisher":"foundation","sequence":1,"generated":"20261116","packs":[],"mirror":"x"}"#;
         assert!(matches!(
             verify(unknown_field, &sign_raw(unknown_field), &keyring, None),
             Err(CatalogError::Invalid(_))

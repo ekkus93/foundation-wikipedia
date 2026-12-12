@@ -10,14 +10,18 @@
 //! disambiguation page (Mercury), and non-English Unicode (Russian
 //! Гипотенуза, Japanese 潮汐).
 //!
-//! Failures: a corrupted installed snapshot, an interrupted pack update,
-//! a pack of an unsupported (newer) format, and links to articles that
-//! are not installed while offline.
+//! The builder still writes `FWPACK01`; each pack is converted to the
+//! library's article packs and image volumes (ADR 0012) as the real series
+//! is, then installed.
+//!
+//! Failures: a damaged installed pack, an interrupted pack install, packs
+//! of a newer and of a retired format, and links to articles that are not
+//! installed while offline.
 
 mod support;
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -27,9 +31,12 @@ use wiki_ffi::android::{
     ArticlePage, InstallReviewer, LibraryError, OfflineLibrary, PackReview, PackSource,
 };
 use wiki_model::{Article, ArticleKey, BlockContent, Section};
+use wiki_pack_builder::convert_v2::{convert, ConvertOptions, SubjectInput};
 use wiki_pack_builder::public_dump_pack::{
     render_dump_article, write_dump_pack, DumpMediaStore, DumpPackIdentity, DumpSelection,
 };
+use wiki_pack_format::v2::container::read_header;
+use wiki_pack_format::v2::manifest::{PackKind, ARTICLE_SHARD};
 use wiki_source::media_download::MediaFileTransport;
 use wiki_source::online_article::{parse_rendered_revision_with_source, OnlineRevision};
 use wiki_source::online_fetch::MediaWikiTransport;
@@ -298,11 +305,33 @@ fn one_article_pack(
     write_pack(dir, pack_id, &project, &[article], &media)
 }
 
-fn install(library: &OfflineLibrary, pack: &Path) -> String {
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap()
-        .snapshot_id
+/// Convert the builder's `FWPACK01` pack into library packs, image
+/// volumes first.
+fn library_packs(dir: &Path, v1: &Path, subject: &str) -> Vec<PathBuf> {
+    let report = convert(
+        &[SubjectInput {
+            subject: subject.into(),
+            packs: vec![v1.to_owned()],
+        }],
+        &dir.join(format!("{subject}-library")),
+        &ConvertOptions::default(),
+    )
+    .unwrap();
+    let mut packs = report.packs;
+    packs.sort_by_key(|pack| pack.kind != PackKind::Images);
+    packs.into_iter().map(|pack| pack.path).collect()
+}
+
+/// Install `v1`'s library packs; returns the article pack's digest.
+fn install(library: &OfflineLibrary, dir: &Path, v1: &Path, subject: &str) -> String {
+    let mut digest = None;
+    for path in library_packs(dir, v1, subject) {
+        let pack = support::install(library, &path).unwrap();
+        if pack.kind == wiki_ffi::android::PackKind::Articles {
+            digest = Some(pack.digest);
+        }
+    }
+    digest.expect("an article pack")
 }
 
 fn open(library: &OfflineLibrary, project: &str, title: &str) -> ArticlePage {
@@ -346,8 +375,7 @@ fn real_articles_of_every_kind_read_offline_and_failures_are_contained() {
         OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()).unwrap();
 
     // English: every kind of article in one pack.
-    let english = install(&library, &english_pack(&dir.0));
-    library.activate(english.clone()).unwrap();
+    let english = install(&library, &dir.0, &english_pack(&dir.0), "qa003-en");
 
     let short = open(&library, "enwiki", "Hypotenuse");
     assert_offline_document(&short);
@@ -404,25 +432,28 @@ fn real_articles_of_every_kind_read_offline_and_failures_are_contained() {
         .is_none());
 
     // Non-English Unicode, each in its own pack.
-    let russian = install(
+    let _russian = install(
         &library,
+        &dir.0,
         &one_article_pack(
             &dir.0,
             "qa003-ru",
             &fixture!("ruwiki/qa003/гипотенуза-156098404.parse.json.zst"),
             "ru",
         ),
+        "qa003-ru",
     );
-    let japanese = install(
+    install(
         &library,
+        &dir.0,
         &one_article_pack(
             &dir.0,
             "qa003-ja",
             &fixture!("jawiki/qa003/潮汐-111580865.parse.json.zst"),
             "ja",
         ),
+        "qa003-ja",
     );
-    library.activate(russian.clone()).unwrap();
     let ru = open(&library, "ruwiki", "Гипотенуза");
     assert_offline_document(&ru);
     // Case folding beyond ASCII: lower-case Cyrillic finds the title.
@@ -435,7 +466,6 @@ fn real_articles_of_every_kind_read_offline_and_failures_are_contained() {
         "Гипотенуза"
     );
 
-    library.activate(japanese.clone()).unwrap();
     let ja = open(&library, "jawiki", "潮汐");
     assert_offline_document(&ja);
     // A word from the body: Japanese is written without spaces.
@@ -449,12 +479,13 @@ fn real_articles_of_every_kind_read_offline_and_failures_are_contained() {
     }
 
     // ---- Failures ----
-    library.activate(english.clone()).unwrap();
 
-    // An interrupted pack update: the stream breaks half way. Nothing is
-    // installed and the active pack still reads.
-    let before = library.list_packs().unwrap().len();
-    let bytes = std::fs::read(english_pack_path(&dir.0)).unwrap();
+    // An interrupted pack install: the stream breaks half way. Nothing is
+    // installed and the library still reads.
+    let before = library.list_packs().unwrap();
+    let english_paths = library_packs(&dir.0, &english_pack_path(&dir.0), "qa003-en-again");
+    let article_pack = english_paths.last().unwrap();
+    let bytes = std::fs::read(article_pack).unwrap();
     let broken = library.install_pack_stream(
         Arc::new(Breaking {
             bytes: Mutex::new(bytes[..bytes.len() / 2].to_vec()),
@@ -463,39 +494,48 @@ fn real_articles_of_every_kind_read_offline_and_failures_are_contained() {
         1 << 30,
     );
     assert!(broken.is_err(), "a broken stream installs nothing");
-    assert_eq!(library.list_packs().unwrap().len(), before);
-    assert_eq!(library.active_snapshot().unwrap(), Some(english.clone()));
+    assert_eq!(library.list_packs().unwrap(), before);
     open(&library, "enwiki", "Electron");
 
     // A pack of a newer format is named as such and changes nothing.
     let mut newer = bytes.clone();
-    newer[..8].copy_from_slice(b"FWPACK02");
+    newer[..8].copy_from_slice(b"FWPACK09");
     let newer_path = dir.0.join("newer.wpack");
     std::fs::write(&newer_path, &newer).unwrap();
     assert_eq!(
-        library
-            .install_pack(newer_path.to_string_lossy().into_owned(), true)
-            .unwrap_err(),
+        support::install(&library, &newer_path).unwrap_err(),
         LibraryError::NeedsNewerApp
     );
-    assert_eq!(library.list_packs().unwrap().len(), before);
+    // So is a pack of the retired single-pack format.
+    assert_eq!(
+        support::install(&library, &english_pack_path(&dir.0)).unwrap_err(),
+        LibraryError::FormatNoLongerSupported
+    );
+    assert_eq!(library.list_packs().unwrap(), before);
 
-    // A corrupted installed snapshot: its damaged article is refused, never
-    // shown, and the other installed packs are unaffected.
-    let shard = dir
+    // A damaged installed pack: a byte changed every 512 bytes of its
+    // articles. Each damaged article is refused, never shown, and the
+    // other installed packs are unaffected.
+    let installed = dir
         .0
-        .join("library/snapshots")
-        .join(&english)
-        .join("articles.shard");
-    let mut stored = std::fs::read(&shard).unwrap();
-    let middle = stored.len() / 2;
-    stored[middle] ^= 0x55;
-    std::fs::write(&shard, &stored).unwrap();
+        .join("library/library/packs")
+        .join(format!("{english}.wpack"));
+    let header = read_header(&mut std::fs::File::open(&installed).unwrap(), u64::MAX).unwrap();
+    let (shard, offset) = header
+        .object_offsets()
+        .into_iter()
+        .find(|(object, _)| object.path == ARTICLE_SHARD)
+        .map(|(object, offset)| (object.bytes, offset))
+        .unwrap();
+    let mut stored = std::fs::read(&installed).unwrap();
+    for at in (offset..offset + shard).step_by(512) {
+        stored[at as usize] ^= 0x55;
+    }
+    std::fs::write(&installed, &stored).unwrap();
+    // One process holds a library at a time (exclusive lock).
+    drop(library);
     let reopened =
         OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()).unwrap();
-    // The snapshot's shards are rehashed against its manifest when it is
-    // opened, so every read and search is refused rather than any article
-    // being shown from damaged bytes.
     for title in [
         "Hypotenuse",
         "Fourier transform",
@@ -513,13 +553,8 @@ fn real_articles_of_every_kind_read_offline_and_failures_are_contained() {
             "{title}"
         );
     }
-    assert_eq!(
-        reopened.search("electron".into(), 5).unwrap_err(),
-        LibraryError::VerificationFailed
-    );
     // The library itself, and the other installed packs, are unaffected.
-    assert_eq!(reopened.list_packs().unwrap().len(), before);
-    reopened.activate(russian).unwrap();
+    assert_eq!(reopened.list_packs().unwrap().len(), before.len());
     open(&reopened, "ruwiki", "Гипотенуза");
 }
 

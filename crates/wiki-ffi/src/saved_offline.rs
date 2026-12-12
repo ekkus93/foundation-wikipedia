@@ -546,10 +546,8 @@ mod tests {
         assert!(library.search("unrelated".into(), 10).unwrap().is_empty());
 
         assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
-        assert_eq!(
-            library.search("hypot".into(), 10),
-            Err(LibraryError::NotInstalled)
-        );
+        // Nothing left to find it in: no results (not an error).
+        assert!(library.search("hypot".into(), 10).unwrap().is_empty());
         assert!(!library.remove_saved_article("enwiki".into(), PAGE).unwrap());
         assert_eq!(
             status(&library, false).availability,

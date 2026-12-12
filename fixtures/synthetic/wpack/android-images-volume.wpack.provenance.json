@@ -1,0 +1,6 @@
+{
+  "source": "synthetic",
+  "description": "FWPACK02 custom image volume (manifest v3, ADR 0012, lineage enwiki/images/android-images) holding the two synthetic images used by android-images.wpack: a 32x32 red PNG and a 32x32 blue SVG in the PACK-003 sanitiser's exact form, with its image index. Pinned to the wiki-ffi test builder, regenerate with WPACK_WRITE_FIXTURE=1 cargo test -p wiki-ffi --test pack_images committed_android_image_fixture",
+  "license": "CC0-1.0",
+  "sha256": "52fc21f1c36568e0a87eb739f1196ce75fb0926b7286e24ff0e4b259eb3a448f"
+}

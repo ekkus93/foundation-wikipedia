@@ -1,64 +1,80 @@
 //! MOB-001 Android-callable API, exported through UniFFI.
 //!
-//! An `OfflineLibrary` owns one app data directory: it installs custom
-//! `.wpack` files into inactive snapshots, activates one, and searches and
-//! opens articles through the verified offline reader — the same shared Rust
-//! code the desktop uses. Nothing here touches the network.
+//! An `OfflineLibrary` owns one app data directory. Its installed packs
+//! live in one library (ADR 0012, `wiki_store::library`): `FWPACK02` article
+//! packs and image volumes kept whole and indexed by one database, so
+//! search ranks every installed article together and a read is one lookup.
+//! The same shared Rust code runs on the desktop. Nothing here touches the
+//! network.
 //!
 //! All functions block. Kotlin must call them off the main thread (the
 //! generated bindings are wrapped by `org.foundationlibrary.reader.rust`, which
 //! enforces that). This module contains no hand-written `unsafe`; UniFFI's
 //! generated scaffolding carries its own scoped allowance (see Cargo.toml).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs::File;
+use std::collections::BTreeSet;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use wiki_model::{Article, ArticleKey};
+use wiki_pack_format::signature::OFFICIAL_KEYS;
 use wiki_pack_format::trust::TrustStatus;
-use wiki_store::activation::ActiveSnapshotStore;
-use wiki_store::offline_reader::VerifiedOfflineCatalogReader;
-use wiki_store::pack_install::{
-    install_custom_pack, install_custom_pack_stream, install_custom_pack_stream_unless_installed,
-    installed_media_credits, installed_shard_inventory, installed_text_license,
-    list_installed_snapshots, pack_header_names_installed, reclaim_abandoned_staging,
-    remove_installed_snapshot, repair_installed_search_index, PackInstallError, PackInstallReview,
-    CATALOG_OBJECT, SEARCH_OBJECT,
-};
+use wiki_pack_format::v2::container::ContainerError;
+use wiki_pack_format::v2::manifest::PackKind as StoreKind;
+use wiki_pack_format::v2::signature::Trust;
+use wiki_store::library::{self as store, Library, PackSummary};
 use wiki_store::search_index::TermMatch;
 
 const MAX_PACK_BYTES: u64 = 8 << 30;
 const MAX_QUERY_BYTES: usize = 1024;
 const MAX_RESULTS: u32 = 100;
-/// Most packs verified at once by [`OfflineLibrary::prepare_packs`].
-const MAX_PREPARE_THREADS: usize = 8;
+/// The library's directory inside the app data directory.
+pub(crate) const LIBRARY_DIR: &str = "library";
+/// Where downloads and folder-import copies wait, on the library's file
+/// system so installing moves them instead of copying (ADR 0012).
+pub(crate) const HOLDING_DIR: &str = "library-holding";
+/// What the store before ADR 0012 kept in the data directory. This app
+/// cannot read it; the person can remove it.
+const LEGACY_ENTRIES: &[&str] = &[
+    "snapshots",
+    "staging",
+    "media",
+    "shared-images",
+    "current",
+    ".current.orphan.tmp",
+    ".previous.orphan.tmp",
+    "verified",
+    "downloads",
+];
 
 /// Typed errors surfaced to Kotlin as exceptions.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum LibraryError {
     /// A path, query, identifier or limit was rejected before any work.
     InvalidInput,
-    /// The pack claims official origin but arrived without its publisher
-    /// signature (official packs install only from the signed catalog).
+    /// The pack claims official origin but carries no valid publisher
+    /// signature.
     UnsignedOfficialPack,
-    /// The user has not accepted installing this custom pack.
+    /// The user has not accepted installing this pack.
     ConfirmationRequired,
-    /// The pack or snapshot failed integrity or layout verification.
+    /// The pack failed integrity or layout verification, or an installed
+    /// pack's file no longer matches.
     VerificationFailed,
     AlreadyInstalled,
-    /// No snapshot is active, or the requested one is not installed.
+    /// A newer version of this pack is installed; nothing was changed.
+    NewerVersionInstalled,
+    /// No such pack is installed.
     NotInstalled,
     /// The pack's images are incomplete, mislabelled or damaged (PACK-003).
     MediaInvalid,
     /// An article is too large or too deeply nested to display safely, so
     /// the pack was refused (TRUST-003).
     ArticleTooComplex,
+    /// These images are still used by installed article packs.
+    ImagesInUse,
     /// Filesystem or database failure.
     Storage,
-    /// The snapshot is active; activate another before removing it.
-    SnapshotActive,
     /// The app-side pack source failed while being read.
     SourceFailed,
     /// A download failed (no connection, timeout, refused redirect, bad
@@ -69,8 +85,8 @@ pub enum LibraryError {
     /// The official catalog failed verification or is older than one
     /// already accepted; the previously verified catalog is kept.
     CatalogRejected,
-    /// UPD-004: the pack (or installed snapshot) was made by a later app
-    /// version in a format this one does not read. Nothing was changed.
+    /// UPD-004: the pack was made by a later app version in a format this
+    /// one does not read. Nothing was changed.
     NeedsNewerApp,
     /// UPD-004: the pack is in an older format this app no longer reads.
     FormatNoLongerSupported,
@@ -90,24 +106,33 @@ impl std::fmt::Display for LibraryError {
 
 impl std::error::Error for LibraryError {}
 
-impl From<PackInstallError> for LibraryError {
-    fn from(error: PackInstallError) -> Self {
-        match error.format_mismatch() {
-            Some(true) => return Self::NeedsNewerApp,
-            Some(false) => return Self::FormatNoLongerSupported,
-            None => {}
-        }
+impl From<store::LibraryError> for LibraryError {
+    fn from(error: store::LibraryError) -> Self {
+        use store::LibraryError as E;
         match error {
-            PackInstallError::UnsignedOfficialPack => Self::UnsignedOfficialPack,
-            PackInstallError::Declined => Self::ConfirmationRequired,
-            PackInstallError::AlreadyInstalled => Self::AlreadyInstalled,
-            PackInstallError::Media(_) => Self::MediaInvalid,
-            PackInstallError::ArticleTooComplex(_) => Self::ArticleTooComplex,
-            PackInstallError::SnapshotActive => Self::SnapshotActive,
-            PackInstallError::NotInstalled => Self::NotInstalled,
-            PackInstallError::InvalidSnapshotId => Self::InvalidInput,
-            PackInstallError::Io(_) | PackInstallError::UnsafeRoot => Self::Storage,
-            _ => Self::VerificationFailed,
+            E::Io(error) if error.kind() == std::io::ErrorKind::Other => Self::SourceFailed,
+            E::Io(_) | E::Sql(_) | E::UnsafeDirectory(_) => Self::Storage,
+            E::Container(ContainerError::UnsupportedFormat { newer: true }) => Self::NeedsNewerApp,
+            E::Container(ContainerError::UnsupportedFormat { newer: false }) => {
+                Self::FormatNoLongerSupported
+            }
+            E::Signature(wiki_pack_format::signature::SignatureError::Unsigned) => {
+                Self::UnsignedOfficialPack
+            }
+            E::AlreadyInstalled => Self::AlreadyInstalled,
+            E::Superseded { .. } => Self::NewerVersionInstalled,
+            E::Declined => Self::ConfirmationRequired,
+            E::BadImage(_) => Self::MediaInvalid,
+            E::ArticleTooComplex(_) => Self::ArticleTooComplex,
+            E::VolumeInUse(_) => Self::ImagesInUse,
+            E::NotInstalled => Self::NotInstalled,
+            E::Container(_)
+            | E::Signature(_)
+            | E::Records(_)
+            | E::Record(_)
+            | E::Search(_)
+            | E::ArticleMismatch(_)
+            | E::Corrupt(_) => Self::VerificationFailed,
         }
     }
 }
@@ -159,144 +184,164 @@ pub fn pack_trust_description(trust: PackTrust) -> String {
     TrustStatus::from(trust).description().to_owned()
 }
 
-/// What one [`OfflineLibrary::migrate_shared_media`] pass did.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct MediaMigrationReport {
-    /// Images moved out of the legacy flat directory.
-    pub moved: u64,
-    /// Legacy copies removed because the image was already filed.
-    pub duplicates: u64,
-    /// Whether the legacy directory is gone: nothing is left to migrate.
-    pub finished: bool,
+/// What a pack holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PackKind {
+    /// Articles, with the search entries and titles that lead to them.
+    Articles,
+    /// Images, shared by the article packs that name this volume.
+    Images,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct InstalledPack {
-    pub snapshot_id: String,
-    pub project: String,
-    pub trust: PackTrust,
-    /// Accessible trust text, e.g. "Custom — integrity verified".
-    pub trust_label: String,
-    pub articles: u64,
-}
-
-/// The review shown for a pack about to be installed.
-fn pack_review(review: &wiki_store::pack_install::PackInstallReview<'_>) -> PackReview {
-    PackReview {
-        snapshot_id: review.manifest.pack_id.clone(),
-        project: review.manifest.project.clone(),
-        trust: review.trust.into(),
-        trust_label: review.trust.label().to_owned(),
-        articles: review.manifest.metadata.counts.articles,
-        declared_bytes: review.declared_bytes,
-        license_notice: wiki_source::attribution::pack_license_notice(
-            &review.manifest.metadata.license.text_spdx,
-            review.manifest.metadata.counts.media,
-        ),
-        identity_sha256: wiki_pack_format::signature::transcript_digest(review.manifest)
-            .map(|digest| wiki_pack_format::signature::hex(&digest))
-            .unwrap_or_default(),
+impl From<StoreKind> for PackKind {
+    fn from(kind: StoreKind) -> Self {
+        match kind {
+            StoreKind::Articles => Self::Articles,
+            StoreKind::Images => Self::Images,
+        }
     }
 }
 
-/// What the user reviews before an import is published.
+fn trust_of(publisher: Option<&str>) -> TrustStatus {
+    if publisher.is_some() {
+        TrustStatus::VerifiedPublisher
+    } else {
+        TrustStatus::CustomIntegrityVerified
+    }
+}
+
+/// One installed pack.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct PackReview {
-    pub snapshot_id: String,
+pub struct LibraryPack {
+    /// The pack's identity (its manifest digest), used to remove it.
+    pub digest: String,
+    pub pack_id: String,
+    pub kind: PackKind,
     pub project: String,
-    /// Always `CustomIntegrityVerified` for an installable pack; never
-    /// publisher-verified (official packs are refused on this path).
+    /// `YYYYMMDD` Wikimedia snapshot.
+    pub snapshot: String,
+    /// Its place in a series, e.g. `enwiki/biology/03`; a newer version of
+    /// the same lineage replaces it.
+    pub lineage: String,
+    pub version: u64,
     pub trust: PackTrust,
     pub trust_label: String,
     pub articles: u64,
-    pub declared_bytes: u64,
-    /// Plain-text licence and credits notice for the pack (SEC-002).
-    pub license_notice: String,
-    /// SHA-256 of the manifest identity transcript (covers every object's
-    /// digest): an installer that reviews and installs in separate passes
-    /// approves only the pack with this identity.
-    pub identity_sha256: String,
+    pub images: u64,
+    pub bytes: u64,
+    /// Article packs: image volumes they use that are not installed.
+    pub missing_volumes: Vec<String>,
+    /// False when the pack's file has gone (e.g. its storage was removed):
+    /// its articles are not found until it returns.
+    pub available: bool,
 }
 
-/// One image credit of an installed pack, as plain text (SEC-002).
+fn library_pack(pack: store::InstalledPack, volumes: &BTreeSet<String>) -> LibraryPack {
+    let trust = trust_of(pack.publisher.as_deref());
+    LibraryPack {
+        missing_volumes: pack
+            .image_volumes
+            .iter()
+            .filter(|lineage| !volumes.contains(*lineage))
+            .cloned()
+            .collect(),
+        digest: pack.digest,
+        pack_id: pack.pack_id,
+        kind: pack.kind.into(),
+        project: pack.project,
+        snapshot: pack.snapshot,
+        lineage: pack.lineage,
+        version: pack.version,
+        trust: trust.into(),
+        trust_label: trust.label().to_owned(),
+        articles: pack.articles,
+        images: pack.images,
+        bytes: pack.bytes,
+        available: pack.available,
+    }
+}
+
+/// What the person is shown before a pack is installed: its header is
+/// verified (and its signature, for an official pack) before any of its
+/// content is read; every byte is then checked as it installs.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PackReview {
+    pub digest: String,
+    pub pack_id: String,
+    pub kind: PackKind,
+    pub project: String,
+    pub lineage: String,
+    pub version: u64,
+    pub trust: PackTrust,
+    pub trust_label: String,
+    pub articles: u64,
+    pub images: u64,
+    pub declared_bytes: u64,
+    /// Plain-language licence of the pack's text and images (SEC-002).
+    pub license_notice: String,
+}
+
+pub(crate) fn pack_review(summary: &PackSummary) -> PackReview {
+    let trust = match &summary.trust {
+        Trust::Official { .. } => TrustStatus::VerifiedPublisher,
+        Trust::Custom => TrustStatus::CustomIntegrityVerified,
+    };
+    PackReview {
+        digest: summary.digest.clone(),
+        pack_id: summary.pack_id.clone(),
+        kind: summary.kind.into(),
+        project: summary.project.clone(),
+        lineage: summary.lineage.clone(),
+        version: summary.version,
+        trust: trust.into(),
+        trust_label: trust.label().to_owned(),
+        articles: summary.articles,
+        images: summary.images,
+        declared_bytes: summary.bytes,
+        license_notice: wiki_source::attribution::pack_license_notice(
+            &summary.text_license,
+            summary.images,
+        ),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PackCredit {
-    /// Wikimedia file name, `Map` for a drawn map, or empty.
+    /// The Wikimedia file name, e.g. `Hypotenuse.svg`.
     pub file: String,
     pub creator: String,
     pub license: String,
-    /// The file's page, or an `https` link; empty if there is none.
+    /// The file's Wikimedia description page; empty if unknown.
     pub source_link: String,
-    /// What the pack did to the image; empty if nothing.
+    /// How the stored image was derived from the original; empty if not.
     pub note: String,
 }
 
-/// The pack-level notices of an installed pack: its declared text licence
-/// and a page of its image credits (SEC-002). Everything is plain text from
-/// the pack on disk; show it as text, never as markup.
+/// The licence and image credits of an installed pack (SEC-002).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PackNotices {
-    pub snapshot_id: String,
-    /// e.g. `CC BY-SA 4.0`, or `a licence this pack does not state`.
+    pub digest: String,
+    /// The text licence's display name.
     pub license_name: String,
-    /// Deed link of a known licence; empty otherwise.
     pub license_link: String,
-    /// Distinct image credits in the pack, up to the library's limit.
+    /// Distinct credits in the pack (at most the collection limit).
     pub total_credits: u64,
-    /// More credits exist than the library lists.
+    /// More distinct credits existed than were collected.
     pub truncated: bool,
-    /// Where `credits` starts in the full list.
     pub offset: u64,
-    /// At most `limit` credits from `offset`, in a fixed order.
     pub credits: Vec<PackCredit>,
 }
 
-/// Most credits one [`OfflineLibrary::pack_notices`] call returns.
+/// Most credits returned per [`OfflineLibrary::pack_notices`] call.
 pub const MAX_NOTICE_PAGE: u32 = 100;
+/// Most distinct credits gathered from one pack.
+const MAX_NOTICE_CREDITS: usize = 20_000;
 
-fn snapshot_dir_name(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
+fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
             .bytes()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_')
-}
-
-/// An installed snapshot as listed for the pack manager.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct InstalledSnapshot {
-    pub snapshot_id: String,
-    pub project: String,
-    pub trust: PackTrust,
-    pub trust_label: String,
-    pub articles: u64,
-    pub active: bool,
-    /// Its installer manifest is unreadable; it can only be removed.
-    pub damaged: bool,
-    /// UPD-004: whether this app reads its format. A pack another app
-    /// version installed in a format this one does not read is listed (so
-    /// it can be removed), never opened.
-    pub format: PackFormat,
-}
-
-/// UPD-004: a pack's format compared with what this app reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum PackFormat {
-    Current,
-    /// Made by a later app version: update the app to read it.
-    NeedsNewerApp,
-    /// An older format this app no longer reads: install a current pack.
-    NoLongerSupported,
-}
-
-impl PackFormat {
-    fn from_mismatch(mismatch: Option<bool>) -> Self {
-        match mismatch {
-            None => Self::Current,
-            Some(true) => Self::NeedsNewerApp,
-            Some(false) => Self::NoLongerSupported,
-        }
-    }
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// App-supplied pack bytes (e.g. an Android document-picker stream).
@@ -306,8 +351,9 @@ pub trait PackSource: Send + Sync {
     fn read(&self, max_bytes: u32) -> Result<Vec<u8>, LibraryError>;
 }
 
-/// Asked once, after full verification and before publication. Returning
-/// false discards the staged pack. Called on the installing thread.
+/// Asked once, after the pack's header (and signature) verified and before
+/// any of its content is read. Returning false installs nothing. Called on
+/// the installing thread.
 #[uniffi::export(with_foreign)]
 pub trait InstallReviewer: Send + Sync {
     fn approve(&self, review: PackReview) -> bool;
@@ -342,15 +388,16 @@ pub struct SearchHit {
     pub page_id: u64,
     pub revision_id: u64,
     pub title: String,
-    /// The installed pack the article opens from; empty for a saved
-    /// article.
-    pub snapshot_id: String,
+    /// The digest of the installed pack the article opens from; empty for
+    /// a saved article.
+    pub pack: String,
 }
 
 /// One verified image of an installed pack.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PackImageFile {
-    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    /// `image/png`, `image/jpeg`, `image/gif`, `image/webp` or
+    /// `image/svg+xml`.
     pub mime: String,
     pub bytes: Vec<u8>,
 }
@@ -377,251 +424,115 @@ pub struct ArticlePage {
     pub attribution_html: String,
 }
 
-struct OpenSnapshot {
-    id: String,
-    reader: VerifiedOfflineCatalogReader,
-    /// The text licence the installer recorded (SEC-002), read once here.
-    text_license: Option<String>,
-}
-
-/// One installed pack, opened (and verified) once, then kept open.
-type SharedSnapshot = Arc<Mutex<OpenSnapshot>>;
-
-/// Ranked hits as (lookup order, pack ID, hit, BM25 rank).
-type RankedHits = Vec<(usize, String, wiki_store::search_index::SearchHit, f64)>;
-
-/// Most packs searched at the same time.
-const SEARCH_THREADS: usize = 4;
-
-/// Search every pack's index, several at a time: on the A54's card one pack
-/// after another spent most of a search waiting for reads. Each pack has
-/// its own lock and database connection. Results come back in pack order,
-/// so the merge is the same as searching one after another.
-fn search_packs(
-    packs: &[(usize, String, SharedSnapshot)],
-    query: &str,
-    limit: usize,
-    terms: TermMatch,
-) -> Result<RankedHits, LibraryError> {
-    let threads = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .clamp(1, SEARCH_THREADS);
-    let chunk = packs.len().div_ceil(threads).max(1);
-    let results: Vec<Result<RankedHits, LibraryError>> = std::thread::scope(|scope| {
-        let workers: Vec<_> = packs
-            .chunks(chunk)
-            .map(|group| {
-                scope.spawn(move || {
-                    let mut ranked = Vec::new();
-                    for (order, id, snapshot) in group {
-                        let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
-                        let hits = snapshot
-                            .reader
-                            .reader()
-                            .search_ranked_matching(query, limit, terms)
-                            .map_err(|_| LibraryError::VerificationFailed)?;
-                        ranked.extend(
-                            hits.into_iter()
-                                .map(|(hit, rank)| (*order, id.clone(), hit, rank)),
-                        );
-                    }
-                    Ok(ranked)
-                })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .map(|worker| worker.join().unwrap_or(Err(LibraryError::Storage)))
-            .collect()
-    });
-    let mut ranked = Vec::new();
-    for result in results {
-        ranked.extend(result?);
-    }
-    Ok(ranked)
-}
-
 /// One app-private offline library. Create a single instance per data
 /// directory per process: it assumes exclusive ownership of that directory.
-///
-/// Every installed pack is part of the library: search covers all of them,
-/// and an article, an article link or an image is looked for in the active
-/// pack first, then in the other packs in ID order. Installed snapshots are
-/// immutable, so each is verified once when first used and kept open.
 #[derive(uniffi::Object)]
 pub struct OfflineLibrary {
     pub(crate) root: PathBuf,
-    open: Mutex<BTreeMap<String, SharedSnapshot>>,
-    /// Packs that failed to open (damaged, or another format version);
-    /// left out of library-wide lookups until removed.
-    refused: Mutex<BTreeSet<String>>,
-    /// The pack the last article was opened from: its images are looked
-    /// for there before the other packs.
-    last_pack: Mutex<Option<String>>,
-    /// Held while [`Self::prepare_packs`] runs, so a second call waits for
-    /// it rather than verifying the same packs again.
-    preparing: Mutex<()>,
-    /// Asks a running [`Self::migrate_shared_media`] to stop after its batch.
-    migration_stop: std::sync::atomic::AtomicBool,
+    pub(crate) library: Library,
+    /// Held while [`Self::remove_legacy_packs`] runs.
+    legacy_removal: Mutex<()>,
     /// ADR 0010: the bundled embedding model and recent articles' vectors.
     embeddings: crate::article_vectors::ArticleEmbeddings,
-}
-
-fn snapshot_license(root: &Path, id: &str) -> Option<String> {
-    installed_text_license(&root.join("snapshots").join(id))
-}
-
-pub(crate) fn open_snapshot(
-    root: &Path,
-    id: &str,
-) -> Result<VerifiedOfflineCatalogReader, LibraryError> {
-    let snapshot = root.join("snapshots").join(id);
-    if !snapshot.is_dir() {
-        return Err(LibraryError::NotInstalled);
-    }
-    let inventory = installed_shard_inventory(&snapshot)?;
-    let open = || {
-        VerifiedOfflineCatalogReader::open_with_manifest_shards(
-            &snapshot.join(CATALOG_OBJECT),
-            &snapshot.join(SEARCH_OBJECT),
-            &snapshot,
-            &inventory,
-        )
-    };
-    if let Ok(reader) = open() {
-        return Ok(reader);
-    }
-    // STORE-004: the search index is derived data. Rebuild it from the
-    // verified shards (no download) and retry once; a damaged catalog or
-    // shard is refused by the repair and reported as a failed verification.
-    repair_installed_search_index(root, id).map_err(|_| LibraryError::VerificationFailed)?;
-    open().map_err(|_| LibraryError::VerificationFailed)
-}
-
-/// [`open_snapshot`], then stamp the pack as checked (MOBPACK-002).
-fn check_snapshot(root: &Path, id: &str) -> Result<VerifiedOfflineCatalogReader, LibraryError> {
-    let before = crate::pack_stamp::before_check(root, id);
-    match open_snapshot(root, id) {
-        Ok(reader) => {
-            crate::pack_stamp::record(root, id, before);
-            Ok(reader)
-        }
-        Err(error) => {
-            crate::pack_stamp::forget(root, id);
-            Err(error)
-        }
-    }
-}
-
-/// Open a pack for reading: without the whole-pack audits if it passed them
-/// before and none of its files changed since (see `pack_stamp`), otherwise
-/// with the full check, which then stamps it.
-fn open_checked_snapshot(
-    root: &Path,
-    id: &str,
-) -> Result<VerifiedOfflineCatalogReader, LibraryError> {
-    if crate::pack_stamp::is_current(root, id) {
-        let snapshot = root.join("snapshots").join(id);
-        // The installer's manifest still names the pack's format.
-        installed_shard_inventory(&snapshot)?;
-        if let Ok(reader) = VerifiedOfflineCatalogReader::open_previously_verified(
-            &snapshot.join(CATALOG_OBJECT),
-            &snapshot.join(SEARCH_OBJECT),
-            &snapshot,
-        ) {
-            return Ok(reader);
-        }
-    }
-    check_snapshot(root, id)
 }
 
 /// The text licence of articles saved from Wikipedia (UX-004).
 pub const SAVED_TEXT_LICENSE: &str = "CC-BY-SA-4.0";
 
+impl OfflineLibrary {
+    /// The library at `root` (already canonical), trusting `keyring`.
+    pub(crate) fn open_with_keyring(
+        root: PathBuf,
+        keyring: &[wiki_pack_format::signature::TrustedKey],
+    ) -> Result<Arc<Self>, LibraryError> {
+        std::fs::create_dir_all(root.join(HOLDING_DIR)).map_err(|_| LibraryError::Storage)?;
+        let library = Library::open(&root.join(LIBRARY_DIR), keyring)?;
+        Ok(Arc::new(Self {
+            root,
+            library,
+            legacy_removal: Mutex::new(()),
+            embeddings: Default::default(),
+        }))
+    }
+
+    fn installed(&self, pack: store::InstalledPack) -> Result<LibraryPack, LibraryError> {
+        Ok(library_pack(pack, &self.volume_lineages()?))
+    }
+
+    /// Lineages of the installed, available image volumes.
+    fn volume_lineages(&self) -> Result<BTreeSet<String>, LibraryError> {
+        Ok(self
+            .library
+            .packs()?
+            .into_iter()
+            .filter(|pack| pack.kind == StoreKind::Images && pack.available)
+            .map(|pack| pack.lineage)
+            .collect())
+    }
+}
+
 #[uniffi::export]
 impl OfflineLibrary {
     /// Open (creating if needed) the library at an absolute app-private
-    /// directory. Clears residue an interrupted install left in staging.
+    /// directory. Clears what an interrupted install left behind.
     #[uniffi::constructor]
     pub fn new(data_dir: String) -> Result<Arc<Self>, LibraryError> {
         let requested = PathBuf::from(&data_dir);
         if !requested.is_absolute() || data_dir.contains('\0') {
             return Err(LibraryError::InvalidInput);
         }
-        std::fs::create_dir_all(requested.join("snapshots")).map_err(|_| LibraryError::Storage)?;
+        std::fs::create_dir_all(&requested).map_err(|_| LibraryError::Storage)?;
         // Resolve the app-supplied path once. Android's app directories sit
-        // under /data/user/0, a system symlink to /data/data; the store
-        // rejects symlinked ancestors, so it must be given the real path.
+        // under /data/user/0, a system symlink to /data/data.
         let root = std::fs::canonicalize(&requested).map_err(|_| LibraryError::Storage)?;
-        reclaim_abandoned_staging(&root)?;
-        ActiveSnapshotStore::new(&root)
-            .reclaim_orphaned_selector_files()
-            .map_err(|_| LibraryError::Storage)?;
-        Ok(Arc::new(Self {
-            root,
-            open: Mutex::new(BTreeMap::new()),
-            refused: Mutex::new(BTreeSet::new()),
-            last_pack: Mutex::new(None),
-            preparing: Mutex::new(()),
-            migration_stop: std::sync::atomic::AtomicBool::new(false),
-            embeddings: Default::default(),
-        }))
-    }
-
-    /// Verify and install a custom `.wpack` file as an inactive snapshot.
-    /// `accept_custom_pack` must reflect the user's explicit confirmation of
-    /// an unsigned custom pack; official-origin packs are always refused.
-    pub fn install_pack(
-        &self,
-        pack_path: String,
-        accept_custom_pack: bool,
-    ) -> Result<InstalledPack, LibraryError> {
-        let path = PathBuf::from(&pack_path);
-        if !path.is_absolute() {
-            return Err(LibraryError::InvalidInput);
-        }
-        let mut file = File::open(&path).map_err(|_| LibraryError::InvalidInput)?;
-        let installed = install_custom_pack(&self.root, &mut file, MAX_PACK_BYTES, |_| {
-            accept_custom_pack
-        })?;
-        Ok(InstalledPack {
-            snapshot_id: installed.snapshot_id,
-            project: installed.manifest.project.clone(),
-            trust: installed.trust.into(),
-            trust_label: installed.trust.label().to_owned(),
-            articles: installed.manifest.metadata.counts.articles,
-        })
+        Self::open_with_keyring(root, OFFICIAL_KEYS)
     }
 
     /// Verify and install a pack streamed by the app (no seeking needed),
-    /// spooling at most `max_bytes`. `reviewer` sees the verified pack and
-    /// must approve before it is published as an inactive snapshot.
+    /// reading at most `max_bytes`. `reviewer` sees the pack once its header
+    /// verified and must approve before any content is read. A pack whose
+    /// exact copy or newer version is installed is refused after its header.
     pub fn install_pack_stream(
         &self,
         source: Arc<dyn PackSource>,
         reviewer: Arc<dyn InstallReviewer>,
         max_bytes: u64,
-    ) -> Result<InstalledPack, LibraryError> {
-        self.stream_install(source, reviewer, max_bytes, false)
+    ) -> Result<LibraryPack, LibraryError> {
+        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
+            return Err(LibraryError::InvalidInput);
+        }
+        let reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
+        let installed = self.library.install(reader, max_bytes, |summary| {
+            reviewer.approve(pack_review(summary))
+        })?;
+        self.installed(installed)
     }
 
-    /// `install_pack_stream` for a batch (a folder import): a pack whose
-    /// manifest names an installed pack returns `AlreadyInstalled` after
-    /// only its manifest is read. The unverified name is used only to skip,
-    /// so a damaged copy of an installed pack is skipped, not refused;
-    /// anything installed is verified in full.
-    pub fn install_new_pack_stream(
+    /// Verify and install a pack the app already has in a local file (a
+    /// folder import's copy). On the library's storage the file is moved
+    /// into the library, not copied; if refused, it is left where it was.
+    pub fn install_pack_file(
         &self,
-        source: Arc<dyn PackSource>,
+        pack_path: String,
         reviewer: Arc<dyn InstallReviewer>,
         max_bytes: u64,
-    ) -> Result<InstalledPack, LibraryError> {
-        self.stream_install(source, reviewer, max_bytes, true)
+    ) -> Result<LibraryPack, LibraryError> {
+        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
+            return Err(LibraryError::InvalidInput);
+        }
+        let path = PathBuf::from(&pack_path);
+        if !path.is_absolute() || !path.is_file() {
+            return Err(LibraryError::InvalidInput);
+        }
+        let installed = self.library.install_file(&path, max_bytes, |summary| {
+            reviewer.approve(pack_review(summary))
+        })?;
+        self.installed(installed)
     }
 
-    /// Whether the pack streamed by `source` names an installed pack, after
-    /// reading only its framing and manifest. Unverified: a folder import
-    /// uses it only to avoid copying a pack it would skip.
+    /// Whether installing the pack `source` streams would change nothing
+    /// (its exact copy or a newer version is installed), after reading only
+    /// its header. A folder import uses it to skip copying such a pack.
     pub fn pack_is_installed(
         &self,
         source: Arc<dyn PackSource>,
@@ -630,246 +541,111 @@ impl OfflineLibrary {
         if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
             return Err(LibraryError::InvalidInput);
         }
-        let mut reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
-        Ok(pack_header_names_installed(
-            &self.root,
-            &mut reader,
-            max_bytes,
-        )?)
+        let reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
+        Ok(self.library.is_installed(reader, max_bytes)?)
     }
 
-    /// Verify and install a pack the app already copied to a local file
-    /// (a folder import's holding area). Reading the file in place needs no
-    /// spool copy. `reviewer` must approve the verified pack, as for
-    /// `install_pack_stream`; an installed pack returns `AlreadyInstalled`.
-    pub fn install_pack_file(
-        &self,
-        pack_path: String,
-        reviewer: Arc<dyn InstallReviewer>,
-        max_bytes: u64,
-    ) -> Result<InstalledPack, LibraryError> {
-        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
-            return Err(LibraryError::InvalidInput);
-        }
-        let path = PathBuf::from(&pack_path);
-        if !path.is_absolute() {
-            return Err(LibraryError::InvalidInput);
-        }
-        let mut file = File::open(&path).map_err(|_| LibraryError::InvalidInput)?;
-        let approve = |review: &PackInstallReview<'_>| reviewer.approve(pack_review(review));
-        let installed = install_custom_pack(&self.root, &mut file, max_bytes, approve)?;
-        Ok(InstalledPack {
-            snapshot_id: installed.snapshot_id,
-            project: installed.manifest.project.clone(),
-            trust: installed.trust.into(),
-            trust_label: installed.trust.label().to_owned(),
-            articles: installed.manifest.metadata.counts.articles,
-        })
+    /// The directory where the app should put a pack copy before calling
+    /// [`Self::install_pack_file`]: on the library's storage, so installing
+    /// moves it rather than copying it.
+    pub fn holding_dir(&self) -> String {
+        self.root.join(HOLDING_DIR).to_string_lossy().into_owned()
     }
 
-    /// MOBPACK-002: move shared images from the legacy flat `media/`
-    /// directory into the fanned-out `shared-images/`, a batch at a time,
-    /// until none is left or [`Self::stop_media_migration`] is called (it
-    /// stops after the current batch). Safe to stop and call again; installs
-    /// may run meanwhile. The app runs it in the background.
-    pub fn migrate_shared_media(&self) -> Result<MediaMigrationReport, LibraryError> {
-        use std::sync::atomic::Ordering;
-        self.migration_stop.store(false, Ordering::SeqCst);
-        let done = wiki_store::shared_media::migrate_legacy_media(&self.root, |_| {
-            !self.migration_stop.load(Ordering::SeqCst)
-        })
-        .map_err(|_| LibraryError::Storage)?;
-        Ok(MediaMigrationReport {
-            moved: done.moved as u64,
-            duplicates: done.duplicates as u64,
-            finished: done.finished,
-        })
-    }
-
-    /// Ask a running [`Self::migrate_shared_media`] to stop after its batch.
-    pub fn stop_media_migration(&self) {
-        self.migration_stop
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Installed snapshots in ID order, with the active one marked.
-    pub fn list_packs(&self) -> Result<Vec<InstalledSnapshot>, LibraryError> {
-        let active = self.active_snapshot()?;
-        Ok(list_installed_snapshots(&self.root)?
+    /// Installed packs, article packs and image volumes, by lineage then
+    /// version.
+    pub fn list_packs(&self) -> Result<Vec<LibraryPack>, LibraryError> {
+        let volumes = self.volume_lineages()?;
+        Ok(self
+            .library
+            .packs()?
             .into_iter()
-            .map(|info| InstalledSnapshot {
-                active: active.as_deref() == Some(info.snapshot_id.as_str()),
-                snapshot_id: info.snapshot_id,
-                project: info.project,
-                trust: info.trust.into(),
-                trust_label: info.trust.label().to_owned(),
-                articles: info.articles,
-                damaged: info.damaged,
-                format: PackFormat::from_mismatch(info.format_mismatch),
-            })
+            .map(|pack| library_pack(pack, &volumes))
             .collect())
     }
 
-    /// Remove an inactive installed snapshot (refused while active).
-    pub fn remove_pack(&self, snapshot_id: String) -> Result<(), LibraryError> {
-        // Close it first: Windows cannot delete files that are still open.
-        // If removal is refused (it is active), it is reopened when used.
-        self.forget_snapshot(&snapshot_id)?;
-        remove_installed_snapshot(&self.root, &snapshot_id)?;
-        crate::pack_stamp::forget(&self.root, &snapshot_id);
+    /// Remove an installed pack. An image volume still used by installed
+    /// article packs is refused with `ImagesInUse`.
+    pub fn remove_pack(&self, digest: String) -> Result<(), LibraryError> {
+        if !valid_digest(&digest) {
+            return Err(LibraryError::InvalidInput);
+        }
+        Ok(self.library.remove(&digest)?)
+    }
+
+    /// Whether packs in the format before ADR 0012 are still on the device.
+    /// This app cannot read them; [`Self::remove_legacy_packs`] frees their
+    /// space. Cheap: it only looks for their directories.
+    pub fn has_legacy_packs(&self) -> bool {
+        LEGACY_ENTRIES
+            .iter()
+            .any(|name| std::fs::symlink_metadata(self.root.join(name)).is_ok())
+    }
+
+    /// Delete the packs in the format before ADR 0012 (and their images).
+    /// It can take minutes for a large old library; it can be stopped and
+    /// run again. Installed packs, saved articles and settings are kept.
+    pub fn remove_legacy_packs(&self) -> Result<(), LibraryError> {
+        let _running = self
+            .legacy_removal
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for name in LEGACY_ENTRIES {
+            let path = self.root.join(name);
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let removed = if meta.is_dir() {
+                std::fs::remove_dir_all(&path)
+            } else {
+                std::fs::remove_file(&path)
+            };
+            removed.map_err(|_| LibraryError::Storage)?;
+        }
         Ok(())
     }
 
-    /// Make an installed snapshot the active one, after verified opening.
-    pub fn activate(&self, snapshot_id: String) -> Result<(), LibraryError> {
-        // Activation always re-verifies the pack on disk, even if open.
-        self.reopen_snapshot(&snapshot_id)?;
-        ActiveSnapshotStore::new(&self.root)
-            .switch_to_prevalidated(&snapshot_id)
-            .map_err(|_| LibraryError::Storage)?;
-        Ok(())
-    }
-
-    pub fn active_snapshot(&self) -> Result<Option<String>, LibraryError> {
-        ActiveSnapshotStore::new(&self.root)
-            .current()
-            .map_err(|_| LibraryError::Storage)
-    }
-
-    /// Verify and open every installed pack not yet open, several at once,
-    /// so the first search does not wait for them one by one. A pack that
-    /// passed the full check at an earlier start, with no file changed
-    /// since, opens without repeating it (`pack_stamp`). Returns how
-    /// many packs are open. Packs that fail are left out of library-wide
-    /// lookups, as in [`Self::search`]. The app calls this in the
-    /// background when it starts; search calls it too.
-    pub fn prepare_packs(&self) -> Result<u32, LibraryError> {
-        let _preparing = self.preparing.lock().map_err(|_| LibraryError::Storage)?;
-        let waiting: Vec<String> = {
-            let open = self.open.lock().map_err(|_| LibraryError::Storage)?;
-            let refused = self.refused.lock().map_err(|_| LibraryError::Storage)?;
-            self.pack_order()?
-                .into_iter()
-                .filter(|id| !open.contains_key(id) && !refused.contains(id))
-                .collect()
-        };
-        let workers = std::thread::available_parallelism()
-            .map_or(2, |n| n.get())
-            .clamp(1, MAX_PREPARE_THREADS)
-            .min(waiting.len());
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| loop {
-                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(id) = waiting.get(at) else { break };
-                    // A failure is recorded in `refused`, or recurs (and is
-                    // reported) when the pack is next used.
-                    let _ = self.usable_snapshot(id, false);
-                });
-            }
-        });
-        let open = self.open.lock().map_err(|_| LibraryError::Storage)?.len();
-        Ok(u32::try_from(open).unwrap_or(u32::MAX))
-    }
-
-    /// Full-text search of every installed pack, best match first, then
+    /// Full-text search of every installed article, best match first, then
     /// saved articles whose title contains every word of the query (UX-004).
-    /// Each pack ranks its own articles; the lists are merged with a title
-    /// equal to the query first, then by rank. An article in several packs
-    /// is listed once, from the pack it opens from.
+    /// One index ranks the whole library; an article several packs hold is
+    /// listed once, from the copy that opens.
     pub fn search(&self, query: String, limit: u32) -> Result<Vec<SearchHit>, LibraryError> {
         if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES || limit == 0 {
             return Err(LibraryError::InvalidInput);
         }
         let limit = limit.min(MAX_RESULTS) as usize;
-        self.prepare_packs()?;
-        let mut packs = Vec::new();
-        for (order, id) in self.pack_order()?.into_iter().enumerate() {
-            if let Some(snapshot) = self.usable_snapshot(&id, order == 0)? {
-                packs.push((order, id, snapshot));
-            }
-        }
         // Articles with every word of the query first; any word only when
-        // no pack has an article with them all (MOBPACK-002, the A54).
-        let mut ranked = search_packs(&packs, &query, limit, TermMatch::All)?;
+        // none has them all (MOBPACK-002).
+        let mut ranked = self.library.search(&query, limit, TermMatch::All)?;
         if ranked.is_empty() {
-            ranked = search_packs(&packs, &query, limit, TermMatch::Any)?;
+            ranked = self.library.search(&query, limit, TermMatch::Any)?;
         }
+        // A title equal to the query first, then by rank.
         let wanted = normalized_title(&query);
         ranked.sort_by(|a, b| {
-            let exact =
+            let inexact =
                 |hit: &wiki_store::search_index::SearchHit| normalized_title(&hit.title) != wanted;
-            exact(&a.2)
-                .cmp(&exact(&b.2))
-                .then(a.3.total_cmp(&b.3))
-                .then(a.0.cmp(&b.0))
-                .then((&a.2.key.project, a.2.key.page_id).cmp(&(&b.2.key.project, b.2.key.page_id)))
+            inexact(&a.0)
+                .cmp(&inexact(&b.0))
+                .then(a.1.total_cmp(&b.1))
+                .then((&a.0.key.project, a.0.key.page_id).cmp(&(&b.0.key.project, b.0.key.page_id)))
         });
-        // One entry per article: from the first pack in lookup order that
-        // holds it, which is the copy that opens.
-        let mut first_pack = BTreeMap::new();
-        for (order, _, hit, _) in &ranked {
-            first_pack
-                .entry((hit.key.project.clone(), hit.key.page_id))
-                .and_modify(|best: &mut usize| *best = (*best).min(*order))
-                .or_insert(*order);
-        }
-        let active = self.active_snapshot()?;
-        let mut damaged = BTreeSet::new();
         let mut hits = Vec::new();
-        for (order, id, hit, _) in ranked {
-            if hits.len() >= limit {
-                break;
-            }
-            let key = (hit.key.project.clone(), hit.key.page_id);
-            if first_pack.get(&key) != Some(&order) || damaged.contains(&id) {
-                continue;
-            }
-            first_pack.remove(&key);
-            let article = match self.with_snapshot(&id, |snapshot| {
-                snapshot
-                    .reader
-                    .reader()
-                    .resolve_hit(&hit)
-                    .map_err(|_| LibraryError::VerificationFailed)
-            }) {
-                Ok(article) => article,
-                // A pack trusted from an earlier check (MOBPACK-002) can
-                // turn out damaged only here. Leave it out, as the full
-                // check would have; the active pack's damage is reported.
-                Err(LibraryError::VerificationFailed) if active.as_deref() != Some(&*id) => {
-                    self.forget_snapshot(&id)?;
-                    self.refused
-                        .lock()
-                        .map_err(|_| LibraryError::Storage)?
-                        .insert(id.clone());
-                    damaged.insert(id);
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
+        for (hit, _) in ranked.into_iter().take(limit) {
+            let pack = self
+                .library
+                .article_pack(&hit.key.project, hit.key.page_id)?
+                .unwrap_or_default();
             hits.push(SearchHit {
-                project: article.key.project,
-                page_id: article.key.page_id,
-                revision_id: article.revision.revision_id,
-                title: article.title,
-                snapshot_id: id,
+                project: hit.key.project,
+                page_id: hit.key.page_id,
+                revision_id: hit.revision_id,
+                title: hit.title,
+                pack,
             });
         }
-        let in_pack: Result<Vec<SearchHit>, LibraryError> = if self.open_packs_exist()? {
-            Ok(hits)
-        } else {
-            Err(LibraryError::NotInstalled)
-        };
-        let saved = wiki_store::saved_articles::list_saved_articles(&self.root)?;
-        let mut hits = match in_pack {
-            Ok(hits) => hits,
-            // No readable pack: saved articles can still be found (UX-004).
-            Err(LibraryError::NotInstalled) if !saved.is_empty() => Vec::new(),
-            Err(error) => return Err(error),
-        };
         // UX-004: saved articles whose title contains every word of the query.
+        let saved = wiki_store::saved_articles::list_saved_articles(&self.root)?;
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         for article in saved {
             if hits.len() >= limit {
@@ -885,35 +661,35 @@ impl OfflineLibrary {
                     page_id: article.page_id,
                     revision_id: article.revision_id,
                     title: article.title,
-                    snapshot_id: String::new(),
+                    pack: String::new(),
                 });
             }
         }
         Ok(hits)
     }
 
-    /// The licence and image credits of an installed pack, active or not,
-    /// read from the pack on disk with no network (SEC-002). Credits are
-    /// distinct, in a fixed order, at most [`MAX_NOTICE_PAGE`] per call
-    /// starting at `offset`. The pack's files are verified first; a pack
-    /// changed after install is refused.
+    /// The licence and image credits of an installed pack, read from the
+    /// pack on disk with no network (SEC-002). Credits are distinct, in a
+    /// fixed order, at most [`MAX_NOTICE_PAGE`] per call starting at
+    /// `offset`. Every article read is checked against its digest.
     pub fn pack_notices(
         &self,
-        snapshot_id: String,
+        digest: String,
         offset: u64,
         limit: u32,
     ) -> Result<PackNotices, LibraryError> {
-        if !snapshot_dir_name(&snapshot_id) || limit == 0 {
+        if !valid_digest(&digest) || limit == 0 {
             return Err(LibraryError::InvalidInput);
         }
-        let snapshot = self.root.join("snapshots").join(&snapshot_id);
-        if !snapshot.is_dir() {
-            return Err(LibraryError::NotInstalled);
-        }
-        let license = wiki_source::attribution::text_license_notice(
-            installed_text_license(&snapshot).as_deref(),
-        );
-        let found = installed_media_credits(&snapshot)?;
+        let pack = self
+            .library
+            .pack(&digest)?
+            .ok_or(LibraryError::NotInstalled)?;
+        let license = wiki_source::attribution::text_license_notice(Some(&pack.text_license));
+        let found = match pack.kind {
+            StoreKind::Articles => self.library.media_credits(&digest, MAX_NOTICE_CREDITS)?,
+            StoreKind::Images => store::MediaCredits::default(),
+        };
         let mut notices: Vec<_> = found
             .credits
             .iter()
@@ -951,7 +727,7 @@ impl OfflineLibrary {
             })
             .collect();
         Ok(PackNotices {
-            snapshot_id,
+            digest,
             license_name: license.name,
             license_link: license.link.unwrap_or_default(),
             total_credits,
@@ -961,37 +737,12 @@ impl OfflineLibrary {
         })
     }
 
-    /// One image of an installed pack (the pack of the last opened article
-    /// first), or else of a saved article (UX-004), by SHA-256, re-hashed on
-    /// every read; `None` if none holds it.
+    /// One image of an installed pack, or else of a saved article (UX-004),
+    /// by SHA-256, re-hashed on every read; `None` if none holds it.
     pub fn read_image(&self, sha256: String) -> Result<Option<PackImageFile>, LibraryError> {
-        // The pack the article came from first, then the rest.
-        let mut order = self.pack_order()?;
-        let last = self
-            .last_pack
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .clone();
-        if let Some(last) = last.filter(|id| order.contains(id)) {
-            order.retain(|id| *id != last);
-            order.insert(0, last);
+        if let Some((mime, bytes)) = self.library.image(&sha256)? {
+            return Ok(Some(PackImageFile { mime, bytes }));
         }
-        let refused = self
-            .refused
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .clone();
-        for id in order.iter().filter(|id| !refused.contains(*id)) {
-            let found = wiki_store::pack_media::read_pack_image(
-                &self.root.join("snapshots").join(id),
-                &sha256,
-            )
-            .map_err(|_| LibraryError::VerificationFailed)?;
-            if let Some((mime, bytes)) = found {
-                return Ok(Some(PackImageFile { mime, bytes }));
-            }
-        }
-        // UX-004: an image of a saved article.
         for saved in wiki_store::saved_articles::list_saved_articles(&self.root)? {
             if let Some((mime, bytes)) =
                 wiki_store::saved_articles::read_saved_image(&self.root, &saved.key(), &sha256)
@@ -1003,9 +754,9 @@ impl OfflineLibrary {
         Ok(None)
     }
 
-    /// Open one article of the active snapshot, sanitized for display with
-    /// images under [`wiki_source::reader_document::READER_IMAGE_BASE`];
-    /// `None` if not installed.
+    /// Open one article, sanitized for display with images under
+    /// [`wiki_source::reader_document::READER_IMAGE_BASE`]; `None` if neither
+    /// an installed pack nor the saved articles hold it.
     pub fn open_page(
         &self,
         project: String,
@@ -1074,239 +825,29 @@ impl OfflineLibrary {
         )
     }
 
-    /// The article from the first installed pack holding it, in lookup
-    /// order (the active pack, then the rest by ID), with that pack's text
-    /// licence and ID. Remembers the pack, so its images are found first.
+    /// The winning installed copy of an article, with its pack's text
+    /// licence and the pack's digest.
     pub(crate) fn find_pack_article(
         &self,
         key: &ArticleKey,
     ) -> Result<Option<(Article, Option<String>, String)>, LibraryError> {
-        self.find_in_packs(|snapshot| {
-            Ok(snapshot
-                .reader
-                .reader()
-                .open_page(key)
-                .map_err(|_| LibraryError::VerificationFailed)?
-                .map(|article| (article, snapshot.text_license.clone(), snapshot.id.clone())))
-        })
+        Ok(self
+            .library
+            .article_with_source(&key.project, key.page_id)?
+            .map(|found| (found.article, Some(found.text_license), found.pack)))
     }
 
-    /// The article an in-app link names (a title or installed redirect),
-    /// from the first installed pack holding it, in lookup order;
-    /// `NotInstalled` if no pack can be read.
+    /// The article an in-app link names (its title, an alias or a
+    /// redirect), from the installed packs; `None` if none holds it.
     pub(crate) fn find_pack_title(
         &self,
         project: &str,
         title: &str,
     ) -> Result<Option<Article>, LibraryError> {
-        if !self.open_packs_exist()? {
-            return Err(LibraryError::NotInstalled);
-        }
-        self.find_in_packs(|snapshot| {
-            snapshot
-                .reader
-                .reader()
-                .open_title(project, title)
-                .map_err(|_| LibraryError::VerificationFailed)
-        })
-    }
-
-    /// The first `Some` that `look` finds, over the packs in lookup order.
-    /// A pack that fails to open is skipped, unless it is the active pack;
-    /// a read error in an open pack fails the lookup.
-    fn find_in_packs<T>(
-        &self,
-        look: impl Fn(&OpenSnapshot) -> Result<Option<T>, LibraryError>,
-    ) -> Result<Option<T>, LibraryError> {
-        for (order, id) in self.pack_order()?.into_iter().enumerate() {
-            // The active pack alone first; then open the rest together.
-            if order == 1 {
-                self.prepare_packs()?;
-            }
-            let Some(snapshot) = self.usable_snapshot(&id, order == 0)? else {
-                continue;
-            };
-            let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
-            if let Some(found) = look(&snapshot)? {
-                *self.last_pack.lock().map_err(|_| LibraryError::Storage)? = Some(id);
-                return Ok(Some(found));
-            }
-        }
-        Ok(None)
-    }
-
-    /// Installed packs in lookup order: the active pack, then every other
-    /// pack directory in ID order.
-    fn pack_order(&self) -> Result<Vec<String>, LibraryError> {
-        let active = self.active_snapshot()?;
-        let mut ids = Vec::new();
-        let entries = match std::fs::read_dir(self.root.join("snapshots")) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(_) => return Err(LibraryError::Storage),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|_| LibraryError::Storage)?;
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            let is_dir = entry
-                .file_type()
-                .map_err(|_| LibraryError::Storage)?
-                .is_dir();
-            if is_dir && snapshot_dir_name(&name) && active.as_deref() != Some(name.as_str()) {
-                ids.push(name);
-            }
-        }
-        ids.sort();
-        if let Some(active) = active {
-            ids.insert(0, active);
-        }
-        Ok(ids)
-    }
-
-    /// Whether any installed pack can be read (some search had a pack).
-    fn open_packs_exist(&self) -> Result<bool, LibraryError> {
-        let refused = self
-            .refused
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .clone();
-        Ok(self.pack_order()?.iter().any(|id| !refused.contains(id)))
-    }
-
-    /// A pack for a library-wide lookup: opened (once), or `None` if it
-    /// cannot be opened and is not `required` (the active pack is).
-    fn usable_snapshot(
-        &self,
-        id: &str,
-        required: bool,
-    ) -> Result<Option<SharedSnapshot>, LibraryError> {
-        if !required
-            && self
-                .refused
-                .lock()
-                .map_err(|_| LibraryError::Storage)?
-                .contains(id)
-        {
+        let Some(key) = self.library.lookup_title(project, title)? else {
             return Ok(None);
-        }
-        match self.snapshot(id) {
-            Ok(snapshot) => Ok(Some(snapshot)),
-            Err(LibraryError::Storage) => Err(LibraryError::Storage),
-            Err(error) if required => Err(error),
-            Err(_) => {
-                self.refused
-                    .lock()
-                    .map_err(|_| LibraryError::Storage)?
-                    .insert(id.to_owned());
-                Ok(None)
-            }
-        }
-    }
-
-    /// An installed pack, verified and opened on first use, then kept open.
-    /// The verification runs without holding the library's lock, so one
-    /// pack being opened does not hold up reading another.
-    fn snapshot(&self, id: &str) -> Result<SharedSnapshot, LibraryError> {
-        if let Some(open) = self.open.lock().map_err(|_| LibraryError::Storage)?.get(id) {
-            return Ok(Arc::clone(open));
-        }
-        let opened = OpenSnapshot {
-            reader: open_checked_snapshot(&self.root, id)?,
-            text_license: snapshot_license(&self.root, id),
-            id: id.to_owned(),
         };
-        self.refused
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .remove(id);
-        let mut open = self.open.lock().map_err(|_| LibraryError::Storage)?;
-        Ok(Arc::clone(
-            open.entry(id.to_owned())
-                .or_insert_with(|| Arc::new(Mutex::new(opened))),
-        ))
-    }
-
-    /// Verify and open a pack again, replacing any copy kept open.
-    fn reopen_snapshot(&self, id: &str) -> Result<(), LibraryError> {
-        let opened = OpenSnapshot {
-            reader: check_snapshot(&self.root, id)?,
-            text_license: snapshot_license(&self.root, id),
-            id: id.to_owned(),
-        };
-        self.refused
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .remove(id);
-        self.open
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .insert(id.to_owned(), Arc::new(Mutex::new(opened)));
-        Ok(())
-    }
-
-    fn stream_install(
-        &self,
-        source: Arc<dyn PackSource>,
-        reviewer: Arc<dyn InstallReviewer>,
-        max_bytes: u64,
-        skip_installed: bool,
-    ) -> Result<InstalledPack, LibraryError> {
-        if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
-            return Err(LibraryError::InvalidInput);
-        }
-        let mut reader = std::io::BufReader::with_capacity(SOURCE_CHUNK, SourceReader(source));
-        let approve = |review: &PackInstallReview<'_>| reviewer.approve(pack_review(review));
-        let installed = if skip_installed {
-            install_custom_pack_stream_unless_installed(
-                &self.root,
-                &mut reader,
-                max_bytes,
-                approve,
-            )?
-        } else {
-            install_custom_pack_stream(&self.root, &mut reader, max_bytes, approve)?
-        };
-        Ok(InstalledPack {
-            snapshot_id: installed.snapshot_id,
-            project: installed.manifest.project.clone(),
-            trust: installed.trust.into(),
-            trust_label: installed.trust.label().to_owned(),
-            articles: installed.manifest.metadata.counts.articles,
-        })
-    }
-
-    /// Close a pack and forget it (before its files are removed).
-    fn forget_snapshot(&self, id: &str) -> Result<(), LibraryError> {
-        self.open
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .remove(id);
-        self.refused
-            .lock()
-            .map_err(|_| LibraryError::Storage)?
-            .remove(id);
-        let mut last = self.last_pack.lock().map_err(|_| LibraryError::Storage)?;
-        if last.as_deref() == Some(id) {
-            *last = None;
-        }
-        Ok(())
-    }
-
-    fn with_snapshot<T>(
-        &self,
-        id: &str,
-        run: impl FnOnce(&OpenSnapshot) -> Result<T, LibraryError>,
-    ) -> Result<T, LibraryError> {
-        let snapshot = self.snapshot(id)?;
-        let snapshot = snapshot.lock().map_err(|_| LibraryError::Storage)?;
-        let result = run(&snapshot);
-        if matches!(result, Err(LibraryError::VerificationFailed)) {
-            // A read found damage: check the pack in full at the next start.
-            crate::pack_stamp::forget(&self.root, id);
-        }
-        result
+        Ok(self.find_pack_article(&key)?.map(|(article, _, _)| article))
     }
 }
 
@@ -1319,6 +860,11 @@ fn normalized_title(text: &str) -> String {
         .join(" ")
 }
 
+/// The data directory's library, for tests in other modules.
+#[cfg(test)]
+pub(crate) fn library_dir(root: &std::path::Path) -> PathBuf {
+    root.join(LIBRARY_DIR)
+}
 // ---------------------------------------------------------------------------
 // AI-003 hosted models on Android.
 //
@@ -2658,9 +2204,9 @@ impl OfflineLibrary {
         }
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| ChatError::InvalidInput)?;
-        let article = self
+        let (article, snapshot_id) = self
             .find_pack_article(&key)
-            .map(|found| found.map(|(article, _, _)| article))
+            .map(|found| found.map(|(article, _, pack)| (article, Some(pack))))
             .map_err(|error| match error {
                 LibraryError::NotInstalled => ChatError::NotInstalled,
                 LibraryError::InvalidInput => ChatError::InvalidInput,
@@ -2678,7 +2224,6 @@ impl OfflineLibrary {
             ),
             None => None,
         };
-        let snapshot_id = self.active_snapshot().map_err(|_| ChatError::Storage)?;
         // Capture the privacy generation BEFORE reading the thread, so a
         // concurrent "clear all" makes the later save fail closed.
         let (generation, thread) = match &history {
@@ -3076,7 +2621,6 @@ mod reader_url_tests {
 use crate::official_packs::{self, OfficialError, OfficialSource};
 use crate::pack_download::{DownloadError, TlsConnector, CATALOG_SIGNATURE_URL, CATALOG_URL};
 use wiki_pack_format::publisher_catalog::Catalog;
-use wiki_pack_format::signature::OFFICIAL_KEYS;
 
 impl From<OfficialError> for LibraryError {
     fn from(error: OfficialError) -> Self {
@@ -3087,7 +2631,7 @@ impl From<OfficialError> for LibraryError {
             }
             OfficialError::Download(_) => Self::Network,
             OfficialError::Catalog(_) => Self::CatalogRejected,
-            OfficialError::NotInCatalog | OfficialError::NotAnUpdate => Self::InvalidInput,
+            OfficialError::NotInCatalog => Self::InvalidInput,
             OfficialError::Mismatch => Self::VerificationFailed,
             OfficialError::Install(error) => error.into(),
         }
@@ -3098,33 +2642,28 @@ impl From<OfficialError> for LibraryError {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct OfficialPackInfo {
     pub pack_id: String,
+    pub kind: PackKind,
     pub project: String,
     /// `YYYYMMDD` Wikimedia snapshot.
     pub snapshot: String,
+    pub lineage: String,
+    pub version: u64,
     pub title: String,
-    /// Exact download size.
+    /// Exact download size of this pack.
     pub bytes: u64,
-    /// Already downloaded by an interrupted earlier attempt.
+    /// What downloading it fetches in all: this pack and the image volumes
+    /// it needs that are not installed.
+    pub download_bytes: u64,
+    /// Already downloaded by interrupted earlier attempts.
     pub downloaded_bytes: u64,
-    /// Free space needed to finish: the rest of the download plus the
-    /// installed copy (verification unpacks it before the download is
-    /// deleted).
+    /// Free space needed to finish: the rest of the download (it is moved
+    /// into the library, not copied).
     pub required_free_bytes: u64,
+    /// This exact pack is installed.
     pub installed: bool,
-    /// UPD-002: the installed pack this one would update (it replaces it
-    /// with a newer snapshot), if any.
-    pub updates_installed: Option<String>,
-}
-
-/// UPD-002: what an update did.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct PackUpdateOutcome {
-    pub installed: InstalledPack,
-    /// The earlier version. It is kept installed so the user can switch
-    /// back to it or remove it.
-    pub previous_id: String,
-    /// The earlier version was active, and the new one now is.
-    pub switched: bool,
+    /// UPD-002: an older version of this pack is installed, which installing
+    /// this one replaces.
+    pub updates_version: Option<u64>,
 }
 
 /// The verified official catalog.
@@ -3157,26 +2696,37 @@ fn production_source() -> Result<OfficialSource, LibraryError> {
 
 impl OfflineLibrary {
     fn catalog_info(&self, catalog: Catalog) -> OfficialCatalogInfo {
-        let updates = official_packs::available_updates(&self.root, &catalog, OFFICIAL_KEYS);
+        let updates = official_packs::available_updates(&self.library, &catalog);
         let packs = catalog
             .packs
-            .into_iter()
+            .iter()
             .map(|pack| {
-                let downloaded = official_packs::partial_bytes(&self.root, &pack.pack_id);
+                let files = official_packs::plan(&self.library, &catalog, &pack.pack_id)
+                    .unwrap_or_else(|_| vec![pack.clone()]);
+                let download_bytes: u64 = files.iter().map(|file| file.bytes).sum();
+                let downloaded: u64 = files
+                    .iter()
+                    .map(|file| {
+                        official_packs::partial_bytes(&self.root, &file.pack_id).min(file.bytes)
+                    })
+                    .sum();
                 OfficialPackInfo {
-                    installed: self.root.join("snapshots").join(&pack.pack_id).is_dir(),
-                    updates_installed: updates
+                    pack_id: pack.pack_id.clone(),
+                    kind: pack.pack_kind().map_or(PackKind::Articles, PackKind::from),
+                    project: pack.project.clone(),
+                    snapshot: pack.snapshot.clone(),
+                    lineage: pack.lineage.clone(),
+                    version: pack.version,
+                    title: pack.title.clone(),
+                    bytes: pack.bytes,
+                    download_bytes,
+                    downloaded_bytes: downloaded,
+                    required_free_bytes: download_bytes - downloaded,
+                    installed: official_packs::is_installed(&self.library, pack),
+                    updates_version: updates
                         .iter()
                         .find(|update| update.pack.pack_id == pack.pack_id)
-                        .map(|update| update.installed_id.clone()),
-                    downloaded_bytes: downloaded.min(pack.bytes),
-                    required_free_bytes: (pack.bytes - downloaded.min(pack.bytes))
-                        .saturating_add(pack.bytes),
-                    pack_id: pack.pack_id,
-                    project: pack.project,
-                    snapshot: pack.snapshot,
-                    title: pack.title,
-                    bytes: pack.bytes,
+                        .map(|update| update.installed.version),
                 }
             })
             .collect();
@@ -3188,71 +2738,32 @@ impl OfflineLibrary {
         }
     }
 
-    fn update_from(
+    fn download_from(
         &self,
         source: &OfficialSource,
-        installed_id: &str,
         pack_id: &str,
         observer: &dyn DownloadObserver,
         reviewer: &dyn InstallReviewer,
-    ) -> Result<PackUpdateOutcome, LibraryError> {
-        let was_active = self.active_snapshot()?.as_deref() == Some(installed_id);
-        let installed = official_packs::download_update(
+    ) -> Result<Vec<LibraryPack>, LibraryError> {
+        let installed = official_packs::download_and_install(
             &self.root,
+            &self.library,
             source,
-            installed_id,
             pack_id,
             &|| observer.is_cancelled(),
             &|done, total| observer.progress(done, total),
-            |review| reviewer.approve(pack_review(review)),
+            &mut |summary| reviewer.approve(pack_review(summary)),
         )?;
-        let id = installed.snapshot_id.clone();
-        if was_active {
-            // The switch is one atomic pointer replacement after a verified
-            // open; if it fails, the earlier version is still the active one
-            // and the unusable new copy is removed.
-            if let Err(error) = self.activate(id.clone()) {
-                let _ = self.remove_pack(id);
-                return Err(error);
-            }
-        }
-        Ok(PackUpdateOutcome {
-            installed: InstalledPack {
-                snapshot_id: installed.snapshot_id,
-                project: installed.manifest.project.clone(),
-                trust: installed.trust.into(),
-                trust_label: installed.trust.label().to_owned(),
-                articles: installed.manifest.metadata.counts.articles,
-            },
-            previous_id: installed_id.to_owned(),
-            switched: was_active,
-        })
+        let volumes = self.volume_lineages()?;
+        Ok(installed
+            .into_iter()
+            .map(|pack| library_pack(pack, &volumes))
+            .collect())
     }
 }
 
 #[uniffi::export]
 impl OfflineLibrary {
-    /// UPD-002: download, verify and install `pack_id` as the update of the
-    /// installed `installed_id`, keeping the earlier version installed. If
-    /// the earlier version was active, the new one becomes active once it
-    /// opens verified. Any failure leaves the earlier version as it was.
-    pub fn update_official_pack(
-        &self,
-        installed_id: String,
-        pack_id: String,
-        observer: Arc<dyn DownloadObserver>,
-        reviewer: Arc<dyn InstallReviewer>,
-    ) -> Result<PackUpdateOutcome, LibraryError> {
-        let source = production_source()?;
-        self.update_from(
-            &source,
-            &installed_id,
-            &pack_id,
-            observer.as_ref(),
-            reviewer.as_ref(),
-        )
-    }
-
     /// The last verified official catalog, re-verified against the pinned
     /// keys, without any network access. `None` before the first refresh.
     pub fn official_catalog(&self) -> Option<OfficialCatalogInfo> {
@@ -3273,37 +2784,25 @@ impl OfflineLibrary {
     }
 
     /// Download (resuming any earlier attempt) and install an official pack
-    /// listed in the verified catalog. `reviewer` sees it, labelled Verified
-    /// publisher, only after its signature and every byte verified.
+    /// listed in the verified catalog, after the image volumes it needs
+    /// that are not installed. `reviewer` sees each pack, labelled Verified
+    /// publisher, once its signature verified. A newer version of an
+    /// installed pack replaces it (UPD-002). Returns the packs installed.
     pub fn download_official_pack(
         &self,
         pack_id: String,
         observer: Arc<dyn DownloadObserver>,
         reviewer: Arc<dyn InstallReviewer>,
-    ) -> Result<InstalledPack, LibraryError> {
+    ) -> Result<Vec<LibraryPack>, LibraryError> {
         let source = production_source()?;
-        let installed = official_packs::download_and_install(
-            &self.root,
-            &source,
-            &pack_id,
-            &|| observer.is_cancelled(),
-            &|done, total| observer.progress(done, total),
-            |review| reviewer.approve(pack_review(review)),
-        )?;
-        Ok(InstalledPack {
-            snapshot_id: installed.snapshot_id,
-            project: installed.manifest.project.clone(),
-            trust: installed.trust.into(),
-            trust_label: installed.trust.label().to_owned(),
-            articles: installed.manifest.metadata.counts.articles,
-        })
+        self.download_from(&source, &pack_id, observer.as_ref(), reviewer.as_ref())
     }
 }
 
 #[cfg(test)]
-mod pack_update_tests {
+mod official_pack_tests {
     use super::*;
-    use crate::official_packs::tests::{installed_with_update, temp};
+    use crate::official_packs::tests::{keyring, serve, temp, Published};
 
     struct Quiet;
     impl DownloadObserver for Quiet {
@@ -3312,213 +2811,69 @@ mod pack_update_tests {
             false
         }
     }
-    struct Approve(bool);
+    struct Approve;
     impl InstallReviewer for Approve {
-        fn approve(&self, _: PackReview) -> bool {
-            self.0
+        fn approve(&self, review: PackReview) -> bool {
+            review.trust == PackTrust::VerifiedPublisher
         }
     }
 
     #[test]
-    fn an_update_of_the_active_pack_switches_to_it_and_keeps_the_previous_version() {
-        let dir = temp("ffi-update");
-        let (root, _published, source) = installed_with_update(&dir);
-        let library = OfflineLibrary::new(root.to_string_lossy().into_owned()).unwrap();
-        assert_eq!(
-            library.active_snapshot().unwrap().as_deref(),
-            Some("science")
-        );
-
-        // A declined review changes nothing; the active pack still searches.
-        assert!(matches!(
-            library.update_from(
-                &source,
-                "science",
-                "science-20261201",
-                &Quiet,
-                &Approve(false)
-            ),
-            Err(LibraryError::ConfirmationRequired)
-        ));
-        assert_eq!(
-            library.active_snapshot().unwrap().as_deref(),
-            Some("science")
-        );
-        assert_eq!(library.search("Atom".into(), 5).unwrap()[0].title, "Atom");
-
-        let outcome = library
-            .update_from(
-                &source,
-                "science",
-                "science-20261201",
-                &Quiet,
-                &Approve(true),
-            )
+    fn the_catalog_lists_what_a_download_fetches_and_an_update_replaces_the_old_version() {
+        let dir = temp("ffi-official");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let library = OfflineLibrary::open_with_keyring(root.clone(), &keyring()).unwrap();
+        let published = Arc::new(std::sync::Mutex::new(Published::science(1, 1)));
+        let (source, _) = serve(published.clone());
+        let catalog = official_packs::refresh_catalog(&root, &source, &|| false).unwrap();
+        let info = library.catalog_info(catalog);
+        let science = info
+            .packs
+            .iter()
+            .find(|pack| pack.pack_id == "enwiki-science-01")
             .unwrap();
-        assert!(outcome.switched);
-        assert_eq!(outcome.previous_id, "science");
-        assert_eq!(outcome.installed.snapshot_id, "science-20261201");
-        assert_eq!(
-            library.active_snapshot().unwrap().as_deref(),
-            Some("science-20261201")
-        );
-        assert_eq!(library.search("Atom".into(), 5).unwrap()[0].title, "Atom");
-        let ids: Vec<_> = library
+        let images = info
+            .packs
+            .iter()
+            .find(|pack| pack.kind == PackKind::Images)
+            .unwrap();
+        assert_eq!(science.download_bytes, science.bytes + images.bytes);
+        assert_eq!(science.required_free_bytes, science.download_bytes);
+        assert!(!science.installed);
+
+        let installed = library
+            .download_from(&source, "enwiki-science-01", &Quiet, &Approve)
+            .unwrap();
+        assert_eq!(installed.len(), 2);
+        assert!(installed
+            .iter()
+            .all(|pack| pack.trust == PackTrust::VerifiedPublisher
+                && pack.missing_volumes.is_empty()));
+        let hits = library.search("atoms".into(), 10).unwrap();
+        assert_eq!(hits[0].title, "Atom");
+
+        *published.lock().unwrap() = Published::science(2, 2);
+        let catalog = official_packs::refresh_catalog(&root, &source, &|| false).unwrap();
+        let info = library.catalog_info(catalog);
+        let science = info
+            .packs
+            .iter()
+            .find(|pack| pack.pack_id == "enwiki-science-01")
+            .unwrap();
+        assert_eq!(science.updates_version, Some(1));
+        assert_eq!(science.download_bytes, science.bytes, "images are current");
+        library
+            .download_from(&source, "enwiki-science-01", &Quiet, &Approve)
+            .unwrap();
+        let versions: Vec<_> = library
             .list_packs()
             .unwrap()
             .into_iter()
-            .map(|pack| (pack.snapshot_id, pack.active))
+            .filter(|pack| pack.kind == PackKind::Articles)
+            .map(|pack| pack.version)
             .collect();
-        assert_eq!(
-            ids,
-            [("science".into(), false), ("science-20261201".into(), true)]
-        );
-        // Rolling back is switching to the kept version.
-        library.activate("science".into()).unwrap();
-        assert_eq!(
-            library.active_snapshot().unwrap().as_deref(),
-            Some("science")
-        );
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    /// UPD-004 accept: a simulated app update. The library and the user's
-    /// state written by one app instance are opened by a fresh one, with no
-    /// network: installed packs, the active pack, the verified official
-    /// catalog and bookmarks carry over, and a derived search index the new
-    /// app cannot use is rebuilt from the pack's own verified articles. A
-    /// snapshot in a format this app does not read is listed as such and
-    /// refused clearly; it is never shown as damaged and can be removed.
-    #[test]
-    fn an_app_update_keeps_packs_and_state_and_names_other_formats() {
-        use crate::reader_state::ReaderState;
-        let dir = temp("app-update");
-        let (root, _published, source) = installed_with_update(&dir);
-        let user = dir.join("user");
-        std::fs::create_dir_all(&user).unwrap();
-        let user = user.to_string_lossy().into_owned();
-        let open = || OfflineLibrary::new(root.to_string_lossy().into_owned()).unwrap();
-        {
-            // The app before the update.
-            let old = open();
-            assert_eq!(old.search("Atom".into(), 5).unwrap()[0].title, "Atom");
-            let state = ReaderState::new(user.clone()).unwrap();
-            assert!(state
-                .toggle_bookmark("enwiki".into(), 1, 9001, None)
-                .unwrap());
-        }
-        // The update changed the search index format: the old file is gone.
-        let search = root.join("snapshots/science").join(SEARCH_OBJECT);
-        std::fs::remove_file(&search).unwrap();
-
-        let updated = open();
-        assert_eq!(
-            updated.active_snapshot().unwrap().as_deref(),
-            Some("science")
-        );
-        assert_eq!(updated.search("Atom".into(), 5).unwrap()[0].title, "Atom");
-        assert!(
-            search.is_file(),
-            "rebuilt locally from the verified articles"
-        );
-        assert!(
-            official_packs::stored_catalog(&root, &source.keyring).is_some(),
-            "the verified catalog is kept"
-        );
-        let packs = updated.list_packs().unwrap();
-        assert_eq!(packs.len(), 1);
-        assert_eq!(packs[0].format, PackFormat::Current);
-        assert!(ReaderState::new(user.clone())
-            .unwrap()
-            .is_bookmarked("enwiki".into(), 1)
-            .unwrap());
-
-        // A second pack, then the kept earlier one marked as a later app's
-        // format: listed as such, refused clearly, still removable.
-        updated
-            .update_from(
-                &source,
-                "science",
-                "science-20261201",
-                &Quiet,
-                &Approve(true),
-            )
-            .unwrap();
-        let set_format = |id: &str, version: u64| {
-            let record = root.join("snapshots").join(id).join("manifest.json");
-            let text = std::fs::read_to_string(&record).unwrap();
-            let key = "\"format_version\":";
-            let at = text.find(key).unwrap() + key.len();
-            let value_start = at + (text[at..].len() - text[at..].trim_start().len());
-            let value_end = value_start
-                + text[value_start..]
-                    .find(|c: char| !c.is_ascii_digit())
-                    .unwrap();
-            let edited = format!("{}{version}{}", &text[..value_start], &text[value_end..]);
-            std::fs::write(&record, edited).unwrap();
-        };
-        set_format("science", 3);
-        let listed = updated.list_packs().unwrap();
-        let science = listed.iter().find(|p| p.snapshot_id == "science").unwrap();
-        assert_eq!(science.format, PackFormat::NeedsNewerApp);
-        assert!(!science.damaged);
-        assert_eq!(
-            updated.activate("science".into()),
-            Err(LibraryError::NeedsNewerApp)
-        );
-        assert_eq!(
-            updated.active_snapshot().unwrap().as_deref(),
-            Some("science-20261201"),
-            "the working pack stays active"
-        );
-        updated.remove_pack("science".into()).unwrap();
-
-        // The active pack in a format this app no longer reads: the next
-        // start says so instead of calling it damaged.
-        set_format("science-20261201", 1);
-        drop(updated);
-        let restarted = open();
-        assert_eq!(
-            restarted.search("Atom".into(), 5),
-            Err(LibraryError::FormatNoLongerSupported)
-        );
-        assert_eq!(
-            restarted.list_packs().unwrap()[0].format,
-            PackFormat::NoLongerSupported
-        );
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    /// MOBPACK-002: a library from before the image fan-out migrates its
-    /// legacy flat image directory on request.
-    #[test]
-    fn legacy_shared_images_migrate_on_request_and_stop_when_asked() {
-        let dir = temp("ffi-media-migration");
-        let root = dir.join("library");
-        std::fs::create_dir_all(root.join("media")).unwrap();
-        let bytes = b"one legacy image".to_vec();
-        let sha256 = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes));
-        std::fs::write(root.join("media").join(&sha256), &bytes).unwrap();
-        let library = OfflineLibrary::new(root.to_string_lossy().into_owned()).unwrap();
-
-        // A stop asked before a call does not carry over: each call clears
-        // it (a stop only ends the call already running).
-        library.stop_media_migration();
-        let done = library.migrate_shared_media().unwrap();
-        assert_eq!(
-            done,
-            MediaMigrationReport {
-                moved: 1,
-                duplicates: 0,
-                finished: true
-            }
-        );
-        let root = std::fs::canonicalize(&root).unwrap();
-        assert_eq!(
-            std::fs::read(root.join("shared-images").join(&sha256[..2]).join(&sha256)).unwrap(),
-            bytes
-        );
-        assert!(!root.join("media").exists());
+        assert_eq!(versions, [2]);
         std::fs::remove_dir_all(dir).ok();
     }
 }

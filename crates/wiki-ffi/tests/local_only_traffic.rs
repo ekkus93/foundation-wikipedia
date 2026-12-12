@@ -98,10 +98,7 @@ fn a_local_only_provider_never_contacts_a_hosted_provider() {
     let dir = support::test_dir("local-only-traffic");
     let library = support::library(&dir.0);
     let pack = support::build_pack(&dir.0, "moon-pack");
-    library
-        .install_pack(pack.to_string_lossy().into_owned(), true)
-        .unwrap();
-    library.activate("moon-pack".into()).unwrap();
+    support::install(&library, &pack).unwrap();
     let lead = wiki_model::ArticleKey {
         project: "enwiki".into(),
         page_id: 2,

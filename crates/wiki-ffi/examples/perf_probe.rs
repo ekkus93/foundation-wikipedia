@@ -1,15 +1,42 @@
 //! QA-002: time the offline library's core operations on this machine, as
-//! the apps call them: install a `.wpack` (full verification), activate it
-//! (verified open), search, and open articles for display.
+//! the apps call them: install `.wpack` files (full verification and
+//! indexing into the library), search, and open articles for display.
 //!
-//! `cargo run --release -p wiki-ffi --example perf_probe -- <pack.wpack> <empty-dir> [rounds]`
+//! `cargo run --release -p wiki-ffi --example perf_probe -- <pack.wpack>[:<more.wpack>...] <empty-dir> [rounds]`
 //!
-//! Prints one JSON object. Nothing is downloaded; `<empty-dir>` becomes a
-//! fresh library and may be deleted afterwards.
+//! Image volumes go before the article packs that use them. The packs are
+//! streamed, never moved. Prints one JSON object. Nothing is downloaded;
+//! `<empty-dir>` becomes a fresh library and may be deleted afterwards.
 
+use std::io::Read;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use wiki_ffi::android::OfflineLibrary;
+use wiki_ffi::android::{InstallReviewer, LibraryError, OfflineLibrary, PackReview, PackSource};
+
+struct FileSource(Mutex<std::fs::File>);
+
+impl PackSource for FileSource {
+    fn read(&self, max_bytes: u32) -> Result<Vec<u8>, LibraryError> {
+        let mut buffer = vec![0; max_bytes as usize];
+        let count = self
+            .0
+            .lock()
+            .unwrap()
+            .read(&mut buffer)
+            .map_err(|_| LibraryError::SourceFailed)?;
+        buffer.truncate(count);
+        Ok(buffer)
+    }
+}
+
+struct Approve;
+
+impl InstallReviewer for Approve {
+    fn approve(&self, _review: PackReview) -> bool {
+        true
+    }
+}
 
 const QUERIES: &[&str] = &[
     "Moon", "Earth", "water", "light", "gravity", "tide", "sun", "planet", "energy", "Einstein",
@@ -55,11 +82,15 @@ fn main() -> Result<(), String> {
     {
         return Err(format!("{} must be empty", dir.display()));
     }
-    let pack = std::fs::canonicalize(&pack)
-        .map_err(|e| e.to_string())?
-        .to_string_lossy()
-        .into_owned();
-    let pack_bytes = std::fs::metadata(&pack).map_err(|e| e.to_string())?.len();
+    let packs: Vec<String> = pack
+        .split(':')
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let mut pack_bytes = 0;
+    for pack in &packs {
+        pack_bytes += std::fs::metadata(pack).map_err(|e| e.to_string())?.len();
+    }
 
     let started = Instant::now();
     let library =
@@ -67,16 +98,22 @@ fn main() -> Result<(), String> {
     let library_open = started.elapsed();
 
     let started = Instant::now();
-    let installed = library
-        .install_pack(pack.clone(), true)
-        .map_err(|e| format!("install: {e:?}"))?;
+    let mut articles = 0;
+    let mut images = 0;
+    for pack in &packs {
+        let file = std::fs::File::open(pack).map_err(|e| format!("{pack}: {e}"))?;
+        let size = file.metadata().map_err(|e| e.to_string())?.len();
+        let installed = library
+            .install_pack_stream(
+                Arc::new(FileSource(Mutex::new(file))),
+                Arc::new(Approve),
+                size,
+            )
+            .map_err(|e| format!("install {pack}: {e:?}"))?;
+        articles += installed.articles;
+        images += installed.images;
+    }
     let install = started.elapsed();
-
-    let started = Instant::now();
-    library
-        .activate(installed.snapshot_id.clone())
-        .map_err(|e| format!("activate: {e:?}"))?;
-    let activate = started.elapsed();
 
     let mut searches = Vec::new();
     let mut opens = Vec::new();
@@ -105,13 +142,13 @@ fn main() -> Result<(), String> {
     opens.sort();
     let disk: u64 = walk(&dir);
     let fields: Vec<(&str, String)> = vec![
-        ("pack", format!("{:?}", installed.snapshot_id)),
-        ("articles", installed.articles.to_string()),
+        ("packs", packs.len().to_string()),
+        ("articles", articles.to_string()),
+        ("images", images.to_string()),
         ("pack_bytes", pack_bytes.to_string()),
         ("installed_bytes", disk.to_string()),
         ("library_open_ms", ms(library_open).to_string()),
         ("install_ms", ms(install).to_string()),
-        ("activate_ms", ms(activate).to_string()),
         ("searches", searches.len().to_string()),
         ("search_p50_ms", percentile(&searches, 0.5).to_string()),
         ("search_p95_ms", percentile(&searches, 0.95).to_string()),
