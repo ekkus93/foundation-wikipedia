@@ -1,6 +1,6 @@
 # ADR 0012 — One library database, image volumes and pack format v2
 
-**Status:** Proposed (2026-12-11). Nothing here is implemented. The owner has decided two parts: images go in **separate image volumes**, and the store must keep images once, in a few large indexed files (owner, 2026-12-11). The rest waits for the owner's approval; the open decisions are listed at the end.  
+**Status:** Accepted (owner, 2026-12-11), including the four open decisions as recommended: v1 support is dropped rather than converted on the device; article packs hold about 5,000 articles (one per subject when smaller); superseded versions are removed automatically once the new one is ready; the rebuilt series is signed as official with the pinned publisher key and stays local until the owner approves a release. Not yet implemented.  
 **Date:** 2026-12-11  
 **Requirements:** ARCH-001 (scale review), PACK-001, PACK-005, TRUST-001, TRUST-003, MOBPACK-002, MOBPACK-004, STORE-002, STORE-003, UPD-001  
 **Replaces when accepted:** the on-device parts of ADR 0006 (one FTS index per pack) and ADR 0007's `FWPACK01` framing for new packs; ADR 0008's detached signature file.
@@ -142,7 +142,7 @@ Saved articles move into the user-state database, with their images in a small u
 - Every existing pack is rebuilt (converted) and re-installed. The A54's current library is replaced by the v2 library.
 - A pack whose image volume is missing still reads, with placeholders for the missing images, and the pack list names the volume to install.
 
-## Open decisions for the owner
+## Owner decisions (accepted 2026-12-11)
 
 1. **Drop v1 instead of converting on the device (recommended).** The app is not released and every pack is being rebuilt anyway. Supporting both formats would keep the whole old store as debt. The A54 library would be removed after the v2 library is installed and checked, not before.
 2. **Article pack size:** about 5,000 articles per pack, or one pack per subject when smaller (recommended), versus another size.
