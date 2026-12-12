@@ -164,8 +164,13 @@ class RustOfflineLibraryTest {
             RustOfflineLibrary.open(dataDir).use { library ->
                 library.installPack(pack, acceptCustomPack = true)
                 library.installPack(images, acceptCustomPack = true)
-                val shared = File(dataDir, "media")
-                val digests = shared.list()!!.sorted()
+                // Fanned out by the digest's first two hex digits (MOBPACK-002).
+                val shared = File(dataDir, "shared-images")
+                fun sharedDigests() = shared.listFiles()!!
+                    .filter { it.isDirectory }
+                    .flatMap { it.list()!!.toList() }
+                    .sorted()
+                val digests = sharedDigests()
                 assertEquals(2, digests.size)
                 assertEquals(
                     listOf("index.json"),
@@ -177,7 +182,7 @@ class RustOfflineLibraryTest {
                 }
                 library.activate("android-sample")
                 library.removePack("android-images")
-                assertEquals(emptyList<String>(), shared.list()!!.toList())
+                assertEquals(emptyList<String>(), sharedDigests())
                 assertEquals("android-sample", library.activeSnapshot())
             }
         } finally {
