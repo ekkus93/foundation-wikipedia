@@ -137,7 +137,7 @@ fn segmented_char(c: char) -> bool {
 
 /// `text` with a space on each side of every [`segmented_char`]; text
 /// without one is returned unchanged.
-fn segment_text(text: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn segment_text(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.chars().any(segmented_char) {
         return std::borrow::Cow::Borrowed(text);
     }
@@ -167,7 +167,7 @@ fn query_expression(query: &str) -> Option<String> {
     query_expression_matching(query, TermMatch::Any)
 }
 
-fn query_expression_matching(query: &str, terms: TermMatch) -> Option<String> {
+pub(crate) fn query_expression_matching(query: &str, terms: TermMatch) -> Option<String> {
     if query.len() > MAX_QUERY_BYTES {
         return None;
     }
@@ -199,7 +199,7 @@ fn query_expression_matching(query: &str, terms: TermMatch) -> Option<String> {
 
 // Keep the audited body prefix byte-identical to the canonical text used
 // when indexing. Redirect titles, if present, are appended after this prefix.
-fn canonical_search_text(article: &Article) -> Result<String, SearchError> {
+pub(crate) fn canonical_search_text(article: &Article) -> Result<String, SearchError> {
     let mut text = String::new();
     append_blocks(&article.lead, &mut text);
     append_sections(&article.sections, &mut text);

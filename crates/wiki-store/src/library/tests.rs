@@ -1,0 +1,803 @@
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+use wiki_model::{
+    wikipedia_title_key, Article, ArticleKey, Block, BlockContent, Revision, ARTICLE_SCHEMA_VERSION,
+};
+use wiki_pack_format::manifest::{License, Origin, SourceKind, SourceSnapshot};
+use wiki_pack_format::signature::TrustedKey;
+use wiki_pack_format::v2::container::write_pack;
+use wiki_pack_format::v2::manifest::{
+    Counts, Manifest, Object, PackKind, ARTICLE_SHARD, IMAGE_INDEX, RECORD_TABLE,
+};
+use wiki_pack_format::v2::records::{Record, RecordTable, TitleEntry};
+use wiki_pack_format::v2::signature::{sign, Trust};
+
+use super::{Library, LibraryError};
+use crate::pack_media::{encode_media_index, PackImage};
+use crate::record_codec::append_record_frame;
+use crate::search_index::TermMatch;
+
+/// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
+const SECRET: [u8; 32] = [7; 32];
+
+fn keyring() -> Vec<TrustedKey> {
+    vec![TrustedKey {
+        publisher: "test-publisher",
+        public_key: wiki_pack_format::signature::public_key(&SECRET),
+        valid_from: "20260101",
+        valid_until: None,
+        revoked: false,
+    }]
+}
+
+fn temp_root(name: &str) -> PathBuf {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "wiki-library-{name}-{}-{stamp}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+fn sha(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn article(page_id: u64, title: &str, revision_id: u64, text: &str) -> Article {
+    Article {
+        schema_version: ARTICLE_SCHEMA_VERSION,
+        key: ArticleKey {
+            project: "enwiki".into(),
+            page_id,
+        },
+        revision: Revision {
+            revision_id,
+            timestamp: "2026-10-10T00:00:00Z".into(),
+            content_sha256: "a".repeat(64),
+        },
+        title: title.into(),
+        display_title: title.into(),
+        language: "en".into(),
+        namespace: 0,
+        aliases: vec![],
+        wikidata_id: None,
+        lead: vec![Block {
+            ordinal: 0,
+            content: BlockContent::Paragraph(text.into()),
+        }],
+        sections: vec![],
+        references: vec![],
+        links: vec![],
+        media: vec![],
+        rendered_html: format!("<p>{text}</p>"),
+        is_disambiguation: false,
+    }
+}
+
+fn custom() -> Origin {
+    Origin::Custom {
+        definition_id: "science".into(),
+    }
+}
+
+fn official() -> Origin {
+    Origin::Official {
+        publisher: "test-publisher".into(),
+    }
+}
+
+fn manifest(kind: PackKind, origin: Origin, lineage: &str, version: u64) -> Manifest {
+    Manifest {
+        pack_id: lineage.replace('/', "-"),
+        project: "enwiki".into(),
+        snapshot: "20261101".into(),
+        origin,
+        kind,
+        lineage: lineage.into(),
+        version,
+        image_volumes: Vec::new(),
+        source: SourceSnapshot {
+            kind: SourceKind::PublicDump,
+            snapshot_id: "enwiki-20261101".into(),
+            manifest_sha256: "a".repeat(64),
+        },
+        definition_sha256: "b".repeat(64),
+        license: License {
+            text_spdx: "CC-BY-SA-4.0".into(),
+            attribution_object: None,
+        },
+        counts: Counts::default(),
+        objects: Vec::new(),
+    }
+}
+
+fn write(manifest: &Manifest, contents: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let signatures = match manifest.origin {
+        Origin::Official { .. } => vec![sign(manifest, &SECRET).unwrap()],
+        Origin::Custom { .. } => vec![],
+    };
+    let mut out = Vec::new();
+    write_pack(&mut out, manifest, &signatures, |object, writer| {
+        let bytes = &contents.iter().find(|(p, _)| *p == object.path).unwrap().1;
+        writer.write_all(bytes)
+    })
+    .unwrap();
+    out
+}
+
+fn object(path: &str, bytes: &[u8]) -> Object {
+    Object {
+        path: path.into(),
+        sha256: sha(bytes),
+        bytes: bytes.len() as u64,
+    }
+}
+
+/// An article pack: each article with the extra (redirect) titles that
+/// lead to it.
+struct ArticlePack {
+    lineage: &'static str,
+    version: u64,
+    origin: Origin,
+    articles: Vec<(Article, Vec<&'static str>)>,
+    volumes: Vec<&'static str>,
+}
+
+impl ArticlePack {
+    fn new(lineage: &'static str, articles: Vec<(Article, Vec<&'static str>)>) -> Self {
+        Self {
+            lineage,
+            version: 1,
+            origin: custom(),
+            articles,
+            volumes: vec![],
+        }
+    }
+
+    fn parts(&self) -> (Manifest, Vec<(String, Vec<u8>)>) {
+        let mut articles = self.articles.clone();
+        articles.sort_by_key(|(article, _)| article.key.page_id);
+        let mut shard = Vec::new();
+        let mut table = RecordTable::default();
+        for (article, redirects) in &articles {
+            let offset = shard.len();
+            append_record_frame(
+                &mut shard,
+                &wiki_model::PageRecord::Article(Box::new(article.clone())),
+            )
+            .unwrap();
+            let frame = &shard[offset..];
+            table.records.push(Record {
+                page_id: article.key.page_id,
+                title: article.title.clone(),
+                revision_id: Some(article.revision.revision_id),
+                wikidata_id: article.wikidata_id.clone(),
+                frame_offset: offset as u64,
+                frame_bytes: frame.len() as u64,
+                frame_sha256: Sha256::digest(frame).into(),
+            });
+            for name in std::iter::once(article.title.as_str()).chain(redirects.iter().copied()) {
+                table.titles.push(TitleEntry {
+                    normalized: wikipedia_title_key(name),
+                    page_id: article.key.page_id,
+                });
+            }
+        }
+        table.titles.sort_by(|a, b| a.normalized.cmp(&b.normalized));
+        let records = table.encode(shard.len() as u64).unwrap();
+        let mut manifest = manifest(
+            PackKind::Articles,
+            self.origin.clone(),
+            self.lineage,
+            self.version,
+        );
+        manifest.counts = Counts {
+            articles: table.records.len() as u64,
+            titles: table.titles.len() as u64,
+            images: 0,
+        };
+        manifest.image_volumes = self.volumes.iter().map(|v| v.to_string()).collect();
+        let contents = vec![
+            (ARTICLE_SHARD.to_string(), shard),
+            (RECORD_TABLE.to_string(), records),
+        ];
+        manifest.objects = contents.iter().map(|(p, b)| object(p, b)).collect();
+        (manifest, contents)
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        let (manifest, contents) = self.parts();
+        write(&manifest, &contents)
+    }
+}
+
+fn png(width: u32, seed: u8) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&width.to_be_bytes());
+    bytes.extend_from_slice(&[8, 6, 0, 0, 0, seed]);
+    bytes
+}
+
+fn volume_parts(
+    lineage: &str,
+    version: u64,
+    images: &[(&str, Vec<u8>)],
+) -> (Manifest, Vec<(String, Vec<u8>)>) {
+    let index = encode_media_index(
+        &images
+            .iter()
+            .map(|(mime, bytes)| PackImage {
+                sha256: sha(bytes),
+                mime: mime.to_string(),
+                bytes: bytes.len() as u64,
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let mut contents = vec![(IMAGE_INDEX.to_string(), index)];
+    for (_, bytes) in images {
+        contents.push((format!("images/{}", sha(bytes)), bytes.clone()));
+    }
+    let mut manifest = manifest(PackKind::Images, custom(), lineage, version);
+    manifest.counts.images = images.len() as u64;
+    manifest.license.attribution_object = Some(IMAGE_INDEX.into());
+    manifest.objects = contents.iter().map(|(p, b)| object(p, b)).collect();
+    (manifest, contents)
+}
+
+fn volume(lineage: &str, version: u64, images: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let (manifest, contents) = volume_parts(lineage, version, images);
+    write(&manifest, &contents)
+}
+
+fn open(root: &Path) -> Library {
+    Library::open(root, &keyring()).unwrap()
+}
+
+fn install(library: &mut Library, bytes: &[u8]) -> Result<super::InstalledPack, LibraryError> {
+    library.install(bytes, u64::MAX, |_| true)
+}
+
+fn files_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+fn search_titles(library: &Library, query: &str) -> Vec<String> {
+    library
+        .search(query, 20, TermMatch::Any)
+        .unwrap()
+        .into_iter()
+        .map(|(hit, _)| hit.title)
+        .collect()
+}
+
+fn biology() -> ArticlePack {
+    let mut pack = ArticlePack::new(
+        "enwiki/biology/01",
+        vec![
+            (
+                article(12, "Cell", 100, "The cell is the basic unit of life."),
+                vec!["Cells"],
+            ),
+            (
+                article(
+                    40,
+                    "Mitochondrion",
+                    200,
+                    "The mitochondrion makes energy for the cell.",
+                ),
+                vec!["Mitochondria", "Powerhouse of the cell"],
+            ),
+        ],
+    );
+    pack.volumes = vec!["enwiki/images/biology/01"];
+    pack
+}
+
+#[test]
+fn an_article_pack_and_its_volume_install_whole_and_read_back() {
+    let root = temp_root("basic");
+    let mut library = open(&root);
+    let images = [("image/png", png(10, 1)), ("image/png", png(20, 2))];
+    let installed = install(&mut library, &biology().bytes()).unwrap();
+    assert_eq!(installed.kind, PackKind::Articles);
+    assert_eq!(installed.articles, 2);
+    assert_eq!(installed.publisher, None);
+    let vol = install(
+        &mut library,
+        &volume("enwiki/images/biology/01", 1, &images),
+    )
+    .unwrap();
+
+    // Each pack is one file, kept as it arrived.
+    assert_eq!(
+        files_in(&root.join("packs")),
+        vec![format!("{}.wpack", installed.digest)]
+    );
+    assert_eq!(
+        files_in(&root.join("images")),
+        vec![format!("{}.wpack", vol.digest)]
+    );
+    assert!(files_in(&root.join("incoming")).is_empty());
+    assert_eq!(
+        std::fs::read(
+            root.join("packs")
+                .join(format!("{}.wpack", installed.digest))
+        )
+        .unwrap(),
+        biology().bytes()
+    );
+
+    let cell = library.article("enwiki", 12).unwrap().unwrap();
+    assert_eq!(cell.title, "Cell");
+    assert_eq!(library.article("enwiki", 99).unwrap(), None);
+    for (title, page) in [
+        ("Cell", 12),
+        ("cells", 12),
+        ("Mitochondria", 40),
+        ("Powerhouse_of_the_cell", 40),
+    ] {
+        assert_eq!(
+            library
+                .lookup_title("enwiki", title)
+                .unwrap()
+                .map(|k| k.page_id),
+            Some(page),
+            "{title}"
+        );
+    }
+    assert_eq!(library.lookup_title("enwiki", "Nucleus").unwrap(), None);
+
+    assert_eq!(search_titles(&library, "energy"), vec!["Mitochondrion"]);
+    // Redirect titles are searchable and lead to their article.
+    assert_eq!(search_titles(&library, "powerhouse"), vec!["Mitochondrion"]);
+
+    for (mime, bytes) in &images {
+        assert_eq!(
+            library.image(&sha(bytes)).unwrap(),
+            Some((mime.to_string(), bytes.clone()))
+        );
+    }
+    assert_eq!(library.image(&"c".repeat(64)).unwrap(), None);
+    assert_eq!(library.image("not a digest").unwrap(), None);
+}
+
+#[test]
+fn the_library_survives_being_reopened() {
+    let root = temp_root("reopen");
+    {
+        let mut library = open(&root);
+        install(&mut library, &biology().bytes()).unwrap();
+    }
+    let library = open(&root);
+    assert_eq!(library.packs().unwrap().len(), 1);
+    assert_eq!(search_titles(&library, "unit"), vec!["Cell"]);
+}
+
+#[test]
+fn the_same_pack_is_not_installed_twice() {
+    let root = temp_root("twice");
+    let mut library = open(&root);
+    let bytes = biology().bytes();
+    install(&mut library, &bytes).unwrap();
+    assert!(library.is_installed(bytes.as_slice(), u64::MAX).unwrap());
+    assert!(matches!(
+        install(&mut library, &bytes),
+        Err(LibraryError::AlreadyInstalled)
+    ));
+    assert!(files_in(&root.join("incoming")).is_empty());
+}
+
+#[test]
+fn a_rebuilt_pack_with_the_same_name_is_a_different_pack() {
+    let root = temp_root("rebuilt");
+    let mut library = open(&root);
+    install(&mut library, &biology().bytes()).unwrap();
+    let mut rebuilt = biology();
+    rebuilt.version = 2;
+    rebuilt.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
+    assert!(!library
+        .is_installed(rebuilt.bytes().as_slice(), u64::MAX)
+        .unwrap());
+    install(&mut library, &rebuilt.bytes()).unwrap();
+    // The new version replaced the old one.
+    let packs = library.packs().unwrap();
+    assert_eq!(packs.len(), 1);
+    assert_eq!(packs[0].version, 2);
+    assert_eq!(files_in(&root.join("packs")).len(), 1);
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        101
+    );
+    assert_eq!(search_titles(&library, "revised"), vec!["Cell"]);
+    assert!(search_titles(&library, "basic").is_empty());
+    // The old version cannot come back over the new one.
+    assert!(library
+        .is_installed(biology().bytes().as_slice(), u64::MAX)
+        .unwrap());
+    assert!(matches!(
+        install(&mut library, &biology().bytes()),
+        Err(LibraryError::Superseded { installed: 2 })
+    ));
+}
+
+#[test]
+fn a_damaged_or_declined_pack_leaves_nothing_behind() {
+    let root = temp_root("damaged");
+    let mut library = open(&root);
+    let bytes = biology().bytes();
+    for at in [bytes.len() / 2, bytes.len() - 1] {
+        let mut damaged = bytes.clone();
+        damaged[at] ^= 1;
+        assert!(install(&mut library, &damaged).is_err(), "damage at {at}");
+    }
+    assert!(install(&mut library, &bytes[..bytes.len() - 3]).is_err());
+    assert!(matches!(
+        library.install(bytes.as_slice(), u64::MAX, |_| false),
+        Err(LibraryError::Declined)
+    ));
+    assert!(library.packs().unwrap().is_empty());
+    for dir in ["packs", "images", "incoming"] {
+        assert!(files_in(&root.join(dir)).is_empty(), "{dir}");
+    }
+    assert!(search_titles(&library, "cell").is_empty());
+    install(&mut library, &bytes).unwrap();
+}
+
+#[test]
+fn an_article_that_disagrees_with_its_record_is_refused() {
+    let root = temp_root("mismatch");
+    let mut library = open(&root);
+    let pack = biology();
+    let (mut manifest, mut contents) = pack.parts();
+    // Rename an article in the record table only.
+    let shard_len = contents[0].1.len() as u64;
+    let mut table = RecordTable::decode(&contents[1].1, shard_len).unwrap();
+    table.records[0].title = "Cellule".into();
+    contents[1].1 = table.encode(shard_len).unwrap();
+    manifest.objects = contents.iter().map(|(p, b)| object(p, b)).collect();
+    let error = install(&mut library, &write(&manifest, &contents)).unwrap_err();
+    assert!(
+        matches!(error, LibraryError::ArticleMismatch(_)),
+        "{error:?}"
+    );
+    assert!(library.packs().unwrap().is_empty());
+    assert!(files_in(&root.join("packs")).is_empty());
+}
+
+#[test]
+fn an_image_that_is_not_its_declared_type_is_refused() {
+    let root = temp_root("spoofed");
+    let mut library = open(&root);
+    let fake = b"\xff\xd8\xff\xe0 not really a png".to_vec();
+    let error = install(
+        &mut library,
+        &volume("enwiki/images/biology/01", 1, &[("image/png", fake)]),
+    )
+    .unwrap_err();
+    assert!(matches!(error, LibraryError::BadImage(_)), "{error:?}");
+    assert!(library.packs().unwrap().is_empty());
+    assert!(files_in(&root.join("images")).is_empty());
+}
+
+#[test]
+fn leftovers_of_an_interrupted_install_or_removal_are_cleared_on_open() {
+    let root = temp_root("leftovers");
+    let digest = {
+        let mut library = open(&root);
+        install(&mut library, &biology().bytes()).unwrap().digest
+    };
+    // A copy cut off mid-install, and a file renamed into place whose
+    // commit never happened.
+    std::fs::write(root.join("incoming").join("123-456.part"), b"partial").unwrap();
+    let orphan = format!("{}.wpack", "d".repeat(64));
+    std::fs::write(root.join("packs").join(&orphan), b"orphan").unwrap();
+    let library = open(&root);
+    assert!(files_in(&root.join("incoming")).is_empty());
+    assert_eq!(
+        files_in(&root.join("packs")),
+        vec![format!("{digest}.wpack")]
+    );
+    assert_eq!(library.packs().unwrap().len(), 1);
+}
+
+#[test]
+fn a_pack_whose_file_went_missing_is_marked_unavailable_not_forgotten() {
+    let root = temp_root("missing");
+    let digest = {
+        let mut library = open(&root);
+        install(&mut library, &biology().bytes()).unwrap().digest
+    };
+    std::fs::remove_file(root.join("packs").join(format!("{digest}.wpack"))).unwrap();
+    let library = open(&root);
+    let packs = library.packs().unwrap();
+    assert_eq!(packs.len(), 1);
+    assert!(!packs[0].available);
+    assert_eq!(library.article("enwiki", 12).unwrap(), None);
+}
+
+#[test]
+fn damage_to_a_stored_pack_is_caught_when_read() {
+    let root = temp_root("stored-damage");
+    let mut library = open(&root);
+    let image = png(30, 3);
+    let vol = install(
+        &mut library,
+        &volume(
+            "enwiki/images/biology/01",
+            1,
+            &[("image/png", image.clone())],
+        ),
+    )
+    .unwrap();
+    let articles = install(&mut library, &biology().bytes()).unwrap();
+    // The last byte of the volume is the image; in the article pack the
+    // shard's last byte comes just before the record table.
+    let records = biology().parts().1[1].1.len();
+    for (dir, digest, from_end) in [
+        ("images", &vol.digest, 1),
+        ("packs", &articles.digest, records + 1),
+    ] {
+        let path = root.join(dir).join(format!("{digest}.wpack"));
+        let mut bytes = std::fs::read(&path).unwrap();
+        let at = bytes.len() - from_end;
+        bytes[at] ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+    }
+    assert!(matches!(
+        library.image(&sha(&image)),
+        Err(LibraryError::Corrupt(_))
+    ));
+    // The last article frame (page 40) holds the shard's last byte.
+    assert!(library.article("enwiki", 40).is_err());
+    let failed = library
+        .verify_files()
+        .unwrap()
+        .into_iter()
+        .filter(|(_, outcome)| outcome.is_err())
+        .count();
+    assert_eq!(failed, 2);
+}
+
+#[test]
+fn one_copy_of_an_article_is_searchable_and_the_next_takes_over_when_it_goes() {
+    let root = temp_root("copies");
+    let mut library = open(&root);
+    let older = ArticlePack::new(
+        "enwiki/biology/01",
+        vec![(article(12, "Cell", 100, "An older cell text."), vec![])],
+    );
+    let newer = ArticlePack::new(
+        "enwiki/cells/01",
+        vec![(article(12, "Cell", 150, "A newer cell text."), vec![])],
+    );
+    install(&mut library, &newer.bytes()).unwrap();
+    let old = install(&mut library, &older.bytes()).unwrap();
+    // The higher revision wins, whichever was installed first.
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        150
+    );
+    assert_eq!(search_titles(&library, "cell"), vec!["Cell"]);
+    assert!(search_titles(&library, "older").is_empty());
+
+    let newest = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.lineage == "enwiki/cells/01")
+        .unwrap();
+    library.remove(&newest.digest).unwrap();
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        100
+    );
+    assert_eq!(search_titles(&library, "older"), vec!["Cell"]);
+    library.remove(&old.digest).unwrap();
+    assert!(search_titles(&library, "cell").is_empty());
+    assert!(files_in(&root.join("packs")).is_empty());
+}
+
+#[test]
+fn search_ranks_the_whole_library_with_one_set_of_statistics() {
+    let root = temp_root("ranking");
+    let mut library = open(&root);
+    // "enzyme" is common in one pack and rare in the other. Per-pack BM25
+    // would favour the pack where it is rare; one index ranks the article
+    // that is mostly about enzymes first.
+    let mut filler = Vec::new();
+    for page in 100..140 {
+        filler.push((
+            article(
+                page,
+                &format!("Protein {page}"),
+                1,
+                "An enzyme protein with an enzyme site.",
+            ),
+            vec![],
+        ));
+    }
+    filler.push((
+        article(10, "Enzyme", 1, "Enzyme enzyme enzyme catalysis enzyme."),
+        vec![],
+    ));
+    install(
+        &mut library,
+        &ArticlePack::new("enwiki/biology/01", filler).bytes(),
+    )
+    .unwrap();
+    install(
+        &mut library,
+        &ArticlePack::new(
+            "enwiki/chemistry/01",
+            vec![(
+                article(
+                    500,
+                    "Kinetics",
+                    1,
+                    "Rates of reaction, once with an enzyme.",
+                ),
+                vec![],
+            )],
+        )
+        .bytes(),
+    )
+    .unwrap();
+    let titles = search_titles(&library, "enzyme");
+    assert_eq!(titles.first().map(String::as_str), Some("Enzyme"));
+    assert_eq!(titles.len(), 20);
+}
+
+#[test]
+fn a_volume_in_use_is_kept_until_its_articles_go() {
+    let root = temp_root("in-use");
+    let mut library = open(&root);
+    let vol = install(
+        &mut library,
+        &volume("enwiki/images/biology/01", 1, &[("image/png", png(4, 4))]),
+    )
+    .unwrap();
+    let articles = install(&mut library, &biology().bytes()).unwrap();
+    assert!(matches!(
+        library.remove(&vol.digest),
+        Err(LibraryError::VolumeInUse(_))
+    ));
+    library.remove(&articles.digest).unwrap();
+    library.remove(&vol.digest).unwrap();
+    assert!(library.packs().unwrap().is_empty());
+    assert!(files_in(&root.join("images")).is_empty());
+}
+
+#[test]
+fn a_newer_volume_replaces_the_older_one() {
+    let root = temp_root("volume-update");
+    let mut library = open(&root);
+    let first = png(5, 5);
+    let second = png(6, 6);
+    install(&mut library, &biology().bytes()).unwrap();
+    install(
+        &mut library,
+        &volume(
+            "enwiki/images/biology/01",
+            1,
+            &[("image/png", first.clone())],
+        ),
+    )
+    .unwrap();
+    install(
+        &mut library,
+        &volume(
+            "enwiki/images/biology/01",
+            2,
+            &[("image/png", first.clone()), ("image/png", second.clone())],
+        ),
+    )
+    .unwrap();
+    assert_eq!(files_in(&root.join("images")).len(), 1);
+    assert!(library.image(&sha(&first)).unwrap().is_some());
+    assert!(library.image(&sha(&second)).unwrap().is_some());
+}
+
+#[test]
+fn an_official_pack_is_trusted_and_an_unsigned_one_refused() {
+    let root = temp_root("official");
+    let mut library = open(&root);
+    let mut pack = biology();
+    pack.origin = official();
+    let mut seen = None;
+    let installed = library
+        .install(pack.bytes().as_slice(), u64::MAX, |summary| {
+            seen = Some(summary.trust.clone());
+            true
+        })
+        .unwrap();
+    assert!(matches!(
+        seen,
+        Some(Trust::Official {
+            publisher: "test-publisher",
+            ..
+        })
+    ));
+    assert_eq!(installed.publisher.as_deref(), Some("test-publisher"));
+
+    // The same pack with its signature block emptied.
+    let root = temp_root("unsigned");
+    let mut library = open(&root);
+    let (manifest, contents) = pack.parts();
+    let mut unsigned = Vec::new();
+    write_pack(&mut unsigned, &manifest, &[], |object, writer| {
+        writer.write_all(&contents.iter().find(|(p, _)| *p == object.path).unwrap().1)
+    })
+    .unwrap();
+    assert!(matches!(
+        install(&mut library, &unsigned),
+        Err(LibraryError::Signature(_))
+    ));
+    assert!(library.packs().unwrap().is_empty());
+}
+
+#[test]
+fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
+    let root = temp_root("superseded-left");
+    let mut newer = biology();
+    newer.version = 2;
+    newer.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
+    {
+        let mut library = open(&root);
+        install(&mut library, &newer.bytes()).unwrap();
+    }
+    // Recreate what an install of version 2 leaves if the app dies after
+    // its commit but before version 1 is removed: version 1's file and its
+    // pack row are still there.
+    {
+        let scratch = temp_root("superseded-scratch");
+        let mut other = open(&scratch);
+        let old = install(&mut other, &biology().bytes()).unwrap();
+        drop(other);
+        std::fs::copy(
+            scratch.join("packs").join(format!("{}.wpack", old.digest)),
+            root.join("packs").join(format!("{}.wpack", old.digest)),
+        )
+        .unwrap();
+        let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        conn.execute(
+            "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,
+                                articles,images,bytes,image_volumes)
+             VALUES (?1,'articles','enwiki-biology-01','enwiki','20261101',
+                     'enwiki/biology/01',1,2,0,1,'')",
+            [&old.digest],
+        )
+        .unwrap();
+    }
+    let library = open(&root);
+    let packs = library.packs().unwrap();
+    assert_eq!(packs.len(), 1);
+    assert_eq!(packs[0].version, 2);
+    assert_eq!(files_in(&root.join("packs")).len(), 1);
+}

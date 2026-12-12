@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::container::{read_header, read_objects, write_pack, ContainerError, Header};
 use super::manifest::{
-    Counts, Manifest, ManifestError, Object, PackKind, ARTICLE_SHARD, ATTRIBUTION, RECORD_TABLE,
+    Counts, Manifest, ManifestError, Object, PackKind, ARTICLE_SHARD, IMAGE_INDEX, RECORD_TABLE,
 };
 use super::records::{Record, RecordTable, RecordTableError, TitleEntry};
 use super::signature::{sign, verify, EmbeddedSignature, Trust};
@@ -139,7 +139,7 @@ fn image_volume() -> (Manifest, BTreeMap<String, Vec<u8>>) {
     for image in [b"png bytes".as_slice(), b"jpeg bytes", b"svg bytes"] {
         contents.insert(format!("images/{}", sha(image)), image.to_vec());
     }
-    contents.insert(ATTRIBUTION.to_string(), b"{}".to_vec());
+    contents.insert(IMAGE_INDEX.to_string(), b"{}".to_vec());
     let objects = contents.iter().map(|(p, b)| object(p, b)).collect();
     let mut manifest = base(
         PackKind::Images,
@@ -152,7 +152,7 @@ fn image_volume() -> (Manifest, BTreeMap<String, Vec<u8>>) {
         },
     );
     manifest.lineage = "enwiki/images/biology/01".into();
-    manifest.license.attribution_object = Some(ATTRIBUTION.into());
+    manifest.license.attribution_object = Some(IMAGE_INDEX.into());
     (manifest, contents)
 }
 
@@ -333,7 +333,7 @@ fn packs_hold_only_what_their_kind_allows() {
 
     let mut unattributed = volume.clone();
     unattributed.license.attribution_object = None;
-    unattributed.objects.retain(|o| o.path != ATTRIBUTION);
+    unattributed.objects.retain(|o| o.path != IMAGE_INDEX);
     assert_eq!(unattributed.validate(), Err(ManifestError::InvalidMetadata));
     let _ = contents;
 

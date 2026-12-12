@@ -20,8 +20,10 @@ pub const TRANSCRIPT_PREFIX: &[u8] = b"foundation-wikipedia/manifest-identity/v3
 pub const ARTICLE_SHARD: &str = "articles.shard";
 /// The object holding an article pack's record table.
 pub const RECORD_TABLE: &str = "records.bin";
-/// Per-image attribution notices, carried by the volume holding the images.
-pub const ATTRIBUTION: &str = "attribution.json";
+/// An image volume's list of its images (SHA-256, media type, bytes), in
+/// the v1 media-index format. Its path sorts before every image, so an
+/// installer knows each image's type while its bytes stream past.
+pub const IMAGE_INDEX: &str = "image-index.json";
 /// Directory of an image volume's images, each named by its SHA-256.
 pub const IMAGE_PREFIX: &str = "images/";
 /// One image volume stays well under FAT32's 4 GiB file limit.
@@ -244,11 +246,12 @@ impl Manifest {
                 .ok_or(ManifestError::ResourceBudget)?;
         }
         let attribution = self.license.attribution_object.as_deref();
-        if attribution.is_some_and(|path| path != ATTRIBUTION) {
+        // The image index is the volume's attribution object, as in v1.
+        if attribution.is_some_and(|path| path != IMAGE_INDEX) {
             return Err(ManifestError::InvalidMetadata);
         }
-        let has_attribution = paths.contains(ATTRIBUTION);
-        if has_attribution != attribution.is_some() {
+        let has_index = paths.contains(IMAGE_INDEX);
+        if has_index != attribution.is_some() {
             return Err(ManifestError::InvalidMetadata);
         }
         match self.kind {
@@ -257,7 +260,7 @@ impl Manifest {
                     return Err(ManifestError::ResourceBudget);
                 }
                 // Exactly the shard and its record table; images live in volumes.
-                if has_attribution
+                if has_index
                     || self.objects.len() != 2
                     || !paths.contains(ARTICLE_SHARD)
                     || !paths.contains(RECORD_TABLE)
@@ -295,7 +298,7 @@ impl Manifest {
                 }
                 let mut images = 0_u64;
                 for object in &self.objects {
-                    if object.path == ATTRIBUTION {
+                    if object.path == IMAGE_INDEX {
                         continue;
                     }
                     // An image is named by its own content digest.
@@ -307,7 +310,7 @@ impl Manifest {
                 if images == 0 || images > MAX_VOLUME_IMAGES as u64 {
                     return Err(ManifestError::ResourceBudget);
                 }
-                if images != self.counts.images || !has_attribution {
+                if images != self.counts.images || !has_index {
                     return Err(ManifestError::InvalidMetadata);
                 }
             }

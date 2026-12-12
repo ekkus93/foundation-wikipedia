@@ -373,7 +373,7 @@ fn read_head(path: &Path, count: u64) -> Result<Vec<u8>, PackMediaError> {
 /// the declared raster `mime`, with a sane pixel count where the header
 /// states one. Browsers sniff and decode by content, so the declared type
 /// alone cannot be trusted.
-fn raster_header_is(mime: &str, head: &[u8]) -> bool {
+pub(crate) fn raster_header_is(mime: &str, head: &[u8]) -> bool {
     match mime {
         "image/png" => {
             // Signature, then a 13-byte IHDR chunk with the dimensions.
