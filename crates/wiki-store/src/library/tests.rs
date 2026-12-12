@@ -788,9 +788,9 @@ fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
         let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
         conn.execute(
             "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,
-                                articles,images,bytes,image_volumes)
+                                articles,images,bytes,image_volumes,text_license)
              VALUES (?1,'articles','enwiki-biology-01','enwiki','20261101',
-                     'enwiki/biology/01',1,2,0,1,'')",
+                     'enwiki/biology/01',1,2,0,1,'','CC-BY-SA-4.0')",
             [&old.digest],
         )
         .unwrap();
@@ -800,4 +800,55 @@ fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
     assert_eq!(packs.len(), 1);
     assert_eq!(packs[0].version, 2);
     assert_eq!(files_in(&root.join("packs")).len(), 1);
+}
+
+#[test]
+fn an_article_names_its_pack_and_licence_and_a_pack_lists_its_credits() {
+    let root = temp_root("credits");
+    let mut library = open(&root);
+    let mut cell = article(12, "Cell", 100, "The cell.");
+    let asset = |url: &str, creator: &str| wiki_model::MediaAsset {
+        source_url: url.into(),
+        mime_type: "image/png".into(),
+        sha256: Some("a".repeat(64)),
+        license: "CC BY 4.0".into(),
+        creator: creator.into(),
+        attribution: format!("{creator}, CC BY 4.0"),
+        is_av_preview: false,
+        derivation: None,
+    };
+    cell.media = vec![
+        asset("https://commons.wikimedia.org/wiki/File:Cell.png", "Ann"),
+        asset("https://commons.wikimedia.org/wiki/File:Cell.png", "Ann"),
+        asset(
+            "https://commons.wikimedia.org/wiki/File:Nucleus.png",
+            "Bo\u{7}b",
+        ),
+    ];
+    let installed = install(
+        &mut library,
+        &ArticlePack::new("enwiki/biology/01", vec![(cell, vec![])]).bytes(),
+    )
+    .unwrap();
+    assert_eq!(installed.text_license, "CC-BY-SA-4.0");
+    let found = library.article_with_source("enwiki", 12).unwrap().unwrap();
+    assert_eq!(found.pack, installed.digest);
+    assert_eq!(found.text_license, "CC-BY-SA-4.0");
+
+    let credits = library.media_credits(&installed.digest, 10).unwrap();
+    assert!(!credits.truncated);
+    let creators: Vec<_> = credits.credits.iter().map(|c| c.creator.as_str()).collect();
+    assert_eq!(creators, vec!["Ann", "Bob"]);
+    let one = library.media_credits(&installed.digest, 1).unwrap();
+    assert!(one.truncated);
+    assert_eq!(one.credits.len(), 1);
+
+    let mut titles = Vec::new();
+    library
+        .visit_articles(&installed.digest, |article| {
+            titles.push(article.title);
+            Ok::<(), LibraryError>(())
+        })
+        .unwrap();
+    assert_eq!(titles, vec!["Cell"]);
 }

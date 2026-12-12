@@ -183,6 +183,8 @@ pub struct InstalledPack {
     pub bytes: u64,
     /// Article packs: the image volume lineages their articles use.
     pub image_volumes: Vec<String>,
+    /// SPDX identifier of the article text licence.
+    pub text_license: String,
     /// False when the pack's file has gone missing.
     pub available: bool,
 }
@@ -190,6 +192,58 @@ pub struct InstalledPack {
 /// One pack's result from [`Library::verify_files`]: its digest, and
 /// whether its file still matches its manifest.
 pub type FileCheck = (String, Result<(), LibraryError>);
+
+/// An article as read, with where it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundArticle {
+    pub article: Article,
+    /// Digest of the pack it was read from.
+    pub pack: String,
+    /// That pack's text licence (SPDX).
+    pub text_license: String,
+}
+
+/// One distinct image credit of a pack's articles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaCredit {
+    pub source_url: String,
+    pub creator: String,
+    pub license: String,
+    pub derivation: Option<wiki_model::MediaDerivation>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MediaCredits {
+    pub credits: Vec<MediaCredit>,
+    /// More distinct credits existed than the limit allowed.
+    pub truncated: bool,
+}
+
+const MAX_CREDIT_URL_BYTES: usize = 2048;
+const MAX_CREDIT_TEXT_CHARS: usize = 300;
+
+fn clean_credit_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_CREDIT_TEXT_CHARS)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Credits of the same image made different ways stay distinct, in this
+/// order.
+fn derivation_rank(derivation: Option<wiki_model::MediaDerivation>) -> u8 {
+    use wiki_model::MediaDerivation as D;
+    match derivation {
+        None => 0,
+        Some(D::LosslessWebp) => 1,
+        Some(D::FirstFrameStill) => 2,
+        Some(D::SanitizedSvg) => 3,
+        Some(D::RenderedMap) => 4,
+        Some(D::LossyJpeg) => 5,
+    }
+}
 
 pub struct Library {
     root: PathBuf,
@@ -307,6 +361,7 @@ impl Library {
                images INTEGER NOT NULL,
                bytes INTEGER NOT NULL,
                image_volumes TEXT NOT NULL,
+               text_license TEXT NOT NULL,
                available INTEGER NOT NULL DEFAULT 1,
                UNIQUE (lineage, version)
              );
@@ -520,8 +575,8 @@ impl Library {
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,publisher,
-                                key_id,articles,images,bytes,image_volumes)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+                                key_id,articles,images,bytes,image_volumes,text_license)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
                 digest,
                 kind_name(manifest.kind),
@@ -536,6 +591,7 @@ impl Library {
                 as_i64(manifest.counts.images)?,
                 as_i64(header.file_bytes())?,
                 manifest.image_volumes.join("\n"),
+                manifest.license.text_spdx,
             ],
         )?;
         let mut record_table = Vec::new();
@@ -920,7 +976,7 @@ impl Library {
     ) -> Result<Vec<InstalledPack>, LibraryError> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT digest,kind,pack_id,project,snapshot,lineage,version,publisher,key_id,
-                    articles,images,bytes,image_volumes,available
+                    articles,images,bytes,image_volumes,available,text_license
              FROM packs {filter} ORDER BY lineage, version"
         ))?;
         let rows = stmt.query_map(args, |row| {
@@ -939,6 +995,7 @@ impl Library {
                 row.get::<_, i64>(11)?,
                 row.get::<_, String>(12)?,
                 row.get::<_, bool>(13)?,
+                row.get::<_, String>(14)?,
             ))
         })?;
         let mut packs = Vec::new();
@@ -964,6 +1021,7 @@ impl Library {
                     .map(str::to_owned)
                     .collect(),
                 available: row.13,
+                text_license: row.14,
             });
         }
         Ok(packs)
@@ -971,23 +1029,106 @@ impl Library {
 
     /// The winning copy of an article, its bytes re-checked.
     pub fn article(&self, project: &str, page_id: u64) -> Result<Option<Article>, LibraryError> {
+        Ok(self
+            .article_with_source(project, page_id)?
+            .map(|found| found.article))
+    }
+
+    /// [`Self::article`] with the pack it comes from and that pack's text
+    /// licence.
+    pub fn article_with_source(
+        &self,
+        project: &str,
+        page_id: u64,
+    ) -> Result<Option<FoundArticle>, LibraryError> {
         let page = as_i64(page_id)?;
-        let winner: Option<String> = self
+        let winner: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT a.pack FROM articles a JOIN packs p ON p.digest=a.pack
+                "SELECT a.pack, p.text_license FROM articles a JOIN packs p ON p.digest=a.pack
                  WHERE a.project=?1 AND a.page_id=?2 AND p.available=1
                  ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC LIMIT 1",
                 params![project, page],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        match winner {
-            None => Ok(None),
-            Some(pack) => Ok(Some(read_article_copy(
-                &self.conn, &self.root, project, page, &pack,
-            )?)),
+        let Some((pack, text_license)) = winner else {
+            return Ok(None);
+        };
+        let article = read_article_copy(&self.conn, &self.root, project, page, &pack)?;
+        Ok(Some(FoundArticle {
+            article,
+            pack,
+            text_license,
+        }))
+    }
+
+    /// Every article of one installed article pack, in page order, each
+    /// re-checked. Stops at the first error `visit` returns.
+    pub fn visit_articles<E: From<LibraryError>>(
+        &self,
+        digest: &str,
+        mut visit: impl FnMut(Article) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let pages: Vec<(String, i64)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT project, page_id FROM articles WHERE pack=?1 ORDER BY page_id")
+                .map_err(LibraryError::from)?;
+            let rows = stmt
+                .query_map(params![digest], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(LibraryError::from)?;
+            rows.collect::<Result<_, _>>().map_err(LibraryError::from)?
+        };
+        for (project, page) in pages {
+            visit(read_article_copy(
+                &self.conn, &self.root, &project, page, digest,
+            )?)?;
         }
+        Ok(())
+    }
+
+    /// The distinct image credits (source, creator, licence) of one article
+    /// pack's articles, at most `max`, in a fixed order (SEC-002).
+    pub fn media_credits(&self, digest: &str, max: usize) -> Result<MediaCredits, LibraryError> {
+        type Key = (String, String, String, u8);
+        let mut found: BTreeMap<Key, Option<wiki_model::MediaDerivation>> = BTreeMap::new();
+        let mut truncated = false;
+        self.visit_articles(digest, |article| {
+            for asset in &article.media {
+                let url = asset.source_url.trim();
+                let key = (
+                    if url.len() <= MAX_CREDIT_URL_BYTES && !url.chars().any(char::is_control) {
+                        url.to_owned()
+                    } else {
+                        String::new()
+                    },
+                    clean_credit_text(&asset.creator),
+                    clean_credit_text(&asset.license),
+                    derivation_rank(asset.derivation),
+                );
+                if found.len() >= max && !found.contains_key(&key) {
+                    truncated = true;
+                } else {
+                    found.insert(key, asset.derivation);
+                }
+            }
+            Ok::<(), LibraryError>(())
+        })?;
+        Ok(MediaCredits {
+            credits: found
+                .into_iter()
+                .map(
+                    |((source_url, creator, license, _), derivation)| MediaCredit {
+                        source_url,
+                        creator,
+                        license,
+                        derivation,
+                    },
+                )
+                .collect(),
+            truncated,
+        })
     }
 
     /// The page a title (or redirect) leads to.
