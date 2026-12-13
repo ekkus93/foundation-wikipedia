@@ -62,7 +62,9 @@ const FAILING_IMAGE_REPLY: &[u8] = b"Too many thumbnail requests for failing ima
 pub struct CurlTransport {
     executable: std::path::PathBuf,
     /// Waits before retrying a request Wikimedia answered with 429 (too
-    /// many requests) or 503 (busy); one retry per entry (PACK-004).
+    /// many requests) or a server error (500, 502, 503, 504); one retry per
+    /// entry (PACK-004). A rendering that keeps failing is then throttled
+    /// by the thumbnailer, which is a refusal (`FailingImage`).
     retry_delays: Vec<std::time::Duration>,
 }
 
@@ -177,7 +179,8 @@ impl CurlTransport {
         loop {
             match self.fetch_once(url, max_bytes, ceiling, accept) {
                 Err(
-                    CurlTransportError::HttpStatus(429 | 503) | CurlTransportError::Unreachable,
+                    CurlTransportError::HttpStatus(429 | 500 | 502 | 503 | 504)
+                    | CurlTransportError::Unreachable,
                 ) if delays.len() > 0 => {
                     std::thread::sleep(*delays.next().expect("checked"));
                 }
@@ -468,6 +471,41 @@ mod tests {
         assert!(CurlTransport::is_refused(&error));
         // Asking again would only be answered the same way.
         assert_eq!(fs::read_to_string(&counter).unwrap().trim(), "1");
+        for file in [path, counter] {
+            let _ = fs::remove_file(file);
+        }
+    }
+
+    #[test]
+    fn a_rendering_that_keeps_failing_ends_in_a_refusal() {
+        // File:Florence Goldstone September 1.gif: the thumbnailer fails
+        // (500), then throttles the file once it has failed enough.
+        let counter = std::env::temp_dir().join(format!(
+            "foundation-wiki-curl-count-{}-{}",
+            std::process::id(),
+            TEST_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let script = format!(
+            "n=$(cat '{c}' 2>/dev/null || echo 0); echo $((n+1)) > '{c}'\n\
+             if [ \"$n\" -lt 1 ]; then printf 'FW_HTTP_CODE:500\\n' >&2; exit 0; fi\n\
+             printf 'Too many thumbnail requests for failing image'\n\
+             printf 'FW_HTTP_CODE:429\\n' >&2",
+            c = counter.display()
+        );
+        let url = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/A.gif/330px-A.gif";
+        let (mut client, path) = fake_curl(&script);
+        let error = client.get_media(url, "image/gif", 64).unwrap_err();
+        assert_eq!(error, CurlTransportError::FailingImage);
+        assert_eq!(fs::read_to_string(&counter).unwrap().trim(), "2");
+        // Other server errors are retried too; out of retries, reported.
+        for status in [500, 502, 504] {
+            let (mut failing, other) = fake_curl(&format!("printf 'FW_HTTP_CODE:{status}\\n' >&2"));
+            assert_eq!(
+                failing.get_media(url, "image/gif", 64),
+                Err(CurlTransportError::HttpStatus(status))
+            );
+            let _ = fs::remove_file(other);
+        }
         for file in [path, counter] {
             let _ = fs::remove_file(file);
         }
