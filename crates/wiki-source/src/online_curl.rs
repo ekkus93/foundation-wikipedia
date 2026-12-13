@@ -47,7 +47,14 @@ pub enum CurlTransportError {
     /// curl got no HTTP reply at all (status `000` and a failed exit):
     /// refused, reset or timed out. Retried, as a busy reply is.
     Unreachable,
+    /// Wikimedia's thumbnailer has stopped trying to render this file
+    /// because it keeps failing: a 429 that throttles the file, not the
+    /// client. Asking again soon gets the same answer, so it is a refusal.
+    FailingImage,
 }
+
+/// Thumbor's whole reply body when it throttles one failing file.
+const FAILING_IMAGE_REPLY: &[u8] = b"Too many thumbnail requests for failing image";
 
 /// Host-only transport; no Android curl executable is assumed.
 /// The curl binary and system trust store are deployment prerequisites.
@@ -130,8 +137,9 @@ impl MediaFileTransport for CurlTransport {
     }
 
     fn is_refused(error: &Self::Error) -> bool {
-        matches!(error, CurlTransportError::HttpStatus(status)
-            if (400..500).contains(status) && *status != 408 && *status != 429)
+        matches!(error, CurlTransportError::FailingImage)
+            || matches!(error, CurlTransportError::HttpStatus(status)
+                if (400..500).contains(status) && *status != 408 && *status != 429)
     }
 
     /// Image bytes from Wikimedia's media hosts only (PACK-003).
@@ -294,6 +302,9 @@ impl CurlTransport {
             return Err(CurlTransportError::DiagnosticTooLarge);
         }
         let http_status = parse_http_status(&stderr_bytes)?;
+        if http_status == 429 && body.trim_ascii() == FAILING_IMAGE_REPLY {
+            return Err(CurlTransportError::FailingImage);
+        }
         if http_status != 200 && http_status != 0 {
             return Err(CurlTransportError::HttpStatus(http_status));
         }
@@ -431,6 +442,35 @@ mod tests {
             Err(CurlTransportError::ProcessFailed)
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_thumbnail_wikimedia_stopped_trying_to_render_is_refused_at_once() {
+        // Thumbor's per-file throttle for a file it keeps failing to render
+        // (File:Volcan San Miguel Chaparrastique en El Salvador.webm, every
+        // width), sent while the client's own rate limit is far from spent.
+        let counter = std::env::temp_dir().join(format!(
+            "foundation-wiki-curl-count-{}-{}",
+            std::process::id(),
+            TEST_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let script = format!(
+            "n=$(cat '{c}' 2>/dev/null || echo 0); echo $((n+1)) > '{c}'\n\
+             printf 'Too many thumbnail requests for failing image'\n\
+             printf 'FW_HTTP_CODE:429\\n' >&2",
+            c = counter.display()
+        );
+        let url =
+            "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/A.webm/500px-A.webm.jpg";
+        let (mut client, path) = fake_curl(&script);
+        let error = client.get_media(url, "image/jpeg", 64).unwrap_err();
+        assert_eq!(error, CurlTransportError::FailingImage);
+        assert!(CurlTransport::is_refused(&error));
+        // Asking again would only be answered the same way.
+        assert_eq!(fs::read_to_string(&counter).unwrap().trim(), "1");
+        for file in [path, counter] {
+            let _ = fs::remove_file(file);
+        }
     }
 
     #[test]
