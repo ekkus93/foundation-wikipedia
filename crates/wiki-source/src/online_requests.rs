@@ -35,6 +35,20 @@ pub(crate) fn safe_navigation_text(value: &str, max_bytes: usize) -> bool {
         })
 }
 
+/// A `File:` title as Commons really names files: navigation text, except
+/// that zero-width joiners and spaces (U+200B, U+2060, U+FEFF), which
+/// MediaWiki keeps in titles, are allowed. Such a title only names the file
+/// in an image-metadata request and is never shown as typed navigation.
+fn safe_file_title(value: &str, max_bytes: usize) -> bool {
+    value.starts_with("File:")
+        && !value.contains('|')
+        && safe_navigation_text(
+            &value.replace(['\u{200b}', '\u{2060}', '\u{feff}'], "x"),
+            max_bytes,
+        )
+        && value.len() <= max_bytes
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OnlineRequestError {
     InvalidProject,
@@ -272,11 +286,10 @@ impl WikipediaRequests {
         if files.is_empty() || files.len() > MAX_IMAGE_TITLES {
             return Err(OnlineRequestError::InvalidLimit);
         }
-        if files.iter().any(|file| {
-            !file.starts_with("File:")
-                || file.contains('|')
-                || !safe_navigation_text(file, MAX_QUERY_BYTES)
-        }) {
+        if files
+            .iter()
+            .any(|file| !safe_file_title(file, MAX_QUERY_BYTES))
+        {
             return Err(OnlineRequestError::InvalidTitle);
         }
         Ok(self.request(&[
@@ -368,6 +381,32 @@ mod tests {
         let missing = usual.replace("&iiurlwidth=1280", "");
         assert!(!requests.accepts_transport_url(&missing));
     }
+    #[test]
+    fn image_metadata_names_a_file_whose_title_holds_an_invisible_joiner() {
+        // A real Commons file, used by "HD 114082".
+        let requests = WikipediaRequests::new("enwiki").unwrap();
+        let real = ["File:HD 114082 debris disk IFS SPHERE.jpg\u{2060}.jpg".to_owned()];
+        let url = requests.image_metadata(&real).unwrap();
+        assert!(requests.accepts_transport_url(&url));
+        for marker in ['\u{200b}', '\u{feff}'] {
+            let file = [format!("File:A{marker}.png")];
+            assert!(requests.image_metadata(&file).is_ok(), "{marker:?}");
+        }
+        // Direction overrides, separators, controls and noncharacters are
+        // still refused.
+        for marker in [
+            '\u{061c}', '\u{200e}', '\u{202e}', '\u{2028}', '\u{2066}', '\u{0007}', '\u{fdd0}',
+            '\u{ffff}',
+        ] {
+            let file = [format!("File:A{marker}.png")];
+            assert_eq!(
+                requests.image_metadata(&file),
+                Err(OnlineRequestError::InvalidTitle),
+                "{marker:?}"
+            );
+        }
+    }
+
     use std::collections::BTreeMap;
 
     fn query(url: &str) -> BTreeMap<String, String> {
