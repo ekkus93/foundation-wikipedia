@@ -1462,7 +1462,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog() != 19433) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_legacy_packs() != 17827) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_legacy_packs() != 36220) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack() != 10156) {
@@ -4599,9 +4599,11 @@ public interface OfflineLibraryInterface {
     fun `refreshOfficialCatalog`(`observer`: DownloadObserver): OfficialCatalogInfo
     
     /**
-     * Delete the packs in the format before ADR 0012 (and their images).
-     * It can take minutes for a large old library; it can be stopped and
-     * run again. Installed packs, saved articles and settings are kept.
+     * Delete the packs in the format before ADR 0012 (and the images only
+     * they used). It can take minutes for a large old library; it can be
+     * stopped and run again. Installed packs, saved articles (with their
+     * images) and settings are kept; if a saved article's image list
+     * cannot be read, nothing is deleted that it might own (REM-001).
      */
     fun `removeLegacyPacks`()
     
@@ -5131,9 +5133,11 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Delete the packs in the format before ADR 0012 (and their images).
-     * It can take minutes for a large old library; it can be stopped and
-     * run again. Installed packs, saved articles and settings are kept.
+     * Delete the packs in the format before ADR 0012 (and the images only
+     * they used). It can take minutes for a large old library; it can be
+     * stopped and run again. Installed packs, saved articles (with their
+     * images) and settings are kept; if a saved article's image list
+     * cannot be read, nothing is deleted that it might own (REM-001).
      */
     @Throws(LibraryException::class)override fun `removeLegacyPacks`()
         = 
