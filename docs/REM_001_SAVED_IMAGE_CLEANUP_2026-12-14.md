@@ -64,11 +64,24 @@ Earlier heads, for the record: at `8c86dff7` Rust workspace, Platform shells and
 
 **Device / OS / storage:** host tests on Linux; Android instrumented test on CI's API 35 x86_64 emulator. Not run on the A54 (in use by another session).
 
-## Limitations and still-open work
+## Follow-up: REM-001.3 and REM-001.4 (`5cd48f44aa73e131f468673c729efeee1afd9724`)
 
-- **REM-001.3, partly open:** the media lease serialises cleanup with saves (tested) and, by the same lock, with saved-article removal and legacy-media migration, but no test runs those two concurrently with cleanup. Images shared by several saved articles are protected by the same index-based collection, but every test uses one saved article.
-- **REM-001.4, partly open:** interruption/retry and mixed libraries are tested through the shared `OfflineLibrary` calls (the desktop commands call these directly), and on the Android emulator via `LegacyPacksTest`. Saved records' credits (attribution) and personal state (bookmarks, history) across cleanup are not yet asserted.
-- A real process kill during cleanup is represented by its on-disk state, not by killing a process (REM-009 owns process-death injection).
+Test-only commit; the implementation bytes are those tested above. New and extended tests in `crates/wiki-ffi/src/saved_offline.rs`:
+
+| Test | What it shows |
+| --- | --- |
+| `removing_old_packs_keeps_images_several_saved_articles_share` | two saved articles sharing every image, and an old pack sharing one: cleanup frees only the old pack's own image; removing one save afterwards keeps every image the other lists, read back identically after restart |
+| `removing_a_saved_article_while_old_packs_are_removed_keeps_the_others` | a saved-article removal on another thread while cleanup runs in a loop: both succeed, the removed save is gone and the other's images read back identically after restart |
+| `removing_old_packs_frees_only_what_no_saved_article_uses` (extended) | the saved article's attribution HTML is unchanged after cleanup and restart, it is still listed, and a bookmark and visit recorded through `ReaderState` in the same data directory survive |
+
+Both concurrent tests passed in six consecutive repeated runs. Concurrency with legacy-media migration needs no product test: `migrate_legacy_media` has no caller in either app (only its own unit tests), and it takes the same exclusive media lease.
+
+Exact-head CI at `5cd48f44aa73e131f468673c729efeee1afd9724`, all succeeded: [Rust workspace 49392725898](https://github.com/ekkus93/foundation-wikipedia/actions/runs/49392725898), [Platform shells 49392725699](https://github.com/ekkus93/foundation-wikipedia/actions/runs/49392725699), [Android FFI bridge 49392725669](https://github.com/ekkus93/foundation-wikipedia/actions/runs/49392725669), [Android Rust ABI qualification 49392725844](https://github.com/ekkus93/foundation-wikipedia/actions/runs/49392725844), [Pack inputs on Windows and macOS 49392725798](https://github.com/ekkus93/foundation-wikipedia/actions/runs/49392725798). Local checks as above passed at this SHA.
+
+## Limitations
+
+- A real process kill during cleanup is represented by the on-disk state it leaves, not by killing a process (REM-009 owns process-death injection).
+- Not run on the A54 (in use by another session); Android coverage is CI's API 35 emulator.
 - This is the immediate protective fix; saved-article migration to the v2 store is REM-008.
 
-**Canonical spec/TODO reconciliation:** none. UX-004, STORE-002, UPD-004 and ARCH-001 keep their states; REM-001 stays open until REM-001.3 and REM-001.4 are complete.
+**Canonical spec/TODO reconciliation:** none. UX-004, STORE-002, UPD-004 and ARCH-001 keep their states. REM-001.1–.4 are qualified; the REM-001 parent is left for the owner.
