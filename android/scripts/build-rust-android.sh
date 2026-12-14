@@ -26,6 +26,11 @@ if [[ -z "$NDK" || ! -d "$NDK" ]]; then
   echo "Set ANDROID_NDK_HOME to an installed Android NDK directory." >&2
   exit 2
 fi
+# llama-cpp-sys's build script reads ANDROID_NDK (then ANDROID_NDK_ROOT),
+# else takes the newest NDK under the SDK. Pin every tool to this one NDK:
+# C++ compiled with one NDK's headers and linked with another's libc++
+# fails to load on the device (a missing std::__ndk1 symbol).
+export ANDROID_NDK="$NDK" ANDROID_NDK_ROOT="$NDK"
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) HOST=linux-x86_64 ;;
