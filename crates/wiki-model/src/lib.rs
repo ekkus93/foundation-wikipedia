@@ -16,7 +16,9 @@ const MAX_SECTIONS: usize = 10_000;
 // A deep-but-valid tree must not bypass a per-article total block budget.
 const MAX_BLOCKS: usize = 100_000;
 // Bound nested collection fan-out even when the outer block count is small.
-const MAX_NESTED_ITEMS_PER_BLOCK: usize = 4_096;
+// Real lists run to 10,000 entries (the named minor planets pages, one per
+// 10,000 numbers); the article-wide budget below bounds the total work.
+const MAX_NESTED_ITEMS_PER_BLOCK: usize = 16_384;
 const MAX_NESTED_ITEMS_PER_ARTICLE: usize = 100_000;
 const MAX_TABLE_COLUMNS: usize = 256;
 
@@ -909,10 +911,20 @@ mod tests {
     }
 
     #[test]
+    fn a_list_as_long_as_a_real_article_has_is_valid() {
+        // "List of named minor planets: 10000–19999" is one list of 4,907
+        // names; each such page covers 10,000 numbers, so up to 10,000.
+        let mut a = article();
+        a.lead[0].content = BlockContent::List(vec!["10001 Palermo".into(); 10_000]);
+        assert_eq!(a.validate(), Ok(()));
+    }
+
+    #[test]
     fn nested_collections_share_one_article_wide_budget() {
         let mut a = article();
         a.sections.clear();
-        a.lead = (0..24)
+        let full = (MAX_NESTED_ITEMS_PER_ARTICLE / MAX_NESTED_ITEMS_PER_BLOCK) as u32;
+        a.lead = (0..full)
             .map(|ordinal| Block {
                 ordinal,
                 content: BlockContent::List(vec!["item".into(); MAX_NESTED_ITEMS_PER_BLOCK]),
@@ -920,7 +932,7 @@ mod tests {
             .collect();
         assert_eq!(a.validate(), Ok(()));
         a.lead.push(Block {
-            ordinal: 24,
+            ordinal: full,
             content: BlockContent::List(vec!["item".into(); MAX_NESTED_ITEMS_PER_BLOCK]),
         });
         assert_eq!(a.validate(), Err(ModelError::NestedItemCountExceeded));
