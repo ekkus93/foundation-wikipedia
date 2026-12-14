@@ -254,7 +254,8 @@ pub(crate) fn save_online_article(
     let staging = root.join("staging");
     std::fs::create_dir_all(&staging).map_err(|_| LibraryError::Storage)?;
     let downloads = staging.join(format!(
-        "install-download-{}-{}",
+        "{}{}-{}",
+        saved_articles::SAVE_DOWNLOAD_PREFIX,
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -730,6 +731,73 @@ mod tests {
         assert!(!library.has_legacy_packs());
         assert!(!only.exists());
         assert_eq!(saved_images(&library), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_removal_stopped_partway_is_offered_again_and_finishes() {
+        let (dir, library) = library("legacy-interrupted");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let before = saved_images(&library);
+        let only = old_pack_beside(&dir, &before[0].0);
+        // As a removal killed after deleting the old store's entries and
+        // snapshots, before freeing their images, leaves it.
+        std::fs::write(dir.join("staging/.legacy-removal"), b"").unwrap();
+        for gone in ["snapshots/old-pack", "verified"] {
+            std::fs::remove_dir_all(dir.join(gone)).unwrap();
+        }
+        std::fs::remove_file(dir.join("current")).unwrap();
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert!(library.has_legacy_packs());
+        assert!(only.exists());
+        library.remove_legacy_packs().unwrap();
+        assert!(!library.has_legacy_packs());
+        assert!(!only.exists());
+        assert_eq!(saved_images(&library), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removing_old_packs_leaves_a_running_saves_staging_alone() {
+        let (dir, library) = library("legacy-staging");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let before = saved_images(&library);
+        old_pack_beside(&dir, &before[0].0);
+        let staging = dir.join("staging");
+        let saving: Vec<_> = wiki_store::saved_articles::SAVE_STAGING_PREFIXES
+            .iter()
+            .map(|prefix| staging.join(format!("{prefix}1-2-enwiki.9")))
+            .collect();
+        let old = [staging.join("install-1-old"), staging.join("remove-2-old")];
+        for path in saving.iter().chain(&old) {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        std::fs::write(staging.join(".wpack-spool-3"), b"old").unwrap();
+        library.remove_legacy_packs().unwrap();
+        for path in &saving {
+            assert!(path.exists(), "{path:?}");
+        }
+        for path in &old {
+            assert!(!path.exists(), "{path:?}");
+        }
+        assert!(!staging.join(".wpack-spool-3").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -40,6 +40,18 @@ use crate::shared_media::{
 
 /// The directory of saved articles under the library root.
 pub const SAVED_DIR: &str = "saved";
+/// Prefixes of what saving keeps in `staging/` while it runs: the staged
+/// article, its downloads (the apps' save flow) and a replaced copy. Old
+/// pack removal (REM-001) must leave them alone.
+pub const SAVE_STAGED_PREFIX: &str = "install-saved-";
+pub const SAVE_DOWNLOAD_PREFIX: &str = "install-download-";
+pub const SAVE_RETIRED_PREFIX: &str = "remove-saved-";
+/// Every prefix saving uses in `staging/`.
+pub const SAVE_STAGING_PREFIXES: [&str; 3] = [
+    SAVE_STAGED_PREFIX,
+    SAVE_DOWNLOAD_PREFIX,
+    SAVE_RETIRED_PREFIX,
+];
 const RECORD_FILE: &str = "article.rec";
 const DESCRIPTION_FILE: &str = "saved.json";
 const SCHEMA: u32 = 1;
@@ -196,7 +208,7 @@ pub fn save_article(
     let saved = saved_root(root)?;
     let staging = root.join("staging");
     let staged = staging.join(format!(
-        "install-saved-{}-{}-{}",
+        "{SAVE_STAGED_PREFIX}{}-{}-{}",
         std::process::id(),
         nonce(),
         name
@@ -274,7 +286,7 @@ pub fn save_article(
         let shared_image_bytes = share_staged_media(root, &staged, &objects, &mut sync)?;
         let target = saved.join(&name);
         let replaced_revision = read_description(&target).ok().map(|old| old.revision_id);
-        let retired = staging.join(format!("remove-saved-{}-{}", nonce(), name));
+        let retired = staging.join(format!("{SAVE_RETIRED_PREFIX}{}-{}", nonce(), name));
         let had_old = match fs::symlink_metadata(&target) {
             Ok(_) => {
                 fs::rename(&target, &retired)?;
@@ -406,7 +418,11 @@ pub fn remove_saved_article(root: &Path, key: &ArticleKey) -> Result<bool, Saved
     }
     let (_, staging) = prepare_root(root)?;
     let lease = exclusive_lease(root)?;
-    let retired = staging.join(format!("remove-saved-{}-{}", nonce(), directory_name(key)?));
+    let retired = staging.join(format!(
+        "{SAVE_RETIRED_PREFIX}{}-{}",
+        nonce(),
+        directory_name(key)?
+    ));
     fs::rename(&dir, &retired)?;
     sync_dir(&root.join(SAVED_DIR))?;
     // Owed from here: the `remove-saved-*` residue no longer says so once

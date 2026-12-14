@@ -25,6 +25,7 @@ use std::path::Path;
 use wiki_pack_format::filesystem::sync_path;
 
 use crate::pack_install::create_private_dir;
+use crate::saved_articles::SAVE_STAGING_PREFIXES;
 use crate::shared_media::{
     collect_unlisted_media_leased, exclusive_lease, legacy_media_dir, owe_collection,
     shared_media_dir,
@@ -72,12 +73,16 @@ fn remove_entry(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Whether a `staging/` entry is residue of an old pack install or removal
-/// (not of a save, which may be staging right now outside the lease).
+/// Whether a `staging/` entry is residue of an old pack install or removal.
+/// A save's entries are never residue: a save may be staging or
+/// downloading right now, outside the lease.
 fn old_staging_residue(name: &str) -> bool {
-    (name.starts_with("install-") && !name.starts_with("install-saved-"))
-        || (name.starts_with("remove-") && !name.starts_with("remove-saved-"))
-        || name.starts_with(".wpack-spool-")
+    (name.starts_with("install-")
+        || name.starts_with("remove-")
+        || name.starts_with(".wpack-spool-"))
+        && !SAVE_STAGING_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
 }
 
 /// Remove an empty directory; a non-empty one is kept.
