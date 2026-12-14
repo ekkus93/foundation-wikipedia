@@ -574,7 +574,14 @@ mod tests {
 
     /// Every image of the saved article, by SHA-256, as the reader gets it.
     fn saved_images(library: &OfflineLibrary) -> Vec<(String, Vec<u8>)> {
-        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        saved_images_of(library, PAGE)
+    }
+
+    fn saved_images_of(library: &OfflineLibrary, page_id: u64) -> Vec<(String, Vec<u8>)> {
+        let page = library
+            .open_page("enwiki".into(), page_id)
+            .unwrap()
+            .unwrap();
         assert!(!page.images.is_empty());
         let mut images: Vec<_> = page
             .images
@@ -627,6 +634,92 @@ mod tests {
         only_path
     }
 
+    /// Save a second article, `page_id`, with every image of the saved
+    /// Hypotenuse: two saved articles sharing all their images.
+    fn save_a_copy(dir: &Path, library: &OfflineLibrary, page_id: u64) {
+        let key = ArticleKey {
+            project: "enwiki".into(),
+            page_id,
+        };
+        let mut article = saved_articles::open_saved_article(
+            dir,
+            &ArticleKey {
+                project: "enwiki".into(),
+                page_id: PAGE,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        article.key = key;
+        article.title = format!("Hypotenuse copy {page_id}");
+        article.display_title = article.title.clone();
+        let images = dir.join(format!("copy-images-{page_id}"));
+        std::fs::create_dir_all(&images).unwrap();
+        for (sha256, bytes) in saved_images(library) {
+            std::fs::write(images.join(sha256), bytes).unwrap();
+        }
+        saved_articles::save_article(dir, &article, &images, 1).unwrap();
+        std::fs::remove_dir_all(images).unwrap();
+    }
+
+    #[test]
+    fn removing_old_packs_keeps_images_several_saved_articles_share() {
+        let (dir, library) = library("legacy-several");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        save_a_copy(&dir, &library, 2);
+        let before = saved_images(&library);
+        assert_eq!(saved_images_of(&library, 2), before);
+        let only = old_pack_beside(&dir, &before[0].0);
+        library.remove_legacy_packs().unwrap();
+        assert!(!only.exists());
+        // Removing one save keeps every image the other still lists.
+        assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(saved_images_of(&library, 2), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removing_a_saved_article_while_old_packs_are_removed_keeps_the_others() {
+        let (dir, library) = library("legacy-remove-race");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        save_a_copy(&dir, &library, 2);
+        let before = saved_images(&library);
+        old_pack_beside(&dir, &before[0].0);
+        let remover = {
+            let library = library.clone();
+            std::thread::spawn(move || library.remove_saved_article("enwiki".into(), PAGE).unwrap())
+        };
+        while !remover.is_finished() {
+            library.remove_legacy_packs().unwrap();
+        }
+        assert!(remover.join().unwrap());
+        library.remove_legacy_packs().unwrap();
+        assert!(!library.has_legacy_packs());
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(library.open_page("enwiki".into(), PAGE).unwrap(), None);
+        assert_eq!(saved_images_of(&library, 2), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn removing_old_packs_keeps_a_saved_only_librarys_images() {
         // REM-001 (F01): saving makes the folders the old store used; they
@@ -669,6 +762,21 @@ mod tests {
             .unwrap()
             .unwrap();
         let before = saved_images(&library);
+        let credits = library
+            .open_page("enwiki".into(), PAGE)
+            .unwrap()
+            .unwrap()
+            .attribution_html;
+        // Personal state, even when kept in the same data directory.
+        let state =
+            crate::reader_state::ReaderState::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert!(state
+            .toggle_bookmark("enwiki".into(), PAGE, 1383416967, None)
+            .unwrap());
+        state
+            .record_visit("enwiki".into(), PAGE, 1383416967, None)
+            .unwrap();
+        drop(state);
         let only = old_pack_beside(&dir, &before[0].0);
         assert!(library.has_legacy_packs());
         // Counted as old: the old pack's index, its own image and pointer;
@@ -690,6 +798,12 @@ mod tests {
         drop(library);
         let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
         assert_eq!(saved_images(&library), before);
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert_eq!(page.attribution_html, credits);
+        assert_eq!(library.list_saved_articles().unwrap().len(), 1);
+        let state =
+            crate::reader_state::ReaderState::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert!(state.is_bookmarked("enwiki".into(), PAGE).unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
