@@ -504,8 +504,8 @@ fun OfflinePacksSection(
             title = { Text("Remove the old packs?") },
             text = {
                 Text(
-                    "Every pack in the old format is deleted. Installed packs, bookmarks and " +
-                        "history are kept.",
+                    "Every pack in the old format is deleted. Installed packs, saved articles " +
+                        "with their images, bookmarks and history are kept.",
                 )
             },
             confirmButton = {

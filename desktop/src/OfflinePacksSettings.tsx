@@ -283,7 +283,7 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
           <p>Packs installed by an earlier version of the app are still on disk. This version does not read them; install current copies, then remove these to free the space.</p>
           {confirmLegacy ? (
             <>
-              <span>Remove every pack in the old format? </span>
+              <span>Remove every pack in the old format? Installed packs and saved articles, with their images, are kept. </span>
               <button type="button" disabled={busy} onClick={() => void removeLegacy()}>Remove</button>
               <button type="button" disabled={busy} onClick={() => setConfirmLegacy(false)}>Cancel</button>
             </>

@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod media_objects;
 pub mod media_ownership;
 
+pub mod legacy_store;
 pub mod library;
 pub mod media_gc;
 pub mod media_install;

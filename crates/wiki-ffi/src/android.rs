@@ -34,20 +34,6 @@ pub(crate) const LIBRARY_DIR: &str = "library";
 /// Where downloads and folder-import copies wait, on the library's file
 /// system so installing moves them instead of copying (ADR 0012).
 pub(crate) const HOLDING_DIR: &str = "library-holding";
-/// What the store before ADR 0012 kept in the data directory. This app
-/// cannot read it; the person can remove it.
-const LEGACY_ENTRIES: &[&str] = &[
-    "snapshots",
-    "staging",
-    "media",
-    "shared-images",
-    "current",
-    ".current.orphan.tmp",
-    ".previous.orphan.tmp",
-    "verified",
-    "downloads",
-];
-
 /// Typed errors surfaced to Kotlin as exceptions.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum LibraryError {
@@ -577,32 +563,20 @@ impl OfflineLibrary {
     /// This app cannot read them; [`Self::remove_legacy_packs`] frees their
     /// space. Cheap: it only looks for their directories.
     pub fn has_legacy_packs(&self) -> bool {
-        LEGACY_ENTRIES
-            .iter()
-            .any(|name| std::fs::symlink_metadata(self.root.join(name)).is_ok())
+        wiki_store::legacy_store::legacy_store_present(&self.root)
     }
 
-    /// Delete the packs in the format before ADR 0012 (and their images).
-    /// It can take minutes for a large old library; it can be stopped and
-    /// run again. Installed packs, saved articles and settings are kept.
+    /// Delete the packs in the format before ADR 0012 (and the images only
+    /// they used). It can take minutes for a large old library; it can be
+    /// stopped and run again. Installed packs, saved articles (with their
+    /// images) and settings are kept; if a saved article's image list
+    /// cannot be read, nothing is deleted that it might own (REM-001).
     pub fn remove_legacy_packs(&self) -> Result<(), LibraryError> {
         let _running = self
             .legacy_removal
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for name in LEGACY_ENTRIES {
-            let path = self.root.join(name);
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            let removed = if meta.is_dir() {
-                std::fs::remove_dir_all(&path)
-            } else {
-                std::fs::remove_file(&path)
-            };
-            removed.map_err(|_| LibraryError::Storage)?;
-        }
-        Ok(())
+        wiki_store::legacy_store::remove_legacy_store(&self.root).map_err(|_| LibraryError::Storage)
     }
 
     /// Full-text search of every installed article, best match first, then

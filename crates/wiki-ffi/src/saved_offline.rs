@@ -571,6 +571,209 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Every image of the saved article, by SHA-256, as the reader gets it.
+    fn saved_images(library: &OfflineLibrary) -> Vec<(String, Vec<u8>)> {
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert!(!page.images.is_empty());
+        let mut images: Vec<_> = page
+            .images
+            .values()
+            .map(|sha256| {
+                let image = library.read_image(sha256.clone()).unwrap();
+                (sha256.clone(), image.expect("saved image readable").bytes)
+            })
+            .collect();
+        images.sort();
+        images
+    }
+
+    /// Lay out an old (before ADR 0012) installed pack in `dir`: its
+    /// snapshot lists `shared` (an image a save also has) and one image only
+    /// it has. Returns the old-only image's path.
+    fn old_pack_beside(dir: &Path, shared: &str) -> std::path::PathBuf {
+        use sha2::{Digest, Sha256};
+        use wiki_store::pack_media::{encode_media_index, PackImage};
+        let only = b"\x89PNG\r\n\x1a\nold pack only".to_vec();
+        let only_sha = format!("{:x}", Sha256::digest(&only));
+        let only_path = dir
+            .join("shared-images")
+            .join(&only_sha[..2])
+            .join(&only_sha);
+        std::fs::create_dir_all(only_path.parent().unwrap()).unwrap();
+        std::fs::write(&only_path, &only).unwrap();
+        let shared_bytes =
+            std::fs::metadata(dir.join("shared-images").join(&shared[..2]).join(shared))
+                .unwrap()
+                .len();
+        let index = encode_media_index(&[
+            PackImage {
+                sha256: only_sha,
+                mime: "image/png".into(),
+                bytes: only.len() as u64,
+            },
+            PackImage {
+                sha256: shared.to_owned(),
+                mime: "image/png".into(),
+                bytes: shared_bytes,
+            },
+        ])
+        .unwrap();
+        let media = dir.join("snapshots").join("old-pack").join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::write(media.join("index.json"), index).unwrap();
+        std::fs::write(dir.join("current"), b"old-pack").unwrap();
+        std::fs::create_dir_all(dir.join("verified")).unwrap();
+        only_path
+    }
+
+    #[test]
+    fn removing_old_packs_keeps_a_saved_only_librarys_images() {
+        // REM-001 (F01): saving makes the folders the old store used; they
+        // are not old packs, and removing old packs must not take the
+        // saved article's images with them.
+        let (dir, library) = library("legacy-saved-only");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let before = saved_images(&library);
+        assert!(!library.has_legacy_packs());
+        assert_eq!(
+            wiki_store::legacy_store::legacy_store_bytes(&dir, 100_000),
+            0
+        );
+        library.remove_legacy_packs().unwrap();
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(saved_images(&library), before);
+        assert!(!library.has_legacy_packs());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removing_old_packs_frees_only_what_no_saved_article_uses() {
+        let (dir, library) = library("legacy-mixed");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let before = saved_images(&library);
+        let only = old_pack_beside(&dir, &before[0].0);
+        assert!(library.has_legacy_packs());
+        // Counted as old: the old pack's index, its own image and pointer;
+        // not the image it shares with the saved article.
+        let index = dir.join("snapshots/old-pack/media/index.json");
+        let freed = std::fs::metadata(&index).unwrap().len()
+            + std::fs::metadata(&only).unwrap().len()
+            + std::fs::metadata(dir.join("current")).unwrap().len();
+        assert_eq!(
+            wiki_store::legacy_store::legacy_store_bytes(&dir, 100_000),
+            freed
+        );
+        library.remove_legacy_packs().unwrap();
+        assert!(!library.has_legacy_packs());
+        assert!(!only.exists(), "the old pack's own image is freed");
+        for gone in ["snapshots/old-pack", "current", "verified"] {
+            assert!(!dir.join(gone).exists(), "{gone}");
+        }
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(saved_images(&library), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_saved_ownership_stops_removal_until_it_is_readable() {
+        let (dir, library) = library("legacy-unreadable");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let before = saved_images(&library);
+        let only = old_pack_beside(&dir, &before[0].0);
+        let index = dir
+            .join("saved")
+            .join(format!("enwiki.{PAGE}"))
+            .join("media")
+            .join("index.json");
+        let good = std::fs::read(&index).unwrap();
+        std::fs::write(&index, b"{not an index").unwrap();
+        assert!(library.remove_legacy_packs().is_err());
+        // No image whose owner could not be read was deleted, and the old
+        // packs are still offered for removal.
+        for (sha256, _) in &before {
+            assert!(dir
+                .join("shared-images")
+                .join(&sha256[..2])
+                .join(sha256)
+                .exists());
+        }
+        assert!(library.has_legacy_packs());
+        // Readable again: the retry finishes the job.
+        std::fs::write(&index, good).unwrap();
+        library.remove_legacy_packs().unwrap();
+        assert!(!library.has_legacy_packs());
+        assert!(!only.exists());
+        assert_eq!(saved_images(&library), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_save_while_old_packs_are_removed_keeps_its_images() {
+        let (dir, library) = library("legacy-race");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let before = saved_images(&library);
+        // The old pack keeps the shared image on disk once the save is gone.
+        old_pack_beside(&dir, &before[0].0);
+        library.remove_saved_article("enwiki".into(), PAGE).unwrap();
+        let saver = {
+            let library = library.clone();
+            std::thread::spawn(move || {
+                library
+                    .save_article_offline_with(
+                        wikipedia(200),
+                        "enwiki".into(),
+                        PAGE,
+                        Arc::new(Observer::default()),
+                    )
+                    .unwrap()
+                    .unwrap()
+            })
+        };
+        while !saver.is_finished() {
+            library.remove_legacy_packs().unwrap();
+        }
+        saver.join().unwrap();
+        library.remove_legacy_packs().unwrap();
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(saved_images(&library), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_cancelled_or_failed_save_keeps_nothing_and_leaves_an_earlier_save() {
         let (dir, library) = library("failures");

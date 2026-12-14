@@ -753,9 +753,6 @@ fn tree_bytes(path: &std::path::Path, budget: &mut usize) -> u64 {
     total
 }
 
-/// What the library held before ADR 0012, beside the new library.
-const LEGACY_ENTRIES: &[&str] = &["snapshots", "staging", "media", "shared-images", "verified"];
-
 #[tauri::command]
 pub async fn offline_storage_usage(app: tauri::AppHandle) -> Result<StorageUsageDto, String> {
     blocking(move || {
@@ -772,10 +769,9 @@ pub async fn offline_storage_usage(app: tauri::AppHandle) -> Result<StorageUsage
             .map(|pack| (pack.pack_id, pack.bytes))
             .collect();
         packs.sort();
-        let legacy = LEGACY_ENTRIES
-            .iter()
-            .map(|name| tree_bytes(&root.join(name), &mut budget))
-            .sum();
+        // Only what removing the old packs frees: saved articles share
+        // these folders and are not old packs (REM-001).
+        let legacy = wiki_store::legacy_store::legacy_store_bytes(&root, budget);
         Ok(StorageUsageDto {
             packs,
             downloads: tree_bytes(&root.join("library-holding"), &mut budget),

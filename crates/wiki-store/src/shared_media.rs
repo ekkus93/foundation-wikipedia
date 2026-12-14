@@ -280,7 +280,7 @@ fn listed_images(root: &Path) -> io::Result<BTreeSet<String>> {
     Ok(listed)
 }
 
-fn listed_in(owners: &Path, listed: &mut BTreeSet<String>) -> io::Result<()> {
+pub(crate) fn listed_in(owners: &Path, listed: &mut BTreeSet<String>) -> io::Result<()> {
     let entries = match fs::read_dir(owners) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
