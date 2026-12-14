@@ -684,7 +684,7 @@ mod tests {
         library.remove_legacy_packs().unwrap();
         assert!(!library.has_legacy_packs());
         assert!(!only.exists(), "the old pack's own image is freed");
-        for gone in ["snapshots/old-pack", "current", "verified"] {
+        for gone in ["snapshots", "current", "verified"] {
             assert!(!dir.join(gone).exists(), "{gone}");
         }
         drop(library);

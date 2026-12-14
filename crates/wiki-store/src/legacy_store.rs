@@ -140,6 +140,8 @@ pub fn remove_legacy_store(root: &Path) -> io::Result<()> {
         remove_if_empty(&shared)?;
     }
     remove_if_empty(&legacy_media_dir(root))?;
+    // Saving makes it again when it needs it.
+    remove_if_empty(&snapshots)?;
     fs::remove_file(&mark)?;
     sync_path(&staging)?;
     sync_path(root)?;
