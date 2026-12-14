@@ -53,12 +53,13 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - **Progress (2026-12-14):** REM-001.1 and REM-001.2 qualified at `89981128ea2390825bf61a7a720646ba8cef4cae`; REM-001.3 and REM-001.4 at `5cd48f44aa73e131f468673c729efeee1afd9724` (test-only), each with exact-head CI ([evidence](REM_001_SAVED_IMAGE_CLEANUP_2026-12-14.md)). All children qualified; parent left for the owner.
 
 - [ ] **REM-002 — Connect normal builds to supported v2 artifacts (F02).** Requirement: [R-002](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-002). Original: PACK-004, PACK-006, PUI-004, UPD-003, MOBPACK-002, REL-001/003. Coordinate family/version metadata with REM-004/007.
-  - [ ] **REM-002.1** Add the failing Workspace/BuildJob output → public current importer regression. Record that normal baseline output is FWPACK01 and rejected; do not patch only the test with an extra conversion.
-  - [ ] **REM-002.2** Implement the shared production build/conversion completion service yielding verified v2 article packs and their required image-volume set.
-  - [ ] **REM-002.3** Update job manifests/receipts, success/installability, resume/cancel, measured output sizes and artifact reopening for the complete set.
-  - [ ] **REM-002.4** Wire GUI Inspect/Install/Export and CLI inspect/verify/export/signing to the supported outputs; export dependencies through an ordinary supported import flow without terminal conversion.
+  - [x] **REM-002.1** Add the failing Workspace/BuildJob output → public current importer regression. Record that normal baseline output is FWPACK01 and rejected; do not patch only the test with an extra conversion.
+  - [x] **REM-002.2** Implement the shared production build/conversion completion service yielding verified v2 article packs and their required image-volume set.
+  - [x] **REM-002.3** Update job manifests/receipts, success/installability, resume/cancel, measured output sizes and artifact reopening for the complete set.
+  - [x] **REM-002.4** Wire GUI Inspect/Install/Export and CLI inspect/verify/export/signing to the supported outputs; export dependencies through an ordinary supported import flow without terminal conversion.
   - [ ] **REM-002.5** Compare equivalent GUI-service/CLI outputs, install them through public desktop/Android APIs, restart and search/render offline. Include multi-output, missing/corrupt volume and incomplete-job cases.
   - **Accept:** a newly built/exported custom artifact set installs and reads in both current apps with truthful trust, dependencies and completion state; the production journey includes every transformation the test uses.
+  - Progress (2026-12-14): .1–.4 done at `325513b0` with exact-head CI ([evidence](REM_002_INSTALLABLE_BUILD_OUTPUT_2026-12-14.md)). .5 has CLI/job byte equivalence, library install/restart/search/render, missing/corrupt-volume and incomplete-job cases; open for desktop-command and Android device install of an exported set, and a multi-article-pack build.
 
 - [ ] **REM-003 — Reevaluate installed publisher trust (F03).** Requirement: [R-003](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-003). Original: TRUST-001/002, SEC-001, MOBPACK-001, REL-003.
   - [ ] **REM-003.1** Add the install → close → revoke/unpin → reopen/list regression with a throwaway key; record baseline stale Verified publisher result.
