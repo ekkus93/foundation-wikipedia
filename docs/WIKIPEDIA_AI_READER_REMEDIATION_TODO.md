@@ -1,0 +1,296 @@
+# Foundation Library — Review Remediation TODO
+
+**Status:** Planned; every implementation/qualification item below is unchecked  
+**Created:** 2026-12-14  
+**Baseline reviewed SHA:** `fbe2f4670ccafc1361d4101891f0795508062aa0`  
+**Requirements:** [Remediation SPEC](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md)  
+**Project checklist:** [Canonical TODO](WIKIPEDIA_AI_READER_TODO.md)
+
+This checklist implements the 2026-12-14 review's six reproduced defects, converter-version follow-up, broader weaknesses and incomplete evidence. It supplements the project checklist for this remediation effort. It does not reset or complete canonical tasks. The coverage register at the end accounts for every review entry assessed Partial, Incorrect, Unverified or Not implemented.
+
+**Execution and completion rules**
+
+- Fix confirmed P1 defects first. Develop the baseline regressions before or with each fix; record the failing baseline outcome and passing corrected outcome. Start independent work without waiting for unrelated credentials, hardware or publication.
+- Each parent requires its own listed children, acceptance criteria and relevant [SPEC requirement](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md). Planning, a local pass, an old device run or this document's creation checks no box.
+- Use current shared Library/app entrypoints. Retired-store tests and test-only conversion are not substitutes for the supported workflow.
+- Preserve accepted ADR decisions, user content, revision identity, attribution and provider consent. Keep confirmed defects separate from backlog work and unverified questions.
+- Record qualification in committed `REM_<NNN>_<TOPIC>_<YYYY-MM-DD>.md` evidence: task/finding/original IDs, exact tested code SHA, reproduction, commands/results, CI URL and matching head, artifact/dataset digests, applicable device/OS/storage, failure/recovery and limitations. Essential receipts must remain useful after CI artifact expiry.
+- Follow repository master-only integration and exact-head CI rules. Re-read ambiguous remote write acknowledgements before retrying. Reconcile original TODO/spec states in a deliberate evidence-backed change; preserve dated history and owner-held gates.
+- Hardware, human marks, credentials and publication dependencies stay explicitly open where required. They do not stop independent synthetic/software fixes. Publication and existing owner-held live checks retain their authorization boundaries.
+
+Required software checks, in repository CI order, before committing implementation:
+
+```sh
+cargo fmt --all
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+python3 -m unittest discover -s scripts
+python3 scripts/verify_fixture_provenance.py
+```
+
+Use documented Python dependencies/test-directory permissions and pinned model prerequisites for integration gates. Add the relevant desktop lint/typecheck/test/build, native/Android, hostile-pack and current-path integration checks for the changed surfaces. Unit regressions use local synthetic inputs and throwaway keys; fixtures under `fixtures/` require sidecars and new `scripts/*.py` helpers require corresponding tests.
+
+**Priority and sequencing**
+
+| Work | Priority/type | Completion dependencies |
+| --- | --- | --- |
+| REM-001–REM-004 | P1 defects F01–F04 | Begin independently; coordinate trust/replacement schema and supported build metadata. |
+| REM-005–REM-006 | P2 defects F05–F06 | Missing-file restoration must share REM-004 identity policy; search work can start independently. |
+| REM-007–REM-010 | Versioning, migration, reliability and integration | Use corrected production paths; write fault/regression tests early. |
+| REM-011–REM-016 | Source, build/fidelity, AI and interactive evidence | Independent portions proceed while external/manual evidence is pending. |
+| REM-017–REM-019 | Full-scale, documentation and release qualification | Gather candidate measurements/artifacts after the relevant implementation stabilizes. |
+| REM-020 | Final closure | Reconcile all rows, six defects and current product/release gates; keep unmet gates open. |
+
+**Immediate correctness and trust fixes**
+
+- [ ] **REM-001 — Preserve saved images during old-pack cleanup (F01).** Requirement: [R-001](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-001). Original: UX-004, STORE-002, UPD-004, ARCH-001. No migration prerequisite for the immediate protective fix.
+  - [ ] **REM-001.1** Commit a public-API regression: create a saved-only library, save/read an image, query old-pack presence, run `remove_legacy_packs`, reopen and read the same bytes. Record baseline false legacy detection and missing-image failure.
+  - [ ] **REM-001.2** Correct legacy detection and cleanup ownership so live saved directories/bytes are preserved; fail safely on unknown/corrupt ownership metadata.
+  - [ ] **REM-001.3** Coordinate cleanup with concurrent save/removal/migration and preserve shared images across old packs and multiple saves.
+  - [ ] **REM-001.4** Exercise interruption/retry and mixed libraries through desktop/Android-facing calls; verify credits, saved records and personal state remain intact while actual old-only bytes can be reclaimed.
+  - **Accept:** all saved-only/mixed/shared/race cases preserve readable offline content after cleanup and restart; no saved-only library advertises its live bytes as old packs.
+
+- [ ] **REM-002 — Connect normal builds to supported v2 artifacts (F02).** Requirement: [R-002](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-002). Original: PACK-004, PACK-006, PUI-004, UPD-003, MOBPACK-002, REL-001/003. Coordinate family/version metadata with REM-004/007.
+  - [ ] **REM-002.1** Add the failing Workspace/BuildJob output → public current importer regression. Record that normal baseline output is FWPACK01 and rejected; do not patch only the test with an extra conversion.
+  - [ ] **REM-002.2** Implement the shared production build/conversion completion service yielding verified v2 article packs and their required image-volume set.
+  - [ ] **REM-002.3** Update job manifests/receipts, success/installability, resume/cancel, measured output sizes and artifact reopening for the complete set.
+  - [ ] **REM-002.4** Wire GUI Inspect/Install/Export and CLI inspect/verify/export/signing to the supported outputs; export dependencies through an ordinary supported import flow without terminal conversion.
+  - [ ] **REM-002.5** Compare equivalent GUI-service/CLI outputs, install them through public desktop/Android APIs, restart and search/render offline. Include multi-output, missing/corrupt volume and incomplete-job cases.
+  - **Accept:** a newly built/exported custom artifact set installs and reads in both current apps with truthful trust, dependencies and completion state; the production journey includes every transformation the test uses.
+
+- [ ] **REM-003 — Reevaluate installed publisher trust (F03).** Requirement: [R-003](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-003). Original: TRUST-001/002, SEC-001, MOBPACK-001, REL-003.
+  - [ ] **REM-003.1** Add the install → close → revoke/unpin → reopen/list regression with a throwaway key; record baseline stale Verified publisher result.
+  - [ ] **REM-003.2** Authenticate installed header/identity and apply current key/publisher/validity/signature policy; make cached decisions depend on pack and key-policy identity.
+  - [ ] **REM-003.3** Carry failed/unknown trust through DTOs, validation and every library/detail/update surface; full-file validation evaluates origin as well as object digests.
+  - [ ] **REM-003.4** Test validity changes, publisher mismatch, changed signatures/header, multiple signatures and valid rotation. Preserve files and document retained-content reading policy without silently downgrading official failures to custom.
+  - **Accept:** revoked/unpinned/invalid installed data cannot appear publisher-verified or authorize an official update; legitimate rotation works and all surfaces agree.
+
+- [ ] **REM-004 — Protect replacement families and authority (F04).** Requirement: [R-004](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-004). Original: TRUST-003, SEC-001, MOBPACK-002, UPD-002, ARCH-001. Complete current trust-policy integration with REM-003.
+  - [ ] **REM-004.1** Commit official family version 1 → unsigned custom version 2 collision and excessive-version blocking regressions; record the baseline deletion/blocking result.
+  - [ ] **REM-004.2** Define/migrate authenticated family identity across project, kind, publisher/trust domain and lineage, preserving existing ambiguous data conservatively.
+  - [ ] **REM-004.3** Apply the same policy to preflight/version checks, uniqueness, publish, restart recovery, catalog updates, image dependencies and removal protection.
+  - [ ] **REM-004.4** Bind custom replacement review to exact incoming/installed identities or locally established authority. Treat imported custom definition IDs as claims; generic file/folder consent cannot authorize unrelated deletion.
+  - [ ] **REM-004.5** Test both official/custom directions, two publishers/custom families, project/kind collisions, rotation, folder imports and interrupted recovery. Retain authorized same-family supersession after durable publication.
+  - **Accept:** hostile metadata cannot delete or version-block another authority's content; explicitly authorized replacement still works without reviving stale copies.
+
+**Recovery, versioning and storage convergence**
+
+- [ ] **REM-005 — Restore missing packs and image volumes (F05).** Requirement: [R-005](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-005). Original: STORE-001 recovery, MOBPACK-001/002, UPD-002, ARCH-001. Shares REM-004 identity policy.
+  - [ ] **REM-005.1** Commit install → remove file → reopen → reimport regressions for article packs and in-use image volumes; include header-only folder preflight.
+  - [ ] **REM-005.2** Distinguish ready, missing, staging and damaged states in skip/version checks; permit same-digest verified restoration without weakening newer usable-version policy.
+  - [ ] **REM-005.3** Restore file/index/ownership state atomically through file, stream, folder and official-download paths; expose an actionable recovery message.
+  - [ ] **REM-005.4** Test corrupt/wrongly signed/truncated/quota-limited restoration, cancellation, restart and repeated successful import; retain unrelated content and missing diagnostics on failure.
+  - **Accept:** missing required content can be recovered from its valid copy without deleting dependent packs; restored data is verified, indexed and readable after restart.
+
+- [ ] **REM-006 — Detect and rebuild lost v2 search (F06).** Requirement: [R-006](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-006). Original: STORE-004, STORE-003, ARCH-001, QA-003.
+  - [ ] **REM-006.1** Commit a current Library regression proving search works before controlled FTS loss and becomes silently empty on baseline reopen while article reads survive.
+  - [ ] **REM-006.2** Validate current FTS schema/generation/coverage and distinguish an empty library from missing/stale/corrupt search state.
+  - [ ] **REM-006.3** Implement bounded, cancellable, no-network reconstruction from verified winning canonical frames with correct title/redirect/Unicode tokenization and atomic publication.
+  - [ ] **REM-006.4** Expose shared repair/progress/error state through appropriate desktop/Android diagnostics or repair controls; never silently certify incomplete coverage.
+  - [ ] **REM-006.5** Test lost/incompatible/stale/corrupt index, overlapping packs, CJK, redirects, cancel, ENOSPC and interrupted rebuild; corrupt canonical frames are explicit and user data is preserved.
+  - **Accept:** verified local content can regain equivalent current search results without a download, data reset or retired-store repair helper.
+
+- [ ] **REM-007 — Qualify converter/rebuild identity across generations.** Requirement: [R-007](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-007). Original: UPD-003, PACK-005/006, ARCH-001. Depends for final qualification on REM-002/004; static review follow-up, not a seventh proven defect.
+  - [ ] **REM-007.1** Reproduce or disprove the hardcoded converter-version concern using two pinned source generations and the public current installer; record exact supported workflow and outcome.
+  - [ ] **REM-007.2** Implement/document stable family partitions and durable monotonic versions for changed output; keep unchanged retries deterministic/idempotent.
+  - [ ] **REM-007.3** Make registry/output publication recoverable after failure; retain valid dependencies on reused image volumes and preserve conversion bytes/credits.
+  - [ ] **REM-007.4** Export/install a second-generation official update and explicitly approved custom rebuild; test changed images, key rotation, interrupted publication and registry reopen.
+  - **Accept:** supported repeated builds cannot strand changed content at a conflicting family/version, re-download solely for format conversion, or introduce unauthorized replacement.
+
+- [ ] **REM-008 — Finish saved-state migration, dedup and debt removal.** Requirement: [R-008](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-008). Original: STORE-002, UX-004, UPD-004, ARCH-001. Depends on REM-001; coordinate REM-004/005.
+  - [ ] **REM-008.1** Record the remaining ADR 0012 saved-record/user-image schema, ownership and compatibility design, including saves sharing image-volume content.
+  - [ ] **REM-008.2** Implement bounded restartable in-place migration with dual reading until new bytes/records are verified and durable; preserve saved revision/time, credits and anchors.
+  - [ ] **REM-008.3** Implement explicit pack/save/cache/pin ownership and dedup semantics, safe release/GC and protected saved-byte materialization before a needed volume disappears.
+  - [ ] **REM-008.4** Qualify old/new mixed libraries, overlap removals in both orders, migration kill/disk-full/card removal and a subsequent library move/reopen offline.
+  - [ ] **REM-008.5** Inventory callers and retire superseded media/per-snapshot/active-pack/stamp code and file-scan paths only after their supported replacements and save migration are qualified; retain required conversion utilities.
+  - **Accept:** no explicitly saved data is lost or re-downloaded by migration/removal; indexed ownership/lookup works at declared scale and removed debt has an evidence-backed replacement.
+
+- [ ] **REM-009 — Exercise v2 crash, disk and device recovery.** Requirement: [R-009](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-009). Original: STORE-003, TRUST-003, UPD-002/004, MOBPACK-004, ARCH-001, QA-003. Begin harness work early; qualify after relevant REM-001–008 fixes.
+  - [ ] **REM-009.1** Add current-Library process-kill boundaries covering install, publish/supersede, restore, saved migration/cleanup and FTS repair; distinguish these from retired harnesses.
+  - [ ] **REM-009.2** Inject ENOSPC, short writes, sync/rename/commit failures and corrupt bytes, checking old usable data, committed personal state, staging visibility and owned/unowned residue.
+  - [ ] **REM-009.3** Verify stream/document-provider loss and persisted folder-import recovery after WorkManager/process/system interruption; an unavailable tree/card cannot silently complete an owed import.
+  - [ ] **REM-009.4** Exercise internal/exFAT library moves before/after location switch, hash verification, holder reopen, absent/remounted card and resumed cleanup without repeating unauthorized replacement.
+  - [ ] **REM-009.5** Run relevant Linux/Windows/macOS and Android negative/failure coverage; separately record actual power-loss qualification or the explicit accepted scope decision where that criterion remains required.
+  - **Accept:** every named boundary has a reproducible recovery outcome for current code; no partial pack appears ready and no unrelated content/committed state is damaged.
+
+- [ ] **REM-010 — Gate the actual producer/importer product contract.** Requirement: [R-010](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-010). Original: PACK-004, MOBPACK-002/003, QA-003, REL-001/003. Depends for complete qualification on fixes and REM-009.
+  - [ ] **REM-010.1** Commit all six defect regressions to appropriate test targets and CI with baseline failure/corrected behavior evidence.
+  - [ ] **REM-010.2** Route end-to-end tests through production build/job/export and public importer/dependency paths; separate tests specifically for legacy conversion instead of hiding conversion in ordinary product tests.
+  - [ ] **REM-010.3** Extend the current offline matrix for listed article classes, exact revisions, images/math/refs/credits, overlap, saved content, bad format/corruption, interruption, missing targets and network-off behavior.
+  - [ ] **REM-010.4** Retain current platform DTO/contract and hostile-input checks; provenance-track new fixtures and declare model-backed integration prerequisites separately from synthetic unit regressions.
+  - [ ] **REM-010.5** Demonstrate a deliberate current-path failure is detected by the gate, then record corrected exact-head Rust/platform/Android CI and artifact receipts.
+  - **Accept:** tests fail if real supported output cannot be installed/read/maintained through the apps; no test-only step substitutes for production integration.
+
+**Source, content and experience gaps**
+
+- [ ] **REM-011 — Qualify source joins and complete the source regression suite.** Requirement: [R-011](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-011). Original: SRC-002/005, PACK-002. Public-dump work is independent of unavailable Enterprise access.
+  - [ ] **REM-011.1** Record per-adapter authority/completeness guarantees and actual independent official generation/member/checksum/revision evidence; label caller-supplied consistency separately.
+  - [ ] **REM-011.2** Complete duplicate/deleted/recreated/redirect/title/category-cycle/schema-drift negative cases, timestamp/calendar/project checks and LF-only diagnostic boundaries.
+  - [ ] **REM-011.3** Complete deterministic math/infobox/figure/table/reference/non-English fixtures and topic receipts tied to exact source/definition hashes and provenance sidecars.
+  - [ ] **REM-011.4** Qualify real complete Enterprise joins when lawful access/evidence exists; otherwise leave that specific criterion open while qualifying the public alternative without a mandatory paid dependency.
+  - **Accept:** each claimed source guarantee has suitable independent evidence and actionable drift failures; incomplete/ambiguous imports cannot publish as complete snapshots.
+
+- [ ] **REM-012 — Bring source discovery/download into the desktop.** Requirement: [R-012](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-012). Original: PUI-001 and source-manager SPEC gap. Reuses the public acquisition scope of REM-011, without depending on Enterprise completion.
+  - [ ] **REM-012.1** Expose completed source generations/projects/formats/exact sizes and verification status through the shared service and Source Data screen.
+  - [ ] **REM-012.2** Add in-app download/resume/cancel and local-file verification/import, with durable staging/progress/errors and mirror-authority rules matching the CLI.
+  - [ ] **REM-012.3** Exercise clean discovery → interrupted transfer → resume → verified source → builder selection without terminal/browser assembly.
+  - [ ] **REM-012.4** Test incomplete generations, wrong checksums, offline/network/quota failure and prior-content preservation; observe the current GUI workflow.
+  - **Accept:** the desktop itself performs the source-manager journey with measured metadata and safe failure handling.
+
+- [ ] **REM-013 — Finish science selection/build and cache policy.** Requirement: [R-013](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-013). Original: PACK-005/006, ARCH-001. Coordinate supported artifacts/versioning with REM-002/007 and source evidence with REM-011.
+  - [ ] **REM-013.1** Preserve/rebuild the three validated initial topics and finish remaining owner-selected core-science subjects, recording source pins, coverage/fan-out and page-ID manifests.
+  - [ ] **REM-013.2** Add the specific recreated-page/revision-mismatch and empty-render article cases; implement accepted omit-with-notice behavior while retaining failure on systemic provenance/integrity errors.
+  - [ ] **REM-013.3** Record and implement completed-job image-cache cleanup policy, preserving retries/resume and shared registry/dependency bytes; measure reclaimed space.
+  - [ ] **REM-013.4** Rebuild/restart representative series jobs and compare selection/output/notice receipts; validate cancel/resume and v2 byte/space reports.
+  - **Accept:** the declared science set is reproducible and builds into supported artifacts; individual permitted omissions are explicit and cache cleanup does not destroy recoverable work.
+
+- [ ] **REM-014 — Make offline completeness and credits truthful.** Requirement: [R-014](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-014). Original: PACK-003, UX-004, MOBPACK-003; preserve SEC-002. Coordinate REM-001/002/008.
+  - [ ] **REM-014.1** Separate installed-text, missing-volume, approved-omission and origin-trust states in shared status DTOs and both apps; provide named missing dependency/repair actions.
+  - [ ] **REM-014.2** Record accepted image-omission categories/reasons and reconcile literal PACK-003/spec wording without silently broadening exceptions to any missing asset.
+  - [ ] **REM-014.3** Verify representative current science/math visuals, SVG/MathML/resources, diagram zoom/labels, captions/references and source/creator/licence/derivative credits through build/conversion/export/save/migration.
+  - [ ] **REM-014.4** Test missing volumes arriving later, explicitly omitted assets, shared-save cleanup and network-off resource handling; A/V keeps local previews and follows explicit connected playback policy.
+  - **Accept:** offline claims match actual available resources and accepted exceptions; current artifact sets remain legible/attributed offline without hidden requests.
+
+- [ ] **REM-015 — Finish reviewed AI quality and live failure/privacy evidence.** Requirement: [R-015](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-015). Original: RAG-003, AI-003, LOCAL-003; preserve AI-004/005 and SEC-003.
+  - [ ] **REM-015.1** Complete the existing sampled human answer review with authentic marks and exact corpus/model/prompt/settings/evidence receipts; measure answer support and citation precision separately from retrieval and ID validity.
+  - [ ] **REM-015.2** Confirm justified thresholds, expose failed metrics, fix demonstrated quality failures and rerun the same current-pipeline factual/explanation/multi-section/selection/ambiguous/no-answer evaluation.
+  - [ ] **REM-015.3** Qualify missing/changed model, OOM, throttling, timeout/cancel and reader survival on the supported device; retain the accepted battery deferral and derived-vector policy.
+  - [ ] **REM-015.4** Complete authorized live OpenAI/Anthropic and OS secure-store roundtrips without logging/exporting secrets; missing credentials leave only that acceptance open.
+  - [ ] **REM-015.5** Verify current consent previews, locality, no hosted fallback/telemetry, draft rejection, saved history and exact citation actions; record scoped live traffic evidence.
+  - **Accept:** reproducible real review scores, current provider/storage evidence and reader-preserving failures support the claimed AI behavior; human marks or live success are never inferred from synthetic tests.
+
+- [ ] **REM-016 — Observe current UI/accessibility and correct policy copy.** Requirement: [R-016](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-016). Original: PUI-002/004, STATE-003, MOB-003, QA-001. Observe corrected REM-002/006/012/014 surfaces as they land.
+  - [ ] **REM-016.1** Exercise related-article rules, reviewed counts, save/edit/reopen, warnings, build completion/install/export and platform-appropriate Settings in the running desktop app.
+  - [ ] **REM-016.2** Correct stale development/Settings descriptions, especially desktop A/V and reader-offline versus explicit AI requests; preserve disclosed endpoint/context policies.
+  - [ ] **REM-016.3** Check keyboard/focus, labels, contrast, motion, themes/widths/large text, Android rotation/dynamic color/touch and the same page/tab/scroll/chat on Settings return.
+  - [ ] **REM-016.4** Complete live TalkBack and remaining supported desktop assistive-technology checks on candidate artifacts with human observation; retain explicit owner-accepted reader limitations.
+  - [ ] **REM-016.5** Record current screenshots/steps and selected-text → chat → citation → exact highlight, including offline image zoom and restart behavior.
+  - **Accept:** current supported interfaces and explanations agree with behavior; required interactive/accessibility evidence is present rather than substituted with static checks.
+
+**Scale, documentation and release qualification**
+
+- [ ] **REM-017 — Set and meet measured full-library budgets.** Requirement: [R-017](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-017). Original: ARCH-001, QA-002, MOBPACK-004. Complete REM-008/009/010/013 as relevant to the dataset and lifecycle being measured.
+  - [ ] **REM-017.1** Retain/replay the synthetic 500-pack/100,000-image scale probe and inspect query plans/regressions for install, global ranking, lookup/list/start and ownership operations.
+  - [ ] **REM-017.2** Assemble the complete declared v2 science library with exact counts/bytes/digests; measure install, cold searchable start, cold/warm search p50/p95, article/image open and pack listing on A54/exFAT and internal storage.
+  - [ ] **REM-017.3** Profile the observed slow warm-search path and scale costs; measure GC/migration, library moves, update/build time, memory/disk, scrolling and current inference/thermal behavior, including journal/storage comparisons left open by ADR 0012.
+  - [ ] **REM-017.4** Add release-APK and desktop app-startup measurements and practical continuing device/host CI checks. Record hardware, OS, storage, build mode, dataset and method for every result.
+  - [ ] **REM-017.5** Have the owner set/accept budgets from those measurements, fix overruns and rerun reproducibly; distinguish synthetic/host thresholds from real phone acceptance.
+  - **Accept:** the full declared library meets recorded supported-hardware budgets; small fixtures or the earlier 40-pack run are not extrapolated into full-scale qualification.
+
+- [ ] **REM-018 — Reconcile current docs, debt and completion claims.** Requirement: [R-018](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-018). Original: checklist operating rules, STATE-003, REL-003, ARCH-001. Work continuously; finalize against implemented evidence.
+  - [ ] **REM-018.1** Reconcile accepted ADR 0012 implementation/supersession, visual exceptions, signing/catalog/current CLI/build/reader semantics, development prerequisites and stale code/module overview claims.
+  - [ ] **REM-018.2** Record all governing normative requirements and their current evidence, including STORE-004, TRUST-001/002, PACK-003 and settings capability/copy claims.
+  - [ ] **REM-018.3** Deliberately reconcile relevant canonical parent/child statuses on exact-head evidence; retain historical failures, dates and owner decisions and avoid promoting partial work to product acceptance.
+  - [ ] **REM-018.4** Preserve durable receipts, commands/results, dataset/artifact digests and the relationship between tested implementation and any documentation-only qualification commit; identify unavailable historical artifacts.
+  - **Accept:** documentation describes current supported behavior accurately, every review gap is traceable and no affected completion claim rests solely on old green CI or an expired temporary artifact.
+
+- [ ] **REM-019 — Qualify current packages, distribution and custody.** Requirement: [R-019](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-019). Original: UPD-001/004, REL-001/002; current distribution/updates depend on relevant fixes and acceptance above. Prepare independent artifacts early.
+  - [ ] **REM-019.1** Build/check exact-candidate self-contained desktop packages and signed release Android APK, bundled models/assets, stable paths, format diagnostics and update preservation of current packs/saves/personal state.
+  - [ ] **REM-019.2** Run clean desktop import/build/export/AI/Settings/back beyond launch on supported OSes and current real-device UniFFI/WebView/airplane-mode images/math/search/citations/local-model/A/V acceptance.
+  - [ ] **REM-019.3** Prepare/verify authoritative v2 official pack(s), all image volumes and signed catalog with measured sizes, exact digests and monotonic sequence; test transfer, resume, connectivity and failed-update preservation through current clients.
+  - [ ] **REM-019.4** Complete actual article/media/open-source licence/branding review and existing publisher-key custody/rotation/backup and APK signing-key backup gates; evidence contains no secrets.
+  - [ ] **REM-019.5** Prepare concrete release artifacts/checksums and obtain existing required owner publication authorization only when reviewable. After authorized publication, verify clean desktop/Android discovery, signatures, dependencies, offline restart and current trust/update policy from the published bytes.
+  - **Accept:** current artifacts and their platform/device evidence satisfy the declared release scope; published distribution acceptance remains open until the authorized real publication is independently verified. Local package readiness does not imply publication.
+
+- [ ] **REM-020 — Requalify and reconcile complete remediation.** Requirement: [R-020](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-020). Original: REL-003 and all affected canonical items. Final gate after the applicable REM-001–019 criteria.
+  - [ ] **REM-020.1** Verify every coverage-register row and converter follow-up has its exact implementation/evidence disposition; all six reproduced defects have passing committed regressions.
+  - [ ] **REM-020.2** Run the normal desktop source → definition/rebuild → build/review/export → desktop/Android install → offline read/search/assets/citations/model journey, with separate official trust/revocation/update acceptance.
+  - [ ] **REM-020.3** Exercise saved preservation, cleanup, missing restoration, FTS repair, library move, failed update, explicit A/V connectivity and Settings return in the same candidate workflow.
+  - [ ] **REM-020.4** Run required exact-head repository/platform checks, re-read actual CI outcomes, and commit a current qualification/spec reconciliation report with artifacts/devices/limits and any remaining owner gates.
+  - [ ] **REM-020.5** Reconcile canonical completion only for genuinely satisfied criteria. Keep this final parent and affected product/release acceptance open while any required defect, implementation or external/manual criterion remains unmet.
+  - **Accept:** no reproduced defect remains, the declared current product journey is qualified, and all original review gaps have truthful evidence-backed closure or an explicitly accepted scope change. Open required gates are never represented as completed remediation.
+
+**Coverage register — review entries requiring action or evidence**
+
+This register preserves the review's stable entry labels. `L<n>` and `accept-L<n>` refer to line numbers in the canonical TODO at the baseline SHA; they are not promises that line numbers never change. The parent/task ID and requirement text identify the enduring requirement. All 120 unresolved main-ledger entries appear below; the 15 unresolved supplemental entries follow. A mapping is ownership of follow-up, not a completion assertion.
+
+| Original parent | Review entries requiring follow-up | Remediation owners |
+| --- | --- | --- |
+| SRC-002 | `SRC-002`, `SRC-002/L73`, `SRC-002/accept-L75` | REM-011 |
+| SRC-005 | `SRC-005`, `SRC-005/L198`, `SRC-005/L199`, `SRC-005/accept-L200` | REM-011 |
+| STORE-002 | `STORE-002`, `STORE-002/L264`, `STORE-002/L265` | REM-001, REM-008, REM-014 |
+| STORE-003 | `STORE-003`, `STORE-003/L274`, `STORE-003/L275`, `STORE-003/accept-L276` | REM-005, REM-006, REM-009 |
+| STORE-004 | `STORE-004`, `STORE-004/L289` | REM-006 |
+| PACK-002 | `PACK-002` | REM-011, REM-016 |
+| PACK-003 | `PACK-003`, `PACK-003/L340`, `PACK-003/L342`, `PACK-003/L343`, `PACK-003/accept-L344` | REM-014 |
+| PACK-004 | `PACK-004`, `PACK-004/L370`, `PACK-004/accept-L372` | REM-002, REM-010 |
+| PACK-005 | `PACK-005`, `PACK-005/accept-L387` | REM-007, REM-013, REM-017 |
+| PACK-006 | `PACK-006`, `PACK-006/L398` | REM-002, REM-007, REM-010, REM-013 |
+| TRUST-001 | `TRUST-001`, `TRUST-001/L421`, `TRUST-001/L422`, `TRUST-001/accept-L423` | REM-003 |
+| TRUST-002 | `TRUST-002`, `TRUST-002/L433`, `TRUST-002/L434`, `TRUST-002/L435` | REM-003 |
+| TRUST-003 | `TRUST-003`, `TRUST-003/L443`, `TRUST-003/accept-L447` | REM-004, REM-009 |
+| RAG-003 | `RAG-003`, `RAG-003/L534`, `RAG-003/accept-L535` | REM-015 |
+| AI-003 | `AI-003`, `AI-003/L621`, `AI-003/accept-L622` | REM-015 |
+| UX-004 | `UX-004`, `UX-004/L722`, `UX-004/accept-L724` | REM-001, REM-008, REM-014 |
+| PUI-001 | `PUI-001`, `PUI-001/L730` | REM-012 |
+| PUI-002 | `PUI-002`, `PUI-002/L734` | REM-016 |
+| PUI-004 | `PUI-004`, `PUI-004/L745`, `PUI-004/accept-L746` | REM-002, REM-016 |
+| STATE-003 | `STATE-003`, `STATE-003/L802` | REM-016, REM-018 |
+| MOB-003 | `MOB-003`, `MOB-003/L833` | REM-016 |
+| MOBPACK-001 | `MOBPACK-001`, `MOBPACK-001/L865`, `MOBPACK-001/L866`, `MOBPACK-001/accept-L867` | REM-003, REM-005, REM-019 |
+| MOBPACK-002 | `MOBPACK-002`, `MOBPACK-002/L873`, `MOBPACK-002/accept-L874` | REM-001, REM-002, REM-004, REM-010 |
+| MOBPACK-003 | `MOBPACK-003`, `MOBPACK-003/L881`, `MOBPACK-003/accept-L883` | REM-010, REM-014, REM-017 |
+| MOBPACK-004 | `MOBPACK-004`, `MOBPACK-004/accept-L891` | REM-009, REM-017 |
+| LOCAL-003 | `LOCAL-003`, `LOCAL-003/L911` | REM-015 |
+| UPD-001 | `UPD-001`, `UPD-001/L921`, `UPD-001/accept-L923` | REM-019 |
+| UPD-002 | `UPD-002`, `UPD-002/L926`, `UPD-002/accept-L928` | REM-003, REM-004, REM-005, REM-007, REM-009 |
+| UPD-003 | `UPD-003`, `UPD-003/L932`, `UPD-003/accept-L933` | REM-002, REM-007, REM-010 |
+| UPD-004 | `UPD-004`, `UPD-004/L941`, `UPD-004/accept-L943` | REM-001, REM-008, REM-009, REM-019 |
+| SEC-001 | `SEC-001`, `SEC-001/L949`, `SEC-001/accept-L951` | REM-003, REM-004, REM-009, REM-018 |
+| ARCH-001 | `ARCH-001`, `ARCH-001/L970`, `ARCH-001/L973`, `ARCH-001/L974`, `ARCH-001/L975`, `ARCH-001/L976`, `ARCH-001/L977`, `ARCH-001/L978`, `ARCH-001/L979`, `ARCH-001/accept-L980` | REM-007, REM-008, REM-009, REM-013, REM-014, REM-017, REM-018 |
+| QA-001 | `QA-001`, `QA-001/L993`, `QA-001/accept-L994` | REM-016 |
+| QA-002 | `QA-002`, `QA-002/L1011`, `QA-002/L1012` | REM-017 |
+| QA-003 | `QA-003`, `QA-003/accept-L1026` | REM-009, REM-010 |
+| REL-001 | `REL-001`, `REL-001/L1046`, `REL-001/L1047`, `REL-001/accept-L1048` | REM-010, REM-016, REM-019 |
+| REL-002 | `REL-002`, `REL-002/L1063`, `REL-002/L1064`, `REL-002/accept-L1065` | REM-010, REM-015, REM-017, REM-019 |
+| REL-003 | `REL-003`, `REL-003/L1081`, `REL-003/L1082`, `REL-003/L1083`, `REL-003/accept-L1084` | REM-020 |
+
+| Supplemental review entry | Outstanding requirement | Remediation owners |
+| --- | --- | --- |
+| `RULE-L13` | Leave items unchecked until implementation, tests, relevant manual/device checks and docs are evidenced. | REM-018, REM-020 |
+| `RULE-L14` | Checked IDs record exact SHA, command/result, CI URL and applicable device/artifacts. | REM-018, REM-020 |
+| `RULE-L18` | Record failed evaluations; do not defer required behavior without revising spec. | REM-014, REM-018 |
+| `RULE-L1099` | Qualification records include task, SHA, commands, CI, platform, artifacts, recovery and deviations. | REM-018, REM-020 |
+| `PUI-001/NARR-L729` | Desktop Source Data should enumerate/download completed official snapshots, not require browser/CLI. | REM-012 |
+| `PUI-002/NARR-L736` | Observe the related-article wizard rule and reviewed link counts in the running app. | REM-016 |
+| `QA-001/NARR-L991` | Complete the owner-held live TalkBack listening check. | REM-016 |
+| `QA-002/NARR-L1010` | Measure release APK, device CI performance checks and desktop application startup. | REM-017 |
+| `REL-001/NARR-L1045` | Publish desktop release artifact checksums and qualify interactive Windows/macOS flows. | REM-019 |
+| `REL-002/NARR-L1062` | Publish Android GitHub release and checksum. | REM-019 |
+| `REL-003/NARR-L1079` | Close the acknowledged v0.1 gaps before complete product acceptance. | REM-020 |
+| `ARCH-001/ADR-SAVED` | Migrate saved article folders/media into the v2 user-image/database path without losing saved content. | REM-001, REM-008 |
+| `ARCH-001/ADR-KILL` | Kill at every v2 write step and recover without visible partial packs or leftovers. | REM-009 |
+| `ARCH-001/ADR-PHONE` | Measure complete science library install, first searchable startup, article/image/search, list and move on A54; owner sets budgets. | REM-017 |
+| `ARCH-001/ADR-CLEANUP` | Remove obsolete shared-media/per-snapshot/active-pack/unused media subsystem after v2 lands. | REM-008, REM-018 |
+
+**Additional review concerns and scope dispositions**
+
+| Concern | Treatment |
+| --- | --- |
+| Converter manifests hardcode version 1; later-generation behavior not yet reproduced | REM-007 begins with reproduction and supported-workflow qualification. |
+| Tests strongly cover retired paths; offline matrix inserts manual conversion | REM-009/010 add current lifecycle and production-contract coverage. |
+| Parallel media subsystems, directory scans and stale module/development descriptions | REM-008/018 remove debt only after safe saved migration and caller tracing. |
+| Unconditional offline-image status despite absent volumes; accepted visual exceptions need reconciliation | REM-014, with truthful capabilities/copy in REM-016/018. |
+| Historical CI/device evidence, expired artifacts and unchecked current GUI/platform behavior | REM-016–020 require exact candidate evidence and durable receipts; absence is not assumed failure or success. |
+| Remaining verified/deferred/superseded review entries | 193 Verified and 9 Not applicable main entries, plus 3 Verified and 3 Not applicable supplemental entries, are preserved in scope; they are not additional unimplemented tasks. Relevant invariants are regression-tested where remediation touches them. |
+
+**Coverage reconciliation:** 120 unresolved main entries + 15 unresolved supplemental entries = **135 mapped entries**. The other 208 reviewed entries bring the review inventory to **343**. Confirmed root causes F01–F06 map directly to REM-001–006; overlapping original task failures do not create additional defect counts. All 20 remediation parents and all their implementation/qualification children start unchecked.
+
+**Qualification record for each REM parent**
+
+```text
+Remediation ID / finding / original task IDs:
+Exact tested code SHA:
+Baseline failure and corrected behavior:
+Test commands/results and environment/prerequisites:
+Exact-head CI run URLs, head SHA and outcomes:
+Artifact/source/definition/model digests where applicable:
+Device / OS / ABI / storage / build mode:
+Failure, interruption and recovery results:
+Manual/human/credential/publication evidence or still-open dependency:
+Accepted scope decision / limitation:
+Canonical spec/TODO reconciliation:
+Committed evidence location:
+```
+
