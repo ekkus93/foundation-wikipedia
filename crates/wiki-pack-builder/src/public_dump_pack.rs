@@ -1626,7 +1626,7 @@ mod tests {
             JobState::Running,
             "as a killed process leaves it"
         );
-        assert_eq!(job.artifact().unwrap(), None, "no pack is offered");
+        assert_eq!(job.artifacts().unwrap(), None, "no pack is offered");
         assert!(!job.dir().join("pack.wpack").exists());
         assert!(
             job.dir().join("resume/selection.json").exists(),
@@ -1667,25 +1667,19 @@ mod tests {
         assert_eq!(record.state, JobState::Succeeded);
         assert_eq!(record.attempts, 2);
         assert_eq!(record.report.as_ref(), Some(&report));
-        assert!(!reopened.dir().join("pack.wpack.part").exists());
-        assert!(!reopened.dir().join("work").exists());
+        for gone in ["pack.wpack.part", "pack.wpack", ".output.part", "work"] {
+            assert!(!reopened.dir().join(gone).exists(), "{gone}");
+        }
         assert!(
             !reopened.dir().join("resume").exists(),
             "nothing is left to resume"
         );
 
-        // The artifact verifies and installs.
-        let artifact = reopened.artifact().unwrap().unwrap();
-        let pack = fs::read(&artifact).unwrap();
-        let root = dir.join("library");
-        fs::create_dir(&root).unwrap();
-        wiki_store::pack_install::install_custom_pack(
-            &root,
-            &mut Cursor::new(&pack),
-            pack.len() as u64,
-            |_| true,
-        )
-        .unwrap();
+        // The artifact set verifies and installs.
+        let set = reopened.artifacts().unwrap().unwrap();
+        assert_eq!(set.files.len(), 2, "an article pack and its image volume");
+        assert_eq!(record.outputs.len(), 2);
+        install_set(&dir.join("library"), &set);
         // The log tells the story.
         let events: Vec<String> = reopened
             .log_lines()
@@ -1699,6 +1693,7 @@ mod tests {
                 "run started",
                 "resuming an interrupted run",
                 "run started",
+                "built",
                 "succeeded"
             ]
         );
@@ -1712,9 +1707,241 @@ mod tests {
             Err(JobError::AlreadySucceeded)
         );
 
-        // A damaged final pack is not offered either.
-        fs::write(&artifact, b"not a pack").unwrap();
-        assert_eq!(reopened.artifact().unwrap(), None);
+        // A set with a damaged or missing file is not offered either.
+        let volume = set.files[0].path.clone();
+        let kept = fs::read(&volume).unwrap();
+        fs::write(&volume, b"not a pack").unwrap();
+        assert_eq!(reopened.artifacts().unwrap(), None);
+        let mut flipped = kept.clone();
+        let last = flipped.len() - 1;
+        flipped[last] ^= 1;
+        fs::write(&volume, &flipped).unwrap();
+        assert_eq!(reopened.artifacts().unwrap(), None, "a changed image byte");
+        fs::remove_file(&volume).unwrap();
+        assert_eq!(reopened.artifacts().unwrap(), None);
+        fs::write(&volume, &kept).unwrap();
+        assert_eq!(reopened.artifacts().unwrap(), Some(set));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Install every file of `set`, in its order, into the current library
+    /// at `root`, as the apps' stream install does (the files stay put).
+    fn install_set(root: &Path, set: &crate::build_job::ArtifactSet) {
+        let library = wiki_store::library::Library::open(root, &[]).unwrap();
+        for file in &set.files {
+            let input = fs::File::open(&file.path).unwrap();
+            let installed = library
+                .install(input, u64::MAX, |summary| {
+                    summary.trust == wiki_pack_format::v2::signature::Trust::Custom
+                })
+                .unwrap_or_else(|e| panic!("{}: {e:?}", file.output.file));
+            assert_eq!(installed.digest, file.output.digest);
+            assert!(file.path.exists(), "the job keeps its artifact");
+        }
+    }
+
+    /// REM-002 (F02): what a normal build job offers installs, through the
+    /// current library both apps use, and reads offline with its images. No
+    /// step here that production does not take.
+    #[test]
+    fn a_finished_build_jobs_output_installs_in_the_current_library() {
+        use crate::build_job::{BuildJob, Takeover};
+        use crate::pack_build::MapSources;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("build-job-v2");
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let job = BuildJob::create(
+            &dir.join("jobs"),
+            "geometry-v2",
+            &geometry_definition(&member),
+            &member_path,
+        )
+        .unwrap();
+        let report = job
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(report.images, 3);
+        let library_root = dir.join("library");
+        let set = job.artifacts().unwrap().unwrap();
+        install_set(&library_root, &set);
+        // Reopened, as after a restart.
+        let library = wiki_store::library::Library::open(&library_root, &[]).unwrap();
+        let packs = library.packs().unwrap();
+        assert_eq!(packs.len(), 2);
+        assert!(packs.iter().all(|pack| pack.publisher.is_none()), "custom");
+        let articles = packs
+            .iter()
+            .find(|pack| pack.kind == wiki_pack_format::v2::manifest::PackKind::Articles)
+            .unwrap();
+        assert!(
+            articles.lineage.contains("geometry-basics"),
+            "{}",
+            articles.lineage
+        );
+        let article = library.article("enwiki", 251366).unwrap().unwrap();
+        assert_eq!(article.title, "Hypotenuse");
+        assert_eq!(article.media.len(), 3);
+        for media in &article.media {
+            let sha256 = media.sha256.as_deref().unwrap();
+            assert!(library.image(sha256).unwrap().is_some(), "{sha256}");
+        }
+        let hits = library
+            .search("hypotenuse", 10, wiki_store::search_index::TermMatch::All)
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// REM-002: a run that stopped after its pack was built but before it
+    /// was converted only converts on the next run (nothing is fetched or
+    /// rendered again), and so does a job the earlier builder finished
+    /// with only a legacy-format pack.
+    #[test]
+    fn a_built_but_unconverted_job_only_converts_when_run_again() {
+        use crate::build_job::{BuildJob, JobState, Takeover};
+        use crate::pack_build::{build_pack_with, BuildControl, MapSources};
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("build-job-convert");
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let definition = geometry_definition(&member);
+        let job =
+            BuildJob::create(&dir.join("jobs"), "geometry-c", &definition, &member_path).unwrap();
+        let report = job
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap();
+        let finished = job.artifacts().unwrap().unwrap();
+        // Rewind the job to where a crash during conversion leaves it: the
+        // verified built pack, its report, and a half-written output.
+        let legacy = |state: &str, built: bool| {
+            let _ = fs::remove_dir_all(dir.join("legacy-work"));
+            build_pack_with(
+                &definition,
+                &member_path,
+                &dir.join("legacy-work"),
+                &job.dir().join("pack.wpack"),
+                &mut replay(),
+                &MapSources::default(),
+                &mut |_| {},
+                &BuildControl {
+                    image_cache: Some(&job.dir().join("images")),
+                    resume: None,
+                    cancelled: &|| false,
+                    leave_out_unavailable: true,
+                },
+            )
+            .unwrap();
+            fs::remove_dir_all(job.dir().join("output")).unwrap();
+            fs::create_dir(job.dir().join(".output.part")).unwrap();
+            fs::write(job.dir().join(".output.part/stray.wpack"), b"half").unwrap();
+            let path = job.dir().join("job.json");
+            let mut record: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            record["state"] = state.into();
+            record["outputs"] = serde_json::json!([]);
+            record["updated_at"] = 0.into();
+            if built {
+                record["built"] = record["report"].take();
+            }
+            fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        };
+        for (state, built) in [("running", true), ("succeeded", false)] {
+            legacy(state, built);
+            assert_eq!(job.artifacts().unwrap(), None, "{state}: nothing offered");
+            let again = job
+                .run(
+                    &mut Offline,
+                    &MapSources::default(),
+                    Takeover::IfStale,
+                    &mut |_| panic!("nothing is built again"),
+                )
+                .unwrap();
+            assert_eq!(again, report);
+            let record = job.record().unwrap();
+            assert_eq!(record.state, JobState::Succeeded);
+            assert_eq!(record.built, None);
+            assert_eq!(
+                job.artifacts().unwrap().as_ref(),
+                Some(&finished),
+                "{state}"
+            );
+            for gone in ["pack.wpack", ".output.part"] {
+                assert!(!job.dir().join(gone).exists(), "{state}: {gone}");
+            }
+            assert!(job
+                .log_lines()
+                .iter()
+                .any(|line| line["event"] == "converting the pack built earlier"));
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A series-input job (an official series' build, for `convert-v2`)
+    /// stops at its verified built pack and offers nothing to install.
+    #[test]
+    fn a_series_input_job_keeps_its_built_pack_for_conversion_only() {
+        use crate::build_job::{BuildJob, JobError, JobState, Takeover};
+        use crate::pack_build::MapSources;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("build-job-series");
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let job = BuildJob::create_series_input(
+            &dir.join("jobs"),
+            "geometry-s",
+            &geometry_definition(&member),
+            &member_path,
+        )
+        .unwrap();
+        assert_eq!(job.series_input_pack().unwrap(), None, "not built yet");
+        let report = job
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap();
+        let record = job.record().unwrap();
+        assert_eq!(record.state, JobState::Succeeded);
+        assert!(record.series_input && record.outputs.is_empty());
+        assert_eq!(record.report.as_ref(), Some(&report));
+        assert_eq!(job.artifacts().unwrap(), None, "nothing to install");
+        assert!(!job.dir().join("output").exists());
+        let built = job.series_input_pack().unwrap().unwrap();
+        // It is exactly what the series conversion reads.
+        let converted = crate::convert_v2::convert(
+            &[crate::convert_v2::SubjectInput {
+                subject: "geometry".into(),
+                packs: vec![built.clone()],
+            }],
+            &dir.join("series"),
+            &crate::convert_v2::ConvertOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(converted.packs.len(), 2);
+        assert_eq!(
+            job.run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::Force,
+                &mut |_| {}
+            ),
+            Err(JobError::AlreadySucceeded)
+        );
+        fs::write(&built, b"damaged").unwrap();
+        assert_eq!(job.series_input_pack().unwrap(), None);
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1748,7 +1975,7 @@ mod tests {
         assert_eq!(result, Err(JobError::Cancelled));
         let record = job.record().unwrap();
         assert_eq!(record.state, JobState::Cancelled);
-        assert_eq!(job.artifact().unwrap(), None);
+        assert_eq!(job.artifacts().unwrap(), None);
         assert!(!job.dir().join("pack.wpack.part").exists());
         // Run again: what the cancelled run downloaded is reused.
         let mut counted = Crashing {
@@ -1764,7 +1991,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(counted.media, 0, "the cancelled run's downloads were kept");
-        assert!(job.artifact().unwrap().is_some());
+        assert!(job.artifacts().unwrap().is_some());
 
         // A failed run records why, offers nothing, and can run again.
         let failing = BuildJob::create(
@@ -1786,7 +2013,7 @@ mod tests {
         let record = failing.record().unwrap();
         assert_eq!(record.state, JobState::Failed);
         assert!(record.error.as_deref().unwrap().contains("Pythagorean.svg"));
-        assert_eq!(failing.artifact().unwrap(), None);
+        assert_eq!(failing.artifacts().unwrap(), None);
         failing
             .run(
                 &mut replay(),
@@ -1795,7 +2022,7 @@ mod tests {
                 &mut |_| {},
             )
             .unwrap();
-        assert!(failing.artifact().unwrap().is_some());
+        assert!(failing.artifacts().unwrap().is_some());
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2552,16 +2779,18 @@ mod tests {
             .unwrap();
         assert_eq!(report.articles, 1);
         assert_eq!(two.record().unwrap().state, JobState::Succeeded);
-        let pack = fs::read(two.artifact().unwrap().unwrap()).unwrap();
         let root = dir.path().join("library");
-        fs::create_dir(&root).unwrap();
-        wiki_store::pack_install::install_custom_pack(
-            &root,
-            &mut Cursor::new(&pack),
-            pack.len() as u64,
-            |_| true,
-        )
-        .unwrap();
+        install_set(&root, &two.artifacts().unwrap().unwrap());
+        let library = wiki_store::library::Library::open(&root, &[]).unwrap();
+        assert_eq!(
+            library
+                .lookup_title("enwiki", "Hypotenuses")
+                .unwrap()
+                .map(|key| key.page_id),
+            Some(251366),
+            "the alias it was asked for leads to the article"
+        );
+        drop(library);
 
         // A finished job is skipped.
         let again = [
@@ -4249,7 +4478,7 @@ mod tests {
                         seen_running.push((
                             listed[0].state,
                             listed[0].stage.clone(),
-                            listed[0].artifact.clone(),
+                            listed[0].artifacts.clone(),
                         ));
                     }
                 },
@@ -4268,8 +4497,18 @@ mod tests {
         assert_eq!(listed[0].report.as_ref(), Some(&report));
         assert_eq!(listed[0].downloaded_bytes, report.downloaded_bytes);
         assert!(report.downloaded_bytes > 0 && report.media_bytes > 0 && report.index_bytes > 0);
-        let artifact = listed[0].artifact.clone().unwrap();
+        let set = listed[0].artifacts.clone().unwrap();
+        assert_eq!(set.files.len(), 2, "an article pack and its image volume");
+        assert_eq!(set.files[0].output.kind, "images", "volumes first");
         assert_eq!(listed[0].artifact_bytes, Some(report.pack_bytes));
+        assert_eq!(
+            report.pack_bytes,
+            set.files
+                .iter()
+                .map(|file| fs::metadata(&file.path).unwrap().len())
+                .sum::<u64>(),
+            "the measured size is the whole set"
+        );
 
         // Measured sizes now scale the next estimate.
         let after = workspace.estimate(&definition, 2).unwrap();
@@ -4279,20 +4518,36 @@ mod tests {
         assert_eq!(after.images, Some(2 * report.images as u64));
         assert_eq!(
             after.working_bytes,
-            Some(2 * (report.downloaded_bytes + report.installed_bytes + report.pack_bytes))
+            Some(
+                2 * (report.downloaded_bytes
+                    + report.pack_bytes
+                    + report.installed_bytes.max(report.pack_bytes))
+            )
         );
 
-        // Export writes a verified copy; a wrong name or a missing job is refused.
-        let exported = dir.join("geometry.wpack");
+        // Export writes a verified copy of the whole set into a new folder;
+        // an existing folder, a bad name or a missing job is refused.
+        let exported = dir.join("geometry");
         assert_eq!(
             workspace.export_job(&id, &exported).unwrap(),
             report.pack_bytes
         );
-        assert_eq!(fs::read(&exported).unwrap(), fs::read(&artifact).unwrap());
-        assert!(workspace
-            .export_job(&id, &dir.join("geometry.zip"))
-            .is_err());
-        assert!(workspace.export_job("nope", &dir.join("x.wpack")).is_err());
+        for file in &set.files {
+            assert_eq!(
+                fs::read(exported.join(&file.output.file)).unwrap(),
+                fs::read(&file.path).unwrap()
+            );
+        }
+        assert_eq!(fs::read_dir(&exported).unwrap().count(), set.files.len());
+        assert!(workspace.export_job(&id, &exported).is_err(), "it exists");
+        for bad in [
+            dir.join(".hidden"),
+            dir.join("missing/x"),
+            PathBuf::from("/"),
+        ] {
+            assert!(workspace.export_job(&id, &bad).is_err(), "{bad:?}");
+        }
+        assert!(workspace.export_job("nope", &dir.join("x")).is_err());
         assert_eq!(
             fs::read_dir(&dir)
                 .unwrap()
@@ -4434,7 +4689,7 @@ mod tests {
         );
         assert_eq!(comparison.old.snapshot, "20261101");
         assert_eq!(comparison.new.snapshot, "20261201");
-        assert_eq!(comparison.new.pack_id, "geometry-basics-20261201");
+        assert_eq!(comparison.new.pack_id, "geometry-basics-20261201-01");
         assert_eq!(comparison.unchanged, 1, "{comparison:?}");
         assert!(comparison.revised.is_empty() && comparison.added.is_empty());
         assert!(comparison.images_kept > 0 && comparison.images_added == 0);
@@ -4452,50 +4707,51 @@ mod tests {
             (&first, "geometry-basics"),
             (&second, "geometry-basics-20261201"),
         ] {
-            let file = dir.join(format!("{pack_id}.wpack"));
-            workspace.export_job(job, &file).unwrap();
-            let bytes = fs::read(&file).unwrap();
-            let manifest =
-                wiki_pack_format::container::verify_container(&mut Cursor::new(&bytes)).unwrap();
-            assert!(
-                !matches!(
-                    manifest.origin,
-                    wiki_pack_format::manifest::Origin::Official { .. }
-                ),
-                "{pack_id} claims no official origin"
-            );
-            let installed = wiki_store::pack_install::install_custom_pack(
-                &library,
-                &mut Cursor::new(&bytes),
-                bytes.len() as u64,
-                |review| {
-                    review.trust == wiki_pack_format::trust::TrustStatus::CustomIntegrityVerified
-                },
-            )
-            .unwrap();
-            assert_eq!(installed.snapshot_id, pack_id);
+            let folder = dir.join(pack_id);
+            workspace.export_job(job, &folder).unwrap();
+            let mut files: Vec<PathBuf> = fs::read_dir(&folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect();
+            files.sort();
+            // As a folder import does: image volumes before article packs.
+            files.sort_by_key(|path| !path.to_string_lossy().contains("-images-"));
+            let library = wiki_store::library::Library::open(&library, &[]).unwrap();
+            for file in files {
+                let installed = library
+                    .install(fs::File::open(&file).unwrap(), u64::MAX, |summary| {
+                        summary.trust == wiki_pack_format::v2::signature::Trust::Custom
+                    })
+                    .unwrap();
+                assert!(
+                    installed.publisher.is_none(),
+                    "{pack_id} claims no publisher"
+                );
+                assert!(
+                    installed.pack_id.starts_with(pack_id),
+                    "{}",
+                    installed.pack_id
+                );
+            }
         }
-        let listed = wiki_store::pack_install::list_installed_snapshots(&library).unwrap();
-        assert_eq!(listed.len(), 2);
-        assert!(listed.iter().all(
-            |pack| pack.trust == wiki_pack_format::trust::TrustStatus::CustomIntegrityVerified
-        ));
-        assert_eq!(
-            listed
-                .iter()
-                .map(|pack| pack.snapshot.as_str())
-                .collect::<Vec<_>>(),
-            ["20261101", "20261201"]
-        );
+        let library = wiki_store::library::Library::open(&library, &[]).unwrap();
+        let listed = library.packs().unwrap();
+        assert_eq!(listed.len(), 4, "both builds, side by side");
+        assert!(listed.iter().all(|pack| pack.publisher.is_none()));
+        let mut snapshots: Vec<&str> = listed.iter().map(|pack| pack.snapshot.as_str()).collect();
+        snapshots.dedup();
+        assert_eq!(snapshots, ["20261101", "20261201"]);
+        assert!(library.article("enwiki", 251366).unwrap().is_some());
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// PUI-005 accept: the CLI's direct build (`wiki-pack build`, through
-    /// `build_pack`) and a workspace job (the desktop app and `wiki-pack
-    /// workspace build`, through `Workspace::create_job` and `BuildJob::run`)
-    /// turn the same source and definition into the same verified pack, byte
-    /// for byte, with the same manifest and report; and they fail the same
-    /// way on the same bad input.
+    /// PUI-005, REM-002 accept: the CLI's direct build (`wiki-pack build`,
+    /// through `build_pack` and `build_output::complete`) and a workspace
+    /// job (the desktop app and `wiki-pack workspace build`, through
+    /// `Workspace::create_job` and `BuildJob::run`) turn the same source and
+    /// definition into the same verified set of current-format packs, byte
+    /// for byte, with the same report; and they fail the same way on the
+    /// same bad input.
     #[test]
     fn the_cli_and_the_app_build_the_same_verified_pack() {
         use crate::build_job::{JobError, JobState, Takeover};
@@ -4510,17 +4766,21 @@ mod tests {
         fs::create_dir(&source_dir).unwrap();
         let member_path = source_dir.join(&member.relative_path);
         fs::write(&member_path, &bytes).unwrap();
-        let cli_pack = dir.join("cli.wpack");
-        let cli_report = build_pack(
+        let cli_built = dir.join(".cli.built.wpack");
+        let mut cli_report = build_pack(
             &definition,
             &member_path,
             &dir.join("cli-tree"),
-            &cli_pack,
+            &cli_built,
             &mut replay(),
             &MapSources::default(),
             &mut |_| {},
         )
         .unwrap();
+        let cli_folder = dir.join("cli");
+        let cli_files =
+            crate::build_output::complete(&definition, &cli_built, &cli_folder).unwrap();
+        cli_report.pack_bytes = cli_files.iter().map(|file| file.bytes).sum();
 
         // The app: imported into a workspace, built as a job.
         let workspace = Workspace::open(&dir.join("ws")).unwrap();
@@ -4538,17 +4798,21 @@ mod tests {
                 &mut |_| {},
             )
             .unwrap();
-        let app_pack = job.artifact().unwrap().unwrap();
-
-        let cli_bytes = fs::read(&cli_pack).unwrap();
-        let app_bytes = fs::read(&app_pack).unwrap();
-        assert_eq!(cli_bytes, app_bytes, "byte-identical packs");
-        let cli_manifest =
-            wiki_pack_format::container::verify_container(&mut Cursor::new(&cli_bytes)).unwrap();
-        let app_manifest =
-            wiki_pack_format::container::verify_container(&mut Cursor::new(&app_bytes)).unwrap();
-        assert_eq!(cli_manifest, app_manifest);
+        let app_set = job.artifacts().unwrap().unwrap();
+        let app_files: Vec<_> = app_set.files.iter().map(|f| f.output.clone()).collect();
+        assert_eq!(cli_files, app_files, "the same files, names and digests");
+        assert!(cli_files.len() >= 2, "article pack and image volume");
+        for file in &app_set.files {
+            assert_eq!(
+                fs::read(cli_folder.join(&file.output.file)).unwrap(),
+                fs::read(&file.path).unwrap(),
+                "byte-identical {}",
+                file.output.file
+            );
+        }
         assert_eq!(cli_report, app_report);
+        // Both install, and read the same, through the apps' library.
+        install_set(&dir.join("library"), &app_set);
 
         // The same bad input fails the same way: a dump member that is not
         // the one the definition pins (same name, other bytes).
@@ -4587,7 +4851,7 @@ mod tests {
         let record = bad_job.record().unwrap();
         assert_eq!(record.state, JobState::Failed);
         assert_eq!(record.error.as_deref(), Some(cli_error.as_str()));
-        assert_eq!(bad_job.artifact().unwrap(), None);
+        assert_eq!(bad_job.artifacts().unwrap(), None);
         assert!(!dir.join("bad.wpack").exists());
         fs::remove_dir_all(&dir).unwrap();
     }

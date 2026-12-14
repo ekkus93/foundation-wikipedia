@@ -50,8 +50,12 @@ export interface BuilderJob {
   downloadedBytes: number;
   updatedAt: number;
   error: string | null;
+  /** Total size of the finished set of packs. */
   artifactBytes: number | null;
+  /** REM-002: a finished, verified set (article packs and image volumes). */
   hasPack: boolean;
+  /** How many files that set has; all of them are needed. */
+  packFiles: number;
   articles: number | null;
   images: number | null;
   installedBytes: number | null;
@@ -257,7 +261,8 @@ function job(value: unknown): BuilderJob {
     updatedAt: count(info.updated_at),
     error: optionalText(info.error),
     artifactBytes: optionalCount(info.artifact_bytes),
-    hasPack: info.artifact !== null && info.artifact !== undefined,
+    hasPack: packFiles(info.artifacts) > 0,
+    packFiles: packFiles(info.artifacts),
     articles: measured ? measured.articles : null,
     images: measured ? measured.images : null,
     installedBytes: measured ? measured.installedBytes : null,
@@ -327,6 +332,14 @@ export function sourceStatus(source: BuilderSource): string {
     : "Missing or changed since import: verify it or import it again.";
 }
 
+/** The number of files in a job's verified set (`artifacts`), 0 if none. */
+function packFiles(artifacts: unknown): number {
+  if (artifacts === null || artifacts === undefined) return 0;
+  const files = (artifacts as { files?: unknown }).files;
+  if (typeof artifacts !== "object" || !Array.isArray(files) || files.length > 4096) invalid();
+  return files.length;
+}
+
 export function jobStatus(job: BuilderJob): string {
   if (job.problem !== null) return `Damaged job: ${job.problem}`;
   if (job.interrupted) return "Interrupted (its process stopped). It can be resumed.";
@@ -337,8 +350,8 @@ export function jobStatus(job: BuilderJob): string {
     case "failed": return `Failed: ${job.error ?? "unknown error"}. It can be run again.`;
     case "succeeded":
       return job.hasPack
-        ? `Built: ${job.articles ?? 0} articles, ${job.images ?? 0} images, ${formatBytes(job.artifactBytes ?? 0)} pack.`
-        : "Built, but the pack file is missing or no longer verifies.";
+        ? `Built: ${job.articles ?? 0} articles, ${job.images ?? 0} images, ${formatBytes(job.artifactBytes ?? 0)} in ${job.packFiles} pack file${job.packFiles === 1 ? "" : "s"}.`
+        : "Built, but its pack files are missing or no longer verify.";
     default: return "Unknown state.";
   }
 }

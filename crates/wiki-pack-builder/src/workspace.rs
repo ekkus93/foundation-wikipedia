@@ -23,10 +23,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::build_job::{BuildJob, JobRecord, JobState};
+use crate::build_job::{ArtifactSet, BuildJob, JobRecord, JobState};
 use crate::dump_categories::{DumpCategoryTables, DumpTopic, TopicProgress};
 use crate::pack_build::{title_key, BuildReport, DumpSource, PackDefinition, TopicResolveError};
-use crate::rebuild_compare::{compare_packs, PackComparison};
+use crate::rebuild_compare::{compare_sets, PackComparison};
 
 const SOURCES: &str = "sources";
 const DEFINITIONS: &str = "definitions";
@@ -101,8 +101,10 @@ pub struct JobInfo {
     pub updated_at: u64,
     pub error: Option<String>,
     pub report: Option<BuildReport>,
-    /// The verified finished pack, if any.
-    pub artifact: Option<PathBuf>,
+    /// The verified finished artifact set (article packs and the image
+    /// volumes they need), if the job succeeded and every file is intact.
+    pub artifacts: Option<ArtifactSet>,
+    /// Their total size.
     pub artifact_bytes: Option<u64>,
     pub problem: Option<String>,
 }
@@ -281,8 +283,9 @@ pub struct BuildEstimate {
     pub installed_bytes: Option<u64>,
     /// Saved by storing an image shown by several articles once.
     pub deduplicated_bytes: Option<u64>,
-    /// Space a run uses while it builds: its image downloads, the pack
-    /// tree and the pack file.
+    /// Space a run uses at its peak: its image downloads, plus the pack
+    /// tree and built pack while it builds, or the built pack and the
+    /// converted set while it converts, whichever is larger.
     pub working_bytes: Option<u64>,
 }
 
@@ -791,7 +794,7 @@ impl Workspace {
             }
             let opened = BuildJob::open(&dir).and_then(|job| {
                 let record = job.record()?;
-                let artifact = job.artifact()?;
+                let artifact = job.artifacts()?;
                 Ok((record, artifact))
             });
             listed.push(match opened {
@@ -809,7 +812,7 @@ impl Workspace {
                     updated_at: 0,
                     error: None,
                     report: None,
-                    artifact: None,
+                    artifacts: None,
                     artifact_bytes: None,
                     problem: Some(error.to_string()),
                 },
@@ -872,7 +875,7 @@ impl Workspace {
         let earlier: Vec<BuildReport> = self
             .jobs()?
             .into_iter()
-            .filter(|job| job.state == Some(JobState::Succeeded) && job.artifact.is_some())
+            .filter(|job| job.state == Some(JobState::Succeeded) && job.artifacts.is_some())
             .filter_map(|job| job.report)
             .filter(|report| report.project == definition.project && report.articles > 0)
             .collect();
@@ -888,7 +891,7 @@ impl Workspace {
         let pack_bytes = scaled(|r| r.pack_bytes);
         let installed_bytes = scaled(|r| r.installed_bytes);
         let working_bytes = match (download_bytes, installed_bytes, pack_bytes) {
-            (Some(d), Some(i), Some(p)) => Some(d.saturating_add(i).saturating_add(p)),
+            (Some(d), Some(i), Some(p)) => Some(d.saturating_add(p).saturating_add(i.max(p))),
             _ => None,
         };
         Ok(BuildEstimate {
@@ -945,39 +948,92 @@ impl Workspace {
             .map_err(|e| WorkspaceError::Invalid(e.to_string()))
     }
 
-    /// PUI-004: copy job `job_id`'s finished pack to `destination`. The copy
-    /// is written beside it under a temporary name, verified as an
-    /// installer would, and only then renamed into place. Returns its size.
-    pub fn export_job(&self, job_id: &str, destination: &Path) -> Result<u64, WorkspaceError> {
-        let artifact = self
-            .job(job_id)?
-            .artifact()
+    /// Job `job_id`'s verified artifact set; an error if it has none.
+    pub fn artifacts(&self, job_id: &str) -> Result<ArtifactSet, WorkspaceError> {
+        self.job(job_id)?
+            .artifacts()
             .map_err(|e| WorkspaceError::Invalid(e.to_string()))?
             .ok_or_else(|| {
-                WorkspaceError::Invalid("this job has no finished, verified pack".into())
-            })?;
+                WorkspaceError::Invalid(format!(
+                    "job {job_id} has no finished, verified set of packs"
+                ))
+            })
+    }
+
+    /// PUI-004, REM-002: copy job `job_id`'s whole artifact set (article
+    /// packs and the image volumes they need) into the new folder
+    /// `destination`, for the apps' folder import. The copies are written
+    /// to a temporary folder beside it, each verified as an installer
+    /// would, and only then is the folder renamed into place: a partial set
+    /// never appears. Returns the bytes copied.
+    pub fn export_job(&self, job_id: &str, destination: &Path) -> Result<u64, WorkspaceError> {
+        let set = self.artifacts(job_id)?;
         let name = destination
             .file_name()
             .and_then(|name| name.to_str())
-            .filter(|name| name.ends_with(".wpack"))
-            .ok_or_else(|| WorkspaceError::Invalid("export to a .wpack file".into()))?;
-        let partial = destination.with_file_name(format!(".{name}.part"));
-        let result = (|| {
-            let mut out = File::create(&partial)?;
-            let bytes = io::copy(&mut File::open(&artifact)?, &mut out)?;
-            out.sync_all()?;
-            drop(out);
-            wiki_pack_format::container::verify_container(&mut io::BufReader::new(File::open(
-                &partial,
-            )?))
-            .map_err(|e| {
-                WorkspaceError::Invalid(format!("the exported copy does not verify: {e:?}"))
+            .filter(|name| !name.starts_with('.') && !name.chars().any(char::is_control))
+            .ok_or_else(|| {
+                WorkspaceError::Invalid(format!(
+                    "{} is not a folder to export to",
+                    destination.display()
+                ))
             })?;
+        let parent = match destination.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent,
+            _ => Path::new("."),
+        };
+        if !parent.is_dir() {
+            return Err(WorkspaceError::Invalid(format!(
+                "{} is not a folder",
+                parent.display()
+            )));
+        }
+        if fs::symlink_metadata(destination).is_ok() {
+            return Err(WorkspaceError::Invalid(format!(
+                "{} already exists",
+                destination.display()
+            )));
+        }
+        let partial = parent.join(format!(".{name}.part"));
+        let result = (|| {
+            match fs::remove_dir_all(&partial) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+            fs::create_dir(&partial)?;
+            let mut total = 0;
+            for file in &set.files {
+                let copy = partial.join(&file.output.file);
+                let mut out = File::create(&copy)?;
+                total += io::copy(&mut File::open(&file.path)?, &mut out)?;
+                out.sync_all()?;
+                drop(out);
+                let header = wiki_pack_format::v2::container::verify_pack(
+                    &mut io::BufReader::with_capacity(1 << 20, File::open(&copy)?),
+                    u64::MAX,
+                )
+                .map_err(|e| {
+                    WorkspaceError::Invalid(format!(
+                        "the exported copy of {} does not verify: {e:?}",
+                        file.output.file
+                    ))
+                })?;
+                if header.digest_hex() != file.output.digest {
+                    return Err(WorkspaceError::Invalid(format!(
+                        "the exported copy of {} is a different pack",
+                        file.output.file
+                    )));
+                }
+            }
+            File::open(&partial)?.sync_all()?;
             fs::rename(&partial, destination)?;
-            Ok(bytes)
+            if let Ok(dir) = File::open(parent) {
+                let _ = dir.sync_all();
+            }
+            Ok(total)
         })();
         if result.is_err() {
-            let _ = fs::remove_file(&partial);
+            let _ = fs::remove_dir_all(&partial);
         }
         result
     }
@@ -1086,26 +1142,8 @@ impl Workspace {
         old_job: &str,
         new_job: &str,
     ) -> Result<PackComparison, WorkspaceError> {
-        let artifact = |job_id: &str| {
-            self.job(job_id)?
-                .artifact()
-                .map_err(|e| WorkspaceError::Invalid(e.to_string()))?
-                .ok_or_else(|| {
-                    WorkspaceError::Invalid(format!("job {job_id} has no finished, verified pack"))
-                })
-        };
-        let (old, new) = (artifact(old_job)?, artifact(new_job)?);
-        let scratch = self.jobs_root().join(format!(
-            ".compare-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        private_dir(&scratch)?;
-        let result = compare_packs(&old, &new, &scratch);
-        let _ = fs::remove_dir_all(&scratch);
-        result.map_err(WorkspaceError::from)
+        let (old, new) = (self.artifacts(old_job)?, self.artifacts(new_job)?);
+        compare_sets(&old.paths(), &new.paths()).map_err(WorkspaceError::from)
     }
 
     /// UPD-003: the latest finished job of `definition_id` whose pack was
@@ -1121,7 +1159,7 @@ impl Workspace {
         Ok(jobs
             .iter()
             .filter(|job| job.definition_id.as_ref() == Some(definition_id))
-            .filter(|job| job.artifact.is_some())
+            .filter(|job| job.artifacts.is_some())
             .filter_map(|job| job.report.as_ref().map(|r| (job, r)))
             .filter(|(_, r)| r.generation < report.generation)
             .max_by(|(a, ra), (b, rb)| {
@@ -1142,11 +1180,8 @@ impl Workspace {
     }
 }
 
-fn job_info(name: &str, record: JobRecord, artifact: Option<PathBuf>) -> JobInfo {
-    let artifact_bytes = artifact
-        .as_ref()
-        .and_then(|path| fs::metadata(path).ok())
-        .map(|meta| meta.len());
+fn job_info(name: &str, record: JobRecord, artifacts: Option<ArtifactSet>) -> JobInfo {
+    let artifact_bytes = artifacts.as_ref().map(ArtifactSet::total_bytes);
     JobInfo {
         job_id: name.to_owned(),
         definition_id: Some(record.definition.definition_id.clone()),
@@ -1160,7 +1195,7 @@ fn job_info(name: &str, record: JobRecord, artifact: Option<PathBuf>) -> JobInfo
         updated_at: record.updated_at,
         error: record.error,
         report: record.report,
-        artifact,
+        artifacts,
         artifact_bytes,
         problem: None,
     }
@@ -1336,7 +1371,7 @@ mod tests {
         let jobs = workspace.jobs().unwrap();
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].job_id, "broken-job");
-        assert!(jobs[0].problem.is_some() && jobs[0].artifact.is_none());
+        assert!(jobs[0].problem.is_some() && jobs[0].artifacts.is_none());
     }
 
     #[test]
@@ -1419,7 +1454,7 @@ mod tests {
         assert_eq!(jobs[0].state, Some(JobState::Queued));
         assert_eq!(jobs[0].pack_id.as_deref(), Some("science"));
         assert_eq!((jobs[0].articles_done, jobs[0].articles_total), (0, 2));
-        assert!(jobs[0].artifact.is_none() && !jobs[0].interrupted);
+        assert!(jobs[0].artifacts.is_none() && !jobs[0].interrupted);
     }
 
     /// PUI-002: a category definition with its tables in `from` (the

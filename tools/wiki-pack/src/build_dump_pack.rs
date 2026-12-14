@@ -13,6 +13,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
+use wiki_pack_builder::build_output::BuildOutput;
 use wiki_pack_builder::dump_categories::DumpCategoryTables;
 use wiki_pack_builder::map_render::NaturalEarth;
 use wiki_pack_builder::osm_extract::{OsmSource, PbfFile};
@@ -24,10 +25,10 @@ use wiki_source::online_curl::CurlTransport;
 
 const MAX_TITLES_FILE_BYTES: u64 = 64 * 1024;
 
-pub const USAGE: &str = "       wiki-pack build-public-dump-pack [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <project> <language> <generation> <SHA256SUMS-sha256> <member.xml.bz2> <member-sha256> <titles.txt> <pack-id> <definition-id> <new-work-dir> <new-output.wpack>";
+pub const USAGE: &str = "       wiki-pack build-public-dump-pack [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <project> <language> <generation> <SHA256SUMS-sha256> <member.xml.bz2> <member-sha256> <titles.txt> <pack-id> <definition-id> <new-work-dir> <new-output-folder>";
 pub const IMPORT_USAGE: &str =
     "       wiki-pack import <definition.json> <downloaded-member.xml.bz2> <source-dir> [<downloaded-tables-dir>]";
-pub const BUILD_USAGE: &str = "       wiki-pack build [--json] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition.json> <source-dir> <new-work-dir> <new-output.wpack>";
+pub const BUILD_USAGE: &str = "       wiki-pack build [--json] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition.json> <source-dir> <new-work-dir> <new-output-folder>";
 
 fn digest(value: &str, name: &str) -> Result<String, String> {
     if value.len() == 64
@@ -133,16 +134,27 @@ fn run_build(
     output: &Path,
     base_map: Option<&NaturalEarth>,
     extracts: &[PbfFile],
-) -> Result<BuildReport, String> {
+) -> Result<(BuildReport, Vec<BuildOutput>), String> {
     let maps = MapSources {
         base: base_map,
         extracts: extracts.iter().map(|e| e as &dyn OsmSource).collect(),
     };
-    let report = build_pack(
+    let name = output
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.starts_with('.'))
+        .ok_or_else(|| format!("{} is not a folder to write", output.display()))?;
+    if output.exists() {
+        return Err(format!("{} already exists", output.display()));
+    }
+    // REM-002: the built pack is only the input of the shared completion
+    // step, which writes the set the apps install.
+    let built = output.with_file_name(format!(".{name}.built.wpack"));
+    let mut report = build_pack(
         definition,
         member,
         work_dir,
-        output,
+        &built,
         &mut CurlTransport::new(),
         &maps,
         &mut show_progress,
@@ -151,7 +163,12 @@ fn run_build(
     for notice in &report.notices {
         eprintln!("{notice}");
     }
-    Ok(report)
+    eprintln!("Converting to the current pack format…");
+    let completed = wiki_pack_builder::build_output::complete(definition, &built, output);
+    let _ = fs::remove_file(&built);
+    let outputs = completed?;
+    report.pack_bytes = outputs.iter().map(|output| output.bytes).sum();
+    Ok((report, outputs))
 }
 
 /// An estimate in words: counted and measured numbers only (PUI-004).
@@ -212,10 +229,15 @@ fn mb(bytes: u64) -> String {
 }
 
 /// The report people read; `--json` prints [`BuildReport`] plus free space.
-fn describe(report: &BuildReport, output: &Path, free: Option<u64>) -> String {
+fn describe(
+    report: &BuildReport,
+    output: &Path,
+    files: &[BuildOutput],
+    free: Option<u64>,
+) -> String {
     let mut text = format!(
         "Wrote {} ({}): {} articles from {} {}, {} images ({} shown in all).\n\
-         Pack file {} · installed {} (articles {}, images {}, indexes {}).\n\
+         Packs {} · installed {} (articles {}, images {}, indexes {}).\n\
          Downloaded {} while building; read {} of dump. Images shared between articles saved {}.",
         output.display(),
         report.pack_id,
@@ -239,6 +261,21 @@ fn describe(report: &BuildReport, output: &Path, free: Option<u64>) -> String {
     if let (Some(pages), Some(digest)) = (report.topic_pages, &report.topic_manifest_sha256) {
         text.push_str(&format!(
             "\nIts categories selected {pages} articles (page-ID manifest SHA-256 {digest})."
+        ));
+    }
+    text.push_str(&format!(
+        "\n{} files, all needed, each verified (custom: not publisher-signed); \
+         import the folder in the app, or install image volumes before article packs:",
+        files.len()
+    ));
+    for file in files {
+        text.push_str(&format!(
+            "\n  {} ({}, {} articles, {} images, {})",
+            file.file,
+            file.kind,
+            file.articles,
+            file.images,
+            mb(file.bytes)
         ));
     }
     text
@@ -387,7 +424,7 @@ pub fn build(args: &[OsString]) -> Result<String, String> {
         ));
     }
     let output = PathBuf::from(output);
-    let report = run_build(
+    let (report, files) = run_build(
         &definition,
         &member,
         Path::new(work_dir),
@@ -399,10 +436,11 @@ pub fn build(args: &[OsString]) -> Result<String, String> {
     if json {
         let mut value = serde_json::to_value(&report).map_err(|e| e.to_string())?;
         value["output"] = output.display().to_string().into();
+        value["files"] = serde_json::to_value(&files).map_err(|e| e.to_string())?;
         value["free_bytes"] = free.into();
         return serde_json::to_string_pretty(&value).map_err(|e| e.to_string());
     }
-    Ok(describe(&report, &output, free))
+    Ok(describe(&report, &output, &files, free))
 }
 
 /// The older positional form: the titles file becomes a definition.
@@ -441,7 +479,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     };
     definition.validate().map_err(|e| e.to_string())?;
     let output = PathBuf::from(output);
-    let report = run_build(
+    let (report, files) = run_build(
         &definition,
         &member_path,
         Path::new(work_dir),
@@ -449,7 +487,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         base_map.as_ref(),
         &extracts,
     )?;
-    Ok(describe(&report, &output, free_bytes(&output)))
+    Ok(describe(&report, &output, &files, free_bytes(&output)))
 }
 
 /// Run a build job (the `job run` and `workspace build|run` commands, and
@@ -476,14 +514,25 @@ fn run_job(
     for notice in &report.notices {
         eprintln!("{notice}");
     }
-    let artifact = job
-        .artifact()
+    if let Some(built) = job.series_input_pack().map_err(|e| e.to_string())? {
+        return Ok(format!(
+            "Built {} ({} articles, {} images) as input for a series conversion \
+             (wiki-pack convert-v2); it is not installable by itself.",
+            built.display(),
+            report.articles,
+            report.images
+        ));
+    }
+    let set = job
+        .artifacts()
         .map_err(|e| e.to_string())?
-        .ok_or("the pack did not verify after it was written")?;
-    Ok(describe(&report, &artifact, free_bytes(&artifact)))
+        .ok_or("the packs did not verify after they were written")?;
+    let folder = job.dir().join("output");
+    let files: Vec<BuildOutput> = set.files.into_iter().map(|file| file.output).collect();
+    Ok(describe(&report, &folder, &files, free_bytes(&folder)))
 }
 
-pub const JOB_USAGE: &str = "       wiki-pack job create <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job prepare <job-dir>...\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>";
+pub const JOB_USAGE: &str = "       wiki-pack job create [--series-input] <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job prepare <job-dir>...\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>";
 
 /// `wiki-pack job …` (PACK-006): durable builds that survive cancellation,
 /// failures and a killed process.
@@ -496,13 +545,24 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
     let command = fields.remove(0);
     match command {
         "create" => {
+            // An official series' jobs stop at the built pack its
+            // conversion (convert-v2) reads; nothing else installs it.
+            let series_input = fields.first() == Some(&"--series-input");
+            if series_input {
+                fields.remove(0);
+            }
             let [root, id, definition, source_dir] = fields.as_slice() else {
                 return Err(format!("expected four arguments\n{JOB_USAGE}"));
             };
             let definition = PackDefinition::read(Path::new(definition))?;
             let member = Path::new(source_dir).join(&definition.source.member);
-            let job = BuildJob::create(Path::new(root), id, &definition, &member)
-                .map_err(|e| e.to_string())?;
+            let create = if series_input {
+                BuildJob::create_series_input
+            } else {
+                BuildJob::create
+            };
+            let job =
+                create(Path::new(root), id, &definition, &member).map_err(|e| e.to_string())?;
             Ok(format!(
                 "Created job {}. Run it with: wiki-pack job run {}",
                 job.dir().display(),
@@ -557,12 +617,16 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
             let job = BuildJob::open(Path::new(dir)).map_err(|e| e.to_string())?;
             let record = job.record().map_err(|e| e.to_string())?;
             let interrupted = BuildJob::interrupted(&record);
-            // Only a finished, verified pack is ever named as the artifact.
-            let artifact = job.artifact().map_err(|e| e.to_string())?;
+            // Only a finished, verified set is ever named as the artifacts;
+            // a series-input job names only its built pack, as conversion
+            // input.
+            let artifacts = job.artifacts().map_err(|e| e.to_string())?;
+            let series_input = job.series_input_pack().map_err(|e| e.to_string())?;
             if json {
                 let mut value = serde_json::to_value(&record).map_err(|e| e.to_string())?;
                 value["interrupted"] = interrupted.into();
-                value["artifact"] = artifact.map(|p| p.display().to_string()).into();
+                value["artifacts"] = serde_json::to_value(&artifacts).map_err(|e| e.to_string())?;
+                value["series_input_pack"] = series_input.map(|p| p.display().to_string()).into();
                 return serde_json::to_string_pretty(&value).map_err(|e| e.to_string());
             }
             let state = match record.state {
@@ -585,9 +649,21 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
             if let Some(error) = &record.error {
                 text.push_str(&format!("\nLast error: {error}"));
             }
-            match artifact {
-                Some(path) => text.push_str(&format!("\nPack: {} (verified)", path.display())),
-                None => text.push_str("\nNo pack yet: nothing here is installable."),
+            match (artifacts, series_input) {
+                (Some(set), _) => {
+                    text.push_str(&format!(
+                        "\nPacks (verified; all {} files are needed):",
+                        set.files.len()
+                    ));
+                    for file in &set.files {
+                        text.push_str(&format!("\n  {}", file.path.display()));
+                    }
+                }
+                (None, Some(path)) => text.push_str(&format!(
+                    "\nBuilt pack for a series conversion: {} (not installable by itself)",
+                    path.display()
+                )),
+                (None, None) => text.push_str("\nNo packs yet: nothing here is installable."),
             }
             Ok(text)
         }
@@ -604,7 +680,7 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
     }
 }
 
-pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> import-tables <definition-id> <tables-dir>\n       wiki-pack workspace <root> verify-source <source-id>\n       wiki-pack workspace <root> estimate [--json] <definition-id>\n       wiki-pack workspace <root> build [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition-id>\n       wiki-pack workspace <root> run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-id>\n       wiki-pack workspace <root> cancel <job-id>\n       wiki-pack workspace <root> log <job-id>\n       wiki-pack workspace <root> export <job-id> <file.wpack>\n       wiki-pack workspace <root> rebase <definition-id> <generation-YYYY-MM-DD> <SHA256SUMS-sha256> (--inventory <SHA256SUMS> | --fetch) [--member <name>] [--tables <dir>]\n       wiki-pack workspace <root> compare [--json] <old-job-id> <new-job-id>";
+pub const WORKSPACE_USAGE: &str = "       wiki-pack workspace <root> list [--json]\n       wiki-pack workspace <root> import <definition.json> <downloaded-member.xml.bz2>\n       wiki-pack workspace <root> add-definition <definition.json>\n       wiki-pack workspace <root> import-tables <definition-id> <tables-dir>\n       wiki-pack workspace <root> verify-source <source-id>\n       wiki-pack workspace <root> estimate [--json] <definition-id>\n       wiki-pack workspace <root> build [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <definition-id>\n       wiki-pack workspace <root> run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-id>\n       wiki-pack workspace <root> cancel <job-id>\n       wiki-pack workspace <root> log <job-id>\n       wiki-pack workspace <root> export <job-id> <new-folder>\n       wiki-pack workspace <root> rebase <definition-id> <generation-YYYY-MM-DD> <SHA256SUMS-sha256> (--inventory <SHA256SUMS> | --fetch) [--member <name>] [--tables <dir>]\n       wiki-pack workspace <root> compare [--json] <old-job-id> <new-job-id>";
 
 /// `wiki-pack workspace …` (PUI-001): the same sources, definitions and
 /// jobs the desktop Pack Builder shows.
@@ -713,9 +789,9 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
                     } else {
                         ""
                     },
-                    job.artifact
+                    job.artifacts
                         .as_ref()
-                        .map(|path| format!(" -> {}", path.display()))
+                        .map(|set| format!(" -> {} verified files", set.files.len()))
                         .unwrap_or_default()
                 ));
             }
@@ -790,11 +866,14 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
             .map(|line| line.to_string())
             .collect::<Vec<_>>()
             .join("\n")),
-        ("export", [job_id, file]) => {
+        ("export", [job_id, folder]) => {
             let bytes = workspace
-                .export_job(job_id, Path::new(file))
+                .export_job(job_id, Path::new(folder))
                 .map_err(text)?;
-            Ok(format!("Exported and verified {file} ({bytes} bytes)."))
+            Ok(format!(
+                "Exported and verified the packs into {folder} ({bytes} bytes); \
+                 import that folder in the app."
+            ))
         }
         // UPD-003: pin a definition to a newer dump, keeping its selection.
         ("rebase", [definition_id, generation, digest, options @ ..]) => {

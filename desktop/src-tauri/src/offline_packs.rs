@@ -193,9 +193,10 @@ impl InstallReviewer for ReviewOnly {
     }
 }
 
-/// The pack the user last reviewed: its path and manifest identity.
+/// The packs the user last reviewed, in install order: each path with the
+/// manifest identity they were shown.
 #[derive(Default)]
-pub struct ReviewedPack(pub Mutex<Option<(PathBuf, String)>>);
+pub struct ReviewedPacks(pub Mutex<Option<Vec<(PathBuf, String)>>>);
 
 /// Approves only the pack whose identity the user reviewed.
 struct SamePack(String);
@@ -206,6 +207,9 @@ impl InstallReviewer for SamePack {
     }
 }
 
+/// Most files one review takes (a folder of a whole library's packs).
+const MAX_REVIEW_FILES: usize = 4096;
+
 fn pack_path(path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
     if !path.is_absolute() || !path.is_file() {
@@ -214,86 +218,175 @@ fn pack_path(path: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Verify a pack's header and describe it for the user's confirmation,
-/// without installing anything (its content is verified on install).
+/// Ask the user for a folder and list the `.wpack` files in it (a
+/// Pack Builder export, or a copied set of packs). `None` if cancelled.
 #[tauri::command]
-pub async fn review_offline_pack(
+pub async fn pick_offline_pack_folder(
     app: tauri::AppHandle,
-    path: String,
-) -> Result<PackReviewDto, String> {
+) -> Result<Option<Vec<String>>, String> {
     blocking(move || {
-        let path = pack_path(&path)?;
-        let library = library(&app)?;
-        let file =
-            std::fs::File::open(&path).map_err(|_| "The selected file could not be read.")?;
-        let reviewer = Arc::new(ReviewOnly(Mutex::new(None)));
-        let result = library.install_pack_stream(
-            Arc::new(FileSource(Mutex::new(file))),
-            reviewer.clone(),
-            MAX_PACK_BYTES,
-        );
-        let review = reviewer.0.lock().ok().and_then(|mut slot| slot.take());
-        match (result, review) {
-            (Err(LibraryError::ConfirmationRequired), Some(review)) => {
-                // Remember exactly which pack the user is shown, so install
-                // can refuse a different file at the same path.
-                if let Ok(mut reviewed) = app.state::<ReviewedPack>().0.lock() {
-                    *reviewed = Some((path.clone(), review.digest.clone()));
-                }
-                Ok(PackReviewDto {
-                    trust_description: pack_trust_description(review.trust),
-                    digest: review.digest,
-                    pack_id: review.pack_id,
-                    kind: kind_name(review.kind),
-                    project: review.project,
-                    lineage: review.lineage,
-                    version: review.version,
-                    trust_label: review.trust_label,
-                    articles: review.articles,
-                    images: review.images,
-                    declared_bytes: review.declared_bytes,
-                    license_notice: review.license_notice,
-                })
+        let Some(folder) = app
+            .dialog()
+            .file()
+            .set_title("Import a folder of Wikipedia packs")
+            .blocking_pick_folder()
+            .and_then(|folder| folder.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(&folder).map_err(|_| "The folder could not be read.")? {
+            let entry = entry.map_err(|_| "The folder could not be read.")?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with('.') || !name.ends_with(".wpack") {
+                continue;
             }
-            (Err(error), _) => Err(message(error)),
-            (Ok(_), _) => Err("The pack was installed without review.".to_owned()),
+            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                files.push(entry.path().to_string_lossy().into_owned());
+            }
+            if files.len() > MAX_REVIEW_FILES {
+                return Err("The folder holds too many packs to import at once.".to_owned());
+            }
         }
+        if files.is_empty() {
+            return Err("The folder holds no .wpack files.".to_owned());
+        }
+        files.sort();
+        Ok(Some(files))
     })
     .await
 }
 
-/// Install a reviewed pack after the user confirmed it (verified in full;
-/// a newer version replaces the installed one of its lineage). Returns its
-/// digest. The file is read, never moved.
+#[derive(Serialize)]
+pub struct SetReviewDto {
+    /// The packs to install, image volumes first.
+    packs: Vec<PackReviewDto>,
+    /// Packs among the files that are installed already (skipped).
+    already_installed: Vec<String>,
+}
+
+fn review_dto(review: PackReview) -> PackReviewDto {
+    PackReviewDto {
+        trust_description: pack_trust_description(review.trust),
+        digest: review.digest,
+        pack_id: review.pack_id,
+        kind: kind_name(review.kind),
+        project: review.project,
+        lineage: review.lineage,
+        version: review.version,
+        trust_label: review.trust_label,
+        articles: review.articles,
+        images: review.images,
+        declared_bytes: review.declared_bytes,
+        license_notice: review.license_notice,
+    }
+}
+
+/// Verify the headers of `paths` (one file, a folder's files or a built
+/// set) and describe them for the user's confirmation, without installing
+/// anything (content is verified on install). Image volumes come first, so
+/// installing in order never leaves an article pack waiting for images.
 #[tauri::command]
-pub async fn install_offline_pack(app: tauri::AppHandle, path: String) -> Result<String, String> {
+pub async fn review_offline_packs(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> Result<SetReviewDto, String> {
     blocking(move || {
-        let path = pack_path(&path)?;
+        if paths.is_empty() || paths.len() > MAX_REVIEW_FILES {
+            return Err("Choose one or more .wpack files.".to_owned());
+        }
+        let library = library(&app)?;
+        let mut reviewed = Vec::new();
+        let mut already_installed = Vec::new();
+        for path in &paths {
+            let path = pack_path(path)?;
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let file = std::fs::File::open(&path)
+                .map_err(|_| format!("{name} could not be read."))?;
+            let reviewer = Arc::new(ReviewOnly(Mutex::new(None)));
+            let result = library.install_pack_stream(
+                Arc::new(FileSource(Mutex::new(file))),
+                reviewer.clone(),
+                MAX_PACK_BYTES,
+            );
+            let review = reviewer.0.lock().ok().and_then(|mut slot| slot.take());
+            match (result, review) {
+                (Err(LibraryError::ConfirmationRequired), Some(review)) => {
+                    reviewed.push((path, review));
+                }
+                (Err(LibraryError::AlreadyInstalled), _) => already_installed.push(name),
+                (Err(error), _) => return Err(format!("{name}: {}", message(error))),
+                (Ok(_), _) => return Err("A pack was installed without review.".to_owned()),
+            }
+        }
+        reviewed.sort_by_key(|(path, review)| (review.kind != PackKind::Images, path.clone()));
+        // Remember exactly which packs the user is shown, so install can
+        // refuse a different file at the same path.
+        if let Ok(mut slot) = app.state::<ReviewedPacks>().0.lock() {
+            *slot = Some(
+                reviewed
+                    .iter()
+                    .map(|(path, review)| (path.clone(), review.digest.clone()))
+                    .collect(),
+            );
+        }
+        Ok(SetReviewDto {
+            packs: reviewed.into_iter().map(|(_, review)| review_dto(review)).collect(),
+            already_installed,
+        })
+    })
+    .await
+}
+
+/// Install the packs the user just reviewed and confirmed, in order (each
+/// verified in full; a newer version replaces the installed one of its
+/// lineage). Returns their digests. The files are read, never moved. On a
+/// failure the packs before it stay installed and the error names the one
+/// that failed.
+#[tauri::command]
+pub async fn install_offline_packs(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    blocking(move || {
         let reviewed = app
-            .state::<ReviewedPack>()
+            .state::<ReviewedPacks>()
             .0
             .lock()
             .ok()
             .and_then(|mut slot| slot.take());
-        let Some((reviewed_path, identity)) = reviewed.filter(|(p, _)| *p == path) else {
-            return Err("Review this pack before installing it.".to_owned());
+        let Some(reviewed) = reviewed.filter(|packs| !packs.is_empty()) else {
+            return Err("Review the packs before installing them.".to_owned());
         };
-        let file = std::fs::File::open(&reviewed_path)
-            .map_err(|_| "The selected file could not be read.")?;
-        let installed = library(&app)?
-            .install_pack_stream(
-                Arc::new(FileSource(Mutex::new(file))),
-                Arc::new(SamePack(identity)),
-                MAX_PACK_BYTES,
-            )
-            .map_err(|error| match error {
-                LibraryError::ConfirmationRequired => {
-                    "The file changed after it was reviewed. Nothing was installed; review it again."
-                        .to_owned()
-                }
-                other => message(other),
-            })?;
-        Ok(installed.digest)
+        let library = library(&app)?;
+        let mut installed = Vec::new();
+        for (path, identity) in reviewed {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let done = installed.len();
+            let file = std::fs::File::open(&path)
+                .map_err(|_| format!("{name} could not be read; {done} packs were installed."))?;
+            let pack = library
+                .install_pack_stream(
+                    Arc::new(FileSource(Mutex::new(file))),
+                    Arc::new(SamePack(identity)),
+                    MAX_PACK_BYTES,
+                )
+                .map_err(|error| {
+                    let why = match error {
+                        LibraryError::ConfirmationRequired => {
+                            "it changed after it was reviewed; review it again".to_owned()
+                        }
+                        other => message(other),
+                    };
+                    format!("{name} was not installed: {why}. {done} packs before it were installed.")
+                })?;
+            installed.push(pack.digest);
+        }
+        Ok(installed)
     })
     .await
 }

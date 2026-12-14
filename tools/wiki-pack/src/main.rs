@@ -7,6 +7,7 @@ mod convert_v2;
 mod css_graph_diagnostic;
 mod curated_catalog;
 mod fetch_public_dump;
+mod inspect_v2;
 mod media_maintenance;
 mod mostly_tagged;
 mod preview_topic;
@@ -322,6 +323,9 @@ fn inspect_file(
     max_input_bytes: Option<u64>,
     json_output: bool,
 ) -> Result<(), String> {
+    if inspect_v2::is_v2(&path) {
+        return inspect_v2::inspect(&path, detailed, max_input_bytes, json_output);
+    }
     let file = File::open(&path).map_err(|error| format!("cannot open input: {error}"))?;
     let mut reader = BufReader::new(file);
     let manifest = match max_input_bytes {

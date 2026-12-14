@@ -10,15 +10,28 @@
 //! - `images/`: the download cache. Each image a run downloaded and
 //!   verified is reused by the next run if it is intact;
 //! - `work/` and `pack.wpack.part` while a run writes the pack;
-//! - `pack.wpack` only once the pack was written and verified. Nothing
-//!   else is ever offered as the job's artifact.
+//! - `pack.wpack`, the built pack in the format before ADR 0012, once it
+//!   was written and verified. It is never offered for install: it is the
+//!   input of the conversion that follows ([`crate::build_output`]), and is
+//!   removed once that succeeds;
+//! - `.output.part/` while that conversion writes the current-format
+//!   (`FWPACK02`) article pack(s) and the image volume(s) they need;
+//! - `output/` once every one of those files was written and verified.
+//!   Only then is the job succeeded, and only these files — the whole set,
+//!   listed in `job.json` — are offered as its artifacts (REM-002).
+//!
+//! A *series input* job (created for an official series, whose many jobs
+//! one `wiki-pack convert-v2` run turns into signed packs) stops at the
+//! verified `pack.wpack`: it succeeds with no artifacts, and offers that
+//! pack only as conversion input ([`BuildJob::series_input_pack`]).
 //!
 //! A run that stops (cancelled, failed, or the process killed) leaves the
-//! job recoverable: the next run removes the half-written pack, keeps the
-//! downloads and starts again from the dump member.
+//! job recoverable: the next run removes anything half-written, keeps the
+//! downloads and starts again from the dump member; if the built pack was
+//! already verified, it only converts it again.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{Cursor, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -41,6 +54,8 @@ const WORK_DIR: &str = "work";
 const RESUME_DIR: &str = "resume";
 const PARTIAL_PACK: &str = "pack.wpack.part";
 const PACK: &str = "pack.wpack";
+const PARTIAL_OUTPUT: &str = ".output.part";
+const OUTPUT: &str = "output";
 /// A running job with no progress for this long is treated as interrupted.
 pub const STALE_AFTER: Duration = Duration::from_secs(15 * 60);
 
@@ -55,8 +70,36 @@ pub enum JobState {
     Cancelled,
     /// A run failed; can be run again.
     Failed,
-    /// `pack.wpack` was written and verified.
+    /// Every artifact in `output/` was written and verified.
     Succeeded,
+}
+
+pub use crate::build_output::BuildOutput as JobOutput;
+
+/// One verified file of a succeeded job, where it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Artifact {
+    pub path: PathBuf,
+    #[serde(flatten)]
+    pub output: JobOutput,
+}
+
+/// A succeeded job's artifacts: every file, image volumes first, so that
+/// installing them in order never leaves an article pack waiting for its
+/// images. All of them are needed; none is offered alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ArtifactSet {
+    pub files: Vec<Artifact>,
+}
+
+impl ArtifactSet {
+    pub fn total_bytes(&self) -> u64 {
+        self.files.iter().map(|file| file.output.bytes).sum()
+    }
+
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.files.iter().map(|file| file.path.clone()).collect()
+    }
 }
 
 /// What `job.json` holds.
@@ -85,6 +128,19 @@ pub struct JobRecord {
     pub error: Option<String>,
     /// The report of the successful run.
     pub report: Option<BuildReport>,
+    /// The artifact set, once the job succeeded (REM-002). Empty for a job
+    /// that succeeded before artifacts were converted; running it again
+    /// converts its built pack.
+    #[serde(default)]
+    pub outputs: Vec<JobOutput>,
+    /// The report of a build whose `pack.wpack` was verified but not yet
+    /// converted: a run that stopped during conversion only converts again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built: Option<BuildReport>,
+    /// Built as input for an official series conversion: the job stops at
+    /// the verified `pack.wpack` and offers nothing to install.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub series_input: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -155,6 +211,28 @@ impl BuildJob {
         definition: &PackDefinition,
         member: &Path,
     ) -> Result<Self, JobError> {
+        Self::create_with(jobs_root, job_id, definition, member, false)
+    }
+
+    /// Like [`Self::create`], for a series-input job: it stops at the
+    /// verified built pack, the input of an official series conversion,
+    /// and offers nothing to install.
+    pub fn create_series_input(
+        jobs_root: &Path,
+        job_id: &str,
+        definition: &PackDefinition,
+        member: &Path,
+    ) -> Result<Self, JobError> {
+        Self::create_with(jobs_root, job_id, definition, member, true)
+    }
+
+    fn create_with(
+        jobs_root: &Path,
+        job_id: &str,
+        definition: &PackDefinition,
+        member: &Path,
+        series_input: bool,
+    ) -> Result<Self, JobError> {
         definition
             .validate()
             .map_err(|e| JobError::InvalidRequest(e.to_string()))?;
@@ -200,6 +278,9 @@ impl BuildJob {
             updated_at: time,
             error: None,
             report: None,
+            outputs: Vec::new(),
+            built: None,
+            series_input,
         })?;
         job.log(
             "created",
@@ -242,21 +323,63 @@ impl BuildJob {
             && now().saturating_sub(record.updated_at) >= STALE_AFTER.as_secs()
     }
 
-    /// The finished pack: only after a successful run, and only if the
-    /// file is still there and verifies. Never a partial pack.
-    pub fn artifact(&self) -> Result<Option<PathBuf>, JobError> {
-        if self.record()?.state != JobState::Succeeded {
+    /// The finished artifact set: only after a successful run, and only
+    /// if every file is still there, has its recorded size and digest, and
+    /// verifies in full. Never a partial or legacy-format pack.
+    pub fn artifacts(&self) -> Result<Option<ArtifactSet>, JobError> {
+        let record = self.record()?;
+        if record.state != JobState::Succeeded || record.outputs.is_empty() {
             return Ok(None);
         }
-        let path = self.dir.join(PACK);
-        let Ok(bytes) = fs::read(&path) else {
-            return Ok(None);
-        };
+        let mut files = Vec::new();
+        for output in &record.outputs {
+            let path = self.dir.join(OUTPUT).join(&output.file);
+            if !Self::output_intact(&path, output) {
+                return Ok(None);
+            }
+            files.push(Artifact {
+                path,
+                output: output.clone(),
+            });
+        }
+        Ok(Some(ArtifactSet { files }))
+    }
+
+    fn output_intact(path: &Path, output: &JobOutput) -> bool {
+        crate::build_output::intact(path, output)
+    }
+
+    /// Convert the verified built pack into `output/` (through
+    /// `.output.part/`, every file verified first).
+    fn convert_built(&self, definition: &PackDefinition) -> Result<Vec<JobOutput>, JobError> {
+        let output = self.dir.join(OUTPUT);
+        match fs::remove_dir_all(&output) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(e)),
+            _ => {}
+        }
+        crate::build_output::complete(definition, &self.dir.join(PACK), &output)
+            .map_err(JobError::Build)
+    }
+
+    /// A succeeded series-input job's verified built pack, the input of the
+    /// series conversion. `None` for any other job: it is never installed.
+    pub fn series_input_pack(&self) -> Result<Option<PathBuf>, JobError> {
+        let record = self.record()?;
         Ok(
-            wiki_pack_format::container::verify_container(&mut Cursor::new(&bytes))
-                .is_ok()
-                .then_some(path),
+            (record.series_input
+                && record.state == JobState::Succeeded
+                && self.built_pack_intact())
+            .then(|| self.dir.join(PACK)),
         )
+    }
+
+    /// Whether `pack.wpack` is there and verifies: a built pack waiting to
+    /// be converted.
+    fn built_pack_intact(&self) -> bool {
+        let Ok(file) = File::open(self.dir.join(PACK)) else {
+            return false;
+        };
+        wiki_pack_format::container::verify_container(&mut std::io::BufReader::new(file)).is_ok()
     }
 
     /// Decode the dump member that `jobs` share once, and keep each job's
@@ -362,9 +485,10 @@ impl BuildJob {
     }
 
     /// Run (or resume) the build. Downloads a previous run verified are
-    /// reused; anything it half-wrote is removed first. On success the pack
-    /// is at [`Self::artifact`]; otherwise the job records why and can be
-    /// run again.
+    /// reused; anything it half-wrote is removed first; a built pack that
+    /// was verified is only converted again. On success the artifact set is
+    /// at [`Self::artifacts`]; otherwise the job records why and can be run
+    /// again.
     pub fn run<T>(
         &self,
         transport: &mut T,
@@ -379,7 +503,11 @@ impl BuildJob {
     {
         let mut record = self.record()?;
         match record.state {
-            JobState::Succeeded => return Err(JobError::AlreadySucceeded),
+            // A job that succeeded before artifacts were converted (no
+            // outputs) runs again to convert or rebuild.
+            JobState::Succeeded if record.series_input || !record.outputs.is_empty() => {
+                return Err(JobError::AlreadySucceeded)
+            }
             JobState::Running if takeover == Takeover::IfStale && !Self::interrupted(&record) => {
                 return Err(JobError::Busy {
                     seconds_since_progress: now().saturating_sub(record.updated_at),
@@ -390,13 +518,25 @@ impl BuildJob {
         }
         // A cancel request belongs to the run it stopped.
         let _ = fs::remove_file(self.dir.join(CANCEL_FILE));
-        self.discard_partial()?;
+        // A legacy succeeded job's report stands for its built pack.
+        let earlier = record.built.take().or_else(|| {
+            (record.state == JobState::Succeeded)
+                .then(|| record.report.take())
+                .flatten()
+        });
+        let built = earlier.filter(|_| self.built_pack_intact());
+        self.discard_partial(built.is_none())?;
         record.state = JobState::Running;
         record.stage = "starting".into();
         record.attempts += 1;
         record.error = None;
-        record.articles_done = 0;
-        record.downloaded_bytes = 0;
+        record.report = None;
+        record.outputs = Vec::new();
+        record.built = built.clone();
+        if built.is_none() {
+            record.articles_done = 0;
+            record.downloaded_bytes = 0;
+        }
         record.updated_at = now();
         self.save(&record)?;
         let cached =
@@ -407,12 +547,77 @@ impl BuildJob {
             "run started",
             &serde_json::json!({ "attempt": record.attempts, "cached_downloads": cached }),
         );
+        let definition = record.definition.clone();
+        let report = match built {
+            Some(report) => {
+                self.log("converting the pack built earlier", &serde_json::json!({}));
+                report
+            }
+            None => match self.build(&mut record, transport, maps, progress) {
+                Ok(report) => report,
+                Err(error) => return Err(self.stopped(&mut record, error)),
+            },
+        };
+        if record.series_input {
+            record.state = JobState::Succeeded;
+            record.stage = "done".into();
+            record.report = record.built.take();
+            record.updated_at = now();
+            self.save(&record)?;
+            self.log(
+                "succeeded",
+                &serde_json::json!({ "report": report, "series_input": true }),
+            );
+            return Ok(report);
+        }
+        record.stage = "converting to the current pack format".into();
+        record.updated_at = now();
+        self.save(&record)?;
+        let outputs = match self.convert_built(&definition) {
+            Ok(outputs) => outputs,
+            Err(error) => {
+                let _ = fs::remove_dir_all(self.dir.join(PARTIAL_OUTPUT));
+                return Err(self.stopped(&mut record, error));
+            }
+        };
+        // The set is verified and published: the built pack was its input.
+        fs::remove_file(self.dir.join(PACK)).map_err(io)?;
+        let mut report = report;
+        report.pack_bytes = outputs.iter().map(|output| output.bytes).sum();
+        record.state = JobState::Succeeded;
+        record.stage = "done".into();
+        record.downloaded_bytes = report.downloaded_bytes;
+        record.report = Some(report.clone());
+        record.built = None;
+        record.outputs = outputs;
+        record.updated_at = now();
+        self.save(&record)?;
+        self.log(
+            "succeeded",
+            &serde_json::json!({ "report": report, "outputs": record.outputs }),
+        );
+        Ok(report)
+    }
 
+    /// Build and verify `pack.wpack` from the dump member, recording its
+    /// report in `record.built`.
+    fn build<T>(
+        &self,
+        record: &mut JobRecord,
+        transport: &mut T,
+        maps: &MapSources<'_>,
+        progress: &mut dyn FnMut(BuildProgress),
+    ) -> Result<BuildReport, JobError>
+    where
+        T: MediaWikiTransport + MediaFileTransport,
+        <T as MediaWikiTransport>::Error: std::fmt::Debug,
+        <T as MediaFileTransport>::Error: std::fmt::Debug,
+    {
         let images = self.dir.join(IMAGES_DIR);
         let definition = record.definition.clone();
         let member = record.member.clone();
         let cancelled = || self.cancel_requested();
-        let result = build_pack_with(
+        let report = build_pack_with(
             &definition,
             &member,
             &self.dir.join(WORK_DIR),
@@ -453,7 +658,7 @@ impl BuildJob {
                 }
                 record.updated_at = now();
                 // The heartbeat; a failed save only loses progress display.
-                let _ = self.save(&record);
+                let _ = self.save(record);
                 progress(step);
             },
             &BuildControl {
@@ -462,65 +667,75 @@ impl BuildJob {
                 cancelled: &cancelled,
                 leave_out_unavailable: true,
             },
-        );
-        match result {
-            Ok(report) => {
-                // Publish under the final name only after verification.
-                fs::rename(self.dir.join(PARTIAL_PACK), self.dir.join(PACK)).map_err(io)?;
-                if let Ok(dir) = File::open(&self.dir) {
-                    let _ = dir.sync_all();
-                }
-                let _ = fs::remove_dir_all(self.dir.join(WORK_DIR));
-                // The pack is verified and published: nothing to resume.
-                let _ = fs::remove_dir_all(self.dir.join(RESUME_DIR));
-                record.state = JobState::Succeeded;
-                record.stage = "done".into();
-                record.downloaded_bytes = report.downloaded_bytes;
-                record.report = Some(report.clone());
-                record.updated_at = now();
-                self.save(&record)?;
-                self.log(
-                    "succeeded",
-                    &serde_json::to_value(&report).unwrap_or_default(),
-                );
-                Ok(report)
-            }
-            Err(error) => {
-                let cancelled = matches!(error, DumpPackError::Cancelled);
-                self.discard_partial()?;
-                record.state = if cancelled {
-                    JobState::Cancelled
-                } else {
-                    JobState::Failed
-                };
-                record.stage = if cancelled { "cancelled" } else { "failed" }.into();
-                record.error = (!cancelled).then(|| error.to_string());
-                record.updated_at = now();
-                self.save(&record)?;
-                self.log(
-                    if cancelled { "cancelled" } else { "failed" },
-                    &serde_json::json!({ "error": error.to_string() }),
-                );
-                Err(if cancelled {
-                    JobError::Cancelled
-                } else {
-                    JobError::Build(error.to_string())
-                })
-            }
+        )
+        .map_err(|error| match error {
+            DumpPackError::Cancelled => JobError::Cancelled,
+            other => JobError::Build(other.to_string()),
+        })?;
+        // Kept under its final name only after verification.
+        fs::rename(self.dir.join(PARTIAL_PACK), self.dir.join(PACK)).map_err(io)?;
+        if let Ok(dir) = File::open(&self.dir) {
+            let _ = dir.sync_all();
         }
+        let _ = fs::remove_dir_all(self.dir.join(WORK_DIR));
+        // The built pack is verified: nothing is left to resume.
+        let _ = fs::remove_dir_all(self.dir.join(RESUME_DIR));
+        record.built = Some(report.clone());
+        record.downloaded_bytes = report.downloaded_bytes;
+        record.updated_at = now();
+        self.save(record)?;
+        self.log("built", &serde_json::json!({ "articles": report.articles }));
+        Ok(report)
     }
 
-    /// Remove what an unfinished run wrote; keep the download cache.
-    fn discard_partial(&self) -> Result<(), JobError> {
-        for name in [PARTIAL_PACK, PACK] {
+    /// Record why a run stopped and remove what it half-wrote.
+    fn stopped(&self, record: &mut JobRecord, error: JobError) -> JobError {
+        let cancelled = error == JobError::Cancelled;
+        if let Err(cleanup) = self.discard_partial(false) {
+            return cleanup;
+        }
+        record.state = if cancelled {
+            JobState::Cancelled
+        } else {
+            JobState::Failed
+        };
+        record.stage = if cancelled { "cancelled" } else { "failed" }.into();
+        // The build's own words, as the CLI's direct build reports them.
+        let why = match &error {
+            JobError::Build(why) => why.clone(),
+            other => other.to_string(),
+        };
+        record.error = (!cancelled).then(|| why.clone());
+        record.updated_at = now();
+        if let Err(save) = self.save(record) {
+            return save;
+        }
+        self.log(
+            if cancelled { "cancelled" } else { "failed" },
+            &serde_json::json!({ "error": why }),
+        );
+        error
+    }
+
+    /// Remove what an unfinished run wrote; keep the download cache and,
+    /// unless `built_too`, a verified built pack.
+    fn discard_partial(&self, built_too: bool) -> Result<(), JobError> {
+        let mut files = vec![PARTIAL_PACK];
+        if built_too {
+            files.push(PACK);
+        }
+        for name in files {
             match fs::remove_file(self.dir.join(name)) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(e)),
                 _ => {}
             }
         }
-        match fs::remove_dir_all(self.dir.join(WORK_DIR)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(e)),
-            _ => Ok(()),
+        for name in [WORK_DIR, PARTIAL_OUTPUT, OUTPUT] {
+            match fs::remove_dir_all(self.dir.join(name)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(e)),
+                _ => {}
+            }
         }
+        Ok(())
     }
 }

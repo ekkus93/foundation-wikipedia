@@ -51,7 +51,11 @@ const jobInfo = (over = {}) => ({
     article_bytes: 900_000, media_bytes: 17_000_000, index_bytes: 120_000, pack_bytes: 18_600_000,
     installed_bytes: 19_000_000, deduplicated_bytes: 1_400_000, maps_drawn: 0, notices: ["Earth: kept online"],
   },
-  artifact: "/data/pack-builder/jobs/science-1/pack.wpack", artifact_bytes: 18_600_000, problem: null,
+  artifacts: { files: [
+    { path: "/data/pack-builder/jobs/science-1/output/science-images-01.wpack", file: "science-images-01.wpack", kind: "images" },
+    { path: "/data/pack-builder/jobs/science-1/output/science-01.wpack", file: "science-01.wpack", kind: "articles" },
+  ] },
+  artifact_bytes: 18_600_000, problem: null,
   ...over,
 });
 const overview = (over = {}) => ({
@@ -77,7 +81,7 @@ test("the overview is read strictly", () => {
   assert.equal(parsed.freeBytes, 57_000_000_000);
   const broken = parseBuilderOverview(overview({
     definitions: [definitionInfo({ definition: null, sha256: null, titles: 0, source_imported: false, problem: "expected value" })],
-    jobs: [jobInfo({ state: null, report: null, artifact: null, artifact_bytes: null, problem: "job.json is damaged" })],
+    jobs: [jobInfo({ state: null, report: null, artifacts: null, artifact_bytes: null, problem: "job.json is damaged" })],
     freeBytes: null,
   }));
   assert.equal(broken.definitions[0].definitionId, null);
@@ -98,12 +102,12 @@ test("statuses say what happened and what can be done", () => {
   const parsed = parseBuilderOverview(overview());
   assert.equal(sourceStatus(parsed.sources[0]), "Imported 2025-12-01 · SHA-256 last checked 2025-12-02");
   assert.match(sourceStatus({ ...parsed.sources[0], present: false }), /Missing or changed/);
-  assert.equal(jobStatus(parsed.jobs[0]), "Built: 10 articles, 91 images, 19 MB pack.");
+  assert.equal(jobStatus(parsed.jobs[0]), "Built: 10 articles, 91 images, 19 MB in 2 pack files.");
   const job = parsed.jobs[0];
   assert.match(jobStatus({ ...job, interrupted: true, state: "running" }), /Interrupted/);
   assert.match(jobStatus({ ...job, state: "failed", error: "HTTP 503" }), /Failed: HTTP 503/);
   assert.match(jobStatus({ ...job, state: "running", stage: "images", articlesDone: 3 }), /3 of 10 articles/);
-  assert.match(jobStatus({ ...job, hasPack: false }), /missing or no longer verifies/);
+  assert.match(jobStatus({ ...job, hasPack: false }), /missing or no longer verify/);
   assert.match(jobStatus({ ...job, problem: "bad" }), /Damaged job/);
 });
 

@@ -421,3 +421,67 @@ fn a_catalog_built_from_a_signed_pack_signs_verifies_and_refuses_tampering() {
     .success());
     fs::remove_dir_all(dir).ok();
 }
+
+/// REM-002: `wiki-pack verify|inspect` check a current-format pack in full,
+/// with its embedded signatures against the app's pinned keys; detached
+/// signing refuses it (its signatures are inside it).
+#[test]
+fn verify_and_inspect_check_a_current_format_pack_and_its_signatures() {
+    let dir = temp_dir();
+    let custom = dir.join("custom.wpack");
+    write_v2_pack(&custom, false);
+    let verified = run(&[OsStr::new("verify"), custom.as_os_str()]);
+    assert!(verified.status.success(), "{}", text(&verified.stderr));
+    let out = text(&verified.stdout);
+    assert!(out.contains("Pack integrity verified (format 2)"), "{out}");
+    assert!(
+        out.contains("custom pack, never shown as official"),
+        "{out}"
+    );
+    let json = run(&[
+        OsStr::new("inspect"),
+        OsStr::new("--json"),
+        custom.as_os_str(),
+    ]);
+    assert!(json.status.success(), "{}", text(&json.stderr));
+    let value: serde_json::Value = serde_json::from_str(&text(&json.stdout)).unwrap();
+    assert_eq!(value["format"], 2);
+    assert_eq!(value["trust"], "custom");
+    assert_eq!(value["publisher_signature_verified"], false);
+    assert_eq!(value["kind"], "articles");
+    assert_eq!(value["lineage"], "enwiki/physics/01");
+    assert_eq!(value["articles"], 1);
+    assert!(value["objects"].as_array().is_some_and(|o| !o.is_empty()));
+
+    // Signed by a key the app does not pin: refused, never shown official.
+    let unpinned = dir.join("unpinned.wpack");
+    write_v2_pack(&unpinned, true);
+    let refused = run(&[OsStr::new("verify"), unpinned.as_os_str()]);
+    assert!(!refused.status.success());
+    assert!(
+        text(&refused.stderr).contains("publisher signature verification failed"),
+        "{}",
+        text(&refused.stderr)
+    );
+
+    // One changed byte anywhere fails the integrity check.
+    let mut bytes = fs::read(&custom).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    let damaged = dir.join("damaged.wpack");
+    fs::write(&damaged, &bytes).unwrap();
+    let failed = run(&[OsStr::new("verify"), damaged.as_os_str()]);
+    assert!(!failed.status.success());
+    assert!(text(&failed.stderr).contains("pack integrity verification failed"));
+
+    // Detached signing is for the earlier format only.
+    let key = dir.join("publisher.key");
+    assert!(run(&[OsStr::new("signing-key-generate"), key.as_os_str()])
+        .status
+        .success());
+    let signed = run(&[OsStr::new("sign-pack"), key.as_os_str(), custom.as_os_str()]);
+    assert!(!signed.status.success());
+    assert!(text(&signed.stderr).contains("its signatures are inside it"));
+    assert!(!dir.join("custom.wpack.sig").exists());
+    let _ = fs::remove_dir_all(&dir);
+}

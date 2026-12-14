@@ -143,18 +143,22 @@ pub async fn builder_verify_source(app: tauri::AppHandle, id: String) -> Result<
     .await
 }
 
-/// The finished pack of a build job, for review and install (the existing
-/// `review_offline_pack` / `install_offline_pack` commands take this path).
+/// The finished set of a build job (its article packs and the image
+/// volumes they need), for review and install together through the
+/// `review_offline_packs` / `install_offline_packs` commands (REM-002).
 #[tauri::command]
-pub async fn builder_job_pack(app: tauri::AppHandle, job_id: String) -> Result<String, String> {
+pub async fn builder_job_packs(
+    app: tauri::AppHandle,
+    job_id: String,
+) -> Result<Vec<String>, String> {
     blocking(move || {
-        workspace(&app)?
-            .job(&job_id)
+        Ok(workspace(&app)?
+            .artifacts(&job_id)
             .map_err(|e| e.to_string())?
-            .artifact()
-            .map_err(|e| e.to_string())?
+            .paths()
+            .iter()
             .map(|path| path.display().to_string())
-            .ok_or_else(|| "this job has no finished, verified pack".to_owned())
+            .collect())
     })
     .await
 }
@@ -851,9 +855,11 @@ pub async fn builder_job_log(
     .await
 }
 
-/// Save a copy of a finished build's pack as a `.wpack` file the user
-/// chooses. The copy is verified before it takes the chosen name. `None`
-/// if the user cancelled.
+/// Save a copy of a finished build's whole set (its article packs and the
+/// image volumes they need) as a new folder, named for the pack, inside a
+/// folder the user chooses; Settings › Import a folder of packs (or the
+/// Android app's folder import) installs it. Every copy is verified before
+/// the folder appears. `None` if the user cancelled.
 #[tauri::command]
 pub async fn builder_export_job(
     app: tauri::AppHandle,
@@ -871,26 +877,24 @@ pub async fn builder_export_job(
             .map_err(|e| e.to_string())?
             .definition
             .pack_id;
-        let Some(destination) = app
+        let Some(parent) = app
             .dialog()
             .file()
-            .set_title("Export the pack")
-            .set_file_name(format!("{pack_id}.wpack"))
-            .add_filter("Wikipedia pack", &["wpack"])
-            .blocking_save_file()
-            .and_then(|file| file.into_path().ok())
+            .set_title("Export the packs into a folder")
+            .blocking_pick_folder()
+            .and_then(|folder| folder.into_path().ok())
         else {
             return Ok(None);
         };
-        let destination = if destination.extension().is_some_and(|e| e == "wpack") {
-            destination
-        } else {
-            destination.with_extension("wpack")
-        };
-        workspace
+        let destination = parent.join(&pack_id);
+        let bytes = workspace
             .export_job(&job_id, &destination)
             .map_err(|e| format!("Not exported: {e}"))?;
-        Ok(Some(destination.display().to_string()))
+        Ok(Some(format!(
+            "{} ({})",
+            destination.display(),
+            human_bytes(bytes)
+        )))
     })
     .await
 }

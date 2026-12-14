@@ -1773,7 +1773,7 @@ pub fn run() {
             Ok(())
         })
         .manage(offline_packs::OfflineLibraryState::default())
-        .manage(offline_packs::ReviewedPack::default())
+        .manage(offline_packs::ReviewedPacks::default())
         .manage(saved_offline::OfflineSaveState::default())
         .manage(pack_builder::OfficialDownloadState::default())
         .manage(pack_builder::BuildRunner::default())
@@ -1787,8 +1787,9 @@ pub fn run() {
             open_external_link,
             av_stream,
             offline_packs::pick_offline_pack,
-            offline_packs::review_offline_pack,
-            offline_packs::install_offline_pack,
+            offline_packs::pick_offline_pack_folder,
+            offline_packs::review_offline_packs,
+            offline_packs::install_offline_packs,
             offline_packs::list_offline_packs,
             offline_packs::offline_pack_notices,
             offline_packs::has_legacy_offline_packs,
@@ -1808,7 +1809,7 @@ pub fn run() {
             pack_builder::builder_add_definition,
             pack_builder::builder_import_source,
             pack_builder::builder_verify_source,
-            pack_builder::builder_job_pack,
+            pack_builder::builder_job_packs,
             pack_builder::builder_official_catalog,
             pack_builder::builder_install_official,
             pack_builder::builder_rebase_definition,

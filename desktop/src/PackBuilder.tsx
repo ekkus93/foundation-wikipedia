@@ -74,7 +74,7 @@ export default function PackBuilder({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reviewPath, setReviewPath] = useState<string | null>(null);
+  const [reviewPaths, setReviewPaths] = useState<string[] | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
 
   async function load() {
@@ -111,16 +111,16 @@ export default function PackBuilder({ onClose }: { onClose: () => void }) {
       <nav className="pack-builder-tabs" role="tablist" aria-label="Pack Builder">
         {BUILDER_DESTINATIONS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={destination === name}
-            onClick={() => { setDestination(name); setNotice(null); setReviewPath(null); }}>{name}</button>
+            onClick={() => { setDestination(name); setNotice(null); setReviewPaths(null); }}>{name}</button>
         ))}
       </nav>
       {notice && <p role="status" className="pack-builder-notice">{notice}</p>}
       {error && <p role="alert">{error}</p>}
       <div role="tabpanel" aria-label={destination}>
-        {destination === "Installed" && <OfflinePacksSettings reviewPath={reviewPath} />}
+        {destination === "Installed" && <OfflinePacksSettings reviewPaths={reviewPaths} />}
         {destination === "Official Packs" && <OfficialPacks />}
         {destination === "My Packs" && <MyPacks overview={overview} busy={busy} run={run} onReload={load}
-          onInspect={(path) => { setReviewPath(path); setDestination("Installed"); }}
+          onInspect={(paths) => { setReviewPaths(paths); setDestination("Installed"); }}
           onOpenDefinition={(definitionId, action) => { setFocus({ definitionId, action }); setDestination("Create Pack"); }} />}
         {destination === "Create Pack" && <CreatePack overview={overview} busy={busy} run={run}
           focus={focus} onFocusUsed={() => setFocus(null)} onStarted={() => setDestination("My Packs")} />}
@@ -229,7 +229,7 @@ function OfficialPacks() {
 
 function MyPacks({ overview, busy, run, onReload, onInspect, onOpenDefinition }: ViewProps & {
   onReload: () => Promise<void>;
-  onInspect: (path: string) => void;
+  onInspect: (paths: string[]) => void;
   onOpenDefinition: (definitionId: string, action: Focus["action"]) => void;
 }) {
   const [live, setLive] = useState<Record<string, JobProgress>>({});
@@ -289,7 +289,7 @@ function JobCard({ job, live, busy, run, log, onLog, onInspect, onOpenDefinition
   run: Run;
   log: JobLogLine[] | null;
   onLog: (lines: JobLogLine[] | null) => void;
-  onInspect: (path: string) => void;
+  onInspect: (paths: string[]) => void;
   onOpenDefinition: (definitionId: string, action: Focus["action"]) => void;
 }) {
   const actions = jobActions(job);
@@ -336,13 +336,15 @@ function JobCard({ job, live, busy, run, log, onLog, onInspect, onOpenDefinition
         })}>{actions.resume ? "Resume build" : job.state === "queued" ? "Start build" : "Run again"}</button>}
         {actions.finished && <>
           <button type="button" disabled={busy} onClick={() => void run(async () => {
-            onInspect(await invoke<string>("builder_job_pack", { jobId: job.jobId }));
+            onInspect(await invoke<string[]>("builder_job_packs", { jobId: job.jobId }));
             return null;
           })}>Inspect and install…</button>
           <button type="button" disabled={busy} onClick={() => void run(async () => {
             const saved = await invoke<string | null>("builder_export_job", { jobId: job.jobId });
-            return saved ? `Exported and verified ${saved}.` : null;
-          })}>Export .wpack…</button>
+            return saved
+              ? `Exported and verified the packs into ${saved}. Install them with Import a folder of packs, here or in the Android app.`
+              : null;
+          })}>Export packs to a folder…</button>
         </>}
         {job.definitionId && !building && <>
           <button type="button" disabled={busy} onClick={() => onOpenDefinition(job.definitionId!, "edit")}>Edit definition</button>

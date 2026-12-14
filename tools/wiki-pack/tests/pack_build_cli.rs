@@ -112,11 +112,11 @@ fn build_needs_a_valid_definition_and_its_imported_member() {
         def.as_os_str(),
         dir.join("sources").as_os_str(),
         dir.join("tree").as_os_str(),
-        dir.join("out.wpack").as_os_str(),
+        dir.join("out").as_os_str(),
     ]);
     assert!(!ok);
     assert!(err.contains("run `wiki-pack import` first"), "{err}");
-    assert!(!dir.join("out.wpack").exists());
+    assert!(!dir.join("out").exists());
 
     fs::write(&def, br#"{"schema": 1, "pack_id": "x"}"#).unwrap();
     let (ok, _, err) = wiki_pack(&[
@@ -124,7 +124,7 @@ fn build_needs_a_valid_definition_and_its_imported_member() {
         def.as_os_str(),
         dir.as_os_str(),
         dir.join("tree").as_os_str(),
-        dir.join("out.wpack").as_os_str(),
+        dir.join("out").as_os_str(),
     ]);
     assert!(!ok);
     assert!(err.contains("not valid JSON"), "{err}");
@@ -197,7 +197,8 @@ fn job_status_tells_an_interrupted_job_from_a_finished_one() {
     assert!(text.contains("nothing here is installable"), "{text}");
     let json: serde_json::Value = serde_json::from_str(&status(true)).unwrap();
     assert_eq!(json["interrupted"], true);
-    assert_eq!(json["artifact"], serde_json::Value::Null);
+    assert_eq!(json["artifacts"], serde_json::Value::Null);
+    assert_eq!(json["series_input_pack"], serde_json::Value::Null);
     assert_eq!(json["definition"]["pack_id"], "physics-start");
 
     let (ok, _, err) = wiki_pack(&["job".as_ref(), "cancel".as_ref(), job.as_os_str()]);
@@ -447,16 +448,16 @@ fn the_workspace_cli_estimates_builds_and_fails_as_the_app_does() {
     assert!(ok, "{out}");
     let (ok, out, _) = run(&["log", &job_id]);
     assert!(ok && out.contains("\"cancel requested\""), "{out}");
-    let (ok, _, err) = run(&["export", &job_id, dir.join("p.wpack").to_str().unwrap()]);
+    let (ok, _, err) = run(&["export", &job_id, dir.join("p-export").to_str().unwrap()]);
     assert!(!ok);
     assert_eq!(
         err.trim(),
         library()
-            .export_job(&job_id, &dir.join("p.wpack"))
+            .export_job(&job_id, &dir.join("p-export"))
             .unwrap_err()
             .to_string()
     );
-    assert!(!dir.join("p.wpack").exists());
+    assert!(!dir.join("p-export").exists());
     let listed = library().jobs().unwrap();
     assert_eq!(listed[0].job_id, job_id);
     assert_eq!(

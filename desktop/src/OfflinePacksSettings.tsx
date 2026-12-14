@@ -7,7 +7,6 @@ type PackKind = "articles" | "images";
 
 /** A verified pack awaiting the user's confirmation. */
 interface PackReview {
-  path: string;
   digest: string;
   packId: string;
   kind: PackKind;
@@ -63,12 +62,34 @@ const digest = (value: unknown): string => {
   return hex;
 };
 
-/** Validate the native review DTO before showing it. */
-export function parsePackReview(value: unknown, path: string): PackReview {
+/** Packs awaiting confirmation together (one file, a folder or a built set). */
+interface SetReview {
+  /** In install order: image volumes first. */
+  packs: PackReview[];
+  /** Files among them that are installed already (skipped). */
+  alreadyInstalled: string[];
+}
+
+/** Validate the native set-review DTO before showing it. */
+export function parseSetReview(value: unknown): SetReview {
+  const record = value as Record<string, unknown>;
+  if (typeof value !== "object" || value === null) throw new Error("Invalid offline pack data");
+  const packs = record.packs;
+  const installed = record.already_installed;
+  if (!Array.isArray(packs) || packs.length > 4096 || !Array.isArray(installed) || installed.length > 4096) {
+    throw new Error("Invalid offline pack data");
+  }
+  return {
+    packs: packs.map(parsePackReview),
+    alreadyInstalled: installed.map((name) => text(name, 512)),
+  };
+}
+
+/** Validate one pack of a review. */
+function parsePackReview(value: unknown): PackReview {
   const record = value as Record<string, unknown>;
   if (typeof value !== "object" || value === null) throw new Error("Invalid offline pack data");
   return {
-    path,
     digest: digest(record.digest),
     packId: text(record.pack_id, 256),
     kind: kind(record.kind),
@@ -138,10 +159,10 @@ function packContents(pack: { kind: PackKind; articles: number; images: number }
  * pack is searched and read together (ADR 0012); image volumes hold the
  * images article packs share.
  */
-export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath?: string | null } = {}) {
+export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPaths?: string[] | null } = {}) {
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [legacy, setLegacy] = useState(false);
-  const [review, setReview] = useState<PackReview | null>(null);
+  const [review, setReview] = useState<SetReview | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [confirmLegacy, setConfirmLegacy] = useState(false);
   const [noticesFor, setNoticesFor] = useState<string | null>(null);
@@ -161,15 +182,12 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
     void refresh();
   }, []);
 
-  // PUI-001: a pack built in the Pack Builder, reviewed here like an import.
+  // PUI-001, REM-002: a set built in the Pack Builder, reviewed here like
+  // an import.
   useEffect(() => {
-    if (reviewPath === null) return;
-    void run(async () => {
-      setMessage("Verifying pack…");
-      setReview(parsePackReview(await invoke<unknown>("review_offline_pack", { path: reviewPath }), reviewPath));
-      return null;
-    });
-  }, [reviewPath]);
+    if (reviewPaths === null) return;
+    void reviewFiles(reviewPaths);
+  }, [reviewPaths]);
 
   async function run(action: () => Promise<string | null>) {
     setBusy(true);
@@ -183,22 +201,46 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
     }
   }
 
-  const importPack = () => run(async () => {
-    const path = await invoke<unknown>("pick_offline_pack");
-    if (path === null) return null;
-    const chosen = text(path, 4096);
-    setMessage("Verifying pack…");
-    setReview(parsePackReview(await invoke<unknown>("review_offline_pack", { path: chosen }), chosen));
+  const reviewFiles = (paths: string[]) => run(async () => {
+    setMessage(paths.length === 1 ? "Verifying pack…" : `Verifying ${paths.length} packs…`);
+    const found = parseSetReview(await invoke<unknown>("review_offline_packs", { paths }));
+    if (found.packs.length === 0) {
+      return found.alreadyInstalled.length === 1
+        ? "This pack is already installed."
+        : `All ${found.alreadyInstalled.length} packs are already installed.`;
+    }
+    setReview(found);
     return null;
   });
 
-  const install = (pending: PackReview) => run(async () => {
+  const importPack = () => run(async () => {
+    const path = await invoke<unknown>("pick_offline_pack");
+    if (path === null) return null;
+    await reviewFiles([text(path, 4096)]);
+    return null;
+  });
+
+  const importFolder = () => run(async () => {
+    const paths = await invoke<unknown>("pick_offline_pack_folder");
+    if (paths === null) return null;
+    if (!Array.isArray(paths) || paths.length > 4096) throw new Error("Invalid offline pack data");
+    await reviewFiles(paths.map((path) => text(path, 4096)));
+    return null;
+  });
+
+  const install = (pending: SetReview) => run(async () => {
     setReview(null);
-    digest(await invoke<unknown>("install_offline_pack", { path: pending.path }));
+    const installed = await invoke<unknown>("install_offline_packs");
+    if (!Array.isArray(installed)) throw new Error("Invalid offline pack data");
+    installed.forEach(digest);
     await refresh();
-    return pending.kind === "articles"
-      ? `Installed ${pending.packId}. Its articles are now found by search.`
-      : `Installed the image volume ${pending.packId}.`;
+    const articles = pending.packs.filter((pack) => pack.kind === "articles");
+    if (pending.packs.length === 1) {
+      return articles.length === 1
+        ? `Installed ${pending.packs[0].packId}. Its articles are now found by search.`
+        : `Installed the image volume ${pending.packs[0].packId}.`;
+    }
+    return `Installed ${pending.packs.length} packs (${articles.length} with articles, ${pending.packs.length - articles.length} image volumes). Their articles are now found by search.`;
   });
 
   const remove = (pack: InstalledPack) => run(async () => {
@@ -227,19 +269,33 @@ export default function OfflinePacksSettings({ reviewPath = null }: { reviewPath
       <button type="button" disabled={busy || review !== null} onClick={() => void importPack()}>
         Import a .wpack file
       </button>
+      <button type="button" disabled={busy || review !== null} onClick={() => void importFolder()}>
+        Import a folder of packs
+      </button>
       {message && <p role="status">{message}</p>}
 
       {review && (
-        <div className="pack-review" role="dialog" aria-label="Install pack?">
-          <h3>Install this pack?</h3>
-          <TrustStatus label={review.trustLabel} description={review.trustDescription} />
-          <dl>
-            <dt>Pack</dt><dd>{review.packId} (version {review.version})</dd>
-            <dt>Wikipedia edition</dt><dd>{review.project}</dd>
-            <dt>Contents</dt><dd>{packContents(review)}</dd>
-            <dt>Size</dt><dd>{formatBytes(review.declaredBytes)}</dd>
-            <dt>Licence</dt><dd>{review.licenseNotice}</dd>
-          </dl>
+        <div className="pack-review" role="dialog" aria-label={review.packs.length === 1 ? "Install pack?" : "Install packs?"}>
+          <h3>{review.packs.length === 1 ? "Install this pack?" : `Install these ${review.packs.length} packs?`}</h3>
+          {review.packs.length > 1 && (
+            <p>All of them are installed, image volumes first; article packs show their images from the volumes.
+              {" "}Total {formatBytes(review.packs.reduce((sum, pack) => sum + pack.declaredBytes, 0))}.</p>
+          )}
+          {review.alreadyInstalled.length > 0 && (
+            <p role="note">Already installed, so skipped: {review.alreadyInstalled.join(", ")}.</p>
+          )}
+          {review.packs.map((pack) => (
+            <div key={pack.digest}>
+              <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />
+              <dl>
+                <dt>Pack</dt><dd>{pack.packId} (version {pack.version})</dd>
+                <dt>Wikipedia edition</dt><dd>{pack.project}</dd>
+                <dt>Contents</dt><dd>{packContents(pack)}</dd>
+                <dt>Size</dt><dd>{formatBytes(pack.declaredBytes)}</dd>
+                <dt>Licence</dt><dd>{pack.licenseNotice}</dd>
+              </dl>
+            </div>
+          ))}
           <button type="button" disabled={busy} onClick={() => void install(review)}>Install</button>
           <button type="button" disabled={busy} onClick={() => { setReview(null); setMessage("Import cancelled. Nothing was installed."); }}>Cancel</button>
         </div>

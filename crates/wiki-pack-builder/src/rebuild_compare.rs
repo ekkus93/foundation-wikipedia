@@ -1,19 +1,20 @@
 //! UPD-003: what changed between a pack and its rebuild from a newer dump.
 //!
-//! Both packs are verified and unpacked exactly as an installer would,
-//! into a private scratch folder that is removed afterwards. Articles are
-//! matched by page ID (a renamed page is the same article), and compared by
-//! revision; images by the SHA-256 of their bytes.
+//! Each build is a set of `FWPACK02` article packs and image volumes
+//! (REM-002). Every object is checked against its manifest digest as it is
+//! read; nothing is unpacked. Articles are matched by page ID (a renamed
+//! page is the same article), and compared by revision; images by the
+//! SHA-256 of their bytes.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, BufReader, Read};
-use std::path::Path;
+use std::path::PathBuf;
 
 use serde::Serialize;
 use wiki_model::PageRecord;
-use wiki_pack_format::stage::stage_container;
-use wiki_store::pack_media::{MEDIA_DIR, MEDIA_INDEX_OBJECT};
+use wiki_pack_format::v2::container::{read_header, read_objects};
+use wiki_pack_format::v2::manifest::{PackKind, ARTICLE_SHARD, IMAGE_PREFIX};
 use wiki_store::record_codec::{decode_record, MAX_COMPRESSED_RECORD_BYTES};
 
 /// One article of a pack.
@@ -84,13 +85,15 @@ struct PackContents {
     images: BTreeSet<String>,
 }
 
+/// Largest pack file read (an article pack is at most 4 GB and its header).
+const MAX_PACK_BYTES: u64 = 5 << 30;
+
 fn invalid(why: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why.into())
 }
 
 /// Every article record in a shard, read frame by frame.
-fn read_shard(path: &Path, into: &mut BTreeMap<u64, PackArticle>) -> io::Result<()> {
-    let mut input = BufReader::new(File::open(path)?);
+fn read_shard(input: &mut impl Read, into: &mut BTreeMap<u64, PackArticle>) -> io::Result<()> {
     let limit = MAX_COMPRESSED_RECORD_BYTES + 32;
     loop {
         let mut prefix = [0u8; 8];
@@ -107,58 +110,84 @@ fn read_shard(path: &Path, into: &mut BTreeMap<u64, PackArticle>) -> io::Result<
         input.read_exact(&mut frame)?;
         let decoded = decode_record(&frame).map_err(|e| invalid(format!("{e:?}")))?;
         if let PageRecord::Article(article) = decoded.record {
-            into.insert(
-                article.key.page_id,
-                PackArticle {
-                    page_id: article.key.page_id,
-                    title: article.title,
-                    revision_id: article.revision.revision_id,
-                },
-            );
+            if into
+                .insert(
+                    article.key.page_id,
+                    PackArticle {
+                        page_id: article.key.page_id,
+                        title: article.title,
+                        revision_id: article.revision.revision_id,
+                    },
+                )
+                .is_some()
+            {
+                return Err(invalid("an article is in the set twice"));
+            }
         }
     }
 }
 
-fn read_pack(pack: &Path, scratch: &Path, name: &str) -> io::Result<PackContents> {
-    let (manifest, dir) = stage_container(&mut File::open(pack)?, scratch, name)
-        .map_err(|e| invalid(format!("{} does not verify: {e:?}", pack.display())))?;
-    let result = (|| {
-        let mut articles = BTreeMap::new();
-        let mut images = BTreeSet::new();
-        for object in &manifest.objects {
-            if object.path.ends_with(".shard") {
-                read_shard(&dir.join(&object.path), &mut articles)?;
-            } else if object.path.starts_with(&format!("{MEDIA_DIR}/"))
-                && object.path != MEDIA_INDEX_OBJECT
-            {
-                images.insert(object.sha256.clone());
+/// Read a set of `FWPACK02` packs (article packs and image volumes),
+/// verifying every object as it streams past.
+fn read_set(packs: &[PathBuf]) -> io::Result<PackContents> {
+    let mut articles = BTreeMap::new();
+    let mut images = BTreeSet::new();
+    let mut pack_ids = Vec::new();
+    let mut identity: Option<(String, String)> = None;
+    for pack in packs {
+        let mut input = BufReader::with_capacity(1 << 20, File::open(pack)?);
+        let header = read_header(&mut input, MAX_PACK_BYTES)
+            .map_err(|e| invalid(format!("{} does not verify: {e:?}", pack.display())))?;
+        let manifest = &header.manifest;
+        let this = (manifest.project.clone(), manifest.snapshot.clone());
+        match &identity {
+            None => identity = Some(this),
+            Some(first) if *first != this => {
+                return Err(invalid("the packs of a set name different dumps"))
             }
+            Some(_) => {}
         }
-        Ok(PackContents {
-            identity: PackIdentity {
-                pack_id: manifest.pack_id.clone(),
-                project: manifest.project.clone(),
-                snapshot: manifest.snapshot.clone(),
-                articles: articles.len(),
-                images: images.len(),
-            },
-            articles,
-            images,
+        if manifest.kind == PackKind::Articles {
+            pack_ids.push(manifest.pack_id.clone());
+        }
+        let mut shard_error = None;
+        read_objects(&mut input, &header, |object, _, reader| {
+            if object.path == ARTICLE_SHARD {
+                if let Err(error) = read_shard(reader, &mut articles) {
+                    shard_error = Some(error);
+                }
+            } else if let Some(sha256) = object.path.strip_prefix(IMAGE_PREFIX) {
+                images.insert(sha256.to_owned());
+            }
+            Ok(())
         })
-    })();
-    let _ = fs::remove_dir_all(&dir);
-    result
+        .map_err(|e| invalid(format!("{} does not verify: {e:?}", pack.display())))?;
+        if let Some(error) = shard_error {
+            return Err(error);
+        }
+    }
+    let Some((project, snapshot)) = identity else {
+        return Err(invalid("no packs to compare"));
+    };
+    Ok(PackContents {
+        identity: PackIdentity {
+            pack_id: pack_ids.join(", "),
+            project,
+            snapshot,
+            articles: articles.len(),
+            images: images.len(),
+        },
+        articles,
+        images,
+    })
 }
 
-/// Compare `old` with its rebuild `new` (both `.wpack` files). `scratch`
-/// must be a private folder the caller owns; the unpacked copies are
-/// removed before this returns. The packs must be for the same project.
-pub fn compare_packs(old: &Path, new: &Path, scratch: &Path) -> io::Result<PackComparison> {
-    // Staging checks every ancestor of its folder, so it needs a real
-    // absolute path (a relative workspace path is fine for callers).
-    let scratch = &fs::canonicalize(scratch)?;
-    let old = read_pack(old, scratch, "compare-old")?;
-    let new = read_pack(new, scratch, "compare-new")?;
+/// Compare the pack set `old` with its rebuild `new` (each the article
+/// packs and image volumes of one build). Both must be for the same
+/// project.
+pub fn compare_sets(old: &[PathBuf], new: &[PathBuf]) -> io::Result<PackComparison> {
+    let old = read_set(old)?;
+    let new = read_set(new)?;
     if old.identity.project != new.identity.project {
         return Err(invalid("the packs are for different Wikipedias"));
     }

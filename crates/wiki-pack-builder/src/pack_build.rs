@@ -607,7 +607,8 @@ pub struct BuildReport {
     pub media_bytes: u64,
     /// The catalog (offline title index) and the media index.
     pub index_bytes: u64,
-    /// The `.wpack` file: what someone downloads or copies.
+    /// The `.wpack` file: what someone downloads or copies. For a build
+    /// job, the whole current-format set it offers (REM-002).
     pub pack_bytes: u64,
     /// What the pack occupies once installed, before sharing images with
     /// other packs.

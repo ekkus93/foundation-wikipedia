@@ -81,6 +81,11 @@ pub fn generate_key(path: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
+/// Detached `.sig` files are for packs in the format before ADR 0012.
+const V2_SIGNATURES: &str = "this is a current-format pack: its signatures are inside it, \
+     checked by `wiki-pack verify`. Official packs are signed as they are made \
+     (`wiki-pack convert-v2 --sign`); a custom build stays custom.";
+
 fn signature_path(pack: &Path) -> PathBuf {
     let mut name = pack.as_os_str().to_owned();
     name.push(".sig");
@@ -89,6 +94,9 @@ fn signature_path(pack: &Path) -> PathBuf {
 
 /// Verify every byte of an official pack, then write `<pack>.sig`.
 pub fn sign_pack(key: PathBuf, pack: PathBuf) -> Result<(), String> {
+    if crate::inspect_v2::is_v2(&pack) {
+        return Err(V2_SIGNATURES.into());
+    }
     let secret = read_secret(&key)?;
     let file = File::open(&pack).map_err(|error| format!("cannot open pack: {error}"))?;
     let manifest = verify_container(&mut BufReader::new(file))
@@ -112,6 +120,9 @@ pub fn verify_pack_signature(
     signature_file: PathBuf,
     key: Option<(String, String, String)>,
 ) -> Result<(), String> {
+    if crate::inspect_v2::is_v2(&pack) {
+        return Err(V2_SIGNATURES.into());
+    }
     let meta =
         fs::metadata(&signature_file).map_err(|error| format!("cannot read signature: {error}"))?;
     if meta.len() > MAX_SIGNATURE_FILE_BYTES as u64 {

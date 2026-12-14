@@ -97,6 +97,22 @@ pub struct ConvertOptions {
     pub max_volume_bytes: u64,
     /// Sign as official packs of this publisher; `None` makes custom packs.
     pub signer: Option<(String, [u8; 32])>,
+    /// How the packs are named. `None` names them as the official series
+    /// does: `<project>-<subject>-NN` in lineage `<project>/<subject>/NN`,
+    /// volumes `<project>-images-<subject>-NN` in
+    /// `<project>/images/<subject>/NN`.
+    pub names: Option<OutputNames>,
+}
+
+/// Names for one custom build's packs (REM-002): article packs
+/// `<pack_id>-NN` in lineage `<lineage>/NN`, image volumes
+/// `<pack_id>-images-NN` in `<lineage>/images/NN`; the packs' origin is
+/// custom with `definition_id`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputNames {
+    pub pack_id: String,
+    pub lineage: String,
+    pub definition_id: String,
 }
 
 impl Default for ConvertOptions {
@@ -105,6 +121,7 @@ impl Default for ConvertOptions {
             articles_per_pack: DEFAULT_ARTICLES_PER_PACK,
             max_volume_bytes: wiki_pack_format::v2::manifest::MAX_VOLUME_BYTES,
             signer: None,
+            names: None,
         }
     }
 }
@@ -303,8 +320,38 @@ fn convert_subject(
             publisher: publisher.clone(),
         },
         None => Origin::Custom {
-            definition_id: subject.subject.clone(),
+            definition_id: options
+                .names
+                .as_ref()
+                .map_or_else(|| subject.subject.clone(), |n| n.definition_id.clone()),
         },
+    };
+    let volume_lineage_stem = match &options.names {
+        Some(names) => format!("{}/images/", names.lineage),
+        None => format!("{}/images/{}/", identity.project, subject.subject),
+    };
+    let volume_name = |number: u32| match &options.names {
+        Some(names) => (
+            format!("{}-images-{number:02}", names.pack_id),
+            format!("{volume_lineage_stem}{number:02}"),
+        ),
+        None => (
+            format!(
+                "{}-images-{}-{number:02}",
+                identity.project, subject.subject
+            ),
+            format!("{volume_lineage_stem}{number:02}"),
+        ),
+    };
+    let article_name = |number: u32| match &options.names {
+        Some(names) => (
+            format!("{}-{number:02}", names.pack_id),
+            format!("{}/{number:02}", names.lineage),
+        ),
+        None => (
+            format!("{}-{}-{number:02}", identity.project, subject.subject),
+            format!("{}/{}/{number:02}", identity.project, subject.subject),
+        ),
     };
     let mut inputs: Vec<BufReader<File>> = subject
         .packs
@@ -350,7 +397,7 @@ fn convert_subject(
         .values()
         .filter_map(|lineage| {
             lineage
-                .strip_prefix(&format!("{}/images/{}/", identity.project, subject.subject))
+                .strip_prefix(&volume_lineage_stem)
                 .and_then(|n| n.parse::<u32>().ok())
         })
         .max()
@@ -358,14 +405,7 @@ fn convert_subject(
         + 1;
     for (index, shas) in volumes.iter().enumerate() {
         let number = first_volume + index as u32;
-        let lineage = format!(
-            "{}/images/{}/{number:02}",
-            identity.project, subject.subject
-        );
-        let pack_id = format!(
-            "{}-images-{}-{number:02}",
-            identity.project, subject.subject
-        );
+        let (pack_id, lineage) = volume_name(number);
         let output = write_volume(
             out_dir,
             &pack_id,
@@ -402,8 +442,7 @@ fn convert_subject(
     }
     for (bucket, pages) in by_bucket {
         let number = bucket + 1;
-        let lineage = format!("{}/{}/{number:02}", identity.project, subject.subject);
-        let pack_id = format!("{}-{}-{number:02}", identity.project, subject.subject);
+        let (pack_id, lineage) = article_name(number);
         let output = write_article_pack(
             out_dir,
             &pack_id,

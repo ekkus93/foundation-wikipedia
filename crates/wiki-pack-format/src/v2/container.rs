@@ -242,6 +242,15 @@ where
     }
 }
 
+/// Read a whole pack, checking its header and every object's length and
+/// SHA-256, and that nothing follows. Signatures are not checked here (see
+/// [`super::signature::verify`]). Returns the header.
+pub fn verify_pack<R: Read>(input: &mut R, max_file_bytes: u64) -> Result<Header, ContainerError> {
+    let header = read_header(input, max_file_bytes)?;
+    read_objects(input, &header, |_, _, _| Ok(()))?;
+    Ok(header)
+}
+
 /// Write a pack. `produce` writes each object's bytes; their lengths and
 /// digests are checked against the manifest. A failed write leaves a
 /// partial file: publish only after Ok.
