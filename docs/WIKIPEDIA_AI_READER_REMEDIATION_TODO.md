@@ -70,12 +70,13 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - Progress (2026-12-14): .1, .2, .4 done at `886e4729` with exact-head CI ([evidence](REM_003_INSTALLED_TRUST_REEVALUATION_2026-12-14.md)); reading policy (owner): failed packs are kept but not read until they verify again. .3 is done through the shared DTOs, update selection and full validation; it stays open for instrumented or device coverage of the apps' failed-pack wording and the Android storage-move rule.
 
 - [ ] **REM-004 — Protect replacement families and authority (F04).** Requirement: [R-004](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-004). Original: TRUST-003, SEC-001, MOBPACK-002, UPD-002, ARCH-001. Complete current trust-policy integration with REM-003.
-  - [ ] **REM-004.1** Commit official family version 1 → unsigned custom version 2 collision and excessive-version blocking regressions; record the baseline deletion/blocking result.
-  - [ ] **REM-004.2** Define/migrate authenticated family identity across project, kind, publisher/trust domain and lineage, preserving existing ambiguous data conservatively.
-  - [ ] **REM-004.3** Apply the same policy to preflight/version checks, uniqueness, publish, restart recovery, catalog updates, image dependencies and removal protection.
-  - [ ] **REM-004.4** Bind custom replacement review to exact incoming/installed identities or locally established authority. Treat imported custom definition IDs as claims; generic file/folder consent cannot authorize unrelated deletion.
+  - [x] **REM-004.1** Commit official family version 1 → unsigned custom version 2 collision and excessive-version blocking regressions; record the baseline deletion/blocking result.
+  - [x] **REM-004.2** Define/migrate authenticated family identity across project, kind, publisher/trust domain and lineage, preserving existing ambiguous data conservatively.
+  - [x] **REM-004.3** Apply the same policy to preflight/version checks, uniqueness, publish, restart recovery, catalog updates, image dependencies and removal protection.
+  - [x] **REM-004.4** Bind custom replacement review to exact incoming/installed identities or locally established authority. Treat imported custom definition IDs as claims; generic file/folder consent cannot authorize unrelated deletion.
   - [ ] **REM-004.5** Test both official/custom directions, two publishers/custom families, project/kind collisions, rotation, folder imports and interrupted recovery. Retain authorized same-family supersession after durable publication.
   - **Accept:** hostile metadata cannot delete or version-block another authority's content; explicitly authorized replacement still works without reviving stale copies.
+  - Progress (2026-12-14): .1–.4 done at `874a65f7` with exact-head CI ([evidence](REM_004_REPLACEMENT_AUTHORITY_2026-12-14.md)). Custom replacement is an explicit library API naming exact installed digests; no app screen offers it yet (apps install custom packs side by side). .5 open for coverage through the Android folder import itself.
 
 **Recovery, versioning and storage convergence**
 
