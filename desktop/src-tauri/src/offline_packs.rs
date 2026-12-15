@@ -16,7 +16,7 @@ use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
     pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackKind, PackReview,
-    PackSource,
+    PackSource, PackTrust,
 };
 
 /// Packs larger than this are refused by the import dialog (the shared
@@ -305,8 +305,8 @@ pub async fn review_offline_packs(
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let file = std::fs::File::open(&path)
-                .map_err(|_| format!("{name} could not be read."))?;
+            let file =
+                std::fs::File::open(&path).map_err(|_| format!("{name} could not be read."))?;
             let reviewer = Arc::new(ReviewOnly(Mutex::new(None)));
             let result = library.install_pack_stream(
                 Arc::new(FileSource(Mutex::new(file))),
@@ -335,7 +335,10 @@ pub async fn review_offline_packs(
             );
         }
         Ok(SetReviewDto {
-            packs: reviewed.into_iter().map(|(_, review)| review_dto(review)).collect(),
+            packs: reviewed
+                .into_iter()
+                .map(|(_, review)| review_dto(review))
+                .collect(),
             already_installed,
         })
     })
@@ -382,7 +385,9 @@ pub async fn install_offline_packs(app: tauri::AppHandle) -> Result<Vec<String>,
                         }
                         other => message(other),
                     };
-                    format!("{name} was not installed: {why}. {done} packs before it were installed.")
+                    format!(
+                        "{name} was not installed: {why}. {done} packs before it were installed."
+                    )
                 })?;
             installed.push(pack.digest);
         }
@@ -407,8 +412,11 @@ pub struct InstalledPackDto {
     bytes: u64,
     /// Article packs: image volumes they use that are not installed.
     missing_volumes: Vec<String>,
-    /// False when the pack's file has gone; it is not read until it returns.
+    /// False when the pack's file has gone or it failed verification; it is
+    /// not read until it returns or verifies again.
     available: bool,
+    /// It failed verification under the current publisher keys (REM-003).
+    trust_failed: bool,
 }
 
 #[tauri::command]
@@ -420,6 +428,7 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
             .into_iter()
             .map(|pack| InstalledPackDto {
                 trust_description: pack_trust_description(pack.trust),
+                trust_failed: pack.trust == PackTrust::VerificationFailed,
                 digest: pack.digest,
                 pack_id: pack.pack_id,
                 kind: kind_name(pack.kind),

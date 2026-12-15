@@ -276,15 +276,16 @@ pub struct PackUpdate {
 }
 
 /// Updates the verified `catalog` offers: for each installed official pack
-/// (still verified under the library's keyring), the catalog's version of
-/// its lineage when that is newer. Custom packs are never updated.
+/// still verified under the library's keyring, the catalog's version of its
+/// lineage when that is newer. Custom packs, and official packs that failed
+/// verification or could not be checked, are never updated (REM-003).
 pub fn available_updates(library: &Library, catalog: &Catalog) -> Vec<PackUpdate> {
     let Ok(installed) = library.packs() else {
         return Vec::new();
     };
     installed
         .into_iter()
-        .filter(|pack| pack.publisher.is_some())
+        .filter(|pack| pack.trust == store::InstalledTrust::VerifiedPublisher)
         .filter_map(|pack| {
             let newer = catalog.packs.iter().find(|offered| {
                 offered.lineage == pack.lineage

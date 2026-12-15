@@ -13,7 +13,7 @@ use wiki_pack_format::v2::manifest::{
 use wiki_pack_format::v2::records::{Record, RecordTable, TitleEntry};
 use wiki_pack_format::v2::signature::{sign, Trust};
 
-use super::{Library, LibraryError};
+use super::{InstalledTrust, Library, LibraryError};
 use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
@@ -525,6 +525,8 @@ fn a_pack_whose_file_went_missing_is_marked_unavailable_not_forgotten() {
     let packs = library.packs().unwrap();
     assert_eq!(packs.len(), 1);
     assert!(!packs[0].available);
+    // A missing file cannot be checked; it is not reported as verified.
+    assert_eq!(packs[0].trust, super::InstalledTrust::Unchecked);
     assert_eq!(library.article("enwiki", 12).unwrap(), None);
 }
 
@@ -1089,4 +1091,263 @@ fn a_symlink_planted_where_a_pack_will_go_is_replaced_not_written_through() {
     let placed = root.join("packs").join(format!("{digest}.wpack"));
     assert!(!std::fs::symlink_metadata(&placed).unwrap().is_symlink());
     assert_eq!(std::fs::read(&placed).unwrap(), bytes);
+}
+
+/// An official article pack (signed by `signers`, in order) and a custom
+/// image volume it uses.
+fn official_biology(signers: &[[u8; 32]]) -> (Vec<u8>, Vec<u8>) {
+    let mut pack = biology();
+    pack.origin = official();
+    let (manifest, contents) = pack.parts();
+    let signatures: Vec<_> = signers
+        .iter()
+        .map(|key| sign(&manifest, key).unwrap())
+        .collect();
+    let mut bytes = Vec::new();
+    write_pack(&mut bytes, &manifest, &signatures, |object, writer| {
+        writer.write_all(&contents.iter().find(|(p, _)| *p == object.path).unwrap().1)
+    })
+    .unwrap();
+    let images = volume("enwiki/images/biology/01", 1, &[("image/png", png(30, 3))]);
+    (bytes, images)
+}
+
+fn trust_of(library: &Library, lineage: &str) -> (InstalledTrust, bool, Option<String>) {
+    let pack = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .find(|pack| pack.lineage == lineage)
+        .unwrap();
+    (pack.trust, pack.available, pack.key_id)
+}
+
+fn key_hex(secret: &[u8; 32]) -> String {
+    let key = wiki_pack_format::signature::public_key(secret);
+    wiki_pack_format::signature::hex(&wiki_pack_format::signature::key_id(&key))
+}
+
+/// REM-003: trust is decided again from every header when the library
+/// opens. An official pack whose key was revoked, unpinned, retired before
+/// its snapshot or given to another publisher fails: its file and rows are
+/// kept, but nothing of it is read or searched, and full validation fails
+/// it. The custom volume is unaffected. Trusted again, it reads again.
+#[test]
+fn installed_trust_is_decided_again_under_each_keyring() {
+    let root = temp_root("reverify");
+    let (articles, images) = official_biology(&[SECRET]);
+    let digest = {
+        let library = open(&root);
+        install(&library, &images).unwrap();
+        install(&library, &articles).unwrap().digest
+    };
+    let pinned = keyring()[0].clone();
+    let cases = [
+        (
+            "revoked",
+            vec![TrustedKey {
+                revoked: true,
+                ..pinned.clone()
+            }],
+        ),
+        ("unpinned", vec![]),
+        (
+            "retired before the snapshot",
+            vec![TrustedKey {
+                valid_until: Some("20261031"),
+                ..pinned.clone()
+            }],
+        ),
+        (
+            "not valid yet",
+            vec![TrustedKey {
+                valid_from: "20261201",
+                ..pinned.clone()
+            }],
+        ),
+        (
+            "another publisher's key",
+            vec![TrustedKey {
+                publisher: "other-publisher",
+                ..pinned.clone()
+            }],
+        ),
+    ];
+    for (case, keys) in &cases {
+        let library = Library::open(&root, keys).unwrap();
+        let (trust, available, _) = trust_of(&library, "enwiki/biology/01");
+        assert_eq!(trust, InstalledTrust::Failed, "{case}");
+        assert!(!available, "{case}");
+        assert_eq!(library.article("enwiki", 12).unwrap(), None, "{case}");
+        assert!(
+            library.lookup_title("enwiki", "Cells").unwrap().is_none(),
+            "{case}"
+        );
+        assert!(search_titles(&library, "cell").is_empty(), "{case}");
+        let (volume_trust, volume_available, _) = trust_of(&library, "enwiki/images/biology/01");
+        assert_eq!(volume_trust, InstalledTrust::Custom, "{case}");
+        assert!(volume_available, "{case}");
+        let checks = library.verify_files().unwrap();
+        for (pack, outcome) in &checks {
+            if *pack == digest {
+                assert!(matches!(outcome, Err(LibraryError::Signature(_))), "{case}");
+            } else {
+                assert!(outcome.is_ok(), "{case}");
+            }
+        }
+        assert!(root.join("packs").join(format!("{digest}.wpack")).is_file());
+    }
+    let library = open(&root);
+    assert_eq!(
+        trust_of(&library, "enwiki/biology/01"),
+        (
+            InstalledTrust::VerifiedPublisher,
+            true,
+            Some(key_hex(&SECRET))
+        )
+    );
+    assert!(library.article("enwiki", 12).unwrap().is_some());
+    assert_eq!(search_titles(&library, "cell")[0], "Cell");
+    assert!(library
+        .verify_files()
+        .unwrap()
+        .iter()
+        .all(|(_, outcome)| outcome.is_ok()));
+}
+
+/// Signatures are outside the pack digest. Replacing a stored pack's
+/// signature with one by an unpinned key keeps its digest, so only
+/// verifying again catches it; a changed manifest is a different digest.
+#[test]
+fn changed_signature_or_header_bytes_cannot_keep_a_verified_decision() {
+    let root = temp_root("resigned");
+    let (articles, images) = official_biology(&[SECRET]);
+    let digest = {
+        let library = open(&root);
+        install(&library, &images).unwrap();
+        install(&library, &articles).unwrap().digest
+    };
+    let path = root.join("packs").join(format!("{digest}.wpack"));
+    let (forged, _) = official_biology(&[[9; 32]]);
+    assert_eq!(forged.len(), articles.len());
+    std::fs::write(&path, &forged).unwrap();
+    let library = open(&root);
+    assert_eq!(
+        trust_of(&library, "enwiki/biology/01").0,
+        InstalledTrust::Failed
+    );
+    assert_eq!(library.article("enwiki", 12).unwrap(), None);
+    drop(library);
+
+    // A different manifest in the same file name.
+    let mut other = biology();
+    other.origin = official();
+    other.version = 2;
+    std::fs::write(&path, other.bytes()).unwrap();
+    let library = open(&root);
+    assert_eq!(
+        trust_of(&library, "enwiki/biology/01").0,
+        InstalledTrust::Failed
+    );
+    drop(library);
+
+    // The original bytes back: verified again.
+    std::fs::write(&path, &articles).unwrap();
+    let library = open(&root);
+    assert_eq!(
+        trust_of(&library, "enwiki/biology/01").0,
+        InstalledTrust::VerifiedPublisher
+    );
+}
+
+/// A pack may carry several signatures; any valid one by a pinned key
+/// verifies it. When the publisher rotates keys, packs signed by both keep
+/// verifying after the old key is unpinned, through the new key.
+#[test]
+fn several_signatures_and_a_key_rotation_keep_a_pack_verified() {
+    const NEW: [u8; 32] = [11; 32];
+    let root = temp_root("rotation");
+    let (articles, images) = official_biology(&[[9; 32], SECRET, NEW]);
+    {
+        let library = open(&root);
+        install(&library, &images).unwrap();
+        let installed = install(&library, &articles).unwrap();
+        assert_eq!(installed.trust, InstalledTrust::VerifiedPublisher);
+        assert_eq!(installed.key_id, Some(key_hex(&SECRET)));
+    }
+    let new_key = TrustedKey {
+        public_key: wiki_pack_format::signature::public_key(&NEW),
+        ..keyring()[0].clone()
+    };
+    let retired = TrustedKey {
+        revoked: true,
+        ..keyring()[0].clone()
+    };
+    for keys in [vec![new_key.clone()], vec![retired, new_key]] {
+        let library = Library::open(&root, &keys).unwrap();
+        assert_eq!(
+            trust_of(&library, "enwiki/biology/01"),
+            (InstalledTrust::VerifiedPublisher, true, Some(key_hex(&NEW)))
+        );
+        assert!(library.article("enwiki", 12).unwrap().is_some());
+    }
+}
+
+/// A library made before trust was re-checked (schema 1, whose packs
+/// table did not allow the `untrusted` state) keeps every pack and row,
+/// and can then record a failed pack.
+#[test]
+fn a_schema_1_library_is_migrated_keeping_its_packs() {
+    let root = temp_root("schema-1");
+    let (articles, images) = official_biology(&[SECRET]);
+    {
+        let library = open(&root);
+        install(&library, &images).unwrap();
+        install(&library, &articles).unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        conn.execute_batch(
+            "PRAGMA foreign_keys=OFF;
+             BEGIN;
+             CREATE TABLE packs_v1 (
+               digest TEXT PRIMARY KEY,
+               kind TEXT NOT NULL CHECK (kind IN ('articles','images')),
+               pack_id TEXT NOT NULL, project TEXT NOT NULL, snapshot TEXT NOT NULL,
+               lineage TEXT NOT NULL, version INTEGER NOT NULL, publisher TEXT, key_id TEXT,
+               articles INTEGER NOT NULL, images INTEGER NOT NULL, bytes INTEGER NOT NULL,
+               image_volumes TEXT NOT NULL, text_license TEXT NOT NULL,
+               state TEXT NOT NULL CHECK (state IN ('staging','ready','missing')),
+               UNIQUE (lineage, version)
+             );
+             INSERT INTO packs_v1 SELECT * FROM packs;
+             DROP TABLE packs;
+             ALTER TABLE packs_v1 RENAME TO packs;
+             PRAGMA user_version=1;
+             COMMIT;",
+        )
+        .unwrap();
+        let refused = conn.execute("UPDATE packs SET state='untrusted'", []);
+        assert!(refused.is_err(), "the schema 1 table refuses the new state");
+    }
+    let library = Library::open(&root, &[]).unwrap();
+    assert_eq!(library.packs().unwrap().len(), 2);
+    assert_eq!(
+        trust_of(&library, "enwiki/biology/01").0,
+        InstalledTrust::Failed
+    );
+    drop(library);
+    let library = open(&root);
+    assert_eq!(
+        trust_of(&library, "enwiki/biology/01").0,
+        InstalledTrust::VerifiedPublisher
+    );
+    assert!(library.article("enwiki", 12).unwrap().is_some());
+    assert_eq!(search_titles(&library, "mitochondria")[0], "Mitochondrion");
+    drop(library);
+    let version: i64 = rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 2);
 }

@@ -457,8 +457,14 @@ fun OfflinePacksSection(
             )
             if (!pack.available) {
                 Text(
-                    "This pack's file is missing, so its articles are not shown. Restore the " +
-                        "storage it was on, or remove the pack.",
+                    if (pack.trust == PackTrust.VERIFICATION_FAILED) {
+                        "This pack failed verification with this app's publisher keys, so its " +
+                            "articles are not shown. It is kept so it can be checked; remove it, " +
+                            "or install a verified copy."
+                    } else {
+                        "This pack's file is missing, so its articles are not shown. Restore the " +
+                            "storage it was on, or remove the pack."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

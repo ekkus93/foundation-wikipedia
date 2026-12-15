@@ -93,6 +93,13 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
         scope.launch {
             message = try {
                 withContext(Dispatchers.IO) {
+                    // Packs that read before the move must read after it. A
+                    // pack that failed verification (REM-003) stays failed and
+                    // does not stop the move.
+                    val readable = runCatching {
+                        OfflineLibraryHolder.get(context).listPacks()
+                            .filter { it.available }.map { it.digest }.toSet()
+                    }.getOrNull()
                     OfflineLibraryHolder.whileClosed {
                         LibraryLocation.move(
                             context, from, target,
@@ -101,7 +108,12 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
                                 // The copy must open and list every pack undamaged.
                                 kotlinx.coroutines.runBlocking {
                                     RustOfflineLibrary.open(dir).use { library ->
-                                        check(library.listPacks().all { it.available }) {
+                                        val packs = library.listPacks()
+                                        val copied = packs.filter { it.available }.map { it.digest }
+                                        check(
+                                            readable?.let { copied.containsAll(it) }
+                                                ?: packs.all { it.available },
+                                        ) {
                                             "A pack was missing after copying; nothing was moved."
                                         }
                                         library.savedArticles()

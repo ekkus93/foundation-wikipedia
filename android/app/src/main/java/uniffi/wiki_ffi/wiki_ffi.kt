@@ -7473,8 +7473,9 @@ data class LibraryPack (
     var `missingVolumes`: List<kotlin.String>
     , 
     /**
-     * False when the pack's file has gone (e.g. its storage was removed):
-     * its articles are not found until it returns.
+     * False when the pack's file has gone (e.g. its storage was removed),
+     * or it failed verification under the current keys: its articles are
+     * not found until it returns or verifies again.
      */
     var `available`: kotlin.Boolean
     

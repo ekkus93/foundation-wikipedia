@@ -188,11 +188,15 @@ impl From<StoreKind> for PackKind {
     }
 }
 
-fn trust_of(publisher: Option<&str>) -> TrustStatus {
-    if publisher.is_some() {
-        TrustStatus::VerifiedPublisher
-    } else {
-        TrustStatus::CustomIntegrityVerified
+/// The shared trust status for an installed pack, as the library decided it
+/// under the current keyring when it opened (REM-003). An official pack that
+/// no longer verifies is "Verification failed", never custom.
+fn trust_of(trust: store::InstalledTrust) -> TrustStatus {
+    match trust {
+        store::InstalledTrust::VerifiedPublisher => TrustStatus::VerifiedPublisher,
+        store::InstalledTrust::Custom => TrustStatus::CustomIntegrityVerified,
+        store::InstalledTrust::Failed => TrustStatus::VerificationFailed,
+        store::InstalledTrust::Unchecked => TrustStatus::NotYetChecked,
     }
 }
 
@@ -217,13 +221,14 @@ pub struct LibraryPack {
     pub bytes: u64,
     /// Article packs: image volumes they use that are not installed.
     pub missing_volumes: Vec<String>,
-    /// False when the pack's file has gone (e.g. its storage was removed):
-    /// its articles are not found until it returns.
+    /// False when the pack's file has gone (e.g. its storage was removed),
+    /// or it failed verification under the current keys: its articles are
+    /// not found until it returns or verifies again.
     pub available: bool,
 }
 
 fn library_pack(pack: store::InstalledPack, volumes: &BTreeSet<String>) -> LibraryPack {
-    let trust = trust_of(pack.publisher.as_deref());
+    let trust = trust_of(pack.trust);
     LibraryPack {
         missing_volumes: pack
             .image_volumes
@@ -2849,5 +2854,132 @@ mod official_pack_tests {
             .collect();
         assert_eq!(versions, [2]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// REM-003 (F03): an installed official pack's trust is decided again
+    /// under the keyring the library is opened with. Revoked, unpinned,
+    /// out-of-validity and other-publisher keys all make it "Verification
+    /// failed" on every list; a valid key, or a valid rotation, keeps it.
+    #[test]
+    fn installed_trust_follows_the_current_keyring_after_reopening() {
+        use wiki_pack_format::signature::TrustedKey;
+        let dir = temp("ffi-trust-reopen");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let library = OfflineLibrary::open_with_keyring(root.clone(), &keyring()).unwrap();
+        for (name, bytes) in [
+            (
+                "images.wpack",
+                crate::official_packs::tests::science_images(),
+            ),
+            (
+                "science.wpack",
+                crate::official_packs::tests::science(1, false),
+            ),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            library
+                .install_pack_file(path.display().to_string(), Arc::new(Approve), 1 << 30)
+                .unwrap();
+        }
+        let trusts = |library: &OfflineLibrary| -> Vec<(PackTrust, String)> {
+            library
+                .list_packs()
+                .unwrap()
+                .into_iter()
+                .map(|pack| (pack.trust, pack.trust_label))
+                .collect()
+        };
+        assert!(trusts(&library)
+            .iter()
+            .all(|(trust, _)| *trust == PackTrust::VerifiedPublisher));
+        drop(library);
+
+        // A newer version of the science pack is published.
+        let published = Arc::new(std::sync::Mutex::new(Published::science(2, 2)));
+        let (source, _) = serve(published);
+        let catalog = official_packs::refresh_catalog(&root, &source, &|| false).unwrap();
+        let offers = |library: &OfflineLibrary| {
+            library
+                .catalog_info(catalog.clone())
+                .packs
+                .into_iter()
+                .find(|pack| pack.pack_id == "enwiki-science-01")
+                .unwrap()
+                .updates_version
+        };
+        let pinned = keyring()[0].clone();
+        let failed: Vec<(&str, Vec<TrustedKey>)> = vec![
+            (
+                "revoked",
+                vec![TrustedKey {
+                    revoked: true,
+                    ..pinned.clone()
+                }],
+            ),
+            ("unpinned", vec![]),
+            (
+                "expired before the snapshot",
+                vec![TrustedKey {
+                    valid_until: Some("20261031"),
+                    ..pinned.clone()
+                }],
+            ),
+            (
+                "another publisher's key",
+                vec![TrustedKey {
+                    publisher: "someone-else",
+                    ..pinned.clone()
+                }],
+            ),
+        ];
+        for (case, keys) in &failed {
+            let library = OfflineLibrary::open_with_keyring(root.clone(), keys).unwrap();
+            for (trust, label) in trusts(&library) {
+                assert_eq!(trust, PackTrust::VerificationFailed, "{case}");
+                assert_eq!(
+                    label,
+                    pack_trust_label(PackTrust::VerificationFailed),
+                    "{case}"
+                );
+            }
+            // Its files and articles are kept for inspection or recovery,
+            // but it is not read, searched or updated from.
+            assert_eq!(library.list_packs().unwrap().len(), 2, "{case}");
+            assert!(library
+                .list_packs()
+                .unwrap()
+                .iter()
+                .all(|pack| !pack.available));
+            assert!(
+                library.search("atoms".into(), 10).unwrap().is_empty(),
+                "{case}"
+            );
+            assert_eq!(offers(&library), None, "{case}");
+        }
+
+        // A rotation: the old key retired after this snapshot, a new key
+        // added. What the old key signed in its validity still verifies.
+        let rotated = vec![
+            TrustedKey {
+                valid_until: Some("20261231"),
+                ..pinned.clone()
+            },
+            TrustedKey {
+                public_key: wiki_pack_format::signature::public_key(&[9; 32]),
+                valid_from: "20270101",
+                ..pinned.clone()
+            },
+        ];
+        for keys in [keyring(), rotated] {
+            let library = OfflineLibrary::open_with_keyring(root.clone(), &keys).unwrap();
+            assert!(trusts(&library)
+                .iter()
+                .all(|(trust, _)| *trust == PackTrust::VerifiedPublisher));
+            assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
+            assert_eq!(offers(&library), Some(1));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

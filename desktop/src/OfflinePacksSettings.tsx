@@ -36,8 +36,10 @@ interface InstalledPack {
   bytes: number;
   /** Article packs: image volumes they use that are not installed. */
   missingVolumes: string[];
-  /** False when the pack's file has gone; it is not read until it returns. */
+  /** False when the pack's file has gone or it failed verification. */
   available: boolean;
+  /** It failed verification under the current publisher keys. */
+  trustFailed: boolean;
 }
 
 const text = (value: unknown, max = 512): string => {
@@ -127,6 +129,7 @@ export function parseInstalledPacks(value: unknown): InstalledPack[] {
       bytes: count(record.bytes),
       missingVolumes: missing.map((volume) => text(volume, 256)),
       available: flag(record.available),
+      trustFailed: flag(record.trust_failed),
     };
   });
 }
@@ -309,7 +312,9 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
               <strong>{pack.packId}</strong> <span>version {pack.version}</span>
               <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />
               <span>{pack.project} · {packContents(pack)} · {formatBytes(pack.bytes)}</span>
-              {!pack.available && <p role="note">This pack's file is missing, so its articles are not shown. Restore the file, or remove the pack.</p>}
+              {!pack.available && <p role="note">{pack.trustFailed
+                ? "This pack failed verification with this app's publisher keys, so its articles are not shown. It is kept so it can be checked; remove it, or install a verified copy."
+                : "This pack's file is missing, so its articles are not shown. Restore the file, or remove the pack."}</p>}
               {pack.missingVolumes.length > 0 && <p role="note">Some of its images are in image volumes that are not installed; those images are not shown.</p>}
               <div>
                 {pack.kind === "articles" && pack.available && (

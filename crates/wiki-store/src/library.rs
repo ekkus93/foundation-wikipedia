@@ -58,7 +58,7 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const MAX_RECORD_TABLE_BYTES: u64 = 256 << 20;
 const MAX_IMAGE_INDEX_BYTES: u64 = 64 << 20;
 const MAX_FRAME_BYTES: u64 = 64 << 20;
@@ -206,9 +206,13 @@ pub struct InstalledPack {
     pub snapshot: String,
     pub lineage: String,
     pub version: u64,
-    /// The publisher for an official pack; `None` for a custom pack.
+    /// The publisher an official pack names; `None` for a custom pack.
+    /// Whether it is still trusted is [`Self::trust`], not this.
     pub publisher: Option<String>,
+    /// The key whose signature last verified it.
     pub key_id: Option<String>,
+    /// Its trust under the keyring the library was opened with.
+    pub trust: InstalledTrust,
     pub articles: u64,
     pub images: u64,
     pub bytes: u64,
@@ -216,8 +220,27 @@ pub struct InstalledPack {
     pub image_volumes: Vec<String>,
     /// SPDX identifier of the article text licence.
     pub text_license: String,
-    /// False when the pack's file has gone missing.
+    /// False when the pack's file has gone missing or it failed
+    /// verification: its articles and images are not read.
     pub available: bool,
+}
+
+/// An installed pack's trust, decided again from its header under the
+/// current keyring every time the library is opened (REM-003): a stored
+/// publisher name alone never makes a pack verified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstalledTrust {
+    /// Official, signed by a pinned key of its publisher that is not
+    /// revoked and whose validity covers its snapshot.
+    VerifiedPublisher,
+    /// Custom: unsigned; every byte verified as it installed.
+    Custom,
+    /// Its header no longer verifies: its key was revoked or unpinned, the
+    /// key's validity or publisher no longer covers it, or its header
+    /// changed. Kept on disk, but not read and never updated from.
+    Failed,
+    /// Its file is missing, so it could not be checked.
+    Unchecked,
 }
 
 /// One pack's result from [`Library::verify_files`]: its digest, and
@@ -427,6 +450,9 @@ impl Library {
                 "library made by a newer version of the app".into(),
             ));
         }
+        if version == 1 {
+            Self::migrate_from_1(conn)?;
+        }
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS packs (
                digest TEXT PRIMARY KEY,
@@ -444,8 +470,10 @@ impl Library {
                image_volumes TEXT NOT NULL,
                text_license TEXT NOT NULL,
                -- staging: being installed, never read; ready; missing:
-               -- its file has gone.
-               state TEXT NOT NULL CHECK (state IN ('staging','ready','missing')),
+               -- its file has gone; untrusted: its header no longer
+               -- verifies under the current keyring (never read).
+               state TEXT NOT NULL
+                 CHECK (state IN ('staging','ready','missing','untrusted')),
                UNIQUE (lineage, version)
              );
              CREATE TABLE IF NOT EXISTS articles (
@@ -488,6 +516,83 @@ impl Library {
         Ok(())
     }
 
+    /// Version 1 had no `untrusted` state. SQLite cannot change a CHECK
+    /// constraint in place, so the packs table is rebuilt, keeping every
+    /// row; the tables referring to it are untouched.
+    fn migrate_from_1(conn: &Connection) -> Result<(), LibraryError> {
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        let migrated = conn.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE packs_v2 (
+               digest TEXT PRIMARY KEY,
+               kind TEXT NOT NULL CHECK (kind IN ('articles','images')),
+               pack_id TEXT NOT NULL,
+               project TEXT NOT NULL,
+               snapshot TEXT NOT NULL,
+               lineage TEXT NOT NULL,
+               version INTEGER NOT NULL,
+               publisher TEXT,
+               key_id TEXT,
+               articles INTEGER NOT NULL,
+               images INTEGER NOT NULL,
+               bytes INTEGER NOT NULL,
+               image_volumes TEXT NOT NULL,
+               text_license TEXT NOT NULL,
+               state TEXT NOT NULL
+                 CHECK (state IN ('staging','ready','missing','untrusted')),
+               UNIQUE (lineage, version)
+             );
+             INSERT INTO packs_v2 (digest,kind,pack_id,project,snapshot,lineage,version,
+                                   publisher,key_id,articles,images,bytes,image_volumes,
+                                   text_license,state)
+               SELECT digest,kind,pack_id,project,snapshot,lineage,version,publisher,key_id,
+                      articles,images,bytes,image_volumes,text_license,state FROM packs;
+             DROP TABLE packs;
+             ALTER TABLE packs_v2 RENAME TO packs;
+             PRAGMA user_version = 2;
+             COMMIT;",
+        );
+        if migrated.is_err() {
+            let _ = conn.execute_batch("ROLLBACK");
+        }
+        let broken: Option<String> = conn
+            .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
+            .optional()?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        migrated?;
+        if let Some(table) = broken {
+            return Err(LibraryError::Corrupt(format!(
+                "library migration left a dangling reference in {table}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Decide again whether an installed pack's file is still the pack it
+    /// recorded and is trusted under the current keyring (REM-003). Only the
+    /// header is read. `Ok(Some(key_id))` for a verified official pack,
+    /// `Ok(None)` for a custom one, `Err` when it fails.
+    fn reverify(
+        &self,
+        path: &Path,
+        digest: &str,
+        publisher: Option<&str>,
+    ) -> Result<Option<String>, LibraryError> {
+        let mut file = io::BufReader::new(File::open(path)?);
+        let header = read_header(&mut file, fs::metadata(path)?.len())?;
+        if header.digest_hex() != digest {
+            return Err(LibraryError::Corrupt(format!("{digest} changed")));
+        }
+        match verify(&header, &self.keyring).map_err(LibraryError::Signature)? {
+            Trust::Official {
+                publisher: signed,
+                key_id,
+            } if publisher == Some(signed) => Ok(Some(hex(&key_id))),
+            Trust::Custom if publisher.is_none() => Ok(None),
+            _ => Err(LibraryError::Signature(SignatureError::PublisherMismatch)),
+        }
+    }
+
     /// Discard installs a crash interrupted, remove partial copies and
     /// files no row refers to, and mark packs whose file is missing (never
     /// silently forgotten). Search follows: a missing pack's articles are
@@ -508,10 +613,17 @@ impl Library {
                 fs::remove_file(&path)?;
             }
         }
-        let known: BTreeMap<String, (String, String)> = {
+        type Known = (String, String, Option<String>, Option<String>);
+        let known: BTreeMap<String, Known> = {
             let conn = lock(&self.conn);
-            let mut stmt = conn.prepare("SELECT digest, kind, state FROM packs")?;
-            let rows = stmt.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
+            let mut stmt =
+                conn.prepare("SELECT digest, kind, state, publisher, key_id FROM packs")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?),
+                ))
+            })?;
             rows.collect::<Result<_, _>>()?
         };
         for kind in [PackKind::Articles, PackKind::Images] {
@@ -522,7 +634,7 @@ impl Library {
                 let digest = name.strip_suffix(".wpack");
                 let ours = digest
                     .and_then(|digest| known.get(digest))
-                    .is_some_and(|(k, _)| kind_from_name(k) == Some(kind));
+                    .is_some_and(|(k, ..)| kind_from_name(k) == Some(kind));
                 if !ours && path.is_file() {
                     // Renamed into place but never published, or removed
                     // from the database but not yet deleted.
@@ -530,21 +642,26 @@ impl Library {
                 }
             }
         }
-        for (digest, (kind, state)) in &known {
+        for (digest, (kind, state, publisher, key_id)) in &known {
             let kind = kind_from_name(kind).ok_or_else(|| LibraryError::Corrupt(digest.clone()))?;
-            let now = if self.pack_path(kind, digest).is_file() {
-                "ready"
+            let path = self.pack_path(kind, digest);
+            let (now, verified_key) = if !path.is_file() {
+                ("missing", key_id.clone())
             } else {
-                "missing"
+                match self.reverify(&path, digest, publisher.as_deref()) {
+                    Ok(key) => ("ready", key),
+                    // A file that cannot be read is not trusted either.
+                    Err(_) => ("untrusted", key_id.clone()),
+                }
             };
-            if now == state {
+            if now == state && verified_key == *key_id {
                 continue;
             }
             let mut conn = lock(&self.conn);
             let tx = conn.transaction()?;
             tx.execute(
-                "UPDATE packs SET state=?1 WHERE digest=?2",
-                params![now, digest],
+                "UPDATE packs SET state=?1, key_id=?2 WHERE digest=?3",
+                params![now, verified_key, digest],
             )?;
             let pages: Vec<(String, i64)> = {
                 let mut stmt = tx.prepare("SELECT project, page_id FROM articles WHERE pack=?1")?;
@@ -1206,7 +1323,7 @@ impl Library {
         let conn = lock(&self.conn);
         let mut stmt = conn.prepare(&format!(
             "SELECT digest,kind,pack_id,project,snapshot,lineage,version,publisher,key_id,
-                    articles,images,bytes,image_volumes,state='ready',text_license
+                    articles,images,bytes,image_volumes,state,text_license
              FROM packs WHERE state<>'staging' {filter} ORDER BY lineage, version"
         ))?;
         let rows = stmt.query_map(args, |row| {
@@ -1224,7 +1341,7 @@ impl Library {
                 row.get::<_, i64>(10)?,
                 row.get::<_, i64>(11)?,
                 row.get::<_, String>(12)?,
-                row.get::<_, bool>(13)?,
+                row.get::<_, String>(13)?,
                 row.get::<_, String>(14)?,
             ))
         })?;
@@ -1239,6 +1356,12 @@ impl Library {
                 snapshot: row.4,
                 lineage: row.5,
                 version: row.6 as u64,
+                trust: match (row.13.as_str(), &row.7) {
+                    ("ready", Some(_)) => InstalledTrust::VerifiedPublisher,
+                    ("ready", None) => InstalledTrust::Custom,
+                    ("untrusted", _) => InstalledTrust::Failed,
+                    _ => InstalledTrust::Unchecked,
+                },
                 publisher: row.7,
                 key_id: row.8,
                 articles: row.9 as u64,
@@ -1250,7 +1373,7 @@ impl Library {
                     .filter(|v| !v.is_empty())
                     .map(str::to_owned)
                     .collect(),
-                available: row.13,
+                available: row.13 == "ready",
                 text_license: row.14,
             });
         }
@@ -1480,8 +1603,11 @@ impl Library {
         Ok(hits)
     }
 
-    /// Check every installed pack's file against its manifest again (a
-    /// full read). For a library that may have been damaged.
+    /// Check every installed pack's file again (a full read): its header
+    /// is still the pack recorded and verifies under the current keyring
+    /// (an official pack's signature, a custom pack's absence of one), and
+    /// every object matches its manifest. For a library that may have been
+    /// damaged or whose keys changed.
     pub fn verify_files(&self) -> Result<Vec<FileCheck>, LibraryError> {
         let mut results = Vec::new();
         for pack in self.packs()? {
@@ -1491,6 +1617,12 @@ impl Library {
                 let header = read_header(&mut file, u64::MAX)?;
                 if header.digest_hex() != pack.digest {
                     return Err(LibraryError::Corrupt(pack.pack_id.clone()));
+                }
+                match verify(&header, &self.keyring).map_err(LibraryError::Signature)? {
+                    Trust::Official { publisher, .. }
+                        if pack.publisher.as_deref() == Some(publisher) => {}
+                    Trust::Custom if pack.publisher.is_none() => {}
+                    _ => return Err(LibraryError::Signature(SignatureError::PublisherMismatch)),
                 }
                 read_objects(&mut file, &header, |_, _, _| Ok(()))?;
                 Ok(())
@@ -1572,7 +1704,7 @@ fn settle_winner(
         let mut stmt = conn.prepare(
             "SELECT a.pack, a.fts_rowid, p.state='ready' FROM articles a
              JOIN packs p ON p.digest=a.pack
-             WHERE a.project=?1 AND a.page_id=?2 AND p.state IN ('ready','missing')
+             WHERE a.project=?1 AND a.page_id=?2 AND p.state IN ('ready','missing','untrusted')
              ORDER BY p.state='ready' DESC, a.revision_id DESC, p.version DESC, a.pack ASC",
         )?;
         let rows = stmt.query_map(params![project, page], |row| {
