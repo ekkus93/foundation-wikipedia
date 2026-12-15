@@ -81,11 +81,12 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 **Recovery, versioning and storage convergence**
 
 - [ ] **REM-005 — Restore missing packs and image volumes (F05).** Requirement: [R-005](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-005). Original: STORE-001 recovery, MOBPACK-001/002, UPD-002, ARCH-001. Shares REM-004 identity policy.
-  - [ ] **REM-005.1** Commit install → remove file → reopen → reimport regressions for article packs and in-use image volumes; include header-only folder preflight.
-  - [ ] **REM-005.2** Distinguish ready, missing, staging and damaged states in skip/version checks; permit same-digest verified restoration without weakening newer usable-version policy.
+  - [x] **REM-005.1** Commit install → remove file → reopen → reimport regressions for article packs and in-use image volumes; include header-only folder preflight.
+  - [x] **REM-005.2** Distinguish ready, missing, staging and damaged states in skip/version checks; permit same-digest verified restoration without weakening newer usable-version policy.
   - [ ] **REM-005.3** Restore file/index/ownership state atomically through file, stream, folder and official-download paths; expose an actionable recovery message.
   - [ ] **REM-005.4** Test corrupt/wrongly signed/truncated/quota-limited restoration, cancellation, restart and repeated successful import; retain unrelated content and missing diagnostics on failure.
   - **Accept:** missing required content can be recovered from its valid copy without deleting dependent packs; restored data is verified, indexed and readable after restart.
+  - Progress (2026-12-14): .1, .2 done at `7c77948a` with exact-head CI ([evidence](REM_005_PACK_RESTORATION_2026-12-14.md)). .3 done through library/FFI (file, stream, download; folder import via the same preflight and install), open for instrumented/device coverage of the condition messages and folder import. .4 open for the untested disk-full case.
 
 - [ ] **REM-006 — Detect and rebuild lost v2 search (F06).** Requirement: [R-006](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-006). Original: STORE-004, STORE-003, ARCH-001, QA-003.
   - [ ] **REM-006.1** Commit a current Library regression proving search works before controlled FTS loss and becomes silently empty on baseline reopen while article reads survive.
