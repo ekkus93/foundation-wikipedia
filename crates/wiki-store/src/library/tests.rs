@@ -2064,6 +2064,8 @@ fn a_missing_pack_is_restored_from_a_file_moved_into_the_library() {
         .install_file(&copy, u64::MAX, |summary| summary.restores)
         .unwrap();
     assert!(restored.available);
-    assert!(!copy.exists(), "the copy was moved into the library");
+    // Moved where the library can tell it is on the same file system (Unix);
+    // copied elsewhere.
+    assert_eq!(copy.exists(), cfg!(not(unix)), "moved into the library");
     assert!(library.article("enwiki", 12).unwrap().is_some());
 }
