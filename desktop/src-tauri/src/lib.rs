@@ -1793,6 +1793,8 @@ pub fn run() {
             offline_packs::list_offline_packs,
             offline_packs::offline_pack_notices,
             offline_packs::has_legacy_offline_packs,
+            offline_packs::offline_search_state,
+            offline_packs::rebuild_offline_search,
             offline_packs::remove_legacy_offline_packs,
             offline_packs::remove_offline_pack,
             offline_packs::search_offline_packs,

@@ -824,6 +824,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_localaiserver_models(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_check_search(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_download_official_pack(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_has_legacy_packs(
@@ -860,6 +862,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_rebuild_search(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_legacy_packs(
@@ -867,6 +871,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_remove_pack(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_search(
+    ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_search_state(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
     ): Int
@@ -1043,6 +1049,8 @@ external fun uniffi_wiki_ffi_fn_free_offlinelibrary(`handle`: Long,uniffi_out_er
 ): Unit
 external fun uniffi_wiki_ffi_fn_constructor_offlinelibrary_new(`dataDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_check_search(`ptr`: Long,`deep`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_download_official_pack(`ptr`: Long,`packId`: RustBuffer.ByValue,`observer`: Long,`reviewer`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_has_legacy_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1079,6 +1087,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_prepare_on_device_chat(`pt
 ): Long
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_read_image(`ptr`: Long,`sha256`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_rebuild_search(`ptr`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_refresh_official_catalog(`ptr`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_legacy_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1086,6 +1096,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_legacy_packs(`ptr`:
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_pack(`ptr`: Long,`digest`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search(`ptr`: Long,`query`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search_state(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
@@ -1405,6 +1417,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_localaiserver_models() != 48775) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_check_search() != 51507) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_download_official_pack() != 35192) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1459,6 +1474,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_read_image() != 26457) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_rebuild_search() != 38517) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_refresh_official_catalog() != 19433) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1469,6 +1487,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search() != 15469) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_search_state() != 4459) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
@@ -3167,8 +3188,8 @@ public object FfiConverterTypeChatProgress: FfiConverter<ChatProgress, Long> {
 
 
 /**
- * Progress and cancellation for catalog refreshes and pack downloads.
- * Called on the downloading thread.
+ * Progress and cancellation for catalog refreshes, pack downloads and
+ * search rebuilds. Called on the working thread.
  */
 public interface DownloadObserver {
     
@@ -3180,8 +3201,8 @@ public interface DownloadObserver {
 }
 
 /**
- * Progress and cancellation for catalog refreshes and pack downloads.
- * Called on the downloading thread.
+ * Progress and cancellation for catalog refreshes, pack downloads and
+ * search rebuilds. Called on the working thread.
  */
 open class DownloadObserverImpl: Disposable, AutoCloseable, DownloadObserver
 {
@@ -4464,6 +4485,12 @@ public object FfiConverterTypeModelTaskObserver: FfiConverter<ModelTaskObserver,
 public interface OfflineLibraryInterface {
     
     /**
+     * Check the search index again. `deep` also runs SQLite's integrity
+     * check of the whole index (slower; for a diagnostics screen).
+     */
+    fun `checkSearch`(`deep`: kotlin.Boolean): SearchIndexState
+    
+    /**
      * Download (resuming any earlier attempt) and install an official pack
      * listed in the verified catalog, after the image volumes it needs
      * that are not installed. `reviewer` sees each pack, labelled Verified
@@ -4593,6 +4620,15 @@ public interface OfflineLibraryInterface {
     fun `readImage`(`sha256`: kotlin.String): PackImageFile?
     
     /**
+     * Rebuild the search index from the installed packs, with no network
+     * (REM-006). Run off the main thread; `observer` gets (articles done,
+     * articles in all) and can stop it, leaving the old index as it was.
+     * Packs whose articles no longer read are recorded as damaged and
+     * listed in the result.
+     */
+    fun `rebuildSearch`(`observer`: DownloadObserver): SearchRebuildResult
+    
+    /**
      * Download and verify the official catalog from the release host. The
      * caller must already have the user's consent and an allowed network.
      */
@@ -4620,6 +4656,13 @@ public interface OfflineLibraryInterface {
      * listed once, from the copy that opens.
      */
     fun `search`(`query`: kotlin.String, `limit`: kotlin.UInt): List<SearchHit>
+    
+    /**
+     * Whether search covers the library, as checked when it opened (or
+     * last checked or rebuilt). Anything but `Ready` means search returns
+     * `SearchNeedsRebuild` until [`Self::rebuild_search`] runs.
+     */
+    fun `searchState`(): SearchIndexState
     
     /**
      * Load the embedding model bundled with the app (an absolute path to
@@ -4770,6 +4813,23 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
             UniffiLib.uniffi_wiki_ffi_fn_clone_offlinelibrary(handle, status)
         }
     }
+
+    
+    /**
+     * Check the search index again. `deep` also runs SQLite's integrity
+     * check of the whole index (slower; for a diagnostics screen).
+     */override fun `checkSearch`(`deep`: kotlin.Boolean): SearchIndexState {
+            return FfiConverterTypeSearchIndexState.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_check_search(
+        it,
+        FfiConverterBoolean.lower(`deep`),_status)
+}
+    }
+    )
+    }
+    
 
     
     /**
@@ -5115,6 +5175,27 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
+     * Rebuild the search index from the installed packs, with no network
+     * (REM-006). Run off the main thread; `observer` gets (articles done,
+     * articles in all) and can stop it, leaving the old index as it was.
+     * Packs whose articles no longer read are recorded as damaged and
+     * listed in the result.
+     */
+    @Throws(LibraryException::class)override fun `rebuildSearch`(`observer`: DownloadObserver): SearchRebuildResult {
+            return FfiConverterTypeSearchRebuildResult.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_rebuild_search(
+        it,
+        FfiConverterTypeDownloadObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Download and verify the official catalog from the release host. The
      * caller must already have the user's consent and an allowed network.
      */
@@ -5182,6 +5263,24 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_search(
         it,
         FfiConverterString.lower(`query`),FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether search covers the library, as checked when it opened (or
+     * last checked or rebuilt). Anything but `Ready` means search returns
+     * `SearchNeedsRebuild` until [`Self::rebuild_search`] runs.
+     */override fun `searchState`(): SearchIndexState {
+            return FfiConverterTypeSearchIndexState.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_search_state(
+        it,
+        _status)
 }
     }
     )
@@ -8822,6 +8921,54 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
 
 
 
+/**
+ * What rebuilding search did.
+ */
+data class SearchRebuildResult (
+    /**
+     * Articles now searchable.
+     */
+    var `articles`: kotlin.ULong
+    , 
+    /**
+     * Packs whose stored articles could not be read: now recorded as
+     * damaged (not read); importing the same pack again restores each.
+     */
+    var `damagedPacks`: List<kotlin.String>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchRebuildResult: FfiConverterRustBuffer<SearchRebuildResult> {
+    override fun read(buf: ByteBuffer): SearchRebuildResult {
+        return SearchRebuildResult(
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchRebuildResult) = (
+            FfiConverterULong.allocationSize(value.`articles`) +
+            FfiConverterSequenceString.allocationSize(value.`damagedPacks`)
+    )
+
+    override fun write(value: SearchRebuildResult, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`articles`, buf)
+            FfiConverterSequenceString.write(value.`damagedPacks`, buf)
+    }
+}
+
+
+
 sealed class ChatAnswer {
     
     data class Supported(
@@ -9796,6 +9943,17 @@ sealed class LibraryException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * REM-006: the search index is missing, stale, incomplete or damaged,
+     * so search would miss articles. Reading still works; rebuild it with
+     * `rebuild_search`.
+     */
+    class SearchNeedsRebuild(
+        ) : LibraryException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -9832,6 +9990,7 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             15 -> LibraryException.CatalogRejected()
             16 -> LibraryException.NeedsNewerApp()
             17 -> LibraryException.FormatNoLongerSupported()
+            18 -> LibraryException.SearchNeedsRebuild()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -9906,6 +10065,10 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is LibraryException.SearchNeedsRebuild -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -9977,6 +10140,10 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             }
             is LibraryException.FormatNoLongerSupported -> {
                 buf.putInt(17)
+                Unit
+            }
+            is LibraryException.SearchNeedsRebuild -> {
+                buf.putInt(18)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -11116,6 +11283,65 @@ public object FfiConverterTypeSavedAnswerPart : FfiConverterRustBuffer<SavedAnsw
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Whether search covers the library (REM-006).
+ */
+
+enum class SearchIndexState {
+    
+    /**
+     * Every readable article is searchable (an empty library included).
+     */
+    READY,
+    /**
+     * The index is gone while articles are installed.
+     */
+    MISSING,
+    /**
+     * The index is not the one this app makes.
+     */
+    INCOMPATIBLE,
+    /**
+     * The index was made by an app version that built it differently.
+     */
+    STALE,
+    /**
+     * Some articles have no search entry, or entries point nowhere.
+     */
+    INCOMPLETE,
+    /**
+     * The index is damaged.
+     */
+    CORRUPT;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchIndexState: FfiConverterRustBuffer<SearchIndexState> {
+    override fun read(buf: ByteBuffer) = try {
+        SearchIndexState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SearchIndexState) = 4UL
+
+    override fun write(value: SearchIndexState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 

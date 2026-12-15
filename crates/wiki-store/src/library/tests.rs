@@ -2069,3 +2069,320 @@ fn a_missing_pack_is_restored_from_a_file_moved_into_the_library() {
     assert_eq!(copy.exists(), cfg!(not(unix)), "moved into the library");
     assert!(library.article("enwiki", 12).unwrap().is_some());
 }
+
+/// REM-006 (F06): losing the search index must not leave search silently
+/// empty while articles still read: the library reports the index needs
+/// rebuilding.
+#[test]
+fn a_lost_search_index_is_reported_not_silently_empty() {
+    let root = temp_root("lost-fts");
+    {
+        let library = open(&root);
+        install(&library, &biology().bytes()).unwrap();
+        assert_eq!(search_titles(&library, "mitochondria")[0], "Mitochondrion");
+    }
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .execute_batch("DROP TABLE article_fts;")
+        .unwrap();
+    let library = open(&root);
+    assert!(
+        library.article("enwiki", 40).unwrap().is_some(),
+        "articles still read"
+    );
+    let found = library.search("mitochondria", 20, TermMatch::Any);
+    assert!(
+        !matches!(&found, Ok(hits) if hits.is_empty()),
+        "search is silently empty after the index was lost"
+    );
+}
+
+fn health(library: &Library) -> super::SearchHealth {
+    library.search_health()
+}
+
+fn quiet_rebuild(library: &Library) -> super::SearchRebuild {
+    library.rebuild_search(&|| false, &|_, _| {}).unwrap()
+}
+
+/// A pack with a CJK article and the biology pack, plus an older copy of
+/// "Cell" in another pack.
+fn mixed_library(root: &Path) -> Library {
+    let library = open(root);
+    install(&library, &biology().bytes()).unwrap();
+    let mut older = biology();
+    older.lineage = "enwiki/older/01";
+    older.articles[0].0 = article(12, "Cell", 90, "An older cell about membranes.");
+    install(&library, &older.bytes()).unwrap();
+    let cjk = ArticlePack::new(
+        "enwiki/cjk/01",
+        vec![(
+            article(77, "潮汐", 300, "潮汐は月と太陽の引力によって起こる。"),
+            vec!["潮の満ち引き"],
+        )],
+    );
+    install(&library, &cjk.bytes()).unwrap();
+    library
+}
+
+/// The search a library answers, by title, for each query.
+fn answers(library: &Library) -> Vec<Vec<String>> {
+    [
+        "basic unit",
+        "membranes",
+        "powerhouse",
+        "引力",
+        "満ち引き",
+        "mitochondria",
+    ]
+    .iter()
+    .map(|query| search_titles(library, query))
+    .collect()
+}
+
+/// A lost index is rebuilt with no network, offline from the packs: the
+/// rebuilt search answers exactly as the original did (winning copies,
+/// redirects, CJK), and survives a restart.
+#[test]
+fn a_lost_search_index_is_rebuilt_from_the_packs_to_the_same_answers() {
+    let root = temp_root("rebuild-lost");
+    let before = {
+        let library = mixed_library(&root);
+        assert_eq!(health(&library), super::SearchHealth::Ready);
+        answers(&library)
+    };
+    assert!(before[1].is_empty(), "the older copy is not searched");
+    assert_eq!(before[2], vec!["Mitochondrion"], "redirects are searched");
+    assert_eq!(before[3], vec!["潮汐"]);
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .execute_batch("DROP TABLE article_fts;")
+        .unwrap();
+    let library = open(&root);
+    assert_eq!(
+        health(&library),
+        super::SearchHealth::NeedsRebuild(super::SearchProblem::Missing)
+    );
+    assert!(matches!(
+        library.search("cell", 10, TermMatch::Any),
+        Err(LibraryError::SearchNeedsRebuild(
+            super::SearchProblem::Missing
+        ))
+    ));
+    let seen = std::cell::RefCell::new(Vec::new());
+    let report = library
+        .rebuild_search(&|| false, &|done, total| {
+            seen.borrow_mut().push((done, total))
+        })
+        .unwrap();
+    assert_eq!(report.articles, 3);
+    assert!(report.damaged_packs.is_empty());
+    assert_eq!(seen.borrow().last(), Some(&(3, 3)));
+    assert_eq!(health(&library), super::SearchHealth::Ready);
+    assert_eq!(answers(&library), before);
+    drop(library);
+    let library = open(&root);
+    assert_eq!(health(&library), super::SearchHealth::Ready);
+    assert_eq!(answers(&library), before);
+    assert!(library.check_search(true) == super::SearchHealth::Ready);
+}
+
+/// An index of another shape, from another search format, missing some
+/// entries, with entries pointing nowhere, or damaged inside, is each
+/// reported for what it is, and rebuilt.
+#[test]
+fn incompatible_stale_incomplete_and_corrupt_indexes_are_told_apart_and_rebuilt() {
+    use super::SearchProblem as P;
+    let cases: [(&str, &str, bool, P); 5] = [
+        (
+            "incompatible",
+            "DROP TABLE article_fts;
+             CREATE VIRTUAL TABLE article_fts USING fts5(title, body, tokenize='porter');",
+            false,
+            P::Incompatible,
+        ),
+        (
+            "stale",
+            "UPDATE search_meta SET value=0 WHERE key='format';",
+            false,
+            P::Stale,
+        ),
+        (
+            "incomplete",
+            "UPDATE articles SET fts_rowid=NULL WHERE page_id=40;",
+            false,
+            P::Incomplete,
+        ),
+        (
+            "dangling",
+            "DELETE FROM article_fts WHERE rowid IN
+               (SELECT fts_rowid FROM articles WHERE page_id=40);
+             INSERT INTO article_fts (title, body) VALUES ('stray', 'stray');",
+            true,
+            P::Incomplete,
+        ),
+        (
+            "corrupt",
+            "UPDATE article_fts_data SET block=zeroblob(length(block)) WHERE id > 10;",
+            true,
+            P::Corrupt,
+        ),
+    ];
+    for (case, damage, deep, problem) in cases {
+        let root = temp_root(&format!("rebuild-{case}"));
+        let before = answers(&mixed_library(&root));
+        rusqlite::Connection::open(root.join("library.sqlite"))
+            .unwrap()
+            .execute_batch(damage)
+            .unwrap();
+        let library = open(&root);
+        let found = if deep {
+            library.check_search(true)
+        } else {
+            health(&library)
+        };
+        assert_eq!(found, super::SearchHealth::NeedsRebuild(problem), "{case}");
+        assert!(
+            matches!(
+                library.search("cell", 10, TermMatch::Any),
+                Err(LibraryError::SearchNeedsRebuild(_))
+            ),
+            "{case}"
+        );
+        quiet_rebuild(&library);
+        assert_eq!(
+            library.check_search(true),
+            super::SearchHealth::Ready,
+            "{case}"
+        );
+        assert_eq!(answers(&library), before, "{case}");
+    }
+}
+
+/// An empty library's search is ready (and empty), not "needs rebuilding".
+#[test]
+fn an_empty_librarys_search_is_ready() {
+    let root = temp_root("search-empty");
+    let library = open(&root);
+    assert_eq!(health(&library), super::SearchHealth::Ready);
+    assert!(search_titles(&library, "anything").is_empty());
+    assert_eq!(quiet_rebuild(&library).articles, 0);
+    drop(library);
+    let library = open(&root);
+    assert_eq!(library.check_search(true), super::SearchHealth::Ready);
+}
+
+/// A stopped rebuild, or one a crash interrupted, leaves the index as it
+/// was (here: still missing) and nothing of its own behind.
+#[test]
+fn a_stopped_or_interrupted_rebuild_changes_nothing() {
+    let root = temp_root("rebuild-stop");
+    drop(mixed_library(&root));
+    let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    conn.execute_batch("DROP TABLE article_fts;").unwrap();
+    drop(conn);
+    let library = open(&root);
+    let calls = std::cell::Cell::new(0);
+    let stopped = library.rebuild_search(
+        &|| {
+            calls.set(calls.get() + 1);
+            calls.get() > 1
+        },
+        &|_, _| {},
+    );
+    assert!(matches!(stopped, Err(LibraryError::Cancelled)));
+    assert_eq!(
+        health(&library),
+        super::SearchHealth::NeedsRebuild(super::SearchProblem::Missing)
+    );
+    drop(library);
+    let tables = |root: &Path| -> Vec<String> {
+        let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT name FROM sqlite_master WHERE name LIKE '%rebuild%' ORDER BY name")
+            .unwrap();
+        let names = stmt.query_map([], |row| row.get(0)).unwrap();
+        names.collect::<Result<_, _>>().unwrap()
+    };
+    assert!(tables(&root).is_empty());
+    // A crash during a rebuild leaves its tables; opening removes them and
+    // the published index is untouched.
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "CREATE VIRTUAL TABLE article_fts_rebuild USING fts5(title, body);
+             INSERT INTO article_fts_rebuild (title, body) VALUES ('half', 'built');
+             CREATE TABLE search_rebuild (project TEXT, page_id INTEGER, pack TEXT, fts_rowid INTEGER);",
+        )
+        .unwrap();
+    drop(open(&root));
+    assert!(
+        tables(&root).is_empty(),
+        "opening removed the half-built index"
+    );
+    let library = open(&root);
+    assert_eq!(
+        health(&library),
+        super::SearchHealth::NeedsRebuild(super::SearchProblem::Missing)
+    );
+    quiet_rebuild(&library);
+    assert_eq!(search_titles(&library, "powerhouse"), vec!["Mitochondrion"]);
+}
+
+/// A stored article that no longer reads is explicit: its pack is recorded
+/// as damaged and reported, the older copy of that article is indexed
+/// instead, and the damaged pack's other articles are not searched.
+#[test]
+fn a_rebuild_reports_a_pack_whose_articles_no_longer_read() {
+    let root = temp_root("rebuild-damaged");
+    let digest = {
+        let library = mixed_library(&root);
+        library
+            .packs()
+            .unwrap()
+            .into_iter()
+            .find(|pack| pack.lineage == "enwiki/biology/01")
+            .unwrap()
+            .digest
+    };
+    // Damage the frame of page 12 ("Cell", the first frame).
+    let path = root.join("packs").join(format!("{digest}.wpack"));
+    let mut bytes = std::fs::read(&path).unwrap();
+    let header =
+        wiki_pack_format::v2::container::read_header(&mut bytes.as_slice(), u64::MAX).unwrap();
+    let at = header.length as usize + 4;
+    bytes[at] ^= 0x55;
+    std::fs::write(&path, bytes).unwrap();
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .execute_batch("DROP TABLE article_fts;")
+        .unwrap();
+    let library = open(&root);
+    let report = quiet_rebuild(&library);
+    assert_eq!(report.damaged_packs, vec![digest.clone()]);
+    assert_eq!(
+        library.pack(&digest).unwrap().unwrap().state,
+        super::PackState::Damaged
+    );
+    assert_eq!(health(&library), super::SearchHealth::Ready);
+    assert_eq!(search_titles(&library, "membranes"), vec!["Cell"]);
+    // The older pack also holds Mitochondrion: that copy is indexed and read,
+    // never the damaged pack's.
+    assert_eq!(search_titles(&library, "powerhouse"), vec!["Mitochondrion"]);
+    let older = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .find(|pack| pack.lineage == "enwiki/older/01")
+        .unwrap()
+        .digest;
+    assert_eq!(
+        library
+            .article_with_source("enwiki", 40)
+            .unwrap()
+            .unwrap()
+            .pack,
+        older
+    );
+    assert_eq!(search_titles(&library, "引力"), vec!["潮汐"]);
+}

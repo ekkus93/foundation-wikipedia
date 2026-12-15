@@ -75,6 +75,10 @@ pub enum LibraryError {
     NeedsNewerApp,
     /// UPD-004: the pack is in an older format this app no longer reads.
     FormatNoLongerSupported,
+    /// REM-006: the search index is missing, stale, incomplete or damaged,
+    /// so search would miss articles. Reading still works; rebuild it with
+    /// `rebuild_search`.
+    SearchNeedsRebuild,
 }
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for LibraryError {
@@ -108,6 +112,8 @@ impl From<store::LibraryError> for LibraryError {
             E::Superseded { .. } => Self::NewerVersionInstalled,
             E::Declined => Self::ConfirmationRequired,
             E::InvalidReplacement(_) => Self::InvalidInput,
+            E::SearchNeedsRebuild(_) => Self::SearchNeedsRebuild,
+            E::Cancelled => Self::Cancelled,
             E::BadImage(_) => Self::MediaInvalid,
             E::ArticleTooComplex(_) => Self::ArticleTooComplex,
             E::VolumeInUse(_) => Self::ImagesInUse,
@@ -198,6 +204,47 @@ fn trust_of(trust: store::InstalledTrust) -> TrustStatus {
         store::InstalledTrust::Failed => TrustStatus::VerificationFailed,
         store::InstalledTrust::Unchecked => TrustStatus::NotYetChecked,
     }
+}
+
+/// Whether search covers the library (REM-006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SearchIndexState {
+    /// Every readable article is searchable (an empty library included).
+    Ready,
+    /// The index is gone while articles are installed.
+    Missing,
+    /// The index is not the one this app makes.
+    Incompatible,
+    /// The index was made by an app version that built it differently.
+    Stale,
+    /// Some articles have no search entry, or entries point nowhere.
+    Incomplete,
+    /// The index is damaged.
+    Corrupt,
+}
+
+impl From<store::SearchHealth> for SearchIndexState {
+    fn from(health: store::SearchHealth) -> Self {
+        use store::SearchProblem as P;
+        match health {
+            store::SearchHealth::Ready => Self::Ready,
+            store::SearchHealth::NeedsRebuild(P::Missing) => Self::Missing,
+            store::SearchHealth::NeedsRebuild(P::Incompatible) => Self::Incompatible,
+            store::SearchHealth::NeedsRebuild(P::Stale) => Self::Stale,
+            store::SearchHealth::NeedsRebuild(P::Incomplete) => Self::Incomplete,
+            store::SearchHealth::NeedsRebuild(P::Corrupt) => Self::Corrupt,
+        }
+    }
+}
+
+/// What rebuilding search did.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchRebuildResult {
+    /// Articles now searchable.
+    pub articles: u64,
+    /// Packs whose stored articles could not be read: now recorded as
+    /// damaged (not read); importing the same pack again restores each.
+    pub damaged_packs: Vec<String>,
 }
 
 /// Why an installed pack is or is not read (REM-005).
@@ -591,6 +638,39 @@ impl OfflineLibrary {
             .into_iter()
             .map(|pack| library_pack(pack, &volumes))
             .collect())
+    }
+
+    /// Whether search covers the library, as checked when it opened (or
+    /// last checked or rebuilt). Anything but `Ready` means search returns
+    /// `SearchNeedsRebuild` until [`Self::rebuild_search`] runs.
+    pub fn search_state(&self) -> SearchIndexState {
+        self.library.search_health().into()
+    }
+
+    /// Check the search index again. `deep` also runs SQLite's integrity
+    /// check of the whole index (slower; for a diagnostics screen).
+    pub fn check_search(&self, deep: bool) -> SearchIndexState {
+        self.library.check_search(deep).into()
+    }
+
+    /// Rebuild the search index from the installed packs, with no network
+    /// (REM-006). Run off the main thread; `observer` gets (articles done,
+    /// articles in all) and can stop it, leaving the old index as it was.
+    /// Packs whose articles no longer read are recorded as damaged and
+    /// listed in the result.
+    pub fn rebuild_search(
+        &self,
+        observer: Arc<dyn DownloadObserver>,
+    ) -> Result<SearchRebuildResult, LibraryError> {
+        let report = self
+            .library
+            .rebuild_search(&|| observer.is_cancelled(), &|done, total| {
+                observer.progress(done, total)
+            })?;
+        Ok(SearchRebuildResult {
+            articles: report.articles,
+            damaged_packs: report.damaged_packs,
+        })
     }
 
     /// Remove an installed pack. An image volume still used by installed
@@ -2693,8 +2773,8 @@ pub struct OfficialCatalogInfo {
     pub packs: Vec<OfficialPackInfo>,
 }
 
-/// Progress and cancellation for catalog refreshes and pack downloads.
-/// Called on the downloading thread.
+/// Progress and cancellation for catalog refreshes, pack downloads and
+/// search rebuilds. Called on the working thread.
 #[uniffi::export(with_foreign)]
 pub trait DownloadObserver: Send + Sync {
     fn progress(&self, done_bytes: u64, total_bytes: u64);
@@ -2892,6 +2972,82 @@ mod official_pack_tests {
             .collect();
         assert_eq!(versions, [2]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// REM-006 (F06): the apps see whether search covers the library, can
+    /// check it deeply, rebuild it with progress, and stop a rebuild, which
+    /// then changes nothing. A library refusing search reports
+    /// `SearchNeedsRebuild` (the library's own tests lose the index).
+    #[test]
+    fn search_state_check_and_rebuild_through_the_exported_api() {
+        let dir = temp("ffi-search-rebuild");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let library = OfflineLibrary::open_with_keyring(root.clone(), &keyring()).unwrap();
+        assert_eq!(library.search_state(), SearchIndexState::Ready);
+        for (name, bytes) in [
+            (
+                "images.wpack",
+                crate::official_packs::tests::science_images(),
+            ),
+            (
+                "science.wpack",
+                crate::official_packs::tests::science(1, false),
+            ),
+        ] {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            library
+                .install_pack_file(path.display().to_string(), Arc::new(Approve), 1 << 30)
+                .unwrap();
+        }
+        assert_eq!(library.check_search(true), SearchIndexState::Ready);
+
+        struct Watch {
+            seen: std::sync::Mutex<Vec<(u64, u64)>>,
+            stop: bool,
+        }
+        impl DownloadObserver for Watch {
+            fn progress(&self, done: u64, total: u64) {
+                self.seen.lock().unwrap().push((done, total));
+            }
+            fn is_cancelled(&self) -> bool {
+                self.stop
+            }
+        }
+        let stopped = Arc::new(Watch {
+            seen: Default::default(),
+            stop: true,
+        });
+        assert_eq!(
+            library.rebuild_search(stopped),
+            Err(LibraryError::Cancelled)
+        );
+        assert_eq!(library.search_state(), SearchIndexState::Ready);
+        assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
+
+        let watch = Arc::new(Watch {
+            seen: Default::default(),
+            stop: false,
+        });
+        let result = library.rebuild_search(watch.clone()).unwrap();
+        assert_eq!(result.articles, 1);
+        assert!(result.damaged_packs.is_empty());
+        assert_eq!(watch.seen.lock().unwrap().last(), Some(&(1, 1)));
+        assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
+        assert_eq!(
+            LibraryError::from(store::LibraryError::SearchNeedsRebuild(
+                store::SearchProblem::Missing
+            )),
+            LibraryError::SearchNeedsRebuild
+        );
+        assert_eq!(
+            SearchIndexState::from(store::SearchHealth::NeedsRebuild(
+                store::SearchProblem::Corrupt
+            )),
+            SearchIndexState::Corrupt
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// REM-005 (F05): an official pack whose file went missing is shown as

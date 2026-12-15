@@ -16,7 +16,7 @@ use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
     pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackCondition, PackKind,
-    PackReview, PackSource,
+    PackReview, PackSource, SearchIndexState,
 };
 
 /// Packs larger than this are refused by the import dialog (the shared
@@ -111,6 +111,8 @@ fn message(error: LibraryError) -> String {
         LibraryError::Storage => "Storage error. Check free space and try again.",
         LibraryError::NeedsNewerApp => NEEDS_NEWER_APP,
         LibraryError::FormatNoLongerSupported => NO_LONGER_SUPPORTED,
+        LibraryError::SearchNeedsRebuild => SEARCH_NEEDS_REBUILD,
+        LibraryError::Cancelled => "Stopped. Nothing was changed.",
         _ => "The offline pack request was not valid.",
     }
     .to_owned()
@@ -458,6 +460,66 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
 
 /// Whether packs from before the single library (ADR 0012) are still on
 /// disk; they are not read and can only be removed.
+/// Shown when search is refused because its index must be rebuilt (REM-006).
+const SEARCH_NEEDS_REBUILD: &str = "Search needs rebuilding, so it was not run. Articles can still be opened. Rebuild it in Settings, under Offline packs.";
+
+/// Whether search covers the library (REM-006): "ready", "missing",
+/// "incompatible", "stale", "incomplete" or "corrupt". `deep` also checks
+/// the whole index.
+#[tauri::command]
+pub async fn offline_search_state(
+    app: tauri::AppHandle,
+    deep: bool,
+) -> Result<&'static str, String> {
+    blocking(move || {
+        let library = library(&app)?;
+        let state = if deep {
+            library.check_search(true)
+        } else {
+            library.search_state()
+        };
+        Ok(match state {
+            SearchIndexState::Ready => "ready",
+            SearchIndexState::Missing => "missing",
+            SearchIndexState::Incompatible => "incompatible",
+            SearchIndexState::Stale => "stale",
+            SearchIndexState::Incomplete => "incomplete",
+            SearchIndexState::Corrupt => "corrupt",
+        })
+    })
+    .await
+}
+
+struct NoProgress;
+
+impl wiki_ffi::android::DownloadObserver for NoProgress {
+    fn progress(&self, _: u64, _: u64) {}
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// Rebuild search from the installed packs (REM-006), with no network. The
+/// result says how many articles are searchable and which packs were found
+/// damaged.
+#[tauri::command]
+pub async fn rebuild_offline_search(app: tauri::AppHandle) -> Result<String, String> {
+    blocking(move || {
+        let result = library(&app)?
+            .rebuild_search(Arc::new(NoProgress))
+            .map_err(message)?;
+        let mut text = format!("Search rebuilt: {} articles are searchable.", result.articles);
+        if !result.damaged_packs.is_empty() {
+            text.push_str(&format!(
+                " {} pack(s) could not be read and are now marked damaged; import them again to restore them.",
+                result.damaged_packs.len()
+            ));
+        }
+        Ok(text)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn has_legacy_offline_packs(app: tauri::AppHandle) -> Result<bool, String> {
     blocking(move || Ok(library(&app)?.has_legacy_packs())).await

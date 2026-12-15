@@ -59,6 +59,17 @@ const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
 const SCHEMA_VERSION: i64 = 4;
+/// Bump when what a search row holds or how it is tokenized changes: an
+/// index made under another format is rebuilt (REM-006).
+const SEARCH_FORMAT: i64 = 1;
+/// The search table's columns and options. Created under `name`.
+fn fts_definition(name: &str) -> String {
+    format!(
+        "CREATE VIRTUAL TABLE {name} USING fts5(
+               title, body, content='', contentless_delete=1, tokenize='unicode61'
+             )"
+    )
+}
 const MAX_RECORD_TABLE_BYTES: u64 = 256 << 20;
 const MAX_IMAGE_INDEX_BYTES: u64 = 64 << 20;
 const MAX_FRAME_BYTES: u64 = 64 << 20;
@@ -100,6 +111,12 @@ pub enum LibraryError {
     Corrupt(String),
     /// A volume still used by installed article packs.
     VolumeInUse(Vec<String>),
+    /// The search index is missing, stale, incomplete or damaged
+    /// (REM-006): searching would miss articles, so it is refused until
+    /// [`Library::rebuild_search`] runs. Reading is unaffected.
+    SearchNeedsRebuild(SearchProblem),
+    /// Stopped by the caller; nothing was changed.
+    Cancelled,
     /// The library's directory, one of its directories or its database is
     /// a symlink or not what it should be; nothing is followed or written.
     UnsafeDirectory(PathBuf),
@@ -134,6 +151,10 @@ impl std::fmt::Display for LibraryError {
                 write!(f, "images still used by {} installed pack(s)", packs.len())
             }
             Self::NotInstalled => f.write_str("no such pack is installed"),
+            Self::SearchNeedsRebuild(problem) => {
+                write!(f, "the search index needs rebuilding ({problem:?})")
+            }
+            Self::Cancelled => f.write_str("stopped"),
             Self::UnsafeDirectory(path) => {
                 write!(
                     f,
@@ -293,6 +314,42 @@ pub enum InstalledTrust {
     Unchecked,
 }
 
+/// Whether search covers the library (REM-006).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchHealth {
+    /// Every readable article has exactly one search entry (an empty
+    /// library included).
+    Ready,
+    /// Search would miss articles until it is rebuilt.
+    NeedsRebuild(SearchProblem),
+}
+
+/// What is wrong with the search index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchProblem {
+    /// It is gone (e.g. deleted) while articles are installed.
+    Missing,
+    /// It is not the index this app makes (another schema or tokenizer).
+    Incompatible,
+    /// It was made by a version of the app that built search rows
+    /// differently.
+    Stale,
+    /// Some articles have no entry, or entries point nowhere.
+    Incomplete,
+    /// SQLite reports it damaged.
+    Corrupt,
+}
+
+/// What [`Library::rebuild_search`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchRebuild {
+    /// Articles now searchable.
+    pub articles: u64,
+    /// Packs whose stored articles could not be read: they are now
+    /// recorded as damaged (and not read) and import again to restore.
+    pub damaged_packs: Vec<String>,
+}
+
 /// One pack's result from [`Library::verify_files`]: its digest, and
 /// whether its file still matches its manifest.
 pub type FileCheck = (String, Result<(), LibraryError>);
@@ -356,6 +413,9 @@ pub struct Library {
     /// Held by an install or removal for its whole run.
     writer: Mutex<()>,
     keyring: Vec<TrustedKey>,
+    /// Decided when the library opens and after a rebuild; search is
+    /// refused unless it is ready.
+    search_health: Mutex<SearchHealth>,
 }
 
 /// A lock whose holder panicked is still usable: every database change is a
@@ -504,8 +564,11 @@ impl Library {
             conn: Mutex::new(conn),
             writer: Mutex::new(()),
             keyring: keyring.to_vec(),
+            search_health: Mutex::new(SearchHealth::Ready),
         };
         library.recover()?;
+        let health = library.check_search_unlocked(false);
+        *lock(&library.search_health) = health;
         Ok(library)
     }
 
@@ -597,10 +660,34 @@ impl Library {
                PRIMARY KEY (sha256, pack)
              );
              CREATE INDEX IF NOT EXISTS images_by_pack ON images(pack);
-             CREATE VIRTUAL TABLE IF NOT EXISTS article_fts USING fts5(
-               title, body, content='', contentless_delete=1, tokenize='unicode61'
-             );",
+             CREATE TABLE IF NOT EXISTS search_meta (
+               key TEXT PRIMARY KEY,
+               value INTEGER NOT NULL
+             );
+             -- What a rebuild a crash interrupted left; the published index
+             -- is untouched.
+             DROP TABLE IF EXISTS article_fts_rebuild;
+             DROP TABLE IF EXISTS search_rebuild;",
         )?;
+        let has_fts: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='article_fts')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_fts {
+            let fresh: bool =
+                conn.query_row("SELECT NOT EXISTS(SELECT 1 FROM articles)", [], |row| {
+                    row.get(0)
+                })?;
+            conn.execute_batch(&fts_definition("article_fts"))?;
+            if fresh {
+                // A new (or empty) library: its index is current.
+                conn.execute(
+                    "INSERT OR REPLACE INTO search_meta (key, value) VALUES ('format', ?1)",
+                    params![SEARCH_FORMAT],
+                )?;
+            }
+        }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(())
     }
@@ -1876,6 +1963,9 @@ impl Library {
         limit: usize,
         terms: TermMatch,
     ) -> Result<Vec<(SearchHit, f64)>, LibraryError> {
+        if let SearchHealth::NeedsRebuild(problem) = *lock(&self.search_health) {
+            return Err(LibraryError::SearchNeedsRebuild(problem));
+        }
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -1916,6 +2006,215 @@ impl Library {
             ));
         }
         Ok(hits)
+    }
+
+    /// Whether search covers the library, as decided when it opened or was
+    /// last checked or rebuilt.
+    pub fn search_health(&self) -> SearchHealth {
+        *lock(&self.search_health)
+    }
+
+    /// Check the search index again: its table and format, and that every
+    /// readable article has exactly one entry. `deep` also runs SQLite's
+    /// integrity check of the index and checks every entry exists, reading
+    /// the whole index. The result is what [`Self::search_health`] reports.
+    pub fn check_search(&self, deep: bool) -> SearchHealth {
+        let _writer = lock(&self.writer);
+        let health = self.check_search_unlocked(deep);
+        *lock(&self.search_health) = health;
+        health
+    }
+
+    fn check_search_unlocked(&self, deep: bool) -> SearchHealth {
+        let conn = lock(&self.conn);
+        match search_health_of(&conn, deep) {
+            Ok(health) => health,
+            Err(_) => SearchHealth::NeedsRebuild(SearchProblem::Corrupt),
+        }
+    }
+
+    /// Rebuild the search index from the installed packs, with no network
+    /// (REM-006). Each article's winning readable copy (ready packs only, by
+    /// revision, then version) is read back from its pack, its frame checked
+    /// against its recorded digest, and indexed with its title and redirects
+    /// exactly as an install indexes it. The new index is built beside the
+    /// old one and replaces it in one transaction: stopped (`cancelled`), a
+    /// crash or a failure leaves the old one as it was. A pack whose stored
+    /// article cannot be read is recorded as damaged (and reported); the
+    /// next copy of its articles is indexed instead. `progress` gets
+    /// (articles done, articles in all).
+    pub fn rebuild_search(
+        &self,
+        cancelled: &dyn Fn() -> bool,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<SearchRebuild, LibraryError> {
+        let _writer = lock(&self.writer);
+        let mut damaged_packs = Vec::new();
+        let articles = loop {
+            match self.build_search_once(cancelled, progress) {
+                Ok(Ok(articles)) => break articles,
+                Ok(Err(damaged)) => {
+                    // Record them and start again: their other articles
+                    // must not stay indexed from a pack that is not read.
+                    let mut conn = lock(&self.conn);
+                    let tx = conn.transaction()?;
+                    for digest in &damaged {
+                        tx.execute(
+                            "UPDATE packs SET state='damaged' WHERE digest=?1 AND state='ready'",
+                            params![digest],
+                        )?;
+                    }
+                    tx.commit()?;
+                    damaged_packs.extend(damaged);
+                }
+                Err(error) => {
+                    let _ = lock(&self.conn).execute_batch(
+                        "DROP TABLE IF EXISTS article_fts_rebuild;
+                         DROP TABLE IF EXISTS search_rebuild;",
+                    );
+                    return Err(error);
+                }
+            }
+        };
+        let health = self.check_search_unlocked(false);
+        *lock(&self.search_health) = health;
+        if let SearchHealth::NeedsRebuild(problem) = health {
+            return Err(LibraryError::SearchNeedsRebuild(problem));
+        }
+        Ok(SearchRebuild {
+            articles,
+            damaged_packs,
+        })
+    }
+
+    /// One pass of [`Self::rebuild_search`]: the index published, or the
+    /// packs found damaged (nothing published).
+    fn build_search_once(
+        &self,
+        cancelled: &dyn Fn() -> bool,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<Result<u64, Vec<String>>, LibraryError> {
+        let total: i64 = {
+            let conn = lock(&self.conn);
+            conn.execute_batch(&format!(
+                "DROP TABLE IF EXISTS article_fts_rebuild;
+                 DROP TABLE IF EXISTS search_rebuild;
+                 {};
+                 CREATE TABLE search_rebuild (
+                   project TEXT NOT NULL,
+                   page_id INTEGER NOT NULL,
+                   pack TEXT NOT NULL,
+                   fts_rowid INTEGER NOT NULL,
+                   PRIMARY KEY (project, page_id)
+                 );",
+                fts_definition("article_fts_rebuild")
+            ))?;
+            conn.query_row(READABLE_PAGES_COUNT, [], |row| row.get(0))?
+        };
+        let total = total as u64;
+        let mut done = 0u64;
+        let mut damaged: Vec<String> = Vec::new();
+        let mut after = (String::new(), i64::MIN);
+        progress(0, total);
+        loop {
+            if cancelled() {
+                return Err(LibraryError::Cancelled);
+            }
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            let pages: Vec<(String, i64)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT DISTINCT a.project, a.page_id FROM articles a
+                     JOIN packs p ON p.digest=a.pack
+                     WHERE p.state='ready' AND (a.project, a.page_id) > (?1, ?2)
+                     ORDER BY a.project, a.page_id LIMIT ?3",
+                )?;
+                let rows = stmt
+                    .query_map(params![after.0, after.1, ARTICLE_BATCH as i64], |row| {
+                        Ok((row.get(0)?, row.get(1)?))
+                    })?;
+                rows.collect::<Result<_, _>>()?
+            };
+            let Some(last) = pages.last().cloned() else {
+                break;
+            };
+            for (project, page) in &pages {
+                let copies: Vec<String> = {
+                    let mut stmt = tx.prepare(
+                        "SELECT a.pack FROM articles a JOIN packs p ON p.digest=a.pack
+                         WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
+                         ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC",
+                    )?;
+                    let rows = stmt.query_map(params![project, page], |row| row.get(0))?;
+                    rows.collect::<Result<_, _>>()?
+                };
+                for pack in copies {
+                    let row = read_article_copy(&tx, &self.root, project, *page, &pack).and_then(
+                        |article| {
+                            let redirects = redirect_titles(&tx, project, *page, &pack, &article)?;
+                            let refs: Vec<&str> = redirects.iter().map(String::as_str).collect();
+                            search_row(&article, &refs)
+                        },
+                    );
+                    match row {
+                        Ok((title, body)) => {
+                            tx.execute(
+                                "INSERT INTO article_fts_rebuild (title, body) VALUES (?1, ?2)",
+                                params![title, body],
+                            )?;
+                            let rowid = tx.last_insert_rowid();
+                            tx.execute(
+                                "INSERT INTO search_rebuild (project, page_id, pack, fts_rowid)
+                                 VALUES (?1, ?2, ?3, ?4)",
+                                params![project, page, pack, rowid],
+                            )?;
+                            break;
+                        }
+                        Err(LibraryError::Sql(error)) => return Err(LibraryError::Sql(error)),
+                        // The stored copy cannot be read: its pack is
+                        // damaged. Try the next copy.
+                        Err(_) => {
+                            if !damaged.contains(&pack) {
+                                damaged.push(pack);
+                            }
+                        }
+                    }
+                }
+            }
+            tx.commit()?;
+            drop(conn);
+            done += pages.len() as u64;
+            progress(done.min(total), total);
+            after = last;
+        }
+        if !damaged.is_empty() {
+            return Ok(Err(damaged));
+        }
+        if cancelled() {
+            return Err(LibraryError::Cancelled);
+        }
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "UPDATE articles SET fts_rowid=NULL WHERE fts_rowid IS NOT NULL;
+             UPDATE articles SET fts_rowid=(
+                 SELECT r.fts_rowid FROM search_rebuild r
+                 WHERE r.project=articles.project AND r.page_id=articles.page_id
+                   AND r.pack=articles.pack)
+               WHERE EXISTS (
+                 SELECT 1 FROM search_rebuild r
+                 WHERE r.project=articles.project AND r.page_id=articles.page_id
+                   AND r.pack=articles.pack);
+             DROP TABLE IF EXISTS article_fts;
+             ALTER TABLE article_fts_rebuild RENAME TO article_fts;
+             DROP TABLE search_rebuild;",
+        )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO search_meta (key, value) VALUES ('format', ?1)",
+            params![SEARCH_FORMAT],
+        )?;
+        tx.commit()?;
+        Ok(Ok(done))
     }
 
     /// Check every installed pack's file again (a full read): its header
@@ -2027,6 +2326,94 @@ fn read_article_copy(
         PageRecord::Article(article) if article.key.page_id == page as u64 => Ok(*article),
         _ => Err(LibraryError::Corrupt(format!("article {page}"))),
     }
+}
+
+/// How many distinct articles ready packs hold: each needs one search entry.
+const READABLE_PAGES_COUNT: &str = "SELECT count(*) FROM (
+       SELECT DISTINCT a.project, a.page_id FROM articles a
+       JOIN packs p ON p.digest=a.pack WHERE p.state='ready')";
+
+/// [`Library::check_search`] on an open connection; an SQLite error is
+/// the caller's to treat as a damaged index.
+fn search_health_of(conn: &Connection, deep: bool) -> Result<SearchHealth, LibraryError> {
+    use SearchProblem as P;
+    let squash = |sql: &str| -> String {
+        sql.split_whitespace()
+            .collect::<String>()
+            .replace("IFNOTEXISTS", "")
+            .replace('"', "")
+    };
+    let sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name='article_fts'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(sql) = sql else {
+        return Ok(SearchHealth::NeedsRebuild(P::Missing));
+    };
+    if squash(&sql) != squash(&fts_definition("article_fts")) {
+        return Ok(SearchHealth::NeedsRebuild(P::Incompatible));
+    }
+    let expected: i64 = conn.query_row(READABLE_PAGES_COUNT, [], |row| row.get(0))?;
+    let indexed_ready: i64 = conn.query_row(
+        "SELECT count(*) FROM articles a JOIN packs p ON p.digest=a.pack
+         WHERE p.state='ready' AND a.fts_rowid IS NOT NULL",
+        [],
+        |row| row.get(0),
+    )?;
+    let indexed: i64 = conn.query_row(
+        "SELECT count(*) FROM articles WHERE fts_rowid IS NOT NULL",
+        [],
+        |row| row.get(0),
+    )?;
+    let entries: i64 = conn.query_row("SELECT count(*) FROM article_fts", [], |row| row.get(0))?;
+    let format: Option<i64> = conn
+        .query_row(
+            "SELECT value FROM search_meta WHERE key='format'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if expected > 0 && entries == 0 {
+        return Ok(SearchHealth::NeedsRebuild(P::Missing));
+    }
+    if indexed_ready != expected || indexed != indexed_ready || entries != indexed {
+        return Ok(SearchHealth::NeedsRebuild(P::Incomplete));
+    }
+    match format {
+        Some(SEARCH_FORMAT) => {}
+        Some(_) => return Ok(SearchHealth::NeedsRebuild(P::Stale)),
+        // A library made before the format was recorded, complete under
+        // this format's search rows (they have not changed since): adopt it.
+        None => {
+            conn.execute(
+                "INSERT OR REPLACE INTO search_meta (key, value) VALUES ('format', ?1)",
+                params![SEARCH_FORMAT],
+            )?;
+        }
+    }
+    if deep {
+        if conn
+            .execute(
+                "INSERT INTO article_fts(article_fts) VALUES('integrity-check')",
+                [],
+            )
+            .is_err()
+        {
+            return Ok(SearchHealth::NeedsRebuild(P::Corrupt));
+        }
+        let present: i64 = conn.query_row(
+            "SELECT count(*) FROM articles a JOIN article_fts f ON f.rowid=a.fts_rowid",
+            [],
+            |row| row.get(0),
+        )?;
+        if present != indexed {
+            return Ok(SearchHealth::NeedsRebuild(P::Incomplete));
+        }
+    }
+    Ok(SearchHealth::Ready)
 }
 
 /// Make the search index hold exactly the winning copy of a page among

@@ -30,6 +30,8 @@ import uniffi.wiki_ffi.OfficialCatalogInfo
 import uniffi.wiki_ffi.ReaderPage
 import uniffi.wiki_ffi.SavedContent
 import uniffi.wiki_ffi.SearchHit
+import uniffi.wiki_ffi.SearchIndexState
+import uniffi.wiki_ffi.SearchRebuildResult
 
 /**
  * Coroutine-safe access to the shared Rust offline library (MOB-001).
@@ -265,6 +267,19 @@ class RustOfflineLibrary private constructor(
      */
     suspend fun prepareArticleVectors(project: String, pageId: Long): Boolean =
         call { it.prepareArticleVectors(project, pageId.toULong()) }
+
+    /** REM-006: whether search covers the library (checked when it opened). */
+    suspend fun searchState(deep: Boolean = false): SearchIndexState =
+        call { if (deep) it.checkSearch(true) else it.searchState() }
+
+    /**
+     * REM-006: rebuild search from the installed packs, with no network.
+     * Cancelling the coroutine stops it and leaves the old index as it was.
+     */
+    suspend fun rebuildSearch(onProgress: (Long, Long) -> Unit): SearchRebuildResult =
+        withContext(dispatcher) {
+            library.rebuildSearch(observer(coroutineContext, onProgress))
+        }
 
     suspend fun search(query: String, limit: Int = 20): List<SearchHit> {
         require(limit in 1..100) { "limit must be between 1 and 100" }

@@ -181,6 +181,7 @@ function packContents(pack: { kind: PackKind; articles: number; images: number }
 export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPaths?: string[] | null } = {}) {
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [legacy, setLegacy] = useState(false);
+  const [searchState, setSearchState] = useState<string>("ready");
   const [review, setReview] = useState<SetReview | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [confirmLegacy, setConfirmLegacy] = useState(false);
@@ -192,6 +193,7 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
     try {
       setPacks(parseInstalledPacks(await invoke<unknown>("list_offline_packs")));
       setLegacy((await invoke<unknown>("has_legacy_offline_packs")) === true);
+      setSearchState(text(await invoke<unknown>("offline_search_state", { deep: false }), 32));
     } catch (error) {
       setMessage(String(error));
     }
@@ -268,6 +270,18 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
     await invoke("remove_offline_pack", { digest: pack.digest });
     await refresh();
     return `Removed ${pack.packId}.`;
+  });
+
+  const rebuildSearch = () => run(async () => {
+    const result = text(await invoke<unknown>("rebuild_offline_search"), 512);
+    await refresh();
+    return result;
+  });
+
+  const checkSearch = () => run(async () => {
+    const state = text(await invoke<unknown>("offline_search_state", { deep: true }), 32);
+    setSearchState(state);
+    return state === "ready" ? "Search covers every installed article." : SEARCH_PROBLEMS[state] ?? SEARCH_PROBLEMS.corrupt;
   });
 
   const removeLegacy = () => run(async () => {
@@ -353,6 +367,16 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
           ))}
         </ul>
       )}
+      {searchState !== "ready" && (
+        <div role="note">
+          <h3>Search needs rebuilding</h3>
+          <p>{SEARCH_PROBLEMS[searchState] ?? SEARCH_PROBLEMS.corrupt} Articles can still be opened. Rebuilding reads every installed pack again, with no network; it can take a few minutes.</p>
+          <button type="button" disabled={busy} onClick={() => void rebuildSearch()}>Rebuild search</button>
+        </div>
+      )}
+      {searchState === "ready" && packs !== null && packs.length > 0 && (
+        <p><button type="button" disabled={busy} onClick={() => void checkSearch()}>Check search</button></p>
+      )}
       {legacy && (
         <div role="note">
           <h3>Packs in the old format</h3>
@@ -422,3 +446,12 @@ function SavedArticlesList() {
     </>
   );
 }
+
+/** Why search needs rebuilding (REM-006). */
+const SEARCH_PROBLEMS: Record<string, string> = {
+  missing: "The search index is missing.",
+  incompatible: "The search index is not one this version of the app makes.",
+  stale: "The search index was made by an earlier version of the app.",
+  incomplete: "The search index is missing some articles.",
+  corrupt: "The search index is damaged.",
+};

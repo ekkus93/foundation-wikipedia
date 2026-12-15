@@ -49,6 +49,7 @@ import uniffi.wiki_ffi.PackCondition
 import uniffi.wiki_ffi.PackKind
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
+import uniffi.wiki_ffi.SearchIndexState
 
 /** One Rust library per process: it owns its data directory exclusively. */
 object OfflineLibraryHolder {
@@ -159,6 +160,7 @@ fun packErrorMessage(
     is LibraryException.Network ->
         "The download failed. Check your connection and try again; it will resume."
     is LibraryException.Cancelled -> "Download paused. Choose Resume to continue."
+    is LibraryException.SearchNeedsRebuild -> SEARCH_NEEDS_REBUILD
     is LibraryException.CatalogRejected ->
         "The official pack list failed its signature check, so it was not used."
     // UPD-004: another format version is named, never called damage.
@@ -209,6 +211,8 @@ fun OfflinePacksSection(
     var unavailable by remember { mutableStateOf(false) }
     var packs by remember { mutableStateOf<List<LibraryPack>>(emptyList()) }
     var legacy by remember { mutableStateOf(false) }
+    var searchState by remember { mutableStateOf(SearchIndexState.READY) }
+    var rebuildProgress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var confirmLegacy by remember { mutableStateOf(false) }
     // False until the first listing, so "No offline packs" does not flash up while it loads.
     var packsListed by remember { mutableStateOf(false) }
@@ -224,6 +228,7 @@ fun OfflinePacksSection(
     suspend fun refresh(lib: RustOfflineLibrary) {
         packs = lib.listPacks()
         legacy = lib.hasLegacyPacks()
+        searchState = lib.searchState()
         packsListed = true
     }
 
@@ -482,6 +487,47 @@ fun OfflinePacksSection(
             }
         }
     }
+    searchProblem(searchState)?.let { problem ->
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Text("Search needs rebuilding", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "$problem Articles can still be opened. Rebuilding reads every installed pack " +
+                    "again, with no network; it can take a few minutes.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            rebuildProgress?.let { (done, total) ->
+                Text("Rebuilding search: $done of $total articles")
+            }
+            PaperButton(
+                enabled = !busy && !folderRunning,
+                onClick = {
+                    val lib = library ?: return@PaperButton
+                    scope.launch {
+                        busy = true
+                        rebuildProgress = 0L to 0L
+                        message = try {
+                            val result = lib.rebuildSearch { done, total ->
+                                rebuildProgress = done to total
+                            }
+                            refresh(lib)
+                            "Search rebuilt: ${result.articles} articles are searchable." +
+                                if (result.damagedPacks.isEmpty()) {
+                                    ""
+                                } else {
+                                    " ${result.damagedPacks.size} pack(s) could not be read and " +
+                                        "are now marked damaged; import them again to restore them."
+                                }
+                        } catch (error: Exception) {
+                            packErrorMessage(error)
+                        } finally {
+                            rebuildProgress = null
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text("Rebuild search") }
+        }
+    }
     if (legacy) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Text("Packs in the old format", style = MaterialTheme.typography.titleSmall)
@@ -659,4 +705,19 @@ internal fun conditionNote(condition: PackCondition): String? = when (condition)
     PackCondition.DAMAGED ->
         "This pack's file is damaged, so its articles are not shown. Import the same pack file " +
             "again to restore it, or remove the pack."
+}
+
+/** REM-006: shown when search is refused until its index is rebuilt. */
+internal const val SEARCH_NEEDS_REBUILD =
+    "Search needs rebuilding, so it was not run. Articles can still be opened. Rebuild it in " +
+        "Settings, under Offline packs."
+
+/** Why search needs rebuilding, or null when it covers the library. */
+internal fun searchProblem(state: SearchIndexState): String? = when (state) {
+    SearchIndexState.READY -> null
+    SearchIndexState.MISSING -> "The search index is missing."
+    SearchIndexState.INCOMPATIBLE -> "The search index is not one this version of the app makes."
+    SearchIndexState.STALE -> "The search index was made by an earlier version of the app."
+    SearchIndexState.INCOMPLETE -> "The search index is missing some articles."
+    SearchIndexState.CORRUPT -> "The search index is damaged."
 }
