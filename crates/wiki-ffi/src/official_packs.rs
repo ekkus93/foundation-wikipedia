@@ -188,8 +188,17 @@ pub fn plan(
             .iter()
             .find(|pack| &pack.lineage == lineage)
             .ok_or(OfficialError::NotInCatalog)?;
+        // Only this publisher's verified volume of the same project counts
+        // (REM-004): a custom or other publisher's volume claiming the
+        // lineage does not.
         let current = installed.iter().any(|pack| {
-            &pack.lineage == lineage && pack.version >= volume.version && pack.available
+            &pack.lineage == lineage
+                && pack.kind == wiki_pack_format::v2::manifest::PackKind::Images
+                && pack.project == volume.project
+                && pack.publisher.as_deref() == Some(catalog.publisher.as_str())
+                && pack.trust == store::InstalledTrust::VerifiedPublisher
+                && pack.version >= volume.version
+                && pack.available
         });
         if !current {
             files.push(volume.clone());
@@ -286,10 +295,13 @@ pub fn available_updates(library: &Library, catalog: &Catalog) -> Vec<PackUpdate
     installed
         .into_iter()
         .filter(|pack| pack.trust == store::InstalledTrust::VerifiedPublisher)
+        // Only the catalog publisher's own family (REM-004).
+        .filter(|pack| pack.publisher.as_deref() == Some(catalog.publisher.as_str()))
         .filter_map(|pack| {
             let newer = catalog.packs.iter().find(|offered| {
                 offered.lineage == pack.lineage
                     && offered.project == pack.project
+                    && offered.pack_kind() == Some(pack.kind)
                     && offered.version > pack.version
             })?;
             Some(PackUpdate {

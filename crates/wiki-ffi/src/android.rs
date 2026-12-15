@@ -12,7 +12,6 @@
 //! enforces that). This module contains no hand-written `unsafe`; UniFFI's
 //! generated scaffolding carries its own scoped allowance (see Cargo.toml).
 
-use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -108,6 +107,7 @@ impl From<store::LibraryError> for LibraryError {
             E::AlreadyInstalled => Self::AlreadyInstalled,
             E::Superseded { .. } => Self::NewerVersionInstalled,
             E::Declined => Self::ConfirmationRequired,
+            E::InvalidReplacement(_) => Self::InvalidInput,
             E::BadImage(_) => Self::MediaInvalid,
             E::ArticleTooComplex(_) => Self::ArticleTooComplex,
             E::VolumeInUse(_) => Self::ImagesInUse,
@@ -227,13 +227,21 @@ pub struct LibraryPack {
     pub available: bool,
 }
 
-fn library_pack(pack: store::InstalledPack, volumes: &BTreeSet<String>) -> LibraryPack {
+/// `volumes`: the installed, available image volumes. An article pack's
+/// volume is present only if one of its own project and authority is
+/// (REM-004): another publisher's or a custom volume of the same lineage
+/// does not stand in.
+fn library_pack(pack: store::InstalledPack, volumes: &[store::InstalledPack]) -> LibraryPack {
     let trust = trust_of(pack.trust);
     LibraryPack {
         missing_volumes: pack
             .image_volumes
             .iter()
-            .filter(|lineage| !volumes.contains(*lineage))
+            .filter(|lineage| {
+                !volumes
+                    .iter()
+                    .any(|volume| &volume.lineage == *lineage && pack.uses_volume(volume))
+            })
             .cloned()
             .collect(),
         digest: pack.digest,
@@ -447,17 +455,16 @@ impl OfflineLibrary {
     }
 
     fn installed(&self, pack: store::InstalledPack) -> Result<LibraryPack, LibraryError> {
-        Ok(library_pack(pack, &self.volume_lineages()?))
+        Ok(library_pack(pack, &self.available_volumes()?))
     }
 
-    /// Lineages of the installed, available image volumes.
-    fn volume_lineages(&self) -> Result<BTreeSet<String>, LibraryError> {
+    /// The installed, available image volumes.
+    fn available_volumes(&self) -> Result<Vec<store::InstalledPack>, LibraryError> {
         Ok(self
             .library
             .packs()?
             .into_iter()
             .filter(|pack| pack.kind == StoreKind::Images && pack.available)
-            .map(|pack| pack.lineage)
             .collect())
     }
 }
@@ -546,7 +553,7 @@ impl OfflineLibrary {
     /// Installed packs, article packs and image volumes, by lineage then
     /// version.
     pub fn list_packs(&self) -> Result<Vec<LibraryPack>, LibraryError> {
-        let volumes = self.volume_lineages()?;
+        let volumes = self.available_volumes()?;
         Ok(self
             .library
             .packs()?
@@ -2733,7 +2740,7 @@ impl OfflineLibrary {
             &|done, total| observer.progress(done, total),
             &mut |summary| reviewer.approve(pack_review(summary)),
         )?;
-        let volumes = self.volume_lineages()?;
+        let volumes = self.available_volumes()?;
         Ok(installed
             .into_iter()
             .map(|pack| library_pack(pack, &volumes))
@@ -2854,6 +2861,92 @@ mod official_pack_tests {
             .collect();
         assert_eq!(versions, [2]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// REM-004 (F04): a custom pack claiming the official science lineage
+    /// at a newer version installs beside the official pack and removes
+    /// nothing. It does not count as the official volume's user or as an
+    /// installed official version, so the catalog still offers the update,
+    /// and the update retires only the official version 1.
+    #[test]
+    fn a_custom_claim_never_replaces_or_hides_an_official_family() {
+        let dir = temp("ffi-families");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let library = OfflineLibrary::open_with_keyring(root.clone(), &keyring()).unwrap();
+        let files = [
+            (
+                "images.wpack",
+                crate::official_packs::tests::science_images(),
+            ),
+            (
+                "science.wpack",
+                crate::official_packs::tests::science(1, false),
+            ),
+            (
+                "claim.wpack",
+                crate::official_packs::tests::science(2, true),
+            ),
+        ];
+        let approve_unless_failed =
+            |review: PackReview| review.trust != PackTrust::VerificationFailed;
+        struct Any<F>(F);
+        impl<F: Fn(PackReview) -> bool + Send + Sync> InstallReviewer for Any<F> {
+            fn approve(&self, review: PackReview) -> bool {
+                (self.0)(review)
+            }
+        }
+        for (name, bytes) in files {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            library
+                .install_pack_file(
+                    path.display().to_string(),
+                    Arc::new(Any(approve_unless_failed)),
+                    1 << 30,
+                )
+                .unwrap();
+        }
+        let articles = |library: &OfflineLibrary| -> Vec<(PackTrust, u64, Vec<String>)> {
+            library
+                .list_packs()
+                .unwrap()
+                .into_iter()
+                .filter(|pack| pack.kind == PackKind::Articles)
+                .map(|pack| (pack.trust, pack.version, pack.missing_volumes))
+                .collect()
+        };
+        let listed = articles(&library);
+        assert_eq!(listed.len(), 2, "{listed:?}");
+        assert!(listed.contains(&(PackTrust::VerifiedPublisher, 1, vec![])));
+        // The custom claim names the official volume's lineage, but the
+        // official volume is not its volume.
+        assert!(listed.contains(&(
+            PackTrust::CustomIntegrityVerified,
+            2,
+            vec!["enwiki/images/science/01".to_string()]
+        )));
+
+        let published = Arc::new(std::sync::Mutex::new(Published::science(2, 2)));
+        let (source, _) = serve(published);
+        let catalog = official_packs::refresh_catalog(&root, &source, &|| false).unwrap();
+        let science = library
+            .catalog_info(catalog)
+            .packs
+            .into_iter()
+            .find(|pack| pack.pack_id == "enwiki-science-01")
+            .unwrap();
+        assert_eq!(science.updates_version, Some(1));
+        library
+            .download_from(&source, "enwiki-science-01", &Quiet, &Approve)
+            .unwrap();
+        let listed = articles(&library);
+        assert_eq!(listed.len(), 2, "{listed:?}");
+        assert!(listed.contains(&(PackTrust::VerifiedPublisher, 2, vec![])));
+        assert!(listed.iter().any(|(trust, version, _)| *trust
+            == PackTrust::CustomIntegrityVerified
+            && *version == 2));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// REM-003 (F03): an installed official pack's trust is decided again

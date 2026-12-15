@@ -61,17 +61,21 @@ fn install_search_and_open_through_the_exported_api() {
     assert_eq!(restarted.search("moon".into(), 10).unwrap().len(), 2);
 }
 
+/// REM-004: a custom pack's lineage and version are claims, so a custom
+/// version 2 installs beside version 1 instead of deleting it; the newer
+/// revision is the one read. (An official publisher's newer version still
+/// replaces its older one: `official_pack_tests` in the library.)
 #[test]
-fn a_newer_version_replaces_the_installed_one_and_an_older_is_refused() {
+fn a_custom_rebuild_installs_beside_the_earlier_one_and_its_newer_revision_reads() {
     let dir = test_dir("versions");
     let library = library(&dir.0);
     let mut moon = article(1, "Moon", "The Moon orbits the Earth.");
     let v1 = build_pack_version(&dir.0, "moon-pack", 1, vec![moon.clone()]);
     moon.revision.revision_id = 9001;
     let v2 = build_pack_version(&dir.0, "moon-pack", 2, vec![moon]);
-    install(&library, &v1).unwrap();
+    let older = install(&library, &v1).unwrap();
     let newer = install(&library, &v2).unwrap();
-    assert_eq!(library.list_packs().unwrap(), vec![newer]);
+    assert_eq!(library.list_packs().unwrap(), vec![older, newer]);
     assert_eq!(
         library
             .open_page("enwiki".into(), 1)
@@ -80,10 +84,7 @@ fn a_newer_version_replaces_the_installed_one_and_an_older_is_refused() {
             .revision_id,
         9001
     );
-    assert_eq!(
-        install(&library, &v1),
-        Err(LibraryError::NewerVersionInstalled)
-    );
+    assert_eq!(install(&library, &v1), Err(LibraryError::AlreadyInstalled));
 }
 
 #[test]

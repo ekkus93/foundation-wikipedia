@@ -251,6 +251,12 @@ fn volume_parts(
     (manifest, contents)
 }
 
+fn official_volume(lineage: &str, version: u64, images: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let (mut manifest, contents) = volume_parts(lineage, version, images);
+    manifest.origin = official();
+    write(&manifest, &contents)
+}
+
 fn volume(lineage: &str, version: u64, images: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let (manifest, contents) = volume_parts(lineage, version, images);
     write(&manifest, &contents)
@@ -399,6 +405,11 @@ fn the_same_pack_is_not_installed_twice() {
 fn a_rebuilt_pack_with_the_same_name_is_a_different_pack() {
     let root = temp_root("rebuilt");
     let library = open(&root);
+    let biology = || {
+        let mut pack = biology();
+        pack.origin = official();
+        pack
+    };
     install(&library, &biology().bytes()).unwrap();
     let mut rebuilt = biology();
     rebuilt.version = 2;
@@ -407,7 +418,7 @@ fn a_rebuilt_pack_with_the_same_name_is_a_different_pack() {
         .is_installed(rebuilt.bytes().as_slice(), u64::MAX)
         .unwrap());
     install(&library, &rebuilt.bytes()).unwrap();
-    // The new version replaced the old one.
+    // The publisher's new version replaced the old one.
     let packs = library.packs().unwrap();
     assert_eq!(packs.len(), 1);
     assert_eq!(packs[0].version, 2);
@@ -698,10 +709,12 @@ fn a_newer_volume_replaces_the_older_one() {
     let library = open(&root);
     let first = png(5, 5);
     let second = png(6, 6);
-    install(&library, &biology().bytes()).unwrap();
+    let mut articles = biology();
+    articles.origin = official();
+    install(&library, &articles.bytes()).unwrap();
     install(
         &library,
-        &volume(
+        &official_volume(
             "enwiki/images/biology/01",
             1,
             &[("image/png", first.clone())],
@@ -710,7 +723,7 @@ fn a_newer_volume_replaces_the_older_one() {
     .unwrap();
     install(
         &library,
-        &volume(
+        &official_volume(
             "enwiki/images/biology/01",
             2,
             &[("image/png", first.clone()), ("image/png", second.clone())],
@@ -763,6 +776,11 @@ fn an_official_pack_is_trusted_and_an_unsigned_one_refused() {
 #[test]
 fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
     let root = temp_root("superseded-left");
+    let biology = || {
+        let mut pack = biology();
+        pack.origin = official();
+        pack
+    };
     let mut newer = biology();
     newer.version = 2;
     newer.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
@@ -786,9 +804,11 @@ fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
         let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
         conn.execute(
             "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,
-                                articles,images,bytes,image_volumes,text_license,state)
+                                publisher,articles,images,bytes,image_volumes,text_license,
+                                state,authority)
              VALUES (?1,'articles','enwiki-biology-01','enwiki','20261101',
-                     'enwiki/biology/01',1,2,0,1,'','CC-BY-SA-4.0','ready')",
+                     'enwiki/biology/01',1,'test-publisher',2,0,1,'','CC-BY-SA-4.0','ready',
+                     'official:test-publisher')",
             [&old.digest],
         )
         .unwrap();
@@ -1320,7 +1340,9 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
                state TEXT NOT NULL CHECK (state IN ('staging','ready','missing')),
                UNIQUE (lineage, version)
              );
-             INSERT INTO packs_v1 SELECT * FROM packs;
+             INSERT INTO packs_v1 SELECT digest,kind,pack_id,project,snapshot,lineage,version,
+               publisher,key_id,articles,images,bytes,image_volumes,text_license,state
+               FROM packs;
              DROP TABLE packs;
              ALTER TABLE packs_v1 RENAME TO packs;
              PRAGMA user_version=1;
@@ -1349,5 +1371,384 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
+}
+
+/// REM-004 (F04): an unsigned custom pack claiming an official family's
+/// lineage with a higher version must not delete the official pack.
+#[test]
+fn a_custom_pack_cannot_replace_an_official_family() {
+    let root = temp_root("custom-over-official");
+    let library = open(&root);
+    let (official_bytes, images) = official_biology(&[SECRET]);
+    install(&library, &images).unwrap();
+    let official = install(&library, &official_bytes).unwrap();
+    let mut claim = biology();
+    claim.version = 2;
+    let custom = install(&library, &claim.bytes()).unwrap();
+    let digests: Vec<String> = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.digest)
+        .collect();
+    assert!(
+        digests.contains(&official.digest),
+        "the official pack was deleted"
+    );
+    assert!(digests.contains(&custom.digest));
+}
+
+/// REM-004 (F04): a custom pack claiming an enormous version of an official
+/// lineage must not block the official pack from installing.
+#[test]
+fn a_custom_pack_cannot_version_block_an_official_family() {
+    let root = temp_root("custom-blocks-official");
+    let library = open(&root);
+    let mut claim = biology();
+    claim.version = u64::MAX >> 1;
+    install(&library, &claim.bytes()).unwrap();
+    let (official_bytes, _) = official_biology(&[SECRET]);
+    let official = install(&library, &official_bytes);
+    assert!(
+        official.is_ok(),
+        "the official pack was refused: {official:?}"
+    );
+}
+
+/// A second publisher, with its own key.
+const OTHER: [u8; 32] = [21; 32];
+
+fn two_publishers() -> Vec<TrustedKey> {
+    let mut keys = keyring();
+    keys.push(TrustedKey {
+        publisher: "other-publisher",
+        public_key: wiki_pack_format::signature::public_key(&OTHER),
+        valid_from: "20260101",
+        valid_until: None,
+        revoked: false,
+    });
+    keys
+}
+
+/// `pack` with its manifest changed by `change`, signed by `secret` when
+/// official.
+fn variant(pack: &ArticlePack, secret: &[u8; 32], change: impl FnOnce(&mut Manifest)) -> Vec<u8> {
+    let (mut manifest, contents) = pack.parts();
+    change(&mut manifest);
+    let signatures = match manifest.origin {
+        Origin::Official { .. } => vec![sign(&manifest, secret).unwrap()],
+        Origin::Custom { .. } => vec![],
+    };
+    let mut bytes = Vec::new();
+    write_pack(&mut bytes, &manifest, &signatures, |object, writer| {
+        writer.write_all(&contents.iter().find(|(p, _)| *p == object.path).unwrap().1)
+    })
+    .unwrap();
+    bytes
+}
+
+fn digests(library: &Library) -> Vec<String> {
+    library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.digest)
+        .collect()
+}
+
+/// Custom first, official after: the custom claim blocks nothing, and the
+/// publisher's own newer version then retires only its older version.
+#[test]
+fn official_and_custom_families_never_cross_in_either_direction() {
+    let root = temp_root("families");
+    let library = open(&root);
+    let mut claim = biology();
+    claim.version = 7;
+    let custom = install(&library, &claim.bytes()).unwrap();
+    let mut signed = biology();
+    signed.origin = official();
+    let v1 = install(&library, &signed.bytes()).unwrap();
+    assert!(v1.publisher.is_some());
+    signed.version = 2;
+    signed.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
+    let v2 = install(&library, &signed.bytes()).unwrap();
+    let now = digests(&library);
+    assert!(now.contains(&custom.digest), "the custom pack was removed");
+    assert!(now.contains(&v2.digest));
+    assert!(!now.contains(&v1.digest), "the official v1 was not retired");
+    // An unsigned pack claiming a newer version of the official family
+    // installs beside it and removes nothing.
+    claim.version = 3;
+    claim.articles[0].0 = article(12, "Cell", 102, "A custom cell.");
+    install(&library, &claim.bytes()).unwrap();
+    assert!(digests(&library).contains(&v2.digest));
+    assert_eq!(library.packs().unwrap().len(), 3);
+}
+
+/// Two publishers sharing a lineage string are two families: neither
+/// replaces or version-blocks the other. Within one publisher, a key
+/// rotation keeps the family: a version signed by the new key replaces the
+/// one signed by the old key.
+#[test]
+fn publishers_do_not_replace_each_other_and_a_rotated_key_keeps_the_family() {
+    let root = temp_root("publishers");
+    let library = Library::open(&root, &two_publishers()).unwrap();
+    let pack = biology();
+    let ours = install(
+        &library,
+        &variant(&pack, &SECRET, |m| {
+            m.origin = official();
+            m.version = 5;
+        }),
+    )
+    .unwrap();
+    let theirs = install(
+        &library,
+        &variant(&pack, &OTHER, |m| {
+            m.origin = Origin::Official {
+                publisher: "other-publisher".into(),
+            };
+            m.version = 9;
+        }),
+    )
+    .unwrap();
+    assert_eq!(digests(&library).len(), 2);
+    assert_eq!(theirs.publisher.as_deref(), Some("other-publisher"));
+    drop(library);
+
+    // test-publisher rotates to a new key.
+    const ROTATED: [u8; 32] = [31; 32];
+    let mut keys = two_publishers();
+    keys[0].valid_until = Some("20261130");
+    keys.push(TrustedKey {
+        public_key: wiki_pack_format::signature::public_key(&ROTATED),
+        valid_from: "20261201",
+        ..keyring()[0].clone()
+    });
+    let library = Library::open(&root, &keys).unwrap();
+    let rotated = install(
+        &library,
+        &variant(&pack, &ROTATED, |m| {
+            m.origin = official();
+            m.version = 6;
+            m.snapshot = "20261201".into();
+        }),
+    )
+    .unwrap();
+    let now = digests(&library);
+    assert!(now.contains(&rotated.digest));
+    assert!(
+        now.contains(&theirs.digest),
+        "another publisher's pack was removed"
+    );
+    assert!(
+        !now.contains(&ours.digest),
+        "the rotated family kept its old version"
+    );
+}
+
+/// The same lineage in another project, or for the other kind, is another
+/// family.
+#[test]
+fn another_project_or_kind_is_another_family() {
+    let root = temp_root("project-kind");
+    let library = open(&root);
+    let mut pack = biology();
+    pack.origin = official();
+    let articles = install(&library, &pack.bytes()).unwrap();
+    let other_project = install(
+        &library,
+        &variant(&pack, &SECRET, |m| {
+            m.project = "dewiki".into();
+            m.version = 2;
+        }),
+    );
+    // dewiki articles under an enwiki record table are refused or kept
+    // apart; either way enwiki's pack stays.
+    let _ = other_project;
+    let (mut manifest, contents) =
+        volume_parts("enwiki/biology/01", 3, &[("image/png", png(30, 3))]);
+    manifest.origin = official();
+    install(&library, &write(&manifest, &contents)).unwrap();
+    let now = digests(&library);
+    assert!(
+        now.contains(&articles.digest),
+        "another kind replaced the article pack"
+    );
+}
+
+/// Two custom packs claiming one definition ID, lineage and version both
+/// install; neither replaces the other.
+#[test]
+fn two_custom_packs_claiming_one_identity_install_side_by_side() {
+    let root = temp_root("custom-claims");
+    let library = open(&root);
+    let mut claim = biology();
+    claim.version = 3;
+    let first = install(&library, &claim.bytes()).unwrap();
+    let mut other = biology();
+    other.version = 3;
+    other.articles[0].0 = article(12, "Cell", 150, "Another builder's cell.");
+    let second = install(&library, &other.bytes()).unwrap();
+    assert_ne!(first.digest, second.digest);
+    assert_eq!(digests(&library).len(), 2);
+    // The newer revision is the one read and searched.
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        150
+    );
+    assert_eq!(search_titles(&library, "builder"), vec!["Cell"]);
+    // An older claimed version is not refused either.
+    let mut older = biology();
+    older.version = 1;
+    older.articles[0].0 = article(12, "Cell", 90, "An old cell.");
+    install(&library, &older.bytes()).unwrap();
+    assert_eq!(digests(&library).len(), 3);
+}
+
+/// A custom replacement names exactly the installed packs it retires; they
+/// must be custom packs of its family. Anything else installs nothing.
+#[test]
+fn a_custom_replacement_retires_only_the_custom_packs_it_names() {
+    let root = temp_root("custom-replace");
+    let library = open(&root);
+    let mut theirs = biology();
+    theirs.origin = official();
+    theirs.lineage = "enwiki/official/01";
+    let official_pack = install(&library, &theirs.bytes()).unwrap();
+    let old = install(&library, &biology().bytes()).unwrap();
+    let mut sibling = biology();
+    sibling.articles[0].0 = article(12, "Cell", 120, "A sibling cell.");
+    let sibling = install(&library, &sibling.bytes()).unwrap();
+    let mut elsewhere = biology();
+    elsewhere.lineage = "enwiki/elsewhere/01";
+    let elsewhere = install(&library, &elsewhere.bytes()).unwrap();
+    let mut new = biology();
+    new.version = 2;
+    new.articles[0].0 = article(12, "Cell", 130, "The replacement cell.");
+    let bytes = new.bytes();
+    for bad in [&official_pack.digest, &elsewhere.digest, &"f".repeat(64)] {
+        let refused =
+            library.install_replacing(bytes.as_slice(), u64::MAX, &[bad.clone()], |_| true);
+        assert!(
+            matches!(refused, Err(LibraryError::InvalidReplacement(_))),
+            "{bad}"
+        );
+        assert_eq!(digests(&library).len(), 4);
+    }
+    let mut seen = Vec::new();
+    let installed = library
+        .install_replacing(
+            bytes.as_slice(),
+            u64::MAX,
+            &[old.digest.clone()],
+            |summary| {
+                seen = summary.replaces.clone();
+                true
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, vec![old.digest.clone()]);
+    let now = digests(&library);
+    assert!(!now.contains(&old.digest));
+    for kept in [
+        &official_pack.digest,
+        &sibling.digest,
+        &elsewhere.digest,
+        &installed.digest,
+    ] {
+        assert!(now.contains(kept));
+    }
+    // An official pack takes no named replacement.
+    let mut signed = biology();
+    signed.origin = official();
+    signed.lineage = "enwiki/signed/01";
+    let refused = library.install_replacing(
+        signed.bytes().as_slice(),
+        u64::MAX,
+        &[sibling.digest.clone()],
+        |_| true,
+    );
+    assert!(matches!(refused, Err(LibraryError::InvalidReplacement(_))));
+    // Declining a replacement removes nothing.
+    let mut later = biology();
+    later.version = 3;
+    let declined = library.install_replacing(
+        later.bytes().as_slice(),
+        u64::MAX,
+        &[sibling.digest.clone()],
+        |_| false,
+    );
+    assert!(matches!(declined, Err(LibraryError::Declined)));
+    assert!(digests(&library).contains(&sibling.digest));
+}
+
+/// A recorded replacement a crash interrupted is finished on open; packs
+/// no replacement names are kept.
+#[test]
+fn an_interrupted_custom_replacement_is_finished_on_open() {
+    let root = temp_root("replace-recovery");
+    let (old, new, bystander) = {
+        let library = open(&root);
+        let old = install(&library, &biology().bytes()).unwrap();
+        let mut newer = biology();
+        newer.version = 2;
+        newer.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
+        let new = install(&library, &newer.bytes()).unwrap();
+        let mut other = biology();
+        other.articles[0].0 = article(12, "Cell", 99, "A bystander.");
+        let bystander = install(&library, &other.bytes()).unwrap();
+        (old.digest, new.digest, bystander.digest)
+    };
+    // What an explicit replacement leaves if the app dies after publishing
+    // the new pack but before removing the old one.
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .execute(
+            "INSERT INTO replacements (new, old) VALUES (?1, ?2)",
+            [&new, &old],
+        )
+        .unwrap();
+    let library = open(&root);
+    let now = digests(&library);
+    assert!(!now.contains(&old));
+    assert!(now.contains(&new));
+    assert!(now.contains(&bystander));
+    assert_eq!(files_in(&root.join("packs")).len(), 2);
+}
+
+/// Only article packs of the volume's own authority and project keep an
+/// image volume from being removed.
+#[test]
+fn a_volume_is_protected_only_by_its_own_authoritys_article_packs() {
+    let root = temp_root("volume-protection");
+    let library = open(&root);
+    let official_images = install(
+        &library,
+        &official_volume("enwiki/images/biology/01", 1, &[("image/png", png(30, 3))]),
+    )
+    .unwrap();
+    // A custom pack naming the official volume's lineage.
+    install(&library, &biology().bytes()).unwrap();
+    library.remove(&official_images.digest).unwrap();
+
+    let official_images = install(
+        &library,
+        &official_volume("enwiki/images/biology/01", 1, &[("image/png", png(30, 3))]),
+    )
+    .unwrap();
+    let mut articles = biology();
+    articles.origin = official();
+    articles.lineage = "enwiki/biology/02";
+    install(&library, &articles.bytes()).unwrap();
+    assert!(matches!(
+        library.remove(&official_images.digest),
+        Err(LibraryError::VolumeInUse(_))
+    ));
 }

@@ -58,7 +58,7 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const MAX_RECORD_TABLE_BYTES: u64 = 256 << 20;
 const MAX_IMAGE_INDEX_BYTES: u64 = 64 << 20;
 const MAX_FRAME_BYTES: u64 = 64 << 20;
@@ -79,10 +79,14 @@ pub enum LibraryError {
     Search(SearchError),
     /// This exact pack (same digest) is installed.
     AlreadyInstalled,
-    /// A newer version of this pack's lineage is installed.
+    /// A newer version of this official pack's family is installed.
     Superseded {
         installed: u64,
     },
+    /// A replacement named a pack that is not an installed custom pack of
+    /// the incoming pack's family, or an official pack named any: only
+    /// its own publisher's newer versions replace an official pack.
+    InvalidReplacement(String),
     /// The person declined the pack after seeing its header.
     Declined,
     /// An article frame disagrees with the record table.
@@ -117,6 +121,9 @@ impl std::fmt::Display for LibraryError {
                 write!(f, "a newer version ({installed}) of this pack is installed")
             }
             Self::Declined => f.write_str("the pack was not installed"),
+            Self::InvalidReplacement(digest) => {
+                write!(f, "pack {digest} cannot be replaced by this pack")
+            }
             Self::ArticleMismatch(what) => write!(f, "article does not match its record: {what}"),
             Self::BadImage(sha) => write!(f, "image {sha} is not what the pack says it is"),
             Self::ArticleTooComplex(title) => {
@@ -194,6 +201,10 @@ pub struct PackSummary {
     pub articles: u64,
     pub images: u64,
     pub bytes: u64,
+    /// Installed packs (digests) this one retires once it is in place:
+    /// older versions of its official family, or the custom packs the
+    /// caller named for an explicit replacement. Usually empty.
+    pub replaces: Vec<String>,
 }
 
 /// An installed pack, as listed.
@@ -223,6 +234,25 @@ pub struct InstalledPack {
     /// False when the pack's file has gone missing or it failed
     /// verification: its articles and images are not read.
     pub available: bool,
+}
+
+impl InstalledPack {
+    /// The authority of this pack's family (REM-004): `official:<publisher>`
+    /// or `custom`.
+    pub fn authority(&self) -> String {
+        authority(self.publisher.as_deref())
+    }
+
+    /// Whether this article pack's articles use images from `volume`: it
+    /// names the volume's lineage, and both are of the same project and
+    /// authority. A pack never depends on another authority's volume.
+    pub fn uses_volume(&self, volume: &InstalledPack) -> bool {
+        self.kind == PackKind::Articles
+            && volume.kind == PackKind::Images
+            && self.project == volume.project
+            && self.publisher == volume.publisher
+            && self.image_volumes.contains(&volume.lineage)
+    }
 }
 
 /// An installed pack's trust, decided again from its header under the
@@ -349,6 +379,26 @@ fn same_file_system(file: &Path, dir: &Path) -> io::Result<bool> {
     }
 }
 
+/// The authority a pack's family belongs to (REM-004): an official pack's
+/// publisher, or "custom" for every unsigned pack. Lineages, versions and
+/// definition IDs are claims; only an official publisher's signature makes
+/// a family whose newer versions retire older ones.
+fn authority(publisher: Option<&str>) -> String {
+    match publisher {
+        Some(publisher) => format!("official:{publisher}"),
+        None => CUSTOM.to_owned(),
+    }
+}
+
+const CUSTOM: &str = "custom";
+
+fn trust_publisher(trust: &Trust) -> Option<&'static str> {
+    match trust {
+        Trust::Official { publisher, .. } => Some(publisher),
+        Trust::Custom => None,
+    }
+}
+
 fn kind_name(kind: PackKind) -> &'static str {
     kind.name()
 }
@@ -450,8 +500,8 @@ impl Library {
                 "library made by a newer version of the app".into(),
             ));
         }
-        if version == 1 {
-            Self::migrate_from_1(conn)?;
+        if version == 1 || version == 2 {
+            Self::migrate_packs_table(conn)?;
         }
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS packs (
@@ -474,7 +524,9 @@ impl Library {
                -- verifies under the current keyring (never read).
                state TEXT NOT NULL
                  CHECK (state IN ('staging','ready','missing','untrusted')),
-               UNIQUE (lineage, version)
+               -- REM-004: 'official:<publisher>' or 'custom'. A family is
+               -- (project, kind, authority, lineage).
+               authority TEXT NOT NULL
              );
              CREATE TABLE IF NOT EXISTS articles (
                pack TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
@@ -489,6 +541,21 @@ impl Library {
                fts_rowid INTEGER UNIQUE,
                PRIMARY KEY (project, page_id, pack)
              );
+             -- One version per official family; custom packs are claims and
+             -- may share a lineage and version.
+             CREATE UNIQUE INDEX IF NOT EXISTS official_versions
+               ON packs(project, kind, authority, lineage, version)
+               WHERE authority <> 'custom';
+             CREATE INDEX IF NOT EXISTS packs_by_family
+               ON packs(project, kind, authority, lineage);
+             -- An explicit or official replacement, recorded before the new
+             -- pack is published so recovery can finish it after a crash.
+             CREATE TABLE IF NOT EXISTS replacements (
+               new TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
+               old TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
+               PRIMARY KEY (new, old)
+             );
+             CREATE INDEX IF NOT EXISTS replacements_by_old ON replacements(old);
              CREATE INDEX IF NOT EXISTS articles_by_pack ON articles(pack);
              CREATE INDEX IF NOT EXISTS articles_by_wikidata ON articles(project, wikidata_id);
              CREATE TABLE IF NOT EXISTS titles (
@@ -516,14 +583,17 @@ impl Library {
         Ok(())
     }
 
-    /// Version 1 had no `untrusted` state. SQLite cannot change a CHECK
-    /// constraint in place, so the packs table is rebuilt, keeping every
-    /// row; the tables referring to it are untouched.
-    fn migrate_from_1(conn: &Connection) -> Result<(), LibraryError> {
+    /// Version 1 had no `untrusted` state (REM-003); versions 1 and 2 made
+    /// `(lineage, version)` unique across every authority and had no
+    /// `authority` (REM-004). SQLite cannot change constraints in place, so
+    /// the packs table is rebuilt, keeping every row: each pack's authority
+    /// comes from the publisher it recorded. Nothing is deleted, so data an
+    /// older version let collide stays side by side.
+    fn migrate_packs_table(conn: &Connection) -> Result<(), LibraryError> {
         conn.pragma_update(None, "foreign_keys", "OFF")?;
         let migrated = conn.execute_batch(
             "BEGIN IMMEDIATE;
-             CREATE TABLE packs_v2 (
+             CREATE TABLE packs_v3 (
                digest TEXT PRIMARY KEY,
                kind TEXT NOT NULL CHECK (kind IN ('articles','images')),
                pack_id TEXT NOT NULL,
@@ -540,16 +610,21 @@ impl Library {
                text_license TEXT NOT NULL,
                state TEXT NOT NULL
                  CHECK (state IN ('staging','ready','missing','untrusted')),
-               UNIQUE (lineage, version)
+               -- REM-004: 'official:<publisher>' or 'custom'. A family is
+               -- (project, kind, authority, lineage).
+               authority TEXT NOT NULL
              );
-             INSERT INTO packs_v2 (digest,kind,pack_id,project,snapshot,lineage,version,
+             INSERT INTO packs_v3 (digest,kind,pack_id,project,snapshot,lineage,version,
                                    publisher,key_id,articles,images,bytes,image_volumes,
-                                   text_license,state)
+                                   text_license,state,authority)
                SELECT digest,kind,pack_id,project,snapshot,lineage,version,publisher,key_id,
-                      articles,images,bytes,image_volumes,text_license,state FROM packs;
+                      articles,images,bytes,image_volumes,text_license,state,
+                      CASE WHEN publisher IS NULL THEN 'custom'
+                           ELSE 'official:' || publisher END
+               FROM packs;
              DROP TABLE packs;
-             ALTER TABLE packs_v2 RENAME TO packs;
-             PRAGMA user_version = 2;
+             ALTER TABLE packs_v3 RENAME TO packs;
+             PRAGMA user_version = 3;
              COMMIT;",
         );
         if migrated.is_err() {
@@ -673,13 +748,20 @@ impl Library {
             }
             tx.commit()?;
         }
-        // An install that published but stopped before removing the
-        // versions it supersedes.
+        // An install that published but stopped before removing what it
+        // replaces: older versions of an official family once a newer one of
+        // the same family is ready, and recorded replacements.
         let superseded: Vec<String> = {
             let conn = lock(&self.conn);
             let mut stmt = conn.prepare(
                 "SELECT old.digest FROM packs old JOIN packs new
-                 ON new.lineage=old.lineage AND new.version>old.version AND new.state='ready'",
+                   ON new.project=old.project AND new.kind=old.kind
+                  AND new.authority=old.authority AND new.lineage=old.lineage
+                  AND new.version>old.version AND new.state='ready'
+                 WHERE old.authority<>'custom'
+                 UNION
+                 SELECT r.old FROM replacements r JOIN packs new
+                   ON new.digest=r.new AND new.state='ready'",
             )?;
             let rows = stmt.query_map([], |row| row.get(0))?;
             rows.collect::<Result<_, _>>()?
@@ -715,18 +797,85 @@ impl Library {
     }
 
     /// Whether installing the pack whose header starts `input` would change
-    /// nothing: the same digest, or a newer version of its lineage, is
-    /// installed. Reads only the header.
+    /// nothing: the same digest, or (for an official pack that verifies) a
+    /// newer version of its family, is installed. Reads only the header. A
+    /// pack whose header does not verify is not reported installed, so its
+    /// install reports why.
     pub fn is_installed<R: Read>(
         &self,
         mut input: R,
         max_bytes: u64,
     ) -> Result<bool, LibraryError> {
         let header = read_header(&mut input, max_bytes)?;
-        Ok(self.install_blocker(&header)?.is_some())
+        let Ok(trust) = verify(&header, &self.keyring) else {
+            return Ok(false);
+        };
+        Ok(self
+            .install_blocker(&header, &authority(trust_publisher(&trust)))?
+            .is_some())
     }
 
-    fn install_blocker(&self, header: &Header) -> Result<Option<LibraryError>, LibraryError> {
+    /// What installing this pack retires (REM-004): for an official pack,
+    /// the older versions of its family; for a custom pack, exactly the
+    /// packs the caller named, each checked to be a custom pack of the same
+    /// family.
+    fn replaced_by(
+        &self,
+        header: &Header,
+        authority: &str,
+        replacing: &[String],
+    ) -> Result<Vec<String>, LibraryError> {
+        let manifest = &header.manifest;
+        let conn = lock(&self.conn);
+        if authority != CUSTOM {
+            if let Some(named) = replacing.first() {
+                return Err(LibraryError::InvalidReplacement(named.clone()));
+            }
+            let mut stmt = conn.prepare(
+                "SELECT digest FROM packs
+                 WHERE project=?1 AND kind=?2 AND authority=?3 AND lineage=?4 AND version<?5
+                 ORDER BY digest",
+            )?;
+            let rows = stmt.query_map(
+                params![
+                    manifest.project,
+                    kind_name(manifest.kind),
+                    authority,
+                    manifest.lineage,
+                    as_i64(manifest.version)?
+                ],
+                |row| row.get(0),
+            )?;
+            return Ok(rows.collect::<Result<_, _>>()?);
+        }
+        let mut named: Vec<String> = replacing.to_vec();
+        named.sort();
+        named.dedup();
+        for digest in &named {
+            let same_family: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM packs
+                 WHERE digest=?1 AND state<>'staging' AND authority='custom'
+                   AND project=?2 AND kind=?3 AND lineage=?4)",
+                params![
+                    digest,
+                    manifest.project,
+                    kind_name(manifest.kind),
+                    manifest.lineage
+                ],
+                |row| row.get(0),
+            )?;
+            if !same_family {
+                return Err(LibraryError::InvalidReplacement(digest.clone()));
+            }
+        }
+        Ok(named)
+    }
+
+    fn install_blocker(
+        &self,
+        header: &Header,
+        authority: &str,
+    ) -> Result<Option<LibraryError>, LibraryError> {
         let digest = header.digest_hex();
         let conn = lock(&self.conn);
         let exists: bool = conn.query_row(
@@ -737,9 +886,20 @@ impl Library {
         if exists {
             return Ok(Some(LibraryError::AlreadyInstalled));
         }
+        if authority == CUSTOM {
+            // Custom versions are claims: they block nothing.
+            return Ok(None);
+        }
+        let manifest = &header.manifest;
         let newest: Option<i64> = conn.query_row(
-            "SELECT MAX(version) FROM packs WHERE lineage=?1",
-            params![header.manifest.lineage],
+            "SELECT MAX(version) FROM packs
+             WHERE project=?1 AND kind=?2 AND authority=?3 AND lineage=?4",
+            params![
+                manifest.project,
+                kind_name(manifest.kind),
+                authority,
+                manifest.lineage
+            ],
             |row| row.get(0),
         )?;
         let version = as_i64(header.manifest.version)?;
@@ -753,12 +913,30 @@ impl Library {
 
     /// Install one pack from `input` in a single pass. `approve` sees the
     /// checked header (trust decided) before any payload is read; returning
-    /// false installs nothing. Older versions of the same lineage are removed
-    /// once the new one is in place.
+    /// false installs nothing. An official pack retires older versions of
+    /// its family (same project, kind, publisher and lineage) once it is in
+    /// place; a custom pack replaces nothing and installs beside any other.
     pub fn install<R: Read>(
+        &self,
+        input: R,
+        max_bytes: u64,
+        approve: impl FnOnce(&PackSummary) -> bool,
+    ) -> Result<InstalledPack, LibraryError> {
+        self.install_replacing(input, max_bytes, &[], approve)
+    }
+
+    /// Install a custom pack that replaces exactly the installed custom
+    /// packs `replacing` names (REM-004): each must be a custom pack of the
+    /// incoming pack's family (project, kind, lineage), or nothing is
+    /// installed. They are removed once the new pack is in place; the
+    /// summary `approve` sees lists them. Use only for a replacement the
+    /// person confirmed for those exact packs; an official pack takes
+    /// none (its publisher's family replaces itself).
+    pub fn install_replacing<R: Read>(
         &self,
         mut input: R,
         max_bytes: u64,
+        replacing: &[String],
         approve: impl FnOnce(&PackSummary) -> bool,
     ) -> Result<InstalledPack, LibraryError> {
         let incoming = self.root.join(INCOMING_DIR);
@@ -781,7 +959,7 @@ impl Library {
             out: &mut part,
             copy: true,
         };
-        let result = self.install_into(&mut tee, &part_path, max_bytes, approve);
+        let result = self.install_into(&mut tee, &part_path, max_bytes, replacing, approve);
         if result.is_err() {
             drop(part);
             let _ = fs::remove_file(&part_path);
@@ -815,7 +993,7 @@ impl Library {
             out: &mut local,
             copy: false,
         };
-        self.install_into(&mut tee, path, max_bytes, approve)
+        self.install_into(&mut tee, path, max_bytes, &[], approve)
     }
 
     /// Install the pack `tee` reads; `part_path` is its local copy, moved
@@ -825,15 +1003,18 @@ impl Library {
         tee: &mut Tee<'_, R>,
         part_path: &Path,
         max_bytes: u64,
+        replacing: &[String],
         approve: impl FnOnce(&PackSummary) -> bool,
     ) -> Result<InstalledPack, LibraryError> {
         let header = read_header(tee, max_bytes)?;
         let trust = verify(&header, &self.keyring).map_err(LibraryError::Signature)?;
-        if let Some(blocker) = self.install_blocker(&header)? {
+        let authority = authority(trust_publisher(&trust));
+        if let Some(blocker) = self.install_blocker(&header, &authority)? {
             return Err(blocker);
         }
         let manifest = &header.manifest;
         let digest = header.digest_hex();
+        let replaces = self.replaced_by(&header, &authority, replacing)?;
         let summary = PackSummary {
             digest: digest.clone(),
             pack_id: manifest.pack_id.clone(),
@@ -846,6 +1027,7 @@ impl Library {
             articles: manifest.counts.articles,
             images: manifest.counts.images,
             bytes: header.file_bytes(),
+            replaces: replaces.clone(),
         };
         if !approve(&summary) {
             return Err(LibraryError::Declined);
@@ -859,10 +1041,13 @@ impl Library {
         if publisher.is_none() && matches!(manifest.origin, Origin::Official { .. }) {
             return Err(LibraryError::Signature(SignatureError::Unsigned));
         }
-        lock(&self.conn).execute(
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        tx.execute(
             "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,publisher,
-                                key_id,articles,images,bytes,image_volumes,text_license,state)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'staging')",
+                                key_id,articles,images,bytes,image_volumes,text_license,state,
+                                authority)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,'staging',?15)",
             params![
                 digest,
                 kind_name(manifest.kind),
@@ -878,8 +1063,17 @@ impl Library {
                 as_i64(header.file_bytes())?,
                 manifest.image_volumes.join("\n"),
                 manifest.license.text_spdx,
+                authority,
             ],
         )?;
+        for old in &replaces {
+            tx.execute(
+                "INSERT INTO replacements (new, old) VALUES (?1, ?2)",
+                params![digest, old],
+            )?;
+        }
+        tx.commit()?;
+        drop(conn);
         let final_path = self
             .root
             .join(dir_for(manifest.kind))
@@ -893,18 +1087,9 @@ impl Library {
             }
             return Err(error);
         }
-        // Older versions of this lineage are superseded once this is ready.
-        let older: Vec<String> = {
-            let conn = lock(&self.conn);
-            let mut stmt =
-                conn.prepare("SELECT digest FROM packs WHERE lineage=?1 AND version<?2")?;
-            let rows = stmt.query_map(
-                params![manifest.lineage, as_i64(manifest.version)?],
-                |row| row.get(0),
-            )?;
-            rows.collect::<Result<_, _>>()?
-        };
-        for old in older {
+        // What it replaces goes once it is ready (recovery finishes this
+        // after a crash: the replacements are recorded).
+        for old in replaces {
             self.remove_unchecked(&old)?;
         }
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
@@ -1244,16 +1429,21 @@ impl Library {
             return Err(LibraryError::NotInstalled);
         };
         if pack.kind == PackKind::Images {
+            // Only article packs of the volume's own project and authority
+            // depend on it, and only a newer volume of its family stands in.
+            let family = authority(pack.publisher.as_deref());
             let replaced: bool = lock(&self.conn).query_row(
-                "SELECT EXISTS(SELECT 1 FROM packs WHERE lineage=?1 AND version>?2)",
-                params![pack.lineage, as_i64(pack.version)?],
+                "SELECT EXISTS(SELECT 1 FROM packs
+                 WHERE project=?1 AND kind='images' AND authority=?2 AND lineage=?3
+                   AND version>?4)",
+                params![pack.project, family, pack.lineage, as_i64(pack.version)?],
                 |row| row.get(0),
             )?;
             if !replaced {
                 let users: Vec<String> = self
                     .packs()?
                     .into_iter()
-                    .filter(|p| p.image_volumes.contains(&pack.lineage))
+                    .filter(|p| p.uses_volume(&pack))
                     .map(|p| p.pack_id)
                     .collect();
                 if !users.is_empty() {
