@@ -1371,7 +1371,7 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 }
 
 /// REM-004 (F04): an unsigned custom pack claiming an official family's
@@ -1751,4 +1751,319 @@ fn a_volume_is_protected_only_by_its_own_authoritys_article_packs() {
         library.remove(&official_images.digest),
         Err(LibraryError::VolumeInUse(_))
     ));
+}
+
+/// REM-005 (F05): a pack whose file went missing is restored by importing
+/// the same pack again: the header-only preflight does not skip it, the
+/// install verifies every byte, and its articles read and search again
+/// after a restart.
+#[test]
+fn a_missing_article_pack_is_restored_from_its_own_file() {
+    let root = temp_root("restore-articles");
+    let bytes = biology().bytes();
+    let digest = {
+        let library = open(&root);
+        install(
+            &library,
+            &volume("enwiki/images/biology/01", 1, &[("image/png", png(30, 3))]),
+        )
+        .unwrap();
+        install(&library, &bytes).unwrap().digest
+    };
+    std::fs::remove_file(root.join("packs").join(format!("{digest}.wpack"))).unwrap();
+    let library = open(&root);
+    assert!(
+        !library
+            .packs()
+            .unwrap()
+            .iter()
+            .find(|p| p.digest == digest)
+            .unwrap()
+            .available
+    );
+    assert!(
+        !library.is_installed(bytes.as_slice(), u64::MAX).unwrap(),
+        "the preflight skips a pack that needs restoring"
+    );
+    let restored = install(&library, &bytes);
+    assert!(restored.is_ok(), "restoring was refused: {restored:?}");
+    assert!(restored.unwrap().available);
+    assert!(library.is_installed(bytes.as_slice(), u64::MAX).unwrap());
+    drop(library);
+    let library = open(&root);
+    assert!(library.article("enwiki", 12).unwrap().is_some());
+    assert_eq!(search_titles(&library, "mitochondria")[0], "Mitochondrion");
+    assert_eq!(library.packs().unwrap().len(), 2);
+}
+
+/// REM-005 (F05): an image volume its article packs still use is restored
+/// the same way, without removing the article packs.
+#[test]
+fn a_missing_image_volume_in_use_is_restored_from_its_own_file() {
+    let root = temp_root("restore-volume");
+    let image = png(30, 3);
+    let images = volume(
+        "enwiki/images/biology/01",
+        1,
+        &[("image/png", image.clone())],
+    );
+    let (volume_digest, articles) = {
+        let library = open(&root);
+        let vol = install(&library, &images).unwrap();
+        let articles = install(&library, &biology().bytes()).unwrap();
+        (vol.digest, articles.digest)
+    };
+    std::fs::remove_file(root.join("images").join(format!("{volume_digest}.wpack"))).unwrap();
+    let library = open(&root);
+    assert_eq!(library.image(&sha(&image)).unwrap(), None);
+    assert!(!library.is_installed(images.as_slice(), u64::MAX).unwrap());
+    let restored = install(&library, &images);
+    assert!(restored.is_ok(), "restoring was refused: {restored:?}");
+    assert!(library.image(&sha(&image)).unwrap().is_some());
+    assert!(digests(&library).contains(&articles));
+}
+
+/// A reader that fails after `left` bytes, as a cancelled or broken copy.
+struct Broken<'a> {
+    bytes: &'a [u8],
+    left: usize,
+}
+
+impl std::io::Read for Broken<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            return Err(std::io::Error::other("cancelled"));
+        }
+        let count = buffer.len().min(self.left).min(self.bytes.len());
+        buffer[..count].copy_from_slice(&self.bytes[..count]);
+        self.bytes = &self.bytes[count..];
+        self.left -= count;
+        Ok(count)
+    }
+}
+
+/// A failed restoration changes nothing: corrupt, truncated, wrongly signed,
+/// too large for the limit or cancelled copies leave the pack recorded as
+/// missing, with no partial file, across a restart; the good copy then
+/// restores it, and importing it again is "already installed".
+#[test]
+fn a_failed_restoration_keeps_the_missing_pack_and_a_good_copy_then_restores_it() {
+    let root = temp_root("restore-failures");
+    let (good, images) = official_biology(&[SECRET]);
+    let digest = {
+        let library = open(&root);
+        install(&library, &images).unwrap();
+        install(&library, &good).unwrap().digest
+    };
+    let path = root.join("packs").join(format!("{digest}.wpack"));
+    std::fs::remove_file(&path).unwrap();
+    let mut corrupt = good.clone();
+    let last = corrupt.len() - 1;
+    corrupt[last] ^= 1;
+    let truncated = good[..good.len() - 10].to_vec();
+    let (wrongly_signed, _) = official_biology(&[[9; 32]]);
+    let missing = |library: &Library| {
+        let pack = library.pack(&digest).unwrap().unwrap();
+        assert_eq!(pack.state, super::PackState::Missing);
+        assert!(!path.exists());
+        assert!(files_in(&root.join("incoming")).is_empty());
+    };
+    {
+        let library = open(&root);
+        for bad in [&corrupt, &truncated, &wrongly_signed] {
+            assert!(install(&library, bad).is_err());
+            missing(&library);
+        }
+        let limited = library.install(good.as_slice(), good.len() as u64 - 1, |_| true);
+        assert!(limited.is_err());
+        missing(&library);
+        let cancelled = library.install(
+            Broken {
+                bytes: &good,
+                left: good.len() / 2,
+            },
+            u64::MAX,
+            |_| true,
+        );
+        assert!(cancelled.is_err());
+        missing(&library);
+        let declined = library.install(good.as_slice(), u64::MAX, |_| false);
+        assert!(matches!(declined, Err(LibraryError::Declined)));
+        missing(&library);
+        assert_eq!(library.article("enwiki", 12).unwrap(), None);
+    }
+    let library = open(&root);
+    missing(&library);
+    let mut restores = false;
+    let restored = library
+        .install(good.as_slice(), u64::MAX, |summary| {
+            restores = summary.restores;
+            true
+        })
+        .unwrap();
+    assert!(restores, "the review says it restores the installed pack");
+    assert_eq!(restored.state, super::PackState::Ready);
+    assert_eq!(restored.trust, InstalledTrust::VerifiedPublisher);
+    assert!(matches!(
+        install(&library, &good),
+        Err(LibraryError::AlreadyInstalled)
+    ));
+    assert!(library.article("enwiki", 12).unwrap().is_some());
+    assert_eq!(library.packs().unwrap().len(), 2);
+}
+
+/// Full validation records a damaged pack: it is no longer read (another
+/// copy of its article takes over), it stays damaged across a restart, and
+/// importing a good copy restores it. A pack whose stored signature was
+/// replaced (untrusted) is restored from the original the same way.
+#[test]
+fn a_damaged_or_untrusted_pack_is_restored_from_a_good_copy() {
+    let root = temp_root("restore-damaged");
+    let library = open(&root);
+    let bytes = biology().bytes();
+    let pack = install(&library, &bytes).unwrap();
+    let mut other = biology();
+    other.lineage = "enwiki/other/01";
+    other.articles[0].0 = article(12, "Cell", 90, "An older cell.");
+    install(&library, &other.bytes()).unwrap();
+    let path = root.join("packs").join(format!("{}.wpack", pack.digest));
+    let mut damaged = std::fs::read(&path).unwrap();
+    let records = biology().parts().1[1].1.len();
+    let at = damaged.len() - records - 1;
+    damaged[at] ^= 1;
+    std::fs::write(&path, &damaged).unwrap();
+    assert!(library
+        .verify_files()
+        .unwrap()
+        .iter()
+        .any(|(digest, outcome)| *digest == pack.digest && outcome.is_err()));
+    let state = |library: &Library| library.pack(&pack.digest).unwrap().unwrap().state;
+    assert_eq!(state(&library), super::PackState::Damaged);
+    // The other copy of page 12 is read and searched now.
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        90
+    );
+    assert_eq!(search_titles(&library, "older"), vec!["Cell"]);
+    drop(library);
+    let library = open(&root);
+    assert_eq!(state(&library), super::PackState::Damaged);
+    assert!(!library.is_installed(bytes.as_slice(), u64::MAX).unwrap());
+    install(&library, &bytes).unwrap();
+    assert_eq!(state(&library), super::PackState::Ready);
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        100
+    );
+    assert!(library
+        .verify_files()
+        .unwrap()
+        .iter()
+        .all(|(_, outcome)| outcome.is_ok()));
+    drop(library);
+
+    // Untrusted: the stored official pack's signature replaced.
+    let root = temp_root("restore-untrusted");
+    let (good, images) = official_biology(&[SECRET]);
+    let digest = {
+        let library = open(&root);
+        install(&library, &images).unwrap();
+        install(&library, &good).unwrap().digest
+    };
+    let (forged, _) = official_biology(&[[9; 32]]);
+    std::fs::write(root.join("packs").join(format!("{digest}.wpack")), forged).unwrap();
+    let library = open(&root);
+    assert_eq!(
+        library.pack(&digest).unwrap().unwrap().state,
+        super::PackState::Untrusted
+    );
+    install(&library, &good).unwrap();
+    assert_eq!(
+        library.pack(&digest).unwrap().unwrap().trust,
+        InstalledTrust::VerifiedPublisher
+    );
+}
+
+/// Restoring an official version keeps the newer-usable-version policy: a
+/// newer usable version of the family refuses it; a newer version that is
+/// itself missing does not, and restoring that newer one later retires the
+/// older version again.
+#[test]
+fn restoring_keeps_the_newer_usable_version_policy() {
+    let root = temp_root("restore-versions");
+    let mut v1 = biology();
+    v1.origin = official();
+    let mut v2 = biology();
+    v2.origin = official();
+    v2.version = 2;
+    v2.articles[0].0 = article(12, "Cell", 101, "The cell, revised.");
+    let (v1_bytes, v2_bytes) = (v1.bytes(), v2.bytes());
+    let library = open(&root);
+    let first = install(&library, &v1_bytes).unwrap();
+    let second = install(&library, &v2_bytes).unwrap();
+    assert!(!digests(&library).contains(&first.digest));
+    // v1 again: refused while v2 is usable.
+    assert!(matches!(
+        install(&library, &v1_bytes),
+        Err(LibraryError::Superseded { installed: 2 })
+    ));
+    drop(library);
+    std::fs::remove_file(root.join("packs").join(format!("{}.wpack", second.digest))).unwrap();
+    let library = open(&root);
+    // v2 is missing: v1 installs.
+    install(&library, &v1_bytes).unwrap();
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        100
+    );
+    // Restoring v2 retires v1 again.
+    let restored = install(&library, &v2_bytes).unwrap();
+    assert_eq!(restored.state, super::PackState::Ready);
+    assert_eq!(digests(&library), vec![second.digest.clone()]);
+    assert_eq!(
+        library
+            .article("enwiki", 12)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        101
+    );
+}
+
+/// A restoration from a file on the library's file system moves it into
+/// place, as a folder import or download does.
+#[test]
+fn a_missing_pack_is_restored_from_a_file_moved_into_the_library() {
+    let root = temp_root("restore-file");
+    let bytes = biology().bytes();
+    let digest = {
+        let library = open(&root);
+        install(&library, &bytes).unwrap().digest
+    };
+    std::fs::remove_file(root.join("packs").join(format!("{digest}.wpack"))).unwrap();
+    let library = open(&root);
+    let copy = root.join("copy.wpack");
+    std::fs::write(&copy, &bytes).unwrap();
+    let restored = library
+        .install_file(&copy, u64::MAX, |summary| summary.restores)
+        .unwrap();
+    assert!(restored.available);
+    assert!(!copy.exists(), "the copy was moved into the library");
+    assert!(library.article("enwiki", 12).unwrap().is_some());
 }

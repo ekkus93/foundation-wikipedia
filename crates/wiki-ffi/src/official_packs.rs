@@ -165,7 +165,13 @@ pub fn partial_bytes(root: &Path, pack_id: &str) -> u64 {
 
 /// Whether the library has this exact catalog pack.
 pub fn is_installed(library: &Library, pack: &CatalogPack) -> bool {
-    library.pack(&pack.digest).ok().flatten().is_some()
+    // Installed and usable: a missing or damaged copy is restored by
+    // downloading it again (REM-005).
+    library
+        .pack(&pack.digest)
+        .ok()
+        .flatten()
+        .is_some_and(|installed| installed.available)
 }
 
 /// What downloading `pack_id` fetches, in order: the image volumes it needs

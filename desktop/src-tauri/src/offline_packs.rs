@@ -15,8 +15,8 @@ use serde::Serialize;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
-    pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackKind, PackReview,
-    PackSource, PackTrust,
+    pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackCondition, PackKind,
+    PackReview, PackSource,
 };
 
 /// Packs larger than this are refused by the import dialog (the shared
@@ -162,6 +162,8 @@ pub struct PackReviewDto {
     images: u64,
     declared_bytes: u64,
     license_notice: String,
+    /// Installing it restores an installed pack that is missing or damaged.
+    restores: bool,
 }
 
 struct FileSource(Mutex<std::fs::File>);
@@ -280,6 +282,7 @@ fn review_dto(review: PackReview) -> PackReviewDto {
         images: review.images,
         declared_bytes: review.declared_bytes,
         license_notice: review.license_notice,
+        restores: review.restores,
     }
 }
 
@@ -415,8 +418,9 @@ pub struct InstalledPackDto {
     /// False when the pack's file has gone or it failed verification; it is
     /// not read until it returns or verifies again.
     available: bool,
-    /// It failed verification under the current publisher keys (REM-003).
-    trust_failed: bool,
+    /// Why it is not read: "ready", "missing", "failed-verification" or
+    /// "damaged" (REM-003, REM-005).
+    condition: &'static str,
 }
 
 #[tauri::command]
@@ -428,7 +432,12 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
             .into_iter()
             .map(|pack| InstalledPackDto {
                 trust_description: pack_trust_description(pack.trust),
-                trust_failed: pack.trust == PackTrust::VerificationFailed,
+                condition: match pack.condition {
+                    PackCondition::Ready => "ready",
+                    PackCondition::Missing => "missing",
+                    PackCondition::FailedVerification => "failed-verification",
+                    PackCondition::Damaged => "damaged",
+                },
                 digest: pack.digest,
                 pack_id: pack.pack_id,
                 kind: kind_name(pack.kind),

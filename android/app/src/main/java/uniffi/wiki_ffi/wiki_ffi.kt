@@ -7478,6 +7478,11 @@ data class LibraryPack (
      * not found until it returns or verifies again.
      */
     var `available`: kotlin.Boolean
+    , 
+    /**
+     * Why it is or is not read.
+     */
+    var `condition`: PackCondition
     
 ){
     
@@ -7508,6 +7513,7 @@ public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
             FfiConverterULong.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterTypePackCondition.read(buf),
         )
     }
 
@@ -7525,7 +7531,8 @@ public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
             FfiConverterULong.allocationSize(value.`images`) +
             FfiConverterULong.allocationSize(value.`bytes`) +
             FfiConverterSequenceString.allocationSize(value.`missingVolumes`) +
-            FfiConverterBoolean.allocationSize(value.`available`)
+            FfiConverterBoolean.allocationSize(value.`available`) +
+            FfiConverterTypePackCondition.allocationSize(value.`condition`)
     )
 
     override fun write(value: LibraryPack, buf: ByteBuffer) {
@@ -7543,6 +7550,7 @@ public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
             FfiConverterULong.write(value.`bytes`, buf)
             FfiConverterSequenceString.write(value.`missingVolumes`, buf)
             FfiConverterBoolean.write(value.`available`, buf)
+            FfiConverterTypePackCondition.write(value.`condition`, buf)
     }
 }
 
@@ -8297,6 +8305,12 @@ data class PackReview (
      * Plain-language licence of the pack's text and images (SEC-002).
      */
     var `licenseNotice`: kotlin.String
+    , 
+    /**
+     * It is installed but missing or damaged, and installing it restores
+     * that pack (REM-005).
+     */
+    var `restores`: kotlin.Boolean
     
 ){
     
@@ -8325,6 +8339,7 @@ public object FfiConverterTypePackReview: FfiConverterRustBuffer<PackReview> {
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -8340,7 +8355,8 @@ public object FfiConverterTypePackReview: FfiConverterRustBuffer<PackReview> {
             FfiConverterULong.allocationSize(value.`articles`) +
             FfiConverterULong.allocationSize(value.`images`) +
             FfiConverterULong.allocationSize(value.`declaredBytes`) +
-            FfiConverterString.allocationSize(value.`licenseNotice`)
+            FfiConverterString.allocationSize(value.`licenseNotice`) +
+            FfiConverterBoolean.allocationSize(value.`restores`)
     )
 
     override fun write(value: PackReview, buf: ByteBuffer) {
@@ -8356,6 +8372,7 @@ public object FfiConverterTypePackReview: FfiConverterRustBuffer<PackReview> {
             FfiConverterULong.write(value.`images`, buf)
             FfiConverterULong.write(value.`declaredBytes`, buf)
             FfiConverterString.write(value.`licenseNotice`, buf)
+            FfiConverterBoolean.write(value.`restores`, buf)
     }
 }
 
@@ -10769,6 +10786,55 @@ public object FfiConverterTypeOnDeviceProblem : FfiConverterRustBuffer<OnDeviceP
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * Why an installed pack is or is not read (REM-005).
+ */
+
+enum class PackCondition {
+    
+    READY,
+    /**
+     * Its file has gone. Importing the same pack again restores it.
+     */
+    MISSING,
+    /**
+     * It no longer verifies under this app's publisher keys.
+     */
+    FAILED_VERIFICATION,
+    /**
+     * A full check found its file damaged. Importing the same pack again
+     * restores it.
+     */
+    DAMAGED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePackCondition: FfiConverterRustBuffer<PackCondition> {
+    override fun read(buf: ByteBuffer) = try {
+        PackCondition.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: PackCondition) = 4UL
+
+    override fun write(value: PackCondition, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 

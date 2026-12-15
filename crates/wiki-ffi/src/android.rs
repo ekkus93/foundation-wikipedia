@@ -200,6 +200,30 @@ fn trust_of(trust: store::InstalledTrust) -> TrustStatus {
     }
 }
 
+/// Why an installed pack is or is not read (REM-005).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PackCondition {
+    Ready,
+    /// Its file has gone. Importing the same pack again restores it.
+    Missing,
+    /// It no longer verifies under this app's publisher keys.
+    FailedVerification,
+    /// A full check found its file damaged. Importing the same pack again
+    /// restores it.
+    Damaged,
+}
+
+impl From<store::PackState> for PackCondition {
+    fn from(state: store::PackState) -> Self {
+        match state {
+            store::PackState::Ready => Self::Ready,
+            store::PackState::Missing => Self::Missing,
+            store::PackState::Untrusted => Self::FailedVerification,
+            store::PackState::Damaged => Self::Damaged,
+        }
+    }
+}
+
 /// One installed pack.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LibraryPack {
@@ -225,6 +249,8 @@ pub struct LibraryPack {
     /// or it failed verification under the current keys: its articles are
     /// not found until it returns or verifies again.
     pub available: bool,
+    /// Why it is or is not read.
+    pub condition: PackCondition,
 }
 
 /// `volumes`: the installed, available image volumes. An article pack's
@@ -257,6 +283,7 @@ fn library_pack(pack: store::InstalledPack, volumes: &[store::InstalledPack]) ->
         images: pack.images,
         bytes: pack.bytes,
         available: pack.available,
+        condition: pack.state.into(),
     }
 }
 
@@ -278,6 +305,9 @@ pub struct PackReview {
     pub declared_bytes: u64,
     /// Plain-language licence of the pack's text and images (SEC-002).
     pub license_notice: String,
+    /// It is installed but missing or damaged, and installing it restores
+    /// that pack (REM-005).
+    pub restores: bool,
 }
 
 pub(crate) fn pack_review(summary: &PackSummary) -> PackReview {
@@ -297,6 +327,7 @@ pub(crate) fn pack_review(summary: &PackSummary) -> PackReview {
         articles: summary.articles,
         images: summary.images,
         declared_bytes: summary.bytes,
+        restores: summary.restores,
         license_notice: wiki_source::attribution::pack_license_notice(
             &summary.text_license,
             summary.images,
@@ -2861,6 +2892,84 @@ mod official_pack_tests {
             .collect();
         assert_eq!(versions, [2]);
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// REM-005 (F05): an official pack whose file went missing is shown as
+    /// missing and not installed in the catalog; downloading it again (or
+    /// importing the same file) restores it, and the review says so.
+    #[test]
+    fn a_missing_official_pack_is_restored_by_downloading_or_importing_it_again() {
+        let dir = temp("ffi-restore");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let published = Arc::new(std::sync::Mutex::new(Published::science(1, 1)));
+        let (source, _) = serve(published);
+        let library = OfflineLibrary::open_with_keyring(root.clone(), &keyring()).unwrap();
+        official_packs::refresh_catalog(&root, &source, &|| false).unwrap();
+        let installed = library
+            .download_from(&source, "enwiki-science-01", &Quiet, &Approve)
+            .unwrap();
+        let science = installed
+            .iter()
+            .find(|pack| pack.kind == PackKind::Articles)
+            .unwrap()
+            .digest
+            .clone();
+        drop(library);
+        let pack_file = root
+            .join(LIBRARY_DIR)
+            .join("packs")
+            .join(format!("{science}.wpack"));
+
+        struct Restores(std::sync::Mutex<Vec<bool>>);
+        impl InstallReviewer for Restores {
+            fn approve(&self, review: PackReview) -> bool {
+                self.0.lock().unwrap().push(review.restores);
+                review.trust == PackTrust::VerifiedPublisher
+            }
+        }
+        for import in [false, true] {
+            let saved = std::fs::read(&pack_file).unwrap();
+            std::fs::remove_file(&pack_file).unwrap();
+            let library = OfflineLibrary::open_with_keyring(root.clone(), &keyring()).unwrap();
+            let listed = library.list_packs().unwrap();
+            let pack = listed.iter().find(|pack| pack.digest == science).unwrap();
+            assert_eq!(pack.condition, PackCondition::Missing);
+            assert_eq!(pack.trust, PackTrust::NotYetChecked);
+            assert!(library.search("atoms".into(), 10).unwrap().is_empty());
+            let catalog = official_packs::stored_catalog(&root, &keyring()).unwrap();
+            let offered = library
+                .catalog_info(catalog)
+                .packs
+                .into_iter()
+                .find(|pack| pack.pack_id == "enwiki-science-01")
+                .unwrap();
+            assert!(!offered.installed);
+            let reviewer = Arc::new(Restores(Default::default()));
+            if import {
+                let copy = dir.join("science.wpack");
+                std::fs::write(&copy, &saved).unwrap();
+                library
+                    .install_pack_file(copy.display().to_string(), reviewer.clone(), 1 << 30)
+                    .unwrap();
+            } else {
+                library
+                    .download_from(&source, "enwiki-science-01", &Quiet, reviewer.as_ref())
+                    .unwrap();
+            }
+            assert_eq!(*reviewer.0.lock().unwrap(), vec![true]);
+            let pack = library
+                .list_packs()
+                .unwrap()
+                .into_iter()
+                .find(|pack| pack.digest == science)
+                .unwrap();
+            assert_eq!(pack.condition, PackCondition::Ready);
+            assert_eq!(pack.trust, PackTrust::VerifiedPublisher);
+            assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
+            assert_eq!(library.list_packs().unwrap().len(), 2);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// REM-004 (F04): a custom pack claiming the official science lineage

@@ -45,6 +45,7 @@ import kotlinx.coroutines.sync.withLock
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import uniffi.wiki_ffi.LibraryException
 import uniffi.wiki_ffi.LibraryPack
+import uniffi.wiki_ffi.PackCondition
 import uniffi.wiki_ffi.PackKind
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
@@ -455,16 +456,9 @@ fun OfflinePacksSection(
                 "${pack.project} · ${packContents(pack.kind, pack.articles, pack.images)} · " +
                     formatBytes(pack.bytes),
             )
-            if (!pack.available) {
+            conditionNote(pack.condition)?.let { note ->
                 Text(
-                    if (pack.trust == PackTrust.VERIFICATION_FAILED) {
-                        "This pack failed verification with this app's publisher keys, so its " +
-                            "articles are not shown. It is kept so it can be checked; remove it, " +
-                            "or install a verified copy."
-                    } else {
-                        "This pack's file is missing, so its articles are not shown. Restore the " +
-                            "storage it was on, or remove the pack."
-                    },
+                    note,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -637,6 +631,9 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
                 Text("Contents: ${packContents(review.kind, review.articles, review.images)}")
                 Text("Size: ${formatBytes(review.declaredBytes)}")
                 Text(review.licenseNotice)
+                if (review.restores) {
+                    Text("This restores the installed copy of this pack, which is missing or damaged.")
+                }
             }
         },
         confirmButton = {
@@ -648,4 +645,18 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
             TextButton(onClick = { onDecision(false) }) { Text("Cancel") }
         },
     )
+}
+
+/** What to do about an installed pack that is not read (REM-003, REM-005). */
+internal fun conditionNote(condition: PackCondition): String? = when (condition) {
+    PackCondition.READY -> null
+    PackCondition.MISSING ->
+        "This pack's file is missing, so its articles are not shown. Restore the storage it was " +
+            "on, import the same pack file again to restore it, or remove the pack."
+    PackCondition.FAILED_VERIFICATION ->
+        "This pack failed verification with this app's publisher keys, so its articles are not " +
+            "shown. It is kept so it can be checked; remove it, or install a verified copy."
+    PackCondition.DAMAGED ->
+        "This pack's file is damaged, so its articles are not shown. Import the same pack file " +
+            "again to restore it, or remove the pack."
 }

@@ -19,6 +19,8 @@ interface PackReview {
   images: number;
   declaredBytes: number;
   licenseNotice: string;
+  /** Installing it restores an installed pack that is missing or damaged. */
+  restores: boolean;
 }
 
 interface InstalledPack {
@@ -38,9 +40,22 @@ interface InstalledPack {
   missingVolumes: string[];
   /** False when the pack's file has gone or it failed verification. */
   available: boolean;
-  /** It failed verification under the current publisher keys. */
-  trustFailed: boolean;
+  /** Why it is not read. */
+  condition: PackCondition;
 }
+
+type PackCondition = "ready" | "missing" | "failed-verification" | "damaged";
+const CONDITIONS: readonly PackCondition[] = ["ready", "missing", "failed-verification", "damaged"];
+const condition = (value: unknown): PackCondition => {
+  if (!CONDITIONS.includes(value as PackCondition)) throw new Error("Invalid offline pack data");
+  return value as PackCondition;
+};
+/** What to do about a pack that is not read. */
+const CONDITION_NOTES: Record<Exclude<PackCondition, "ready">, string> = {
+  missing: "This pack's file is missing, so its articles are not shown. Restore the storage it was on, import the same pack file again to restore it, or remove the pack.",
+  "failed-verification": "This pack failed verification with this app's publisher keys, so its articles are not shown. It is kept so it can be checked; remove it, or install a verified copy.",
+  damaged: "This pack's file is damaged, so its articles are not shown. Import the same pack file again to restore it, or remove the pack.",
+};
 
 const text = (value: unknown, max = 512): string => {
   if (typeof value !== "string" || value.length > max) throw new Error("Invalid offline pack data");
@@ -104,6 +119,7 @@ function parsePackReview(value: unknown): PackReview {
     images: count(record.images),
     declaredBytes: count(record.declared_bytes),
     licenseNotice: text(record.license_notice, 512),
+    restores: flag(record.restores),
   };
 }
 
@@ -129,7 +145,7 @@ export function parseInstalledPacks(value: unknown): InstalledPack[] {
       bytes: count(record.bytes),
       missingVolumes: missing.map((volume) => text(volume, 256)),
       available: flag(record.available),
-      trustFailed: flag(record.trust_failed),
+      condition: condition(record.condition),
     };
   });
 }
@@ -297,6 +313,7 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
                 <dt>Size</dt><dd>{formatBytes(pack.declaredBytes)}</dd>
                 <dt>Licence</dt><dd>{pack.licenseNotice}</dd>
               </dl>
+              {pack.restores && <p role="note">This restores the installed copy of this pack, which is missing or damaged.</p>}
             </div>
           ))}
           <button type="button" disabled={busy} onClick={() => void install(review)}>Install</button>
@@ -312,9 +329,7 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
               <strong>{pack.packId}</strong> <span>version {pack.version}</span>
               <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />
               <span>{pack.project} · {packContents(pack)} · {formatBytes(pack.bytes)}</span>
-              {!pack.available && <p role="note">{pack.trustFailed
-                ? "This pack failed verification with this app's publisher keys, so its articles are not shown. It is kept so it can be checked; remove it, or install a verified copy."
-                : "This pack's file is missing, so its articles are not shown. Restore the file, or remove the pack."}</p>}
+              {pack.condition !== "ready" && <p role="note">{CONDITION_NOTES[pack.condition]}</p>}
               {pack.missingVolumes.length > 0 && <p role="note">Some of its images are in image volumes that are not installed; those images are not shown.</p>}
               <div>
                 {pack.kind === "articles" && pack.available && (

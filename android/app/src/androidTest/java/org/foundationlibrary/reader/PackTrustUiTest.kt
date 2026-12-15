@@ -89,6 +89,7 @@ class PackTrustUiTest {
         images = 0uL,
         declaredBytes = 4096uL,
         licenseNotice = LICENSE_NOTICE,
+        restores = false,
     )
 
     @Test

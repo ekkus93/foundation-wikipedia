@@ -58,7 +58,7 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const MAX_RECORD_TABLE_BYTES: u64 = 256 << 20;
 const MAX_IMAGE_INDEX_BYTES: u64 = 64 << 20;
 const MAX_FRAME_BYTES: u64 = 64 << 20;
@@ -205,6 +205,9 @@ pub struct PackSummary {
     /// older versions of its official family, or the custom packs the
     /// caller named for an explicit replacement. Usually empty.
     pub replaces: Vec<String>,
+    /// It is installed but missing, untrusted or damaged: installing it
+    /// restores that pack (REM-005).
+    pub restores: bool,
 }
 
 /// An installed pack, as listed.
@@ -234,6 +237,22 @@ pub struct InstalledPack {
     /// False when the pack's file has gone missing or it failed
     /// verification: its articles and images are not read.
     pub available: bool,
+    /// Why it is or is not read.
+    pub state: PackState,
+}
+
+/// An installed pack's condition (REM-005). Only a ready pack is read; the
+/// others keep their rows for diagnosis and are restored by importing the
+/// same pack (same digest) again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackState {
+    Ready,
+    /// Its file has gone (e.g. its storage was removed).
+    Missing,
+    /// Its header no longer verifies under the current keyring (REM-003).
+    Untrusted,
+    /// Its file failed full validation ([`Library::verify_files`]).
+    Damaged,
 }
 
 impl InstalledPack {
@@ -267,7 +286,8 @@ pub enum InstalledTrust {
     Custom,
     /// Its header no longer verifies: its key was revoked or unpinned, the
     /// key's validity or publisher no longer covers it, or its header
-    /// changed. Kept on disk, but not read and never updated from.
+    /// changed; or its file failed full validation. Kept on disk, but not
+    /// read and never updated from.
     Failed,
     /// Its file is missing, so it could not be checked.
     Unchecked,
@@ -500,7 +520,7 @@ impl Library {
                 "library made by a newer version of the app".into(),
             ));
         }
-        if version == 1 || version == 2 {
+        if (1..=3).contains(&version) {
             Self::migrate_packs_table(conn)?;
         }
         conn.execute_batch(
@@ -521,9 +541,11 @@ impl Library {
                text_license TEXT NOT NULL,
                -- staging: being installed, never read; ready; missing:
                -- its file has gone; untrusted: its header no longer
-               -- verifies under the current keyring (never read).
+               -- verifies under the current keyring; damaged: full
+               -- validation failed. Only ready packs are read; the others
+               -- are restored by importing the same pack again (REM-005).
                state TEXT NOT NULL
-                 CHECK (state IN ('staging','ready','missing','untrusted')),
+                 CHECK (state IN ('staging','ready','missing','untrusted','damaged')),
                -- REM-004: 'official:<publisher>' or 'custom'. A family is
                -- (project, kind, authority, lineage).
                authority TEXT NOT NULL
@@ -583,7 +605,8 @@ impl Library {
         Ok(())
     }
 
-    /// Version 1 had no `untrusted` state (REM-003); versions 1 and 2 made
+    /// Version 1 had no `untrusted` state (REM-003), versions before 4 no
+    /// `damaged` state (REM-005); versions 1 and 2 made
     /// `(lineage, version)` unique across every authority and had no
     /// `authority` (REM-004). SQLite cannot change constraints in place, so
     /// the packs table is rebuilt, keeping every row: each pack's authority
@@ -609,7 +632,7 @@ impl Library {
                image_volumes TEXT NOT NULL,
                text_license TEXT NOT NULL,
                state TEXT NOT NULL
-                 CHECK (state IN ('staging','ready','missing','untrusted')),
+                 CHECK (state IN ('staging','ready','missing','untrusted','damaged')),
                -- REM-004: 'official:<publisher>' or 'custom'. A family is
                -- (project, kind, authority, lineage).
                authority TEXT NOT NULL
@@ -624,7 +647,7 @@ impl Library {
                FROM packs;
              DROP TABLE packs;
              ALTER TABLE packs_v3 RENAME TO packs;
-             PRAGMA user_version = 3;
+             PRAGMA user_version = 4;
              COMMIT;",
         );
         if migrated.is_err() {
@@ -724,6 +747,10 @@ impl Library {
                 ("missing", key_id.clone())
             } else {
                 match self.reverify(&path, digest, publisher.as_deref()) {
+                    // A damaged pack stays damaged until it is restored or
+                    // validates again: its header alone says nothing of its
+                    // contents.
+                    Ok(key) if state == "damaged" => ("damaged", key),
                     Ok(key) => ("ready", key),
                     // A file that cannot be read is not trusted either.
                     Err(_) => ("untrusted", key_id.clone()),
@@ -732,21 +759,7 @@ impl Library {
             if now == state && verified_key == *key_id {
                 continue;
             }
-            let mut conn = lock(&self.conn);
-            let tx = conn.transaction()?;
-            tx.execute(
-                "UPDATE packs SET state=?1, key_id=?2 WHERE digest=?3",
-                params![now, verified_key, digest],
-            )?;
-            let pages: Vec<(String, i64)> = {
-                let mut stmt = tx.prepare("SELECT project, page_id FROM articles WHERE pack=?1")?;
-                let rows = stmt.query_map(params![digest], |row| Ok((row.get(0)?, row.get(1)?)))?;
-                rows.collect::<Result<_, _>>()?
-            };
-            for (project, page) in pages {
-                settle_winner(&tx, &self.root, &project, page)?;
-            }
-            tx.commit()?;
+            self.set_state(digest, now, verified_key.as_deref(), &[])?;
         }
         // An install that published but stopped before removing what it
         // replaces: older versions of an official family once a newer one of
@@ -770,6 +783,51 @@ impl Library {
             self.remove_unchecked(&digest)?;
         }
         Ok(())
+    }
+
+    /// Record a pack's state (and the key that verified it) and, in the same
+    /// transaction, record what it replaces and let each of its articles'
+    /// copies settle which one is read and searched.
+    fn set_state(
+        &self,
+        digest: &str,
+        state: &str,
+        key_id: Option<&str>,
+        replaces: &[String],
+    ) -> Result<(), LibraryError> {
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE packs SET state=?1, key_id=?2 WHERE digest=?3",
+            params![state, key_id, digest],
+        )?;
+        for old in replaces {
+            tx.execute(
+                "INSERT OR IGNORE INTO replacements (new, old) VALUES (?1, ?2)",
+                params![digest, old],
+            )?;
+        }
+        let pages: Vec<(String, i64)> = {
+            let mut stmt = tx.prepare("SELECT project, page_id FROM articles WHERE pack=?1")?;
+            let rows = stmt.query_map(params![digest], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (project, page) in pages {
+            settle_winner(&tx, &self.root, &project, page)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The recorded state of the pack with this digest, if any.
+    fn state_of(&self, digest: &str) -> Result<Option<String>, LibraryError> {
+        Ok(lock(&self.conn)
+            .query_row(
+                "SELECT state FROM packs WHERE digest=?1",
+                params![digest],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Remove a staging pack's rows and search entries (its file, if it was
@@ -797,8 +855,10 @@ impl Library {
     }
 
     /// Whether installing the pack whose header starts `input` would change
-    /// nothing: the same digest, or (for an official pack that verifies) a
-    /// newer version of its family, is installed. Reads only the header. A
+    /// nothing: the same digest is installed and ready, or (for an official
+    /// pack that verifies) a newer usable version of its family is. A pack
+    /// recorded but missing, untrusted or damaged is not: importing it
+    /// restores it (REM-005). Reads only the header. A
     /// pack whose header does not verify is not reported installed, so its
     /// install reports why.
     pub fn is_installed<R: Read>(
@@ -807,6 +867,12 @@ impl Library {
         max_bytes: u64,
     ) -> Result<bool, LibraryError> {
         let header = read_header(&mut input, max_bytes)?;
+        match self.state_of(&header.digest_hex())?.as_deref() {
+            Some("ready" | "staging") => return Ok(true),
+            // Missing, untrusted or damaged: importing it restores it.
+            Some(_) => return Ok(false),
+            None => {}
+        }
         let Ok(trust) = verify(&header, &self.keyring) else {
             return Ok(false);
         };
@@ -834,6 +900,7 @@ impl Library {
             let mut stmt = conn.prepare(
                 "SELECT digest FROM packs
                  WHERE project=?1 AND kind=?2 AND authority=?3 AND lineage=?4 AND version<?5
+                   AND digest<>?6
                  ORDER BY digest",
             )?;
             let rows = stmt.query_map(
@@ -842,7 +909,8 @@ impl Library {
                     kind_name(manifest.kind),
                     authority,
                     manifest.lineage,
-                    as_i64(manifest.version)?
+                    as_i64(manifest.version)?,
+                    header.digest_hex()
                 ],
                 |row| row.get(0),
             )?;
@@ -878,12 +946,12 @@ impl Library {
     ) -> Result<Option<LibraryError>, LibraryError> {
         let digest = header.digest_hex();
         let conn = lock(&self.conn);
-        let exists: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM packs WHERE digest=?1)",
+        let usable: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM packs WHERE digest=?1 AND state IN ('ready','staging'))",
             params![digest],
             |row| row.get(0),
         )?;
-        if exists {
+        if usable {
             return Ok(Some(LibraryError::AlreadyInstalled));
         }
         if authority == CUSTOM {
@@ -891,14 +959,18 @@ impl Library {
             return Ok(None);
         }
         let manifest = &header.manifest;
+        // Only a usable newer version blocks: a missing or failed one must
+        // not stand in the way of restoring or installing a good copy.
         let newest: Option<i64> = conn.query_row(
             "SELECT MAX(version) FROM packs
-             WHERE project=?1 AND kind=?2 AND authority=?3 AND lineage=?4",
+             WHERE project=?1 AND kind=?2 AND authority=?3 AND lineage=?4
+               AND state='ready' AND digest<>?5",
             params![
                 manifest.project,
                 kind_name(manifest.kind),
                 authority,
-                manifest.lineage
+                manifest.lineage,
+                digest
             ],
             |row| row.get(0),
         )?;
@@ -1015,6 +1087,10 @@ impl Library {
         let manifest = &header.manifest;
         let digest = header.digest_hex();
         let replaces = self.replaced_by(&header, &authority, replacing)?;
+        // A pack recorded but not usable is restored from these bytes.
+        let restoring = self
+            .pack(&digest)?
+            .filter(|installed| installed.state != PackState::Ready);
         let summary = PackSummary {
             digest: digest.clone(),
             pack_id: manifest.pack_id.clone(),
@@ -1028,9 +1104,13 @@ impl Library {
             images: manifest.counts.images,
             bytes: header.file_bytes(),
             replaces: replaces.clone(),
+            restores: restoring.is_some(),
         };
         if !approve(&summary) {
             return Err(LibraryError::Declined);
+        }
+        if let Some(installed) = restoring {
+            return self.restore(&header, &trust, installed, tee, part_path, &replaces);
         }
         let (publisher, key_id) = match &trust {
             Trust::Official { publisher, key_id } => {
@@ -1091,6 +1171,45 @@ impl Library {
         // after a crash: the replacements are recorded).
         for old in replaces {
             self.remove_unchecked(&old)?;
+        }
+        self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
+    }
+
+    /// Restore an installed pack that is missing, untrusted or damaged from
+    /// a copy with the same digest (REM-005). Same digest means the same
+    /// manifest, so the same objects: its recorded index is kept. Every
+    /// object is verified as it is copied; only then is the file renamed into
+    /// place and the pack made ready, retiring what an official pack's newer
+    /// version replaces. On any failure the recorded pack is untouched.
+    fn restore<R: Read>(
+        &self,
+        header: &Header,
+        trust: &Trust,
+        installed: InstalledPack,
+        tee: &mut Tee<'_, R>,
+        part_path: &Path,
+        replaces: &[String],
+    ) -> Result<InstalledPack, LibraryError> {
+        let digest = header.digest_hex();
+        if trust_publisher(trust) != installed.publisher.as_deref()
+            || installed.kind != header.manifest.kind
+        {
+            return Err(LibraryError::Corrupt(format!(
+                "{digest} is not the recorded pack"
+            )));
+        }
+        read_objects(tee, header, |_, _, _| Ok(()))?;
+        tee.out.sync_all()?;
+        let final_path = self.pack_path(installed.kind, &digest);
+        fs::rename(part_path, &final_path)?;
+        sync_dir(final_path.parent().expect("pack directory"))?;
+        let key_id = match trust {
+            Trust::Official { key_id, .. } => Some(hex(key_id)),
+            Trust::Custom => None,
+        };
+        self.set_state(&digest, "ready", key_id.as_deref(), replaces)?;
+        for old in replaces {
+            self.remove_unchecked(old)?;
         }
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
     }
@@ -1549,8 +1668,14 @@ impl Library {
                 trust: match (row.13.as_str(), &row.7) {
                     ("ready", Some(_)) => InstalledTrust::VerifiedPublisher,
                     ("ready", None) => InstalledTrust::Custom,
-                    ("untrusted", _) => InstalledTrust::Failed,
+                    ("untrusted" | "damaged", _) => InstalledTrust::Failed,
                     _ => InstalledTrust::Unchecked,
+                },
+                state: match row.13.as_str() {
+                    "ready" => PackState::Ready,
+                    "untrusted" => PackState::Untrusted,
+                    "damaged" => PackState::Damaged,
+                    _ => PackState::Missing,
                 },
                 publisher: row.7,
                 key_id: row.8,
@@ -1797,8 +1922,12 @@ impl Library {
     /// is still the pack recorded and verifies under the current keyring
     /// (an official pack's signature, a custom pack's absence of one), and
     /// every object matches its manifest. For a library that may have been
-    /// damaged or whose keys changed.
+    /// damaged or whose keys changed. A pack that fails is recorded as
+    /// damaged (or untrusted, or missing) and no longer read; one that
+    /// passes is ready again.
     pub fn verify_files(&self) -> Result<Vec<FileCheck>, LibraryError> {
+        // It records what it finds, so no install or removal runs meanwhile.
+        let _writer = lock(&self.writer);
         let mut results = Vec::new();
         for pack in self.packs()? {
             let path = self.pack_path(pack.kind, &pack.digest);
@@ -1817,6 +1946,25 @@ impl Library {
                 read_objects(&mut file, &header, |_, _, _| Ok(()))?;
                 Ok(())
             })();
+            // Record what the check found (REM-005): a pack that failed is
+            // not read until it is restored; one that passes again is.
+            let now = match &outcome {
+                Ok(()) => "ready",
+                Err(LibraryError::Signature(_)) => "untrusted",
+                Err(LibraryError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                    "missing"
+                }
+                Err(_) => "damaged",
+            };
+            let was = match pack.state {
+                PackState::Ready => "ready",
+                PackState::Missing => "missing",
+                PackState::Untrusted => "untrusted",
+                PackState::Damaged => "damaged",
+            };
+            if now != was {
+                self.set_state(&pack.digest, now, pack.key_id.as_deref(), &[])?;
+            }
             results.push((pack.digest, outcome));
         }
         Ok(results)
@@ -1894,7 +2042,7 @@ fn settle_winner(
         let mut stmt = conn.prepare(
             "SELECT a.pack, a.fts_rowid, p.state='ready' FROM articles a
              JOIN packs p ON p.digest=a.pack
-             WHERE a.project=?1 AND a.page_id=?2 AND p.state IN ('ready','missing','untrusted')
+             WHERE a.project=?1 AND a.page_id=?2 AND p.state<>'staging'
              ORDER BY p.state='ready' DESC, a.revision_id DESC, p.version DESC, a.pack ASC",
         )?;
         let rows = stmt.query_map(params![project, page], |row| {
