@@ -89,12 +89,13 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - Progress (2026-12-14): .1, .2 done at `7c77948a` with exact-head CI ([evidence](REM_005_PACK_RESTORATION_2026-12-14.md)). .3 done through library/FFI (file, stream, download; folder import via the same preflight and install), open for instrumented/device coverage of the condition messages and folder import. .4 open for the untested disk-full case.
 
 - [ ] **REM-006 — Detect and rebuild lost v2 search (F06).** Requirement: [R-006](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-006). Original: STORE-004, STORE-003, ARCH-001, QA-003.
-  - [ ] **REM-006.1** Commit a current Library regression proving search works before controlled FTS loss and becomes silently empty on baseline reopen while article reads survive.
-  - [ ] **REM-006.2** Validate current FTS schema/generation/coverage and distinguish an empty library from missing/stale/corrupt search state.
-  - [ ] **REM-006.3** Implement bounded, cancellable, no-network reconstruction from verified winning canonical frames with correct title/redirect/Unicode tokenization and atomic publication.
+  - [x] **REM-006.1** Commit a current Library regression proving search works before controlled FTS loss and becomes silently empty on baseline reopen while article reads survive.
+  - [x] **REM-006.2** Validate current FTS schema/generation/coverage and distinguish an empty library from missing/stale/corrupt search state.
+  - [x] **REM-006.3** Implement bounded, cancellable, no-network reconstruction from verified winning canonical frames with correct title/redirect/Unicode tokenization and atomic publication.
   - [ ] **REM-006.4** Expose shared repair/progress/error state through appropriate desktop/Android diagnostics or repair controls; never silently certify incomplete coverage.
   - [ ] **REM-006.5** Test lost/incompatible/stale/corrupt index, overlapping packs, CJK, redirects, cancel, ENOSPC and interrupted rebuild; corrupt canonical frames are explicit and user data is preserved.
   - **Accept:** verified local content can regain equivalent current search results without a download, data reset or retired-store repair helper.
+  - Progress (2026-12-14): .1–.3 done at `9e5695d8` with exact-head CI ([evidence](REM_006_SEARCH_INDEX_REBUILD_2026-12-14.md)). .4 implemented in both apps (state, reason, rebuild, Android progress/cancel, desktop deep check), open for instrumented/device coverage. .5 covers lost, incompatible, stale, incomplete, dangling and corrupt indexes, overlapping packs, CJK, redirects, cancel, interrupted rebuild and unreadable frames; open for disk-full. Open-time cost to be measured on the A54.
 
 - [ ] **REM-007 — Qualify converter/rebuild identity across generations.** Requirement: [R-007](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-007). Original: UPD-003, PACK-005/006, ARCH-001. Depends for final qualification on REM-002/004; static review follow-up, not a seventh proven defect.
   - [ ] **REM-007.1** Reproduce or disprove the hardcoded converter-version concern using two pinned source generations and the public current installer; record exact supported workflow and outcome.
