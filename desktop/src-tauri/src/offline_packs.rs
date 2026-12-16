@@ -9,9 +9,11 @@
 //! navigation. Nothing here uses the network.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
@@ -461,7 +463,7 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
 /// Whether packs from before the single library (ADR 0012) are still on
 /// disk; they are not read and can only be removed.
 /// Shown when search is refused because its index must be rebuilt (REM-006).
-const SEARCH_NEEDS_REBUILD: &str = "Search needs rebuilding, so it was not run. Articles can still be opened. Rebuild it in Settings, under Offline packs.";
+const SEARCH_NEEDS_REBUILD: &str = "Search needs rebuilding. You can still open articles. Choose Rebuild search in Settings › Wikipedia & Offline Data.";
 
 /// Whether search covers the library (REM-006): "ready", "missing",
 /// "incompatible", "stale", "incomplete" or "corrupt". `deep` also checks
@@ -490,12 +492,21 @@ pub async fn offline_search_state(
     .await
 }
 
-struct NoProgress;
+#[derive(Default)]
+pub struct SearchRebuildState(Mutex<Option<Arc<SearchRebuildProgress>>>);
 
-impl wiki_ffi::android::DownloadObserver for NoProgress {
-    fn progress(&self, _: u64, _: u64) {}
+struct SearchRebuildProgress {
+    channel: Channel<(u64, u64)>,
+    cancelled: AtomicBool,
+}
+
+impl wiki_ffi::android::DownloadObserver for SearchRebuildProgress {
+    fn progress(&self, done: u64, total: u64) {
+        let _ = self.channel.send((done, total));
+    }
+
     fn is_cancelled(&self) -> bool {
-        false
+        self.cancelled.load(Ordering::Relaxed)
     }
 }
 
@@ -503,11 +514,31 @@ impl wiki_ffi::android::DownloadObserver for NoProgress {
 /// result says how many articles are searchable and which packs were found
 /// damaged.
 #[tauri::command]
-pub async fn rebuild_offline_search(app: tauri::AppHandle) -> Result<String, String> {
-    blocking(move || {
-        let result = library(&app)?
-            .rebuild_search(Arc::new(NoProgress))
-            .map_err(message)?;
+pub async fn rebuild_offline_search(
+    app: tauri::AppHandle,
+    progress: Channel<(u64, u64)>,
+) -> Result<String, String> {
+    let state = app.state::<SearchRebuildState>();
+    let observer = Arc::new(SearchRebuildProgress {
+        channel: progress,
+        cancelled: AtomicBool::new(false),
+    });
+    {
+        let mut active = state.0.lock().map_err(|_| "Search rebuild is unavailable.")?;
+        if active.is_some() {
+            return Err("A search rebuild is already running.".to_owned());
+        }
+        *active = Some(observer.clone());
+    }
+    let worker_app = app.clone();
+    let result = blocking(move || {
+        let _ = observer.channel.send((0, 0));
+        let library = library(&worker_app)?;
+        let result = match library.rebuild_search(observer) {
+            Ok(result) => result,
+            Err(LibraryError::Cancelled) => return Ok("Search rebuild canceled.".to_owned()),
+            Err(error) => return Err(message(error)),
+        };
         let mut text = format!("Search rebuilt: {} articles are searchable.", result.articles);
         if !result.damaged_packs.is_empty() {
             text.push_str(&format!(
@@ -517,7 +548,19 @@ pub async fn rebuild_offline_search(app: tauri::AppHandle) -> Result<String, Str
         }
         Ok(text)
     })
-    .await
+    .await;
+    *state.0.lock().map_err(|_| "Search rebuild is unavailable.")? = None;
+    result
+}
+
+#[tauri::command]
+pub fn cancel_offline_search_rebuild(app: tauri::AppHandle, channel_id: u32) -> Result<(), String> {
+    let state = app.state::<SearchRebuildState>();
+    let active = state.0.lock().map_err(|_| "Search rebuild is unavailable.")?;
+    if let Some(observer) = active.as_ref().filter(|observer| observer.channel.id() == channel_id) {
+        observer.cancelled.store(true, Ordering::Relaxed);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -873,6 +916,9 @@ mod tests {
         assert!(!official.to_lowercase().contains("verified publisher"));
         assert!(message(LibraryError::ImagesInUse).contains("Remove those packs first"));
         assert!(message(LibraryError::NewerVersionInstalled).contains("Nothing was changed"));
+        let search = message(LibraryError::SearchNeedsRebuild);
+        assert!(search.contains("Rebuild search in Settings › Wikipedia & Offline Data"));
+        assert!(search.contains("You can still open articles"));
         // UPD-004: another format is named, never called damage.
         assert!(message(LibraryError::NeedsNewerApp).contains("newer version"));
         assert!(message(LibraryError::FormatNoLongerSupported).contains("older format"));

@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -213,6 +215,8 @@ fun OfflinePacksSection(
     var legacy by remember { mutableStateOf(false) }
     var searchState by remember { mutableStateOf(SearchIndexState.READY) }
     var rebuildProgress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val cancelRebuild = remember { AtomicBoolean(false) }
+    var stoppingRebuild by remember { mutableStateOf(false) }
     var confirmLegacy by remember { mutableStateOf(false) }
     // False until the first listing, so "No offline packs" does not flash up while it loads.
     var packsListed by remember { mutableStateOf(false) }
@@ -456,7 +460,7 @@ fun OfflinePacksSection(
                 "${pack.packId} · version ${pack.version}",
                 style = MaterialTheme.typography.titleSmall,
             )
-            PackTrustBadge(pack.trust)
+            if (pack.condition != PackCondition.MISSING) PackTrustBadge(pack.trust)
             Text(
                 "${pack.project} · ${packContents(pack.kind, pack.articles, pack.images)} · " +
                     formatBytes(pack.bytes),
@@ -495,18 +499,31 @@ fun OfflinePacksSection(
                     "again, with no network; it can take a few minutes.",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            rebuildProgress?.let { (done, total) ->
-                Text("Rebuilding search: $done of $total articles")
-            }
-            PaperButton(
+            val progress = rebuildProgress
+            if (progress != null) {
+                val (done, total) = progress
+                Text(
+                    when {
+                        stoppingRebuild -> "Stopping search rebuild…"
+                        total == 0L -> "Preparing to rebuild search…"
+                        else -> "Rebuilding search: $done of $total articles"
+                    },
+                )
+                PaperButton(enabled = !stoppingRebuild, onClick = {
+                    cancelRebuild.set(true)
+                    stoppingRebuild = true
+                }) { Text("Cancel rebuild") }
+            } else PaperButton(
                 enabled = !busy && !folderRunning,
                 onClick = {
                     val lib = library ?: return@PaperButton
                     scope.launch {
                         busy = true
+                        message = null
+                        cancelRebuild.set(false)
                         rebuildProgress = 0L to 0L
                         message = try {
-                            val result = lib.rebuildSearch { done, total ->
+                            val result = lib.rebuildSearch(cancelRebuild::get) { done, total ->
                                 rebuildProgress = done to total
                             }
                             refresh(lib)
@@ -517,10 +534,15 @@ fun OfflinePacksSection(
                                     " ${result.damagedPacks.size} pack(s) could not be read and " +
                                         "are now marked damaged; import them again to restore them."
                                 }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: LibraryException.Cancelled) {
+                            "Search rebuild canceled."
                         } catch (error: Exception) {
                             packErrorMessage(error)
                         } finally {
                             rebuildProgress = null
+                            stoppingRebuild = false
                             busy = false
                         }
                     }
@@ -709,8 +731,8 @@ internal fun conditionNote(condition: PackCondition): String? = when (condition)
 
 /** REM-006: shown when search is refused until its index is rebuilt. */
 internal const val SEARCH_NEEDS_REBUILD =
-    "Search needs rebuilding, so it was not run. Articles can still be opened. Rebuild it in " +
-        "Settings, under Offline packs."
+    "Search needs rebuilding. You can still open articles. Choose Rebuild search in " +
+        "Settings › Wikipedia & Offline Data."
 
 /** Why search needs rebuilding, or null when it covers the library. */
 internal fun searchProblem(state: SearchIndexState): String? = when (state) {

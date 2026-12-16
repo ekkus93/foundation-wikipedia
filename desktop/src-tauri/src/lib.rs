@@ -1773,6 +1773,7 @@ pub fn run() {
             Ok(())
         })
         .manage(offline_packs::OfflineLibraryState::default())
+        .manage(offline_packs::SearchRebuildState::default())
         .manage(offline_packs::ReviewedPacks::default())
         .manage(saved_offline::OfflineSaveState::default())
         .manage(pack_builder::OfficialDownloadState::default())
@@ -1795,6 +1796,7 @@ pub fn run() {
             offline_packs::has_legacy_offline_packs,
             offline_packs::offline_search_state,
             offline_packs::rebuild_offline_search,
+            offline_packs::cancel_offline_search_rebuild,
             offline_packs::remove_legacy_offline_packs,
             offline_packs::remove_offline_pack,
             offline_packs::search_offline_packs,

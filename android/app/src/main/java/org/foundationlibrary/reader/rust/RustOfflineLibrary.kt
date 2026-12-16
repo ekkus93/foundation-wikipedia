@@ -198,7 +198,7 @@ class RustOfflineLibrary private constructor(
         approve: suspend (PackReview) -> Boolean,
     ): List<LibraryPack> {
         val context = currentCoroutineContext()
-        val observer = observer(context, onProgress)
+        val observer = observer(context, onProgress = onProgress)
         val decide = approve
         val reviewer = object : InstallReviewer {
             override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
@@ -240,12 +240,13 @@ class RustOfflineLibrary private constructor(
 
     private fun observer(
         context: kotlin.coroutines.CoroutineContext,
+        cancellationRequested: () -> Boolean = { false },
         onProgress: (Long, Long) -> Unit,
     ) = object : DownloadObserver {
         override fun progress(doneBytes: ULong, totalBytes: ULong) =
             onProgress(doneBytes.toLong(), totalBytes.toLong())
 
-        override fun isCancelled(): Boolean = !context.isActive
+        override fun isCancelled(): Boolean = !context.isActive || cancellationRequested()
     }
 
     /**
@@ -274,12 +275,15 @@ class RustOfflineLibrary private constructor(
 
     /**
      * REM-006: rebuild search from the installed packs, with no network.
-     * Cancelling the coroutine stops it and leaves the old index as it was.
+     * Cancelling the coroutine or requesting cancellation stops the rebuild
+     * before publication and leaves the old index as it was.
      */
-    suspend fun rebuildSearch(onProgress: (Long, Long) -> Unit): SearchRebuildResult =
-        withContext(dispatcher) {
-            library.rebuildSearch(observer(coroutineContext, onProgress))
-        }
+    suspend fun rebuildSearch(
+        cancellationRequested: () -> Boolean = { false },
+        onProgress: (Long, Long) -> Unit,
+    ): SearchRebuildResult = withContext(dispatcher) {
+        library.rebuildSearch(observer(coroutineContext, cancellationRequested, onProgress))
+    }
 
     suspend fun search(query: String, limit: Int = 20): List<SearchHit> {
         require(limit in 1..100) { "limit must be between 1 and 100" }

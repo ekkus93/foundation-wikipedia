@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useRef, useState } from "react";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
 import PackNoticesView from "./PackNoticesView";
 
@@ -182,6 +182,10 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [legacy, setLegacy] = useState(false);
   const [searchState, setSearchState] = useState<string>("ready");
+  const [rebuildProgress, setRebuildProgress] = useState<[number, number] | null>(null);
+  const [rebuildStarted, setRebuildStarted] = useState(false);
+  const [stoppingRebuild, setStoppingRebuild] = useState(false);
+  const rebuildChannel = useRef<number | null>(null);
   const [review, setReview] = useState<SetReview | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [confirmLegacy, setConfirmLegacy] = useState(false);
@@ -201,6 +205,11 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
 
   useEffect(() => {
     void refresh();
+    return () => {
+      const channelId = rebuildChannel.current;
+      rebuildChannel.current = null;
+      if (channelId !== null) void invoke("cancel_offline_search_rebuild", { channelId }).catch(() => {});
+    };
   }, []);
 
   // PUI-001, REM-002: a set built in the Pack Builder, reviewed here like
@@ -273,10 +282,43 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
   });
 
   const rebuildSearch = () => run(async () => {
-    const result = text(await invoke<unknown>("rebuild_offline_search"), 512);
-    await refresh();
-    return result;
+    const progress = new Channel<[number, number]>();
+    rebuildChannel.current = progress.id;
+    setRebuildProgress([0, 0]);
+    progress.onmessage = (counts) => {
+      if (rebuildChannel.current === progress.id) {
+        setRebuildStarted(true);
+        setRebuildProgress(counts);
+      } else {
+        void invoke("cancel_offline_search_rebuild", { channelId: progress.id }).catch(() => {});
+      }
+    };
+    try {
+      return text(await invoke<unknown>("rebuild_offline_search", { progress }), 512);
+    } finally {
+      if (rebuildChannel.current === progress.id) {
+        rebuildChannel.current = null;
+        setRebuildProgress(null);
+        setRebuildStarted(false);
+        setStoppingRebuild(false);
+        await refresh();
+      }
+    }
   });
+
+  async function cancelRebuild() {
+    const channelId = rebuildChannel.current;
+    if (channelId === null) return;
+    setStoppingRebuild(true);
+    try {
+      await invoke("cancel_offline_search_rebuild", { channelId });
+    } catch (error) {
+      if (rebuildChannel.current === channelId) {
+        setMessage(String(error));
+        setStoppingRebuild(false);
+      }
+    }
+  }
 
   const checkSearch = () => run(async () => {
     const state = text(await invoke<unknown>("offline_search_state", { deep: true }), 32);
@@ -341,7 +383,7 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
           {packs.map((pack) => (
             <li key={pack.digest}>
               <strong>{pack.packId}</strong> <span>version {pack.version}</span>
-              <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />
+              {pack.condition !== "missing" && <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />}
               <span>{pack.project} · {packContents(pack)} · {formatBytes(pack.bytes)}</span>
               {pack.condition !== "ready" && <p role="note">{CONDITION_NOTES[pack.condition]}</p>}
               {pack.missingVolumes.length > 0 && <p role="note">Some of its images are in image volumes that are not installed; those images are not shown.</p>}
@@ -371,7 +413,19 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
         <div role="note">
           <h3>Search needs rebuilding</h3>
           <p>{SEARCH_PROBLEMS[searchState] ?? SEARCH_PROBLEMS.corrupt} Articles can still be opened. Rebuilding reads every installed pack again, with no network; it can take a few minutes.</p>
-          <button type="button" disabled={busy} onClick={() => void rebuildSearch()}>Rebuild search</button>
+          {rebuildProgress === null ? (
+            <button type="button" disabled={busy} onClick={() => void rebuildSearch()}>Rebuild search</button>
+          ) : (
+            <>
+              <p role="status">{stoppingRebuild ? "Stopping search rebuild…" : rebuildProgress[1] > 0
+                ? `Rebuilding search (${rebuildProgress[0]} of ${rebuildProgress[1]} articles)`
+                : "Preparing to rebuild search…"}</p>
+              <progress aria-label="Search rebuild progress" max={rebuildProgress[1] || undefined}
+                value={rebuildProgress[1] ? rebuildProgress[0] : undefined} />
+              <button type="button" disabled={!rebuildStarted || stoppingRebuild}
+                onClick={() => void cancelRebuild()}>Cancel rebuild</button>
+            </>
+          )}
         </div>
       )}
       {searchState === "ready" && packs !== null && packs.length > 0 && (

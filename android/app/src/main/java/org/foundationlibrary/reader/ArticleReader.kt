@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
@@ -227,6 +229,7 @@ fun ArticleReader(
     var library by remember { mutableStateOf<RustOfflineLibrary?>(null) }
     // MOBPACK-004: why the offline library could not be opened (card out).
     var libraryProblem by remember { mutableStateOf<String?>(null) }
+    var searchProblem by remember { mutableStateOf<String?>(null) }
     var navigation by rememberSaveable(
         stateSaver = androidx.compose.runtime.saveable.listSaver<ReaderNavigation, String>(
             save = { it.save() },
@@ -518,6 +521,7 @@ fun ArticleReader(
 
     /** Search Wikipedia or the packs; null (with the reason shown) when it fails. */
     suspend fun findHits(text: String, online: Boolean): List<SearchResult>? {
+        searchProblem = null
         busy = true
         try {
             if (online) {
@@ -529,26 +533,23 @@ fun ArticleReader(
                                 source = null,
                             )
                         }
+                } catch (error: CancellationException) {
+                    throw error
                 } catch (error: Exception) {
-                    onMessage(onlineErrorMessage(error), null)
+                    searchProblem = onlineErrorMessage(error)
                     null
                 } catch (_: LinkageError) {
-                    onMessage("Online reading is not available in this build.", null)
+                    searchProblem = "Online reading is not available in this build."
                     null
                 }
             }
             return try {
                 // MOBPACK-004: the library may have been unavailable (card
                 // out) when the reader started; try again and say why if not.
-                val lib = library ?: try {
-                    OfflineLibraryHolder.get(context).also {
-                        imageLibrary.set(it)
-                        library = it
-                        libraryProblem = null
-                    }
-                } catch (error: LibraryUnavailableException) {
-                    libraryProblem = packErrorMessage(error)
-                    throw error
+                val lib = library ?: OfflineLibraryHolder.get(context).also {
+                    imageLibrary.set(it)
+                    library = it
+                    libraryProblem = null
                 }
                 val searching = android.os.SystemClock.elapsedRealtime()
                 val packNames = lib.listPacks().associate { it.digest to it.packId }
@@ -561,8 +562,14 @@ fun ArticleReader(
                         source = offlineResultSource(packNames[it.pack] ?: it.pack),
                     )
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: LibraryUnavailableException) {
+                // The library notice already explains why the card is unavailable.
+                libraryProblem = packErrorMessage(error)
+                null
             } catch (error: Exception) {
-                onMessage(packErrorMessage(error), null)
+                searchProblem = packErrorMessage(error)
                 null
             }
         } finally {
@@ -572,7 +579,7 @@ fun ArticleReader(
 
     fun search() {
         val text = query.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || busy) return
         // QA-001: close the keyboard so the results are not covered (and,
         // in landscape, the search controls are not squeezed).
         focusManager.clearFocus()
@@ -605,6 +612,16 @@ fun ArticleReader(
                 libraryProblem!!,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        val problem = searchProblem
+        if (!hidden && problem != null) {
+            Text(
+                problem,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    .testTag("reader-search-problem")
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
         // The search bar: one rounded field, the search button at its
@@ -667,6 +684,7 @@ fun ArticleReader(
                                     onClick = {
                                         sourceMenu = false
                                         searchOnline = false
+                                        searchProblem = null
                                         go { it.leaveResults() }
                                     },
                                 )
@@ -676,6 +694,7 @@ fun ArticleReader(
                                     onClick = {
                                         sourceMenu = false
                                         searchOnline = true
+                                        searchProblem = null
                                         go { it.leaveResults() }
                                     },
                                 )

@@ -2329,6 +2329,55 @@ fn a_stopped_or_interrupted_rebuild_changes_nothing() {
     assert_eq!(search_titles(&library, "powerhouse"), vec!["Mitochondrion"]);
 }
 
+/// A rebuild that runs out of SQLite pages cannot publish a partial index.
+#[test]
+fn a_disk_full_rebuild_preserves_the_published_search_and_articles() {
+    let root = temp_root("rebuild-disk-full");
+    let library = mixed_library(&root);
+    let text = (0..10_000)
+        .map(|number| format!("word{number:05}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let large = ArticlePack::new(
+        "enwiki/disk-full/01",
+        vec![(article(78, "Large article", 301, &text), vec![])],
+    );
+    install(&library, &large.bytes()).unwrap();
+    super::lock(&library.conn).execute_batch("VACUUM").unwrap();
+    let expected = search_titles(&library, "powerhouse");
+    assert_eq!(expected, vec!["Mitochondrion"]);
+    let stored = library.article("enwiki", 78).unwrap().unwrap();
+
+    // Apply the page quota after the rebuild creates its scratch tables.
+    // SQLite returns SQLITE_FULL without filling the host filesystem.
+    let started = std::cell::Cell::new(false);
+    let result = library.rebuild_search(&|| false, &|done, total| {
+        assert_eq!(done, 0);
+        assert!(total > 0);
+        started.set(true);
+        let conn = super::lock(&library.conn);
+        let pages: u32 = conn
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        conn.pragma_update(None, "max_page_count", pages).unwrap();
+    });
+    assert!(started.get());
+    assert!(matches!(
+        result,
+        Err(LibraryError::Sql(rusqlite::Error::SqliteFailure(error, _)))
+            if error.code == rusqlite::ErrorCode::DiskFull
+    ));
+    assert_eq!(search_titles(&library, "powerhouse"), expected);
+    drop(library);
+
+    let library = open(&root);
+    assert_eq!(health(&library), super::SearchHealth::Ready);
+    assert_eq!(search_titles(&library, "powerhouse"), expected);
+    assert_eq!(library.article("enwiki", 78).unwrap().unwrap(), stored);
+    assert!(quiet_rebuild(&library).articles > 0);
+    assert_eq!(search_titles(&library, "powerhouse"), expected);
+}
+
 /// A stored article that no longer reads is explicit: its pack is recorded
 /// as damaged and reported, the older copy of that article is indexed
 /// instead, and the damaged pack's other articles are not searched.
