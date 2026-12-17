@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -55,6 +56,18 @@ fn png(seed: u8) -> Vec<u8> {
 }
 
 fn article(page_id: u64, title: &str, text: &str, images: &[&[u8]]) -> Article {
+    article_rev(page_id, title, text, 1000 + page_id, images)
+}
+
+/// Like [`article`], with an explicit revision id so a test can present the
+/// same page at two revisions across two source generations (REM-007.2).
+fn article_rev(
+    page_id: u64,
+    title: &str,
+    text: &str,
+    revision_id: u64,
+    images: &[&[u8]],
+) -> Article {
     Article {
         schema_version: ARTICLE_SCHEMA_VERSION,
         key: ArticleKey {
@@ -62,7 +75,7 @@ fn article(page_id: u64, title: &str, text: &str, images: &[&[u8]]) -> Article {
             page_id,
         },
         revision: Revision {
-            revision_id: 1000 + page_id,
+            revision_id,
             timestamp: "2026-10-10T00:00:00Z".into(),
             content_sha256: "a".repeat(64),
         },
@@ -428,4 +441,192 @@ fn a_damaged_input_pack_is_refused() {
     let out = temp_dir("damaged");
     assert!(convert(&fixture.subjects[1..], &out, &options(5)).is_err());
     let _ = fixture.inputs;
+}
+
+/// REM-007.2: a changed second generation of one subject publishes one
+/// version above the first, an unchanged retry reuses the version and the
+/// bytes, and the installer accepts the changed generation as an update to
+/// the same family instead of stranding it. This inverts the reproduction
+/// recorded in `docs/REM_007_1_GENERATION_IDENTITY_2026-12-17.md`, where
+/// both generations were version 1 and the official update was refused.
+#[test]
+fn a_changed_generation_versions_above_the_published_one_and_installs_as_an_update() {
+    let inputs = temp_dir("gen-inputs");
+    let shared = png(1);
+    // Generation 1: page 1 at revision 1001, page 2 unchanged throughout.
+    let gen1 = v1_pack(
+        &inputs,
+        "gen1",
+        vec![
+            PageRecord::Article(Box::new(article_rev(
+                1,
+                "Repro topic alpha",
+                "Alpha first-revision text.",
+                1001,
+                &[&shared],
+            ))),
+            PageRecord::Article(Box::new(article(
+                2,
+                "Repro topic beta",
+                "Beta text, unchanged across generations.",
+                &[&shared],
+            ))),
+        ],
+        &[shared.clone()],
+    );
+    // Generation 2: the same subject with page 1 changed (revision and text).
+    let gen2 = v1_pack(
+        &inputs,
+        "gen2",
+        vec![
+            PageRecord::Article(Box::new(article_rev(
+                1,
+                "Repro topic alpha",
+                "Alpha second-revision text, changed.",
+                2001,
+                &[&shared],
+            ))),
+            PageRecord::Article(Box::new(article(
+                2,
+                "Repro topic beta",
+                "Beta text, unchanged across generations.",
+                &[&shared],
+            ))),
+        ],
+        &[shared.clone()],
+    );
+    let subject = || SubjectInput {
+        subject: "gensynth".into(),
+        packs: Vec::new(),
+    };
+    // One registry directory survives all three conversions, so each sees
+    // what the earlier ones published even though each output dir is fresh.
+    let registry_dir = temp_dir("gen-registry");
+    let official = || ConvertOptions {
+        signer: Some(("test-publisher".into(), SECRET)),
+        registry_dir: Some(registry_dir.clone()),
+        ..options(5)
+    };
+
+    // Generation 1 publishes at version 1.
+    let out1 = temp_dir("gen-out1");
+    let mut gen1_subject = subject();
+    gen1_subject.packs.push(gen1.clone());
+    let report1 = convert(&[gen1_subject], &out1, &official()).unwrap();
+    assert!(!report1.packs.is_empty());
+    for pack in &report1.packs {
+        assert_eq!(pack.version, 1, "{} first publishes at 1", pack.pack_id);
+    }
+    let registry = Registry::load(&registry_dir).unwrap();
+    assert_eq!(registry.versions["gensynth"], 1);
+    let article_digest_gen1 = report1
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap()
+        .digest
+        .clone();
+
+    // An unchanged retry reuses version 1 and the exact same bytes.
+    let out1_retry = temp_dir("gen-out1-retry");
+    let mut retry_subject = subject();
+    retry_subject.packs.push(gen1.clone());
+    let report1_retry = convert(&[retry_subject], &out1_retry, &official()).unwrap();
+    for pack in &report1_retry.packs {
+        assert_eq!(pack.version, 1, "unchanged retry keeps version 1");
+    }
+    let retry_article = report1_retry
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    assert_eq!(
+        retry_article.digest, article_digest_gen1,
+        "unchanged retry reproduces the same digest"
+    );
+    assert_eq!(
+        std::fs::read(&retry_article.path).unwrap(),
+        std::fs::read(out1.join(retry_article.path.file_name().unwrap())).unwrap(),
+        "unchanged retry is byte-identical"
+    );
+    let registry = Registry::load(&registry_dir).unwrap();
+    assert_eq!(
+        registry.versions["gensynth"], 1,
+        "retry consumes no version"
+    );
+
+    // Generation 2 (changed content) publishes one version above.
+    let out2 = temp_dir("gen-out2");
+    let mut gen2_subject = subject();
+    gen2_subject.packs.push(gen2);
+    let report2 = convert(&[gen2_subject], &out2, &official()).unwrap();
+    for pack in &report2.packs {
+        assert_eq!(
+            pack.version, 2,
+            "{} changed content versions to 2",
+            pack.pack_id
+        );
+    }
+    let registry = Registry::load(&registry_dir).unwrap();
+    assert_eq!(registry.versions["gensynth"], 2);
+    // Family identity is stable: the article pack keeps generation 1's
+    // pack id and lineage. Generation 2 ships no new image volume (its
+    // images are already published), so it is not required to re-list one.
+    let gen1_article = report1
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    let gen2_article = report2
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    assert_eq!(
+        (gen1_article.pack_id.as_str(), gen1_article.lineage.as_str()),
+        (gen2_article.pack_id.as_str(), gen2_article.lineage.as_str()),
+        "a changed generation keeps the family identity"
+    );
+
+    // The installer accepts the changed official generation as an update:
+    // it supersedes version 1 rather than being refused as Superseded.
+    let library_root = temp_dir("gen-library");
+    let library = Library::open(&library_root, &keyring()).unwrap();
+    for pack in &report1.packs {
+        library
+            .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+    let updated: Vec<_> = report2
+        .packs
+        .iter()
+        .filter(|p| {
+            library
+                .install(std::fs::File::open(&p.path).unwrap(), u64::MAX, |_| true)
+                .is_ok()
+        })
+        .collect();
+    assert!(
+        !updated.is_empty(),
+        "the changed official generation installs as an update"
+    );
+    // The library now serves the changed revision, and the old one is gone.
+    let alpha = library.article("enwiki", 1).unwrap().unwrap();
+    assert_eq!(
+        alpha.revision.revision_id, 2001,
+        "the changed generation is what the library serves"
+    );
+    let families: BTreeSet<(String, u64)> = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.publisher.as_deref() == Some("test-publisher"))
+        .map(|p| (p.lineage.clone(), p.version))
+        .collect();
+    assert!(
+        !families
+            .iter()
+            .any(|(lineage, version)| lineage.starts_with("enwiki/gensynth/") && *version == 1),
+        "the superseded version 1 is retired: {families:?}"
+    );
 }

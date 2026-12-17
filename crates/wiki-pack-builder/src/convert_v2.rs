@@ -18,6 +18,16 @@
 //!
 //! Output is deterministic: the same inputs and registry give the same
 //! bytes. Packs are signed as official when a key is given.
+//!
+//! **Versioning (REM-007).** The registry also records, per subject, the
+//! manifest version its last published packs carry and a hash of the content
+//! they hold. A conversion whose content matches that hash reuses the
+//! version, so an unchanged retry neither consumes a version nor changes the
+//! artifact digest. Changed content publishes one version above what the
+//! registry last published, so the installer accepts it as an update to the
+//! same family instead of stranding it at a conflicting version. Point
+//! [`ConvertOptions::registry_dir`] at a directory that survives the output
+//! to carry those records across generations.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -102,6 +112,12 @@ pub struct ConvertOptions {
     /// volumes `<project>-images-<subject>-NN` in
     /// `<project>/images/<subject>/NN`.
     pub names: Option<OutputNames>,
+    /// Where the conversion registry is loaded from and saved to (REM-007).
+    /// `None` keeps it in the output directory, as before. Pointing it at a
+    /// directory that survives the output lets a later generation's output
+    /// directory stay fresh while the registry still knows the published
+    /// versions and buckets.
+    pub registry_dir: Option<PathBuf>,
 }
 
 /// Names for one custom build's packs (REM-002): article packs
@@ -122,12 +138,14 @@ impl Default for ConvertOptions {
             max_volume_bytes: wiki_pack_format::v2::manifest::MAX_VOLUME_BYTES,
             signer: None,
             names: None,
+            registry_dir: None,
         }
     }
 }
 
 /// What earlier builds published: kept beside the output so later builds
-/// place pages in the same packs and never ship an image twice.
+/// place pages in the same packs, never ship an image twice, and version a
+/// changed subject above the one already published (REM-007).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Registry {
     pub version: u32,
@@ -135,6 +153,16 @@ pub struct Registry {
     pub buckets: BTreeMap<String, u32>,
     /// Image SHA-256 → the volume lineage that ships it.
     pub images: BTreeMap<String, String>,
+    /// Subject → the manifest version its last published packs carry. A
+    /// changed subject is published one version above this; an unchanged
+    /// retry reuses it (REM-007.2). Version-1 registries predate it.
+    #[serde(default)]
+    pub versions: BTreeMap<String, u64>,
+    /// Subject → SHA-256 of the content its last published version holds.
+    /// Comparing it against a new conversion decides whether the version
+    /// increments or the retry is idempotent.
+    #[serde(default)]
+    pub content_hashes: BTreeMap<String, String>,
 }
 
 impl Registry {
@@ -142,13 +170,15 @@ impl Registry {
         let path = dir.join(REGISTRY_FILE);
         if !path.exists() {
             return Ok(Self {
-                version: 1,
+                version: 2,
                 ..Self::default()
             });
         }
         let registry: Self = serde_json::from_slice(&fs::read(&path)?)
             .map_err(|error| ConvertError::Input(format!("{}: {error}", path.display())))?;
-        if registry.version != 1 {
+        // Version 1 registries predate the REM-007 version/content maps;
+        // their absent fields deserialize as empty.
+        if registry.version > 2 {
             return Err(ConvertError::Input("unsupported registry version".into()));
         }
         Ok(registry)
@@ -173,6 +203,9 @@ pub struct OutputPack {
     pub pack_id: String,
     pub kind: PackKind,
     pub lineage: String,
+    /// The manifest version this pack carries (REM-007): 1 for a first
+    /// publication, one above the registry's last for changed content.
+    pub version: u64,
     pub digest: String,
     pub bytes: u64,
     pub articles: u64,
@@ -236,7 +269,9 @@ pub fn convert(
         ));
     }
     fs::create_dir_all(out_dir)?;
-    let mut registry = Registry::load(out_dir)?;
+    let registry_dir = options.registry_dir.as_deref().unwrap_or(out_dir);
+    fs::create_dir_all(registry_dir)?;
+    let mut registry = Registry::load(registry_dir)?;
     let mut report = ConvertReport::default();
     let mut identity: Option<Identity> = None;
     for subject in subjects {
@@ -260,7 +295,7 @@ pub fn convert(
             &mut report,
         )?;
         // Saved after each subject: its volumes exist from here on.
-        registry.save(out_dir)?;
+        registry.save(registry_dir)?;
     }
     Ok(report)
 }
@@ -310,6 +345,48 @@ fn convert_subject(
             digest.update(definition.as_bytes());
         }
         format!("{:x}", digest.finalize())
+    };
+    // REM-007.2: the content this conversion would publish, hashed. Every
+    // page's identity (page, revision, frame bytes) and every image the
+    // articles actually use goes in, so a changed article, revision or
+    // image changes the hash and a re-run of the same inputs does not.
+    let content_hash = {
+        let mut digest = Sha256::new();
+        digest.update(b"foundation-wikipedia/convert-v2/content\0");
+        for (page_id, article) in &articles {
+            digest.update(page_id.to_be_bytes());
+            digest.update(article.revision_id.to_be_bytes());
+            digest.update(article.sha256);
+        }
+        let mut used: BTreeSet<&str> = BTreeSet::new();
+        for article in articles.values() {
+            for image_sha in &article.images {
+                if images.contains_key(image_sha) {
+                    used.insert(image_sha);
+                }
+            }
+        }
+        for image_sha in used {
+            digest.update(image_sha.as_bytes());
+        }
+        format!("{:x}", digest.finalize())
+    };
+    // A changed subject publishes one version above what the registry last
+    // published; identical content reuses that version, so an unchanged
+    // retry neither consumes a version nor changes the artifact digest.
+    let version = if registry.content_hashes.get(&subject.subject) == Some(&content_hash) {
+        registry
+            .versions
+            .get(&subject.subject)
+            .copied()
+            .unwrap_or(1)
+    } else {
+        registry
+            .versions
+            .get(&subject.subject)
+            .copied()
+            .unwrap_or(0)
+            .saturating_add(1)
     };
     let buckets = *registry
         .buckets
@@ -416,6 +493,7 @@ fn convert_subject(
             &identity,
             &origin,
             &definition_sha256,
+            version,
             options,
         )?;
         for sha in shas {
@@ -455,11 +533,18 @@ fn convert_subject(
             &identity,
             &origin,
             &definition_sha256,
+            version,
             options,
             report,
         )?;
         report.packs.push(output);
     }
+    // Record what this conversion published so a later generation's
+    // conversion versions above it and an unchanged retry stays idempotent.
+    registry.versions.insert(subject.subject.clone(), version);
+    registry
+        .content_hashes
+        .insert(subject.subject.clone(), content_hash);
     Ok(())
 }
 
@@ -599,6 +684,7 @@ fn base_manifest(
     identity: &Identity,
     origin: &Origin,
     definition_sha256: &str,
+    version: u64,
 ) -> Manifest {
     Manifest {
         pack_id: pack_id.to_owned(),
@@ -607,7 +693,7 @@ fn base_manifest(
         origin: origin.clone(),
         kind,
         lineage: lineage.to_owned(),
-        version: 1,
+        version,
         image_volumes: Vec::new(),
         source: identity.source.clone(),
         definition_sha256: definition_sha256.to_owned(),
@@ -669,6 +755,7 @@ where
         pack_id: manifest.pack_id.clone(),
         kind: manifest.kind,
         lineage: manifest.lineage.clone(),
+        version: manifest.version,
         digest: format!("{:x}", Sha256::digest(transcript)),
         articles: manifest.counts.articles,
         images: manifest.counts.images,
@@ -686,6 +773,7 @@ fn write_volume(
     identity: &Identity,
     origin: &Origin,
     definition_sha256: &str,
+    version: u64,
     options: &ConvertOptions,
 ) -> Result<OutputPack, ConvertError> {
     let listed: Vec<PackImage> = shas
@@ -705,6 +793,7 @@ fn write_volume(
         identity,
         origin,
         definition_sha256,
+        version,
     );
     manifest.license.attribution_object = Some(IMAGE_INDEX.into());
     manifest.counts.images = shas.len() as u64;
@@ -745,6 +834,7 @@ fn write_article_pack(
     identity: &Identity,
     origin: &Origin,
     definition_sha256: &str,
+    version: u64,
     options: &ConvertOptions,
     report: &mut ConvertReport,
 ) -> Result<OutputPack, ConvertError> {
@@ -794,6 +884,7 @@ fn write_article_pack(
         identity,
         origin,
         definition_sha256,
+        version,
     );
     manifest.counts = Counts {
         articles: table.records.len() as u64,

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use wiki_pack_builder::convert_v2::{convert, ConvertOptions, SubjectInput};
 use wiki_pack_builder::wiki_pack_format::signature::{key_id, public_key, OFFICIAL_KEYS};
 
-pub const USAGE: &str = "wiki-pack convert-v2 [--sign <secret-key-file>] [--per-pack <articles>] <out-dir> --subject <name> <v1.wpack>... [--subject <name> <v1.wpack>...]";
+pub const USAGE: &str = "wiki-pack convert-v2 [--sign <secret-key-file>] [--registry <dir>] [--per-pack <articles>] <out-dir> --subject <name> <v1.wpack>... [--subject <name> <v1.wpack>...]";
 
 pub fn run(args: Vec<OsString>) -> Result<(), String> {
     let mut options = ConvertOptions::default();
@@ -26,6 +26,11 @@ pub fn run(args: Vec<OsString>) -> Result<(), String> {
                     .find(|key| key.key_id() == id)
                     .ok_or("that signing key is not pinned in the app")?;
                 options.signer = Some((pinned.publisher.to_owned(), secret));
+            }
+            Some("--registry") => {
+                options.registry_dir = Some(PathBuf::from(
+                    args.next().ok_or("--registry needs a directory")?,
+                ));
             }
             Some("--per-pack") => {
                 options.articles_per_pack = args
@@ -58,8 +63,14 @@ pub fn run(args: Vec<OsString>) -> Result<(), String> {
     let report = convert(&subjects, &out, &options).map_err(|error| error.to_string())?;
     for pack in &report.packs {
         println!(
-            "{} {} {} bytes, {} articles, {} images, {}",
-            pack.pack_id, pack.lineage, pack.bytes, pack.articles, pack.images, pack.digest
+            "{} {} v{} {} bytes, {} articles, {} images, {}",
+            pack.pack_id,
+            pack.lineage,
+            pack.version,
+            pack.bytes,
+            pack.articles,
+            pack.images,
+            pack.digest
         );
     }
     println!(
