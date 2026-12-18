@@ -266,12 +266,12 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
     });
     try {
       setMessage("Checking the official catalog…");
-      const catalog = parseOfficialCatalog(await invoke("builder_official_catalog", { refresh: true }));
-      const volume = catalog?.packs.find((pack) => pack.kind === "images" && pack.lineage === lineage);
-      if (!volume) {
-        return `The official catalog has no image volume ${lineage}. Import its file instead.`;
+      parseOfficialCatalog(await invoke("builder_official_catalog", { refresh: true }));
+      const packId = await invoke<unknown>("official_volume_pack_id", { lineage });
+      if (typeof packId !== "string" || packId.length === 0 || packId.length > 256) {
+        return `The official catalog does not list the image volume ${lineage}. Import its file instead.`;
       }
-      await invoke<string>("builder_install_official", { packId: volume.packId });
+      await invoke<string>("builder_install_official", { packId });
       await refresh();
       return `Installed the image volume ${lineage}. Its images now show in the articles that use them.`;
     } finally {

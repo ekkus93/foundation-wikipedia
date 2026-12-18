@@ -822,6 +822,17 @@ fn image_response(image: wiki_ffi::android::PackImageFile) -> tauri::http::Respo
         })
 }
 
+/// The official catalog's pack ID for an image volume's lineage, from the
+/// last verified catalog (no network); null before the first refresh or
+/// when the catalog does not list it (REM-014).
+#[tauri::command]
+pub async fn official_volume_pack_id(
+    app: tauri::AppHandle,
+    lineage: String,
+) -> Result<Option<String>, String> {
+    blocking(move || Ok(library(&app)?.official_volume_pack_id(lineage))).await
+}
+
 #[tauri::command]
 pub async fn open_offline_page(
     app: tauri::AppHandle,

@@ -1801,6 +1801,7 @@ pub fn run() {
             offline_packs::remove_offline_pack,
             offline_packs::search_offline_packs,
             offline_packs::open_offline_page,
+            offline_packs::official_volume_pack_id,
             offline_packs::open_offline_title,
             offline_packs::offline_storage_usage,
             offline_packs::app_data_location,
