@@ -20,7 +20,7 @@ Bookmarks, reading positions, history and chats stay in user state as now. They 
 | What | Where | Problem |
 | --- | --- | --- |
 | Saved article | `<library>/saved/<project>.<page_id>/` with `article.rec` (one record frame), `saved.json` (revision, title, time, frame SHA-256, sizes) and `media/index.json` | Listing reads every folder |
-| Saved image bytes | `<library>/media/<aa>/<sha256>`, the v1 shared media directory, de-duplicated with old v1 packs | Outside the v2 index |
+| Saved image bytes | `<data>/shared-images/<aa>/<sha256>` (the v1 shared image directory, de-duplicated with old v1 packs); older libraries used a flat `<data>/media/` or the save's own `media/` folder | Outside the v2 index |
 | Image lookup (`OfflineLibrary::read_image`) | v2 volumes, then **every saved folder's index** | A library-wide scan on every image miss (ADR 0012 "Leftovers") |
 | Saved title search | Lists every saved folder | A scan on every search |
 | Reclamation | `shared_media` leases plus an "owed collection" sweep of `media/` | A directory sweep, built for v1 packs that are no longer readable |
@@ -88,10 +88,10 @@ CREATE TABLE saved_files (              -- files written or released but not set
 
 The old layout is recognised by `saved/<project>.<page_id>/saved.json`. Migration runs in batches (default 64 articles), each under the writer lock. For each article:
 
-1. Read `saved.json` and verify the frame's SHA-256 and identity, and each listed image's bytes, against the old index. Old saves that fail verification are not migrated and not deleted: they stay in the old layout, are reported as damaged, and stay removable.
+1. Read `saved.json`. Re-hash the frame and check its identity (page and revision). Check that each listed image is present at its old place, or already moved, with the size the old index records. Images are not re-hashed here: nothing is deleted that is not stored, and every read re-hashes, as before. Old saves that fail verification are not migrated and not deleted: they stay in the old layout, are reported as damaged, and stay removable.
 2. **One transaction:** insert `saved`, `saved_objects` and `saved_images` with the original revision, title, `saved_at` and frame bytes. The frame bytes carry the article's credits and media notices unchanged, and user-state anchors are keyed by article and revision, so all of these survive. Commit.
-3. Rename each file into `saved-objects/`: the frame from `saved/<key>/article.rec`, each image from `media/<aa>/<sha>`. This is a same-filesystem rename, so it needs no space and cannot be half-done. Sync the directories.
-4. Remove the old folder. Release old `media/` files only once no unmigrated old save lists them.
+3. Rename each file into `saved-objects/`: the frame from `saved/<key>/article.rec`, each image from wherever it is (the save's own copy, `shared-images/` or the flat `media/`). If another save already moved the same image, the old copy is deleted instead. This is a same-filesystem rename, so it needs no space and cannot be half-done. Sync the directories.
+4. Remove the old folder. An image another unmoved save also lists is found through the library's index first, so moving it is safe.
 
 **Dual reading.** Until the old layout is empty, reading an indexed object looks in `saved-objects/<sha>` and then at its old path. A crash between steps 2 and 3 therefore leaves every save readable, and a rerun finishes the renames idempotently. Old saves not yet migrated are read through the existing `saved_articles` reader. The new index is consulted first, so an object another save already migrated is found there.
 
@@ -100,7 +100,7 @@ The old layout is recognised by `saved/<project>.<page_id>/saved.json`. Migratio
 - Card removal or I/O error: the batch transaction rolls back or the rename does not happen. Both are covered by dual reading and rerun.
 - Cancel: stops between batches.
 
-The apps run the migration automatically after opening the library, with progress. It loses nothing, so no prompt is needed.
+`OfflineLibrary` runs the migration when the library opens, with a 5-second budget, so both apps get it without new UI. Anything left moves on a later open and stays readable meanwhile. It loses nothing, so no prompt is needed.
 
 ### Library moves and reopen
 
