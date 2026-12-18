@@ -88,4 +88,12 @@ class ImageAvailabilityTextTest {
         val banner = ImageAvailabilityText.articleBanner(listOf(UnavailableImage("", "aa", null)))!!
         assertEquals(1, banner.volumeLines.size)
     }
+
+    @Test
+    fun theDisabledDownloadHintNamesTheCatalogAndTheImportFallback() {
+        assertEquals(
+            "Refresh the official catalog to download this volume, or import the volume file.",
+            ImageAvailabilityText.REFRESH_CATALOG_HINT,
+        )
+    }
 }

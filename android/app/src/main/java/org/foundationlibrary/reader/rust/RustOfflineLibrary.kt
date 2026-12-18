@@ -164,6 +164,10 @@ class RustOfflineLibrary private constructor(
     suspend fun packNotices(digest: String, offset: Long, limit: Int): PackNotices =
         call { it.packNotices(digest, offset.toULong(), limit.toUInt()) }
 
+    /** REM-014: catalog pack ID of the official image volume for [lineage] (no network). */
+    suspend fun officialVolumePackId(lineage: String): String? =
+        call { it.officialVolumePackId(lineage) }
+
     /** The last verified official catalog (no network); null before a refresh. */
     suspend fun officialCatalog(): OfficialCatalogInfo? = call { it.officialCatalog() }
 

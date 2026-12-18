@@ -73,6 +73,9 @@ fun OfficialPacksSection(
     library: RustOfflineLibrary,
     enabled: Boolean,
     onInstalled: suspend () -> Unit,
+    volumeRequest: String? = null,
+    onVolumeRequestConsumed: () -> Unit = {},
+    onCatalogChanged: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -203,6 +206,17 @@ fun OfficialPacksSection(
             }
         }
     }
+
+    // REM-014: "Download X (official)" in an installed pack's row asks for one
+    // image volume by its catalog pack ID; it takes the same gate, review and
+    // progress as any official download.
+    LaunchedEffect(volumeRequest, catalog) {
+        val id = volumeRequest ?: return@LaunchedEffect
+        val entry = catalog?.packs?.firstOrNull { it.packId == id } ?: return@LaunchedEffect
+        onVolumeRequestConsumed()
+        if (!busy) download(entry)
+    }
+    LaunchedEffect(catalog) { onCatalogChanged() }
 
     Text(
         "Official packs",

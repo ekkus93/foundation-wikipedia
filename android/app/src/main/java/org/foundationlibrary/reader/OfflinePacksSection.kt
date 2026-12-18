@@ -51,6 +51,7 @@ import uniffi.wiki_ffi.PackCondition
 import uniffi.wiki_ffi.PackKind
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
+import uniffi.wiki_ffi.RepairKind
 import uniffi.wiki_ffi.SearchIndexState
 
 /** One Rust library per process: it owns its data directory exclusively. */
@@ -221,6 +222,10 @@ fun OfflinePacksSection(
     // False until the first listing, so "No offline packs" does not flash up while it loads.
     var packsListed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // REM-014: official volume downloads, by lineage -> catalog pack ID (null: not listed yet).
+    var volumeIds by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    var catalogTick by remember { mutableStateOf(0) }
+    var volumeRequest by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<LibraryPack?>(null) }
     var pendingReview by remember { mutableStateOf<PackReview?>(null) }
@@ -234,6 +239,13 @@ fun OfflinePacksSection(
         legacy = lib.hasLegacyPacks()
         searchState = lib.searchState()
         packsListed = true
+    }
+
+    LaunchedEffect(library, packs, catalogTick) {
+        val lib = library ?: return@LaunchedEffect
+        val lineages = packs.flatMap { it.repairActions }
+            .filter { it.kind == RepairKind.DOWNLOAD_OFFICIAL_VOLUME }.map { it.lineage }.distinct()
+        volumeIds = lineages.associateWith { runCatching { lib.officialVolumePackId(it) }.getOrNull() }
     }
 
     LaunchedEffect(Unit) {
@@ -486,13 +498,18 @@ fun OfflinePacksSection(
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(ImageAvailabilityText.actionLabel(action)) }
                     } else {
-                        // No screen downloads one volume alone; the official
-                        // list below does it, with its usual confirmation.
-                        Text(
-                            "${ImageAvailabilityText.actionLabel(action)}. " +
-                                ImageAvailabilityText.OFFICIAL_DOWNLOAD_HINT,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        val packId = volumeIds[action.lineage]
+                        PaperButton(
+                            onClick = { volumeRequest = packId },
+                            enabled = packId != null && library != null && !busy && !folderRunning,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(ImageAvailabilityText.actionLabel(action)) }
+                        if (packId == null) {
+                            Text(
+                                ImageAvailabilityText.REFRESH_CATALOG_HINT,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 }
             }
@@ -685,7 +702,14 @@ fun OfflinePacksSection(
         PackReviewDialog(review) { approved -> decision?.complete(approved) }
     }
     library?.let { lib ->
-        OfficialPacksSection(lib, enabled = !busy && !folderRunning, onInstalled = { refresh(lib) })
+        OfficialPacksSection(
+            lib,
+            enabled = !busy && !folderRunning,
+            onInstalled = { refresh(lib) },
+            volumeRequest = volumeRequest,
+            onVolumeRequestConsumed = { volumeRequest = null },
+            onCatalogChanged = { catalogTick += 1 },
+        )
     }
 }
 

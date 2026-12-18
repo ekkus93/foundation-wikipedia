@@ -52,13 +52,9 @@ object ImageAvailabilityText {
         RepairKind.RESTORE_VOLUME_FILE -> "Restore ${action.lineage} from its file"
     }
 
-    /**
-     * Shown for an official download: no existing screen downloads one image
-     * volume alone, so the user is pointed to the official pack list.
-     */
-    const val OFFICIAL_DOWNLOAD_HINT =
-        "Official image volumes are fetched with their pack: use Official packs below, " +
-            "or import the volume file."
+    /** Shown beside a disabled official download: its pack is not in the verified catalog yet. */
+    const val REFRESH_CATALOG_HINT =
+        "Refresh the official catalog to download this volume, or import the volume file."
 
     /** True for actions that open the pack file picker. */
     fun usesFilePicker(kind: RepairKind): Boolean = kind != RepairKind.DOWNLOAD_OFFICIAL_VOLUME
