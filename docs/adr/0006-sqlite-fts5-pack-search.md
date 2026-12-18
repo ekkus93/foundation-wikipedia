@@ -4,6 +4,8 @@
 **Date:** 2026-11-12  
 **Requirements:** STORE-004, RAG-001, PACK-001, MOB-002, SPEC §16
 
+**Amendment (2026-12-18, REM-018.1).** SQLite FTS5 remains the search engine, but ADR 0012 replaced one index per pack with one contentless FTS5 index for the whole library (`library.sqlite`, the `article_fts` table in `wiki-store/src/library.rs`), so search ranks with one set of word statistics. Per-pack indexes survive only in the retained v1 modules and in `FWPACK01` packs, which the apps no longer install.
+
 ## Context
 
 The spec asks for BM25/structural lexical retrieval, "potentially Tantivy for local pack search", and no mandatory vector database (§16). STORE-004's open subtask is "Benchmark Tantivy or equivalent; implement current-article retrieval block index and pack search."

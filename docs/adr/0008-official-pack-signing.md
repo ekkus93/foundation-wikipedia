@@ -4,6 +4,8 @@
 **Date:** 2026-11-16
 **Requirements:** TRUST-001, TRUST-002, MOBPACK-001, UPD-001
 
+**Amendment (2026-12-18, REM-018.1).** The key, the pinned keyring, the policy and the key-management section still apply. The *detached signature file* applies to `FWPACK01` packs only. `FWPACK02` packs carry their signatures inside the file (domain prefix `foundation-wikipedia/pack-signature/v2\0`, `wiki-pack-format::v2::signature`), so trust is decided from the header on any medium (ADR 0012). Tooling: `sign-pack` and `verify-pack-signature` are `FWPACK01`-only; v2 packs are signed with `convert-v2 --sign` and checked with `verify`, `inspect` and `catalog-entry`.
+
 ## Context
 
 ADR 0007 keeps the `.wpack` envelope unsigned: origin is only a claim, and the installer refused every official-origin pack. The spec (§8, §21) requires "Verified publisher" to mean origin under a pinned-key policy. It must never mean "the checksums match". The spec also requires that an unrecognized key never confer trust.

@@ -17,6 +17,10 @@ Keep shared domain and use-case logic in platform-independent Rust crates. Tauri
 
 Duplicated Kotlin and TypeScript domain logic was rejected because it could drift. An always-running local HTTP service was rejected as a mandatory mobile dependency.
 
+## Implementation status (2026-12-18, REM-018.1)
+
+The "runtime bridge pending" status above predates MOB-001. `wiki-ffi` now exports a UniFFI 0.31 bridge (`OfflineLibrary` and the reader, chat and catalog APIs), the Kotlin bindings are committed and checked for drift in CI, and the owner closed MOB-001 on 2026-11-26. The unsafe code is confined to UniFFI's generated module (`scripts/test_ffi_unsafe_boundary.py`). BOOT-002 and other checklist items follow the canonical TODO, not this note.
+
 ## Consequences
 
 Versioned DTOs, generated Kotlin bindings, lifecycle cancellation and physical device qualification remain MOB-001 work. BOOT-002 remains unchecked until real platform acceptance and bridge evidence are available.

@@ -4,7 +4,7 @@ The app was called Foundation Wikipedia until 2026-11-26. It is not made by or a
 
 An offline-first reader for Wikipedia content, with optional grounded AI, offline topic packs and a shared Rust core.
 
-**Status:** Implementation in progress. The desktop and Android apps are **development previews**: they read installed offline packs, and the desktop app can also read online when Work offline is off. AI chat is optional and sends nothing until you review a request and choose Send. Release qualification remains open; see the TODO documents.
+**Status:** Implementation in progress. The desktop and Android apps are **development previews**: they read installed offline packs, and both apps can also read live Wikipedia pages when Work offline is off. AI chat is optional and sends nothing until you review a request and choose Send. Release qualification remains open; see the TODO documents.
 
 - [Authoritative product/technical specification](docs/WIKIPEDIA_AI_READER_SPEC.md)
 - [Canonical implementation checklist](docs/WIKIPEDIA_AI_READER_TODO.md)
@@ -12,15 +12,18 @@ An offline-first reader for Wikipedia content, with optional grounded AI, offlin
 
 ## Architecture
 
-- Shared Rust workspace: eleven platform-independent crates plus the `wiki-pack` CLI.
+- Shared Rust workspace: eleven platform-independent crates plus the `wiki-pack` CLI (`tools/wiki-pack`, two binaries: `wiki-pack` and `wiki-related-preview`; use `cargo run -p wiki-pack --bin wiki-pack -- --help`).
+- Packs are `FWPACK02` files (article packs and image volumes) installed whole into one library database, `library.sqlite` (schema 5), which also holds saved articles ([ADR 0012](docs/adr/0012-library-store-and-pack-format-v2.md)). Official packs carry their publisher signature inside the file.
 - Desktop: Tauri 2 Rust adapter with React/TypeScript/Vite UI.
-- Android: Kotlin/Jetpack Compose app that reads installed offline packs in a restricted WebView.
+- Android: Kotlin/Jetpack Compose app that reads installed offline packs (and live pages, when Work offline is off) in a restricted WebView.
 - Rust UniFFI bindings (`wiki-ffi`) connect the shared core to Android.
 
 ## Quick checks
 
 ```sh
-# Shared Rust core (root Rust 1.85.1)
+# Shared Rust core (root Rust 1.85.1; cmake and a C++ compiler are needed for llama.cpp)
+python3 scripts/fetch_embedding_model.py   # once: models/all-minilm.gguf
+python3 scripts/fetch_test_chat_model.py   # once: models/test-stories260K.gguf
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
@@ -31,7 +34,7 @@ npm install
 npm run build
 npm run tauri dev
 
-# Android shell (JDK 17, SDK 35, Gradle 8.11.1)
+# Android app (JDK 17, SDK 35, Gradle 8.11.1; needs models/all-minilm.gguf)
 cd ../android
 gradle :app:assembleDebug :app:testDebugUnitTest
 ```

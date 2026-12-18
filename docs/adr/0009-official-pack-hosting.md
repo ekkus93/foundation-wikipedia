@@ -4,6 +4,8 @@
 **Date:** 2026-11-16
 **Requirements:** UPD-001, MOBPACK-001, TRUST-001 (ADR 0008)
 
+**Amendment (2026-12-18, REM-018.1).** Hosting on GitHub Releases is unchanged. The catalog format described below (`catalog/v1`, per-pack `.sig` URL and manifest transcript digest) was replaced by `foundation-wikipedia/catalog/v2` (ADR 0012; `wiki_pack_format::publisher_catalog`): entries carry `kind`, `lineage`, `version`, the pack `digest` and `image_volumes`, and there is no per-pack signature file because `FWPACK02` packs are signed inside. `catalog.json` and `catalog.json.sig` are signed as described, and the client refuses any other `format`, so the published sequence-1 test catalog (v1) is not readable by the current client; the next catalog must be v2 with a sequence above 1. Publishing anything further still needs the owner's say-so.
+
 ## Context
 
 MOBPACK-001 (Android) and the desktop app must discover official packs, download them resumably and verify them before activation. UPD-001 asks for a hosting, mirror and credential choice with stable URLs.

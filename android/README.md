@@ -1,9 +1,8 @@
 # Android app shell
 
-This is an **unfinished** native Kotlin/Jetpack Compose application embedding
-Android WebView for article HTML. No Wikipedia data is fetched during bootstrap.
+This is the native Kotlin/Jetpack Compose Android app (a development preview; release qualification is open). It reads installed offline packs, and live Wikipedia pages while Work offline is off, in a restricted WebView.
 
-Prerequisites: Android SDK Platform 35, build-tools 35.x, JDK 17, Gradle 8.11.1.
+Prerequisites: Android SDK Platform 35, build-tools 35.x, JDK 17, Gradle 8.11.1 (there is no Gradle wrapper), and `models/all-minilm.gguf` (`python3 scripts/fetch_embedding_model.py`; `preBuild` fails without it).
 From `android/`:
 
 ```sh
@@ -37,8 +36,7 @@ and verifies the ELF target. Normal debug APK assembly does not build Rust.
 ### Shared Rust bridge (MOB-001)
 
 `wiki-ffi` exports a Kotlin-callable API through UniFFI 0.31 proc macros:
-`OfflineLibrary` installs a custom `.wpack`, activates a snapshot, and searches
-and opens articles through the shared verified offline reader (no network).
+`OfflineLibrary` installs `FWPACK02` packs into the one library database (ADR 0012; there is no active pack), and searches and opens articles through the shared verified offline reader (no network).
 Per the owner decision of 2026-11-13, `wiki-ffi` alone relaxes the workspace
 `unsafe_code = "forbid"` to `"deny"` so UniFFI's generated scaffolding compiles;
 hand-written `unsafe` is rejected by `scripts/test_ffi_unsafe_boundary.py`.
@@ -62,38 +60,12 @@ fails at runtime unless the library was built into `jniLibs`.
 The [Android FFI bridge workflow](../.github/workflows/android-ffi-bridge.yml)
 builds the x86_64 library, checks binding drift, and runs the instrumented test
 `RustOfflineLibraryTest` on an API 35 emulator. It installs the committed
-fixture pack `fixtures/synthetic/wpack/android-sample-v2.wpack`, then searches
+`FWPACK02` fixture pack `fixtures/synthetic/wpack/android-sample.wpack` (the test copies it to `android-sample-v2.wpack`), then searches
 and opens articles through Rust. A physical-device run is still required for
 MOB-001.
 
-The Android development shell has native Compose **Settings** categories,
-System/Light/Dark appearance, a versioned private **Work offline** preference
-and an explicit opt-in **reading-history consent** preference. Settings category
-navigation survives configuration recreation; transient FAB actions and Chat
-do not. Chat opens a dismissible native bottom sheet but sends no data to an
-AI provider. Bookmark remains unavailable until a verified article is loaded.
-The placeholder WebView stays mounted when Settings or Chat is displayed.
+The app has native Compose **Settings** categories, System/Light/Dark appearance, a **Work offline** preference and an opt-in reading-history consent preference. Settings and Chat state are described by the app's own Settings pages (see `PrivacyNetworkSection.kt` for the network disclosures) rather than here.
 
-**Privacy and offline durability:** A user-triggered history-consent change
-uses synchronous `SharedPreferences.commit()` before the UI can show consent
-enabled. Failed writes leave consent disabled for the current session and show
-a warning that a previously saved choice might reappear after restart. Consent
-is re-read from storage after activity recreation, rather than restoring a
-potentially stale saved Compose value. Offline changes also commit synchronously
-before allowing online mode; failed writes keep the current session offline
-and display an error. Both settings have pure Kotlin/JUnit failure-path tests.
-See [scoped durability report](../docs/MOB_004_ANDROID_DURABLE_PRIVACY_AND_OFFLINE_SETTINGS_2026-10-30.md).
+**Network and privacy.** The reader WebView has JavaScript, DOM storage, file/content access and mixed content off (`ReaderWebViewPolicy.kt`). Installed-pack articles load nothing from the network. A live Wikipedia page can be opened only while Work offline is off, and its images then load from Wikimedia's image hosts only (`ArticleReader.kt`). The manifest itself requests no INTERNET permission; it is merged in from the rustls-platform-verifier AAR (`app/build.gradle.kts`) and used for explicit pack downloads, audio/video streaming, live pages and AI requests. AI chat sends nothing until the person reviews a request and chooses Send.
 
-**Important:** These switches are presentation preferences only in this
-bootstrap. The WebView always blocks network loads, JavaScript, DOM storage,
-file/content access, mixed content and top-level URL navigation, even when
-offline mode is off. The manifest grants no Internet permission. The only
-rendered content is bundled bootstrap HTML, not Wikipedia content. No reading
-history is collected and there is no Rust `UserState` consent bridge.
-These settings do **not** prove persistent revocation across a failed disk
-write, installed packs, qualified media, production article navigation or
-device-tested lifecycle/accessibility behavior. Native Rust bindings, verified
-article/media rendering, bookmark/history integration, cross-process privacy
-coordination and physical-device acceptance remain outstanding.
-
-See [scoped Android shell qualification](../docs/MOB_002_004_ANDROID_OFFLINE_SETTINGS_SHELL_2026-10-28.md).
+The historical scoped qualification reports for the earlier shell are in the dated documents under `docs/` (for example `MOB_002_004_ANDROID_OFFLINE_SETTINGS_SHELL_2026-10-28.md`); they describe the shell as it was then.

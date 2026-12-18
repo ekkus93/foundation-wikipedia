@@ -4,6 +4,8 @@
 **Date:** 2026-11-12  
 **Requirements:** PACK-001, TRUST-001, TRUST-003, MOBPACK-002, STORE-003
 
+**Amendment (2026-12-18, REM-018.1).** `FWPACK01` is no longer what the apps install. ADR 0012 introduced `FWPACK02` (`wiki-pack-format::v2`), and the library installs only that. `FWPACK01` remains the format of the v1 CLI tools and of `convert-v2`'s inputs. The identity-transcript idea carries over: v2 uses transcript version 3.
+
 ## Context
 
 PACK-001 asks for a portable, versioned `.wpack` container, an evaluation of safe streamed export and install on Android, and an ADR recording the chosen archive and serialization. Android imports custom packs through the system document picker (MOBPACK-002, spec §18), which yields an **unseekable** content-provider stream. Packs are untrusted input until TRUST-001 exists (spec §8, §21).

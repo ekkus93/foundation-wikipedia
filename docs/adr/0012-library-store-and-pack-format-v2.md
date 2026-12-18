@@ -5,6 +5,25 @@
 **Requirements:** ARCH-001 (scale review), PACK-001, PACK-005, TRUST-001, TRUST-003, MOBPACK-002, MOBPACK-004, STORE-002, STORE-003, UPD-001  
 **Replaces when accepted:** the on-device parts of ADR 0006 (one FTS index per pack) and ADR 0007's `FWPACK01` framing for new packs; ADR 0008's detached signature file.
 
+**Implementation status (2026-12-18, REM-018.1).** The "Not yet implemented" above was true when the ADR was accepted; the decision below has since been built. The text of the ADR is left as accepted; this note records what exists, where it differs, and what is still open. Checked against the code at this date. Acceptance of the scale and device goals is **not** claimed here: ARCH-001 stays governed by the canonical TODO.
+
+*Built and in use:*
+- `FWPACK02` envelope, embedded signature block, record table and image volumes: `crates/wiki-pack-format/src/v2/`. Volumes are capped at 1 GiB (`MAX_VOLUME_BYTES`); `convert-v2` cuts about 5,000 articles per pack by default (`DEFAULT_ARTICLES_PER_PACK`) with a stable partition and a shared-image registry.
+- One `library.sqlite` (`user_version` 5) with one contentless FTS5 index, one-pass install into `packs/<digest>.wpack` and `images/<digest>.wpack`, and `locking_mode=EXCLUSIVE` with WAL: `crates/wiki-store/src/library.rs`. `OfflineLibrary` in `wiki-ffi` has no active-pack setting. The A54 comparison of WAL against a rollback journal that §2 asks for is not recorded in the evidence documents.
+- Saved articles in the library (§4, with the 2026-12-18 amendment): `library/saved.rs`.
+- Signed catalog format v2 (`foundation-wikipedia/catalog/v2`, `wiki_pack_format::publisher_catalog`), one entry per lineage with `kind`, `version`, `digest` and `image_volumes`.
+- Evidence so far: [scale test](../ARCH_001_SCALE_TEST_2026-12-12.md) and [first A54 pass](../ARCH_001_A54_SERIES_LIBRARY_2026-12-12.md) (four subjects; chemistry and earth and space were not yet built).
+
+*Differences from the text above:*
+- **Signing (§5).** `wiki-pack sign-pack` and `verify-pack-signature` handle `FWPACK01` only and refuse an `FWPACK02` pack. v2 packs are signed during conversion with `wiki-pack convert-v2 --sign <secret-key-file>`; `wiki-pack catalog-entry` checks a v2 pack's embedded signature against the pinned keyring.
+- **Pack states** are `staging`, `ready`, `missing`, `untrusted` and `damaged`, not only `installing`/`ready`/`superseded`. Supersession is recorded in a `replacements` table, and a pack belongs to a *family* of (project, kind, authority, lineage). Where two copies of an article tie on revision and pack version, the lower digest wins.
+- **Catalog.** ADR 0009's v1 catalog is replaced by `catalog/v2`, which has no per-pack signature-file URL (the signature is inside the pack). The current client accepts only the v2 `format` value. The published test catalog of 2026-11-16 (sequence 1) is v1; the next catalog must be v2 with a higher sequence (see ADR 0009).
+- **Saved articles** follow the §4 amendment, not the original text.
+
+*Supersession in effect:* ADR 0006's per-pack index, ADR 0007's `FWPACK01` framing for installed packs and ADR 0008's detached signature file no longer apply to what the apps install. `FWPACK01` is still read and written by the v1 CLI tools (`export-custom`, `export-official`, `stage-unsigned*`, `verify-staged`, `sign-pack`), by `build-public-dump-pack` (whose output is only an input to `convert-v2`), and by the retained v1 modules in `wiki-store`.
+
+*Still open or only partly done from §6 ("Removed when this lands"):* the v1 install, activation and `media_*` modules in `wiki-store` have not been deleted. [REM-008.5's inventory](../REM_008_5_CALLER_INVENTORY_2026-12-18.md) records which are dead and which are retained and the phases for retiring them. How an article is shown when its image volume is missing (Consequences, last bullet) is REM-014 work and is not asserted as built.
+
 ## Context
 
 The core-science series (maths, physics, computer science, biology, chemistry, earth and space) is about 540 packs of 500 articles each, with about 220,000 distinct images (13.6 GB). Installing it on the owner's A54, whose library is on an exFAT microSD card behind Android's FUSE layer, exposed design flaws that were invisible with the few small packs used in testing. Two reviews found them: the A54 import traces (TODO ARCH-001) and an independent read-only audit of the format and the on-device store (2026-12-11). The claims below were checked against the code.
