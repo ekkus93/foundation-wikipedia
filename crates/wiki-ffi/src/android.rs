@@ -721,10 +721,11 @@ impl OfflineLibrary {
         }
         let limit = limit.min(MAX_RESULTS) as usize;
         // Articles with every word of the query first; any word only when
-        // none has them all (MOBPACK-002).
-        let mut ranked = self.library.search(&query, limit, TermMatch::All)?;
+        // none has them all (MOBPACK-002). Titles first, and words far more
+        // common than the rarest left out of the body search (REM-017.3).
+        let mut ranked = self.library.search_bounded(&query, limit, TermMatch::All)?;
         if ranked.is_empty() {
-            ranked = self.library.search(&query, limit, TermMatch::Any)?;
+            ranked = self.library.search_bounded(&query, limit, TermMatch::Any)?;
         }
         // A title equal to the query first, then by rank.
         let wanted = normalized_title(&query);

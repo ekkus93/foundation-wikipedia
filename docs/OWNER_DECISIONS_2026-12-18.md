@@ -17,3 +17,9 @@ The owner accepted these recommendations on 2026-12-18, in a Claude Code session
 | 11 | REM-017 / REM-003 | Cache or defer the open-time pack-header re-verification | **Keep the full check.** Measure on the A54; cache it (keyed on size and mtime) only if the phone shows open is too slow. |
 | 12 | REM-013.3 | Completed-job image cache | **Remove it automatically once the job's packs are installed and verified**, keeping bytes shared with other jobs and anything a retry or resume still needs. Offer a manual **keep** for jobs expected to be rebuilt. Measure the space reclaimed. |
 | 13 | REM-008.5 / STORE-002 | `media-maintenance` / `media-owner-release` CLI | **Keep until STORE-002 is closed**, then retire it with the other v1 store code after REM-008.4. |
+
+## Follow-up (2026-12-18)
+
+| # | Item | Question | Decision |
+| --- | --- | --- | --- |
+| 10a | REM-013.2 | A page renamed after the dump (same page and revision IDs, a valid newer title) | **Keep packing it under its dump title**, with a report line, as `a_page_renamed_after_the_dump_is_packed_under_its_dump_title` requires. A rename is not a data error. Decision 10 covers only title or namespace mismatches that are not valid renames. |

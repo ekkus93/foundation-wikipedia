@@ -3061,3 +3061,108 @@ fn a_migration_the_full_disk_stops_leaves_every_old_save_as_it_was() {
     assert!(!library.old_saves_remain().unwrap());
     let _ = std::fs::remove_dir_all(&data);
 }
+
+fn bounded_titles(library: &Library, query: &str, limit: usize, terms: TermMatch) -> Vec<String> {
+    library
+        .search_bounded(query, limit, terms)
+        .unwrap()
+        .into_iter()
+        .map(|(hit, _)| hit.title)
+        .collect()
+}
+
+/// REM-017.3 (owner decision 1): titles first. An article titled with
+/// every word comes before articles that only mention the words, and
+/// when titles fill the limit nothing else is needed. A redirect name,
+/// which only the body holds, is still found when no title matches.
+#[test]
+fn bounded_search_answers_from_titles_first_and_still_finds_redirects() {
+    let root = temp_root("bounded-titles");
+    let library = open(&root);
+    let mentions = (0..30)
+        .map(|n| {
+            (
+                article(
+                    500 + n,
+                    &format!("Organelle {n}"),
+                    1,
+                    "cell cell cell membrane of the cell, cell biology cell",
+                ),
+                vec![],
+            )
+        })
+        .collect();
+    install(
+        &library,
+        &ArticlePack::new("enwiki/mentions/01", mentions).bytes(),
+    )
+    .unwrap();
+    install(&library, &biology().bytes()).unwrap();
+
+    assert_eq!(
+        bounded_titles(&library, "cell", 1, TermMatch::All),
+        vec!["Cell"]
+    );
+    let first = bounded_titles(&library, "cell", 5, TermMatch::All);
+    assert_eq!(first[0], "Cell");
+    assert_eq!(first.len(), 5);
+    // Only a redirect holds this name; the body search finds it.
+    assert_eq!(
+        bounded_titles(&library, "powerhouse", 5, TermMatch::All),
+        vec!["Mitochondrion"]
+    );
+    // Nothing repeats.
+    let all = bounded_titles(&library, "cell", 40, TermMatch::All);
+    let distinct: std::collections::BTreeSet<_> = all.iter().collect();
+    assert_eq!(distinct.len(), all.len());
+    assert_eq!(all.len(), 32, "{all:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// REM-017.3 (owner decision 1): in the any-word search, a word far more
+/// common than the query's rarest one is left out, so it no longer widens
+/// the search to the whole library; alone, it is still searched.
+#[test]
+fn bounded_search_leaves_out_far_more_common_words_but_keeps_the_rarest() {
+    let root = temp_root("bounded-common");
+    let library = open(&root);
+    let count = super::COMMON_TERM_DOCS as u64 + 100;
+    let articles = (0..count)
+        .map(|n| {
+            let text = if n % 500 == 0 {
+                "the moon and the tide".to_string()
+            } else {
+                format!("the article number {n}")
+            };
+            (article(1_000 + n, &format!("Entry {n}"), 1, &text), vec![])
+        })
+        .collect();
+    install(
+        &library,
+        &ArticlePack::new("enwiki/common/01", articles).bytes(),
+    )
+    .unwrap();
+    let moons = (count + 499) / 500;
+
+    // Any word: "the" would match every article; left out, only the moon
+    // articles match.
+    let any = bounded_titles(&library, "the moon", 100, TermMatch::Any);
+    assert_eq!(any.len() as u64, moons, "{any:?}");
+    assert_eq!(
+        search_titles(&library, "the moon").len(),
+        20,
+        "unbounded any-word search"
+    );
+    // A word that matches nothing does not decide what is common.
+    let nothing = bounded_titles(&library, "the zzzz", 7, TermMatch::Any);
+    assert_eq!(nothing.len(), 7, "{nothing:?}");
+    // Every word: the same articles as searching for the rare word alone.
+    let mut all = bounded_titles(&library, "the moon", 100, TermMatch::All);
+    let mut rare = bounded_titles(&library, "moon", 100, TermMatch::All);
+    all.sort();
+    rare.sort();
+    assert_eq!(all, rare);
+    // A common word on its own is still searched.
+    assert_eq!(bounded_titles(&library, "the", 7, TermMatch::All).len(), 7);
+    let _ = std::fs::remove_dir_all(&root);
+}

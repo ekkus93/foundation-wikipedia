@@ -52,8 +52,8 @@ use crate::pack_media::{
 };
 use crate::record_codec::{decode_record_at, RecordCodecError};
 use crate::search_index::{
-    canonical_search_text, query_expression_matching, segment_text, SearchError, SearchHit,
-    TermMatch,
+    canonical_search_text, join_phrases, query_expression_matching, query_phrases, segment_text,
+    SearchError, SearchHit, TermMatch,
 };
 
 const DATABASE: &str = "library.sqlite";
@@ -73,6 +73,11 @@ fn fts_definition(name: &str) -> String {
     )
 }
 const MAX_RECORD_TABLE_BYTES: u64 = 256 << 20;
+/// [`Library::search_bounded`] drops a body search word only when it
+/// matches more than this many articles…
+pub const COMMON_TERM_DOCS: i64 = 2_000;
+/// …and more than this many times as many as the query's rarest word.
+pub const COMMON_TERM_RATIO: i64 = 10;
 const MAX_IMAGE_INDEX_BYTES: u64 = 64 << 20;
 const MAX_FRAME_BYTES: u64 = 64 << 20;
 const MAX_SEARCH_TEXT_BYTES: usize = 4 << 20;
@@ -2050,6 +2055,114 @@ impl Library {
         let Some(expression) = query_expression_matching(query, terms) else {
             return Ok(Vec::new());
         };
+        self.ranked(&expression, limit)
+    }
+
+    /// The search both apps run (REM-017.3; owner decision 1 of
+    /// 2026-12-18). Ranking every match is linear in how many articles
+    /// match, so a common word over a large library is slow. This bounds it:
+    ///
+    /// 1. With [`TermMatch::All`], titles first: articles whose title holds
+    ///    every word, ranked. When they fill `limit`, the body is not
+    ///    searched. Otherwise the body search follows, unchanged: requiring
+    ///    every word already limits it to the articles holding the rarest.
+    /// 2. With [`TermMatch::Any`], words far more common than the query's
+    ///    rarest matching word ([`COMMON_TERM_DOCS`], [`COMMON_TERM_RATIO`])
+    ///    are left out: one such word would widen the search to most of the
+    ///    library. Counting stops early, so it costs far less than ranking.
+    ///    A word is left out only when its count proves it common, so at
+    ///    worst this is [`Self::search`].
+    ///
+    /// Body hits already found by title are not repeated.
+    pub fn search_bounded(
+        &self,
+        query: &str,
+        limit: usize,
+        terms: TermMatch,
+    ) -> Result<Vec<(SearchHit, f64)>, LibraryError> {
+        if let SearchHealth::NeedsRebuild(problem) = *lock(&self.search_health) {
+            return Err(LibraryError::SearchNeedsRebuild(problem));
+        }
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let Some(phrases) = query_phrases(query) else {
+            return Ok(Vec::new());
+        };
+        let mut hits = Vec::new();
+        let body = match terms {
+            TermMatch::All => {
+                let expression = format!("title : ({})", join_phrases(&phrases, terms));
+                hits = self.ranked(&expression, limit)?;
+                if hits.len() >= limit {
+                    return Ok(hits);
+                }
+                phrases
+            }
+            TermMatch::Any => self.without_common_terms(phrases)?,
+        };
+        for hit in self.ranked(&join_phrases(&body, terms), limit)? {
+            if hits.len() >= limit {
+                break;
+            }
+            if !hits.iter().any(|(found, _)| found.key == hit.0.key) {
+                hits.push(hit);
+            }
+        }
+        Ok(hits)
+    }
+
+    /// `phrases` without those matching more than [`COMMON_TERM_DOCS`]
+    /// articles and more than [`COMMON_TERM_RATIO`] times as many as the
+    /// rarest phrase that matches any. Counts stop at the threshold, so a
+    /// common word is never counted in full.
+    fn without_common_terms(
+        &self,
+        phrases: Vec<Vec<String>>,
+    ) -> Result<Vec<Vec<String>>, LibraryError> {
+        if phrases.len() < 2 {
+            return Ok(phrases);
+        }
+        let conn = lock(&self.conn);
+        let mut stmt = conn.prepare(
+            "SELECT count(*) FROM
+               (SELECT 1 FROM article_fts WHERE article_fts MATCH ?1 LIMIT ?2)",
+        )?;
+        let mut count = |words: &[String], cap: i64| -> Result<i64, LibraryError> {
+            let expression = join_phrases(&[words.to_vec()], TermMatch::All);
+            Ok(stmt.query_row(params![expression, cap], |row| row.get(0))?)
+        };
+        let first_cap = COMMON_TERM_DOCS + 1;
+        let mut counts = Vec::with_capacity(phrases.len());
+        for words in &phrases {
+            counts.push(count(words, first_cap)?);
+        }
+        // The rarest phrase that matches anything, if any count is exact.
+        let Some(rarest) = counts
+            .iter()
+            .copied()
+            .filter(|&docs| docs > 0 && docs < first_cap)
+            .min()
+        else {
+            return Ok(phrases);
+        };
+        let threshold = COMMON_TERM_DOCS.max(rarest.saturating_mul(COMMON_TERM_RATIO));
+        let mut kept = Vec::with_capacity(phrases.len());
+        for (words, docs) in phrases.into_iter().zip(counts) {
+            let common = docs >= first_cap && count(&words, threshold + 1)? > threshold;
+            if !common {
+                kept.push(words);
+            }
+        }
+        Ok(kept)
+    }
+
+    /// Ranked matches of an FTS5 `expression` among ready packs.
+    fn ranked(
+        &self,
+        expression: &str,
+        limit: usize,
+    ) -> Result<Vec<(SearchHit, f64)>, LibraryError> {
         let conn = lock(&self.conn);
         let mut stmt = conn.prepare(
             "SELECT a.project, a.page_id, a.revision_id, a.title,

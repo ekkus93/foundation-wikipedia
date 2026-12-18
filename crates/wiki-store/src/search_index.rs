@@ -168,6 +168,14 @@ fn query_expression(query: &str) -> Option<String> {
 }
 
 pub(crate) fn query_expression_matching(query: &str, terms: TermMatch) -> Option<String> {
+    let phrases = query_phrases(query)?;
+    Some(join_phrases(&phrases, terms))
+}
+
+/// A query's distinct words, lowercased, each as the words FTS5 matches
+/// (a term in segmented script becomes a phrase of its characters); `None`
+/// if it has none.
+pub(crate) fn query_phrases(query: &str) -> Option<Vec<Vec<String>>> {
     if query.len() > MAX_QUERY_BYTES {
         return None;
     }
@@ -183,18 +191,26 @@ pub(crate) fn query_expression_matching(query: &str, terms: TermMatch) -> Option
     Some(
         tokens
             .iter()
-            // A term in segmented script becomes a phrase of its characters.
             .map(|term| {
-                let segmented = segment_text(term);
-                let words: Vec<&str> = segmented.split_whitespace().collect();
-                format!("\"{}\"", words.join(" "))
+                segment_text(term)
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect()
             })
-            .collect::<Vec<_>>()
-            .join(match terms {
-                TermMatch::All => " AND ",
-                TermMatch::Any => " OR ",
-            }),
+            .collect(),
     )
+}
+
+/// An FTS5 expression for `phrases`, requiring every one or any one.
+pub(crate) fn join_phrases(phrases: &[Vec<String>], terms: TermMatch) -> String {
+    phrases
+        .iter()
+        .map(|words| format!("\"{}\"", words.join(" ")))
+        .collect::<Vec<_>>()
+        .join(match terms {
+            TermMatch::All => " AND ",
+            TermMatch::Any => " OR ",
+        })
 }
 
 // Keep the audited body prefix byte-identical to the canonical text used
