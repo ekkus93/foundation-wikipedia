@@ -1030,6 +1030,11 @@ impl Workspace {
             if let Ok(dir) = File::open(parent) {
                 let _ = dir.sync_all();
             }
+            // REM-013.3: the packs are verified and exported, so the job's
+            // image cache is no longer needed (unless marked to be kept).
+            if let Ok(job) = self.job(job_id) {
+                job.clean_images_after_export();
+            }
             Ok(total)
         })();
         if result.is_err() {

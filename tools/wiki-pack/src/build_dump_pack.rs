@@ -532,7 +532,14 @@ fn run_job(
     Ok(describe(&report, &folder, &files, free_bytes(&folder)))
 }
 
-pub const JOB_USAGE: &str = "       wiki-pack job create [--series-input] <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job prepare <job-dir>...\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>";
+fn cleanup_text(done: &wiki_pack_builder::build_job::ImageCleanup) -> String {
+    format!(
+        "{} bytes reclaimed from {} files ({} shared entries left in place)",
+        done.reclaimed_bytes, done.files_removed, done.shared_entries_kept
+    )
+}
+
+pub const JOB_USAGE: &str = "       wiki-pack job create [--series-input] <jobs-root> <job-id> <definition.json> <source-dir>\n       wiki-pack job run [--takeover] [--natural-earth <dir> [--osm <extract.osm.pbf>]...] <job-dir>\n       wiki-pack job prepare <job-dir>...\n       wiki-pack job status [--json] <job-dir>\n       wiki-pack job cancel <job-dir>\n       wiki-pack job clean <job-dir>\n       wiki-pack job keep [--undo] <job-dir>";
 
 /// `wiki-pack job …` (PACK-006): durable builds that survive cancellation,
 /// failures and a killed process.
@@ -649,6 +656,12 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
             if let Some(error) = &record.error {
                 text.push_str(&format!("\nLast error: {error}"));
             }
+            if record.keep_images {
+                text.push_str("\nImages: kept on request (not cleaned)");
+            }
+            if let Some(done) = &record.image_cleanup {
+                text.push_str(&format!("\nImage cache cleaned: {}", cleanup_text(done)));
+            }
             match (artifacts, series_input) {
                 (Some(set), _) => {
                     text.push_str(&format!(
@@ -666,6 +679,46 @@ pub fn job(args: &[OsString]) -> Result<String, String> {
                 (None, None) => text.push_str("\nNo packs yet: nothing here is installable."),
             }
             Ok(text)
+        }
+        "clean" => {
+            use wiki_pack_builder::build_job::ImageCleanupResult;
+            let [dir] = fields.as_slice() else {
+                return Err(format!("expected the job directory\n{JOB_USAGE}"));
+            };
+            let job = BuildJob::open(Path::new(dir)).map_err(|e| e.to_string())?;
+            Ok(match job.clean_images().map_err(|e| e.to_string())? {
+                ImageCleanupResult::Cleaned(done) => {
+                    format!("Cleaned the image cache: {}", cleanup_text(&done))
+                }
+                ImageCleanupResult::AlreadyClean(done) => {
+                    format!(
+                        "The image cache was already cleaned: {}",
+                        cleanup_text(&done)
+                    )
+                }
+                ImageCleanupResult::Kept => {
+                    "The job is marked to keep its images; nothing was removed. \
+                     Undo with: wiki-pack job keep --undo <job-dir>"
+                        .into()
+                }
+            })
+        }
+        "keep" => {
+            let undo = fields.first() == Some(&"--undo");
+            if undo {
+                fields.remove(0);
+            }
+            let [dir] = fields.as_slice() else {
+                return Err(format!("expected the job directory\n{JOB_USAGE}"));
+            };
+            BuildJob::open(Path::new(dir))
+                .and_then(|job| job.keep_images(!undo))
+                .map_err(|e| e.to_string())?;
+            Ok(if undo {
+                "The job's images are no longer kept: clean them with wiki-pack job clean.".into()
+            } else {
+                "The job's images are kept: they are never cleaned until you undo this.".into()
+            })
         }
         "cancel" => {
             let [dir] = fields.as_slice() else {
@@ -870,9 +923,17 @@ pub fn workspace(args: &[OsString]) -> Result<String, String> {
             let bytes = workspace
                 .export_job(job_id, Path::new(folder))
                 .map_err(text)?;
+            let cleaned = workspace
+                .job(job_id)
+                .ok()
+                .and_then(|job| job.record().ok())
+                .and_then(|record| record.image_cleanup)
+                .map_or_else(String::new, |done| {
+                    format!(" Cleaned the job's image cache: {}.", cleanup_text(&done))
+                });
             Ok(format!(
                 "Exported and verified the packs into {folder} ({bytes} bytes); \
-                 import that folder in the app."
+                 import that folder in the app.{cleaned}"
             ))
         }
         // UPD-003: pin a definition to a newer dump, keeping its selection.

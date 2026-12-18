@@ -25,6 +25,12 @@
 //! verified `pack.wpack`: it succeeds with no artifacts, and offers that
 //! pack only as conversion input ([`BuildJob::series_input_pack`]).
 //!
+//! Once a job is done, its `images/` download cache is only dead weight:
+//! the packs hold every image they need. [`BuildJob::clean_images`]
+//! reclaims it (REM-013.3), only for a succeeded job whose packs verify in
+//! full, never for a job marked [`BuildJob::keep_images`], and never the
+//! bytes another job shares (see [`ImageCleanup`]).
+//!
 //! A run that stops (cancelled, failed, or the process killed) leaves the
 //! job recoverable: the next run removes anything half-written, keeps the
 //! downloads and starts again from the dump member; if the built pack was
@@ -52,6 +58,8 @@ const IMAGES_DIR: &str = "images";
 const WORK_DIR: &str = "work";
 /// The member's selection and finished articles, kept between attempts.
 const RESUME_DIR: &str = "resume";
+/// The image cache while a cleanup deletes it; see [`BuildJob::clean_images`].
+const REMOVING_IMAGES: &str = ".images.removing";
 const PARTIAL_PACK: &str = "pack.wpack.part";
 const PACK: &str = "pack.wpack";
 const PARTIAL_OUTPUT: &str = ".output.part";
@@ -102,6 +110,37 @@ impl ArtifactSet {
     }
 }
 
+/// REM-013.3: the receipt of a completed job's image-cache cleanup, kept in
+/// `job.json`. Measured before anything is deleted, so an interrupted
+/// cleanup that is finished later still reports what it reclaimed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageCleanup {
+    /// Bytes freed: files only this job's cache held.
+    pub reclaimed_bytes: u64,
+    /// Files whose bytes were freed.
+    pub files_removed: u64,
+    /// Entries that shared bytes with something outside this cache (a hard
+    /// link another job or the registry still holds, or a symlink). Only
+    /// this cache's name for them was removed (a symlinked cache directory
+    /// is left alone); their bytes stay and are not counted as reclaimed.
+    pub shared_entries_kept: u64,
+    /// Seconds since 1970 when the cleanup was recorded.
+    pub at: u64,
+}
+
+/// What [`BuildJob::clean_images`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageCleanupResult {
+    /// The cache was removed now.
+    Cleaned(ImageCleanup),
+    /// An earlier cleanup already did it (any interrupted removal is now
+    /// finished); its receipt.
+    AlreadyClean(ImageCleanup),
+    /// The job is marked to keep its images; nothing was touched.
+    Kept,
+}
+
 /// What `job.json` holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -141,6 +180,13 @@ pub struct JobRecord {
     /// the verified `pack.wpack` and offers nothing to install.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub series_input: bool,
+    /// The owner expects to rebuild from this job: its image cache is never
+    /// cleaned automatically, and [`BuildJob::clean_images`] refuses.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_images: bool,
+    /// The receipt of the image-cache cleanup, once done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_cleanup: Option<ImageCleanup>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -195,6 +241,39 @@ pub enum Takeover {
     IfStale,
     /// Always: the caller knows the other process is gone.
     Force,
+}
+
+/// Add up what removing the cache at `dir` frees: regular files nobody else
+/// links to. Hard-linked files and symlinks share bytes with something
+/// outside the cache and free nothing.
+fn measure_cache(dir: &Path, cleanup: &mut ImageCleanup) -> std::io::Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let meta = fs::symlink_metadata(entry.path())?;
+        if meta.is_dir() {
+            measure_cache(&entry.path(), cleanup)?;
+        } else if meta.is_file() && link_count(&meta) <= 1 {
+            cleanup.reclaimed_bytes += meta.len();
+            cleanup.files_removed += 1;
+        } else {
+            cleanup.shared_entries_kept += 1;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn link_count(meta: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::nlink(meta)
+}
+
+#[cfg(not(unix))]
+fn link_count(_: &fs::Metadata) -> u64 {
+    1
 }
 
 /// One durable build job.
@@ -281,6 +360,8 @@ impl BuildJob {
             outputs: Vec::new(),
             built: None,
             series_input,
+            keep_images: false,
+            image_cleanup: None,
         })?;
         job.log(
             "created",
@@ -359,6 +440,111 @@ impl BuildJob {
         }
         crate::build_output::complete(definition, &self.dir.join(PACK), &output)
             .map_err(JobError::Build)
+    }
+
+    /// Mark (or unmark) the job as one whose images are kept: no automatic
+    /// or explicit cleanup removes its download cache while marked.
+    pub fn keep_images(&self, keep: bool) -> Result<(), JobError> {
+        let mut record = self.record()?;
+        if record.keep_images != keep {
+            record.keep_images = keep;
+            record.updated_at = now();
+            self.save(&record)?;
+            self.log("keep images", &serde_json::json!({ "keep": keep }));
+        }
+        Ok(())
+    }
+
+    /// REM-013.3: reclaim the image download cache of a finished job.
+    ///
+    /// "Installed and verified" is what the builder can itself check: the
+    /// job succeeded and its packs verify in full (the artifact set, or a
+    /// series-input job's built pack), and the operator asked for it
+    /// (`job clean`) or the set was exported and re-verified. A job that is
+    /// not complete keeps its cache: retry and resume need it. A job marked
+    /// [`Self::keep_images`] keeps it too. Bytes shared with anything
+    /// outside this cache are never freed ([`ImageCleanup`]).
+    ///
+    /// Crash-safe: the measurement is saved, the cache is renamed away in
+    /// one step, then deleted. The job stays valid throughout (its packs do
+    /// not depend on the cache); calling this again finishes a removal that
+    /// was interrupted.
+    pub fn clean_images(&self) -> Result<ImageCleanupResult, JobError> {
+        let mut record = self.record()?;
+        if record.keep_images {
+            return Ok(ImageCleanupResult::Kept);
+        }
+        if record.state != JobState::Succeeded {
+            return Err(JobError::InvalidRequest(format!(
+                "the job is not finished ({:?}); its image cache is what a retry or resume reuses",
+                record.state
+            )));
+        }
+        let verified = if record.series_input {
+            self.series_input_pack()?.is_some()
+        } else {
+            self.artifacts()?.is_some()
+        };
+        if !verified {
+            return Err(JobError::InvalidRequest(
+                "the job's packs do not verify; its image cache is kept for a rebuild".into(),
+            ));
+        }
+        let images = self.dir.join(IMAGES_DIR);
+        let removing = self.dir.join(REMOVING_IMAGES);
+        // Finish a removal an earlier call left half done.
+        let leftover = fs::symlink_metadata(&removing).is_ok();
+        if leftover {
+            fs::remove_dir_all(&removing).map_err(io)?;
+        }
+        if let Some(done) = record.image_cleanup {
+            if leftover || fs::symlink_metadata(&images).is_err() {
+                return Ok(ImageCleanupResult::AlreadyClean(done));
+            }
+        }
+        let mut cleanup = ImageCleanup {
+            at: now(),
+            ..ImageCleanup::default()
+        };
+        let linked = fs::symlink_metadata(&images)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false);
+        if linked {
+            // The cache is another place's directory: leave it alone.
+            cleanup.shared_entries_kept = 1;
+        } else {
+            measure_cache(&images, &mut cleanup).map_err(io)?;
+        }
+        record.image_cleanup = Some(cleanup);
+        record.updated_at = now();
+        self.save(&record)?;
+        if !linked && fs::symlink_metadata(&images).is_ok() {
+            fs::rename(&images, &removing).map_err(io)?;
+            fs::remove_dir_all(&removing).map_err(io)?;
+        }
+        if let Ok(dir) = File::open(&self.dir) {
+            let _ = dir.sync_all();
+        }
+        self.log("images cleaned", &serde_json::json!({ "cleanup": cleanup }));
+        Ok(ImageCleanupResult::Cleaned(cleanup))
+    }
+
+    /// A succeeded job's packs verified and exported: clean its images
+    /// unless it is marked to keep them. A failure only keeps the cache.
+    pub fn clean_images_after_export(&self) -> Option<ImageCleanup> {
+        match self.clean_images() {
+            Ok(ImageCleanupResult::Cleaned(done) | ImageCleanupResult::AlreadyClean(done)) => {
+                Some(done)
+            }
+            Ok(ImageCleanupResult::Kept) => None,
+            Err(error) => {
+                self.log(
+                    "image cleanup skipped",
+                    &serde_json::json!({ "why": error.to_string() }),
+                );
+                None
+            }
+        }
     }
 
     /// A succeeded series-input job's verified built pack, the input of the

@@ -4783,6 +4783,9 @@ mod tests {
             );
         }
         assert_eq!(fs::read_dir(&exported).unwrap().count(), set.files.len());
+        // REM-013.3: the verified export released the job's image cache.
+        assert!(!job.dir().join("images").exists());
+        assert!(job.record().unwrap().image_cleanup.is_some());
         assert!(workspace.export_job(&id, &exported).is_err(), "it exists");
         for bad in [
             dir.join(".hidden"),
@@ -5109,5 +5112,262 @@ mod tests {
         assert_eq!(media.image_width(), 500);
         assert!(media.set_image_width(640).is_err());
         assert_eq!(media.image_width(), 500);
+    }
+
+    /// REM-013.3: a finished job (real replayed build) in a scratch folder.
+    fn finished_job(
+        name: &str,
+        series_input: bool,
+    ) -> (
+        PathBuf,
+        crate::build_job::BuildJob,
+        crate::pack_build::BuildReport,
+    ) {
+        use crate::build_job::{BuildJob, Takeover};
+        use crate::pack_build::MapSources;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch(name);
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let create = if series_input {
+            BuildJob::create_series_input
+        } else {
+            BuildJob::create
+        };
+        let job = create(
+            &dir.join("jobs"),
+            "geometry-k",
+            &geometry_definition(&member),
+            &member_path,
+        )
+        .unwrap();
+        let report = job
+            .run(
+                &mut replay(),
+                &MapSources::default(),
+                Takeover::IfStale,
+                &mut |_| {},
+            )
+            .unwrap();
+        (dir, job, report)
+    }
+
+    fn tree_bytes(dir: &Path) -> u64 {
+        fs::read_dir(dir).map_or(0, |entries| {
+            entries
+                .map(|entry| {
+                    let path = entry.unwrap().path();
+                    let meta = fs::symlink_metadata(&path).unwrap();
+                    if meta.is_dir() {
+                        tree_bytes(&path)
+                    } else {
+                        meta.len()
+                    }
+                })
+                .sum()
+        })
+    }
+
+    #[test]
+    fn cleaning_a_finished_job_frees_its_image_cache_and_keeps_its_packs() {
+        use crate::build_job::ImageCleanupResult;
+        let (dir, job, _) = finished_job("job-clean", false);
+        let images = job.dir().join("images");
+        let before = tree_bytes(&images);
+        assert!(before > 0, "the build left a download cache");
+        let packs = job.artifacts().unwrap().unwrap();
+        let ImageCleanupResult::Cleaned(done) = job.clean_images().unwrap() else {
+            panic!("cleaned");
+        };
+        assert_eq!(done.reclaimed_bytes, before, "measured bytes");
+        assert!(done.files_removed > 0 && done.shared_entries_kept == 0);
+        assert!(!images.exists() && !job.dir().join(".images.removing").exists());
+        // The artifact set is untouched and the receipt is in the record.
+        assert_eq!(job.artifacts().unwrap().as_ref(), Some(&packs));
+        assert_eq!(job.record().unwrap().image_cleanup, Some(done));
+        // Again: the receipt, nothing more.
+        assert_eq!(
+            job.clean_images().unwrap(),
+            ImageCleanupResult::AlreadyClean(done)
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_job_marked_to_keep_images_is_never_cleaned() {
+        use crate::build_job::{BuildJob, ImageCleanupResult};
+        let (dir, job, _) = finished_job("job-keep", false);
+        job.keep_images(true).unwrap();
+        assert!(job.record().unwrap().keep_images);
+        let before = tree_bytes(&job.dir().join("images"));
+        assert_eq!(job.clean_images().unwrap(), ImageCleanupResult::Kept);
+        assert_eq!(job.clean_images_after_export(), None);
+        assert_eq!(tree_bytes(&job.dir().join("images")), before);
+        assert_eq!(job.record().unwrap().image_cleanup, None);
+        // The mark survives and can be undone.
+        assert!(
+            BuildJob::open(job.dir())
+                .unwrap()
+                .record()
+                .unwrap()
+                .keep_images
+        );
+        job.keep_images(false).unwrap();
+        assert!(matches!(
+            job.clean_images().unwrap(),
+            ImageCleanupResult::Cleaned(_)
+        ));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cleaning_never_frees_bytes_something_else_still_links() {
+        use crate::build_job::ImageCleanupResult;
+        let (dir, job, _) = finished_job("job-shared", false);
+        let images = job.dir().join("images");
+        let own = tree_bytes(&images);
+        // Another job (or the registry) holds a hard link to one cached
+        // file, and a symlink points outside the cache.
+        let first = fs::read_dir(&images)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.is_file() && p.extension().is_none())
+            .expect("a cached image");
+        let shared_len = fs::metadata(&first).unwrap().len();
+        let elsewhere = dir.join("other-job-copy");
+        fs::hard_link(&first, &elsewhere).unwrap();
+        let outside = dir.join("outside.bin");
+        fs::write(&outside, b"not ours").unwrap();
+        std::os::unix::fs::symlink(&outside, images.join("link")).unwrap();
+        let ImageCleanupResult::Cleaned(done) = job.clean_images().unwrap() else {
+            panic!("cleaned");
+        };
+        assert_eq!(done.reclaimed_bytes, own - shared_len);
+        assert_eq!(done.shared_entries_kept, 2);
+        assert_eq!(fs::metadata(&elsewhere).unwrap().len(), shared_len);
+        assert_eq!(fs::read(&outside).unwrap(), b"not ours");
+        assert!(!images.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_symlinked_image_cache_is_left_alone() {
+        use crate::build_job::ImageCleanupResult;
+        let (dir, job, _) = finished_job("job-symlinked", false);
+        let images = job.dir().join("images");
+        let shared = dir.join("shared-cache");
+        fs::rename(&images, &shared).unwrap();
+        std::os::unix::fs::symlink(&shared, &images).unwrap();
+        let bytes = tree_bytes(&shared);
+        let ImageCleanupResult::Cleaned(done) = job.clean_images().unwrap() else {
+            panic!("cleaned");
+        };
+        assert_eq!((done.reclaimed_bytes, done.shared_entries_kept), (0, 1));
+        assert_eq!(tree_bytes(&shared), bytes, "the shared cache is intact");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_interrupted_cleanup_leaves_a_valid_job_and_finishes_when_repeated() {
+        use crate::build_job::ImageCleanupResult;
+        let (dir, job, _) = finished_job("job-crash", false);
+        let images = job.dir().join("images");
+        let own = tree_bytes(&images);
+        let packs = job.artifacts().unwrap().unwrap();
+        // The state a crash after the rename leaves: the cache half-removed
+        // under its removal name, the receipt already recorded.
+        let ImageCleanupResult::Cleaned(done) = job.clean_images().unwrap() else {
+            panic!("cleaned");
+        };
+        fs::create_dir(job.dir().join(".images.removing")).unwrap();
+        fs::write(job.dir().join(".images.removing/stray"), b"x").unwrap();
+        assert_eq!(job.artifacts().unwrap().as_ref(), Some(&packs), "valid");
+        assert_eq!(
+            job.clean_images().unwrap(),
+            ImageCleanupResult::AlreadyClean(done)
+        );
+        assert!(!job.dir().join(".images.removing").exists());
+        assert_eq!(done.reclaimed_bytes, own);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cleaning_a_series_input_job_keeps_the_built_pack_for_conversion() {
+        use crate::build_job::ImageCleanupResult;
+        let (dir, job, _) = finished_job("job-series-clean", true);
+        let built = job.series_input_pack().unwrap().unwrap();
+        assert!(matches!(
+            job.clean_images().unwrap(),
+            ImageCleanupResult::Cleaned(done) if done.reclaimed_bytes > 0
+        ));
+        assert_eq!(job.series_input_pack().unwrap(), Some(built));
+        assert!(!job.dir().join("images").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_job_whose_packs_no_longer_verify_keeps_its_cache() {
+        let (dir, job, _) = finished_job("job-damaged", false);
+        let set = job.artifacts().unwrap().unwrap();
+        fs::write(&set.files[0].path, b"damaged").unwrap();
+        let before = tree_bytes(&job.dir().join("images"));
+        assert!(job.clean_images().is_err());
+        assert_eq!(tree_bytes(&job.dir().join("images")), before);
+        assert_eq!(job.record().unwrap().image_cleanup, None);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unfinished_job_keeps_the_cache_a_retry_or_resume_needs() {
+        use crate::build_job::{BuildJob, JobError, JobState, Takeover};
+        use crate::pack_build::MapSources;
+        let (bytes, member) = dump(1383416967);
+        let dir = scratch("job-unfinished");
+        let member_path = dir.join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let job = BuildJob::create(
+            &dir.join("jobs"),
+            "geometry-u",
+            &geometry_definition(&member),
+            &member_path,
+        )
+        .unwrap();
+        // Queued: nothing to clean yet.
+        let queued = job.clean_images();
+        assert!(matches!(queued, Err(JobError::InvalidRequest(_))));
+        let first = job.run(
+            &mut replay(),
+            &MapSources::default(),
+            Takeover::IfStale,
+            &mut |_| {},
+        );
+        assert!(first.is_ok());
+        // Rewind the record to each unfinished state: the cache stays.
+        let path = job.dir().join("job.json");
+        for state in ["running", "failed", "cancelled", "queued"] {
+            let mut record: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            record["state"] = state.into();
+            fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+            let before = tree_bytes(&job.dir().join("images"));
+            assert!(before > 0);
+            assert!(
+                matches!(job.clean_images(), Err(JobError::InvalidRequest(_))),
+                "{state}"
+            );
+            assert_eq!(tree_bytes(&job.dir().join("images")), before, "{state}");
+            assert_eq!(job.record().unwrap().image_cleanup, None);
+        }
+        // A job that succeeded before artifacts were converted can still be
+        // rebuilt from its cache.
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        record["state"] = "succeeded".into();
+        record["outputs"] = serde_json::json!([]);
+        fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        assert!(job.clean_images().is_err());
+        assert!(tree_bytes(&job.dir().join("images")) > 0);
+        assert_eq!(job.record().unwrap().state, JobState::Succeeded);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }
