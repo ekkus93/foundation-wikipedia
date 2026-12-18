@@ -526,3 +526,56 @@ fn custom_packs_are_never_updated_and_a_failed_update_keeps_the_old_version() {
     fs::remove_dir_all(dir).ok();
     fs::remove_dir_all(dir2).ok();
 }
+
+/// REM-014 (owner decision 5): an installed official article pack whose
+/// image volume's file went missing gets that volume back by downloading the
+/// volume alone, found in the verified catalog by its lineage.
+#[test]
+fn a_missing_official_volume_is_downloaded_alone_by_its_lineage() {
+    let dir = temp("volume-alone");
+    let (root, library) = root_and_library(&dir);
+    let published = Arc::new(Mutex::new(Published::science(2, 1)));
+    let (source, _) = serve(published.clone());
+    let catalog = refresh_catalog(&root, &source, NEVER).unwrap();
+    let installed = install(&root, &library, &source, "enwiki-science-01").unwrap();
+    let volume = installed
+        .iter()
+        .find(|pack| pack.kind == wiki_pack_format::v2::manifest::PackKind::Images)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        volume_pack_id(&catalog, &volume.lineage),
+        Some("enwiki-images-science-01")
+    );
+    assert_eq!(
+        volume_pack_id(&catalog, "enwiki/science/01"),
+        None,
+        "an article pack"
+    );
+    assert_eq!(volume_pack_id(&catalog, "enwiki/images/other/01"), None);
+    drop(library);
+    fs::remove_file(
+        crate::android::library_dir(&root)
+            .join("images")
+            .join(format!("{}.wpack", volume.digest)),
+    )
+    .unwrap();
+    let library = Library::open(&crate::android::library_dir(&root), &keyring()).unwrap();
+    let article = |library: &Library| {
+        let packs = library.packs().unwrap();
+        let pack = packs
+            .iter()
+            .find(|pack| pack.kind == wiki_pack_format::v2::manifest::PackKind::Articles)
+            .unwrap();
+        store::volume_dependencies(pack, &packs)
+    };
+    assert_eq!(
+        article(&library)[0].status,
+        store::VolumeStatus::FileMissing
+    );
+    let restored = install(&root, &library, &source, "enwiki-images-science-01").unwrap();
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].digest, volume.digest);
+    assert_eq!(article(&library)[0].status, store::VolumeStatus::Present);
+    fs::remove_dir_all(dir).ok();
+}

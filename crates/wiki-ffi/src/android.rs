@@ -3208,6 +3208,17 @@ impl OfflineLibrary {
         Ok(self.catalog_info(catalog))
     }
 
+    /// The pack ID to pass to [`Self::download_official_pack`] to download
+    /// the official image volume of `lineage` on its own, as an installed
+    /// article pack's `DownloadOfficialVolume` repair action needs (REM-014).
+    /// Read from the last verified catalog, with no network access; `None`
+    /// before the first refresh or if the catalog does not list it.
+    pub fn official_volume_pack_id(&self, lineage: String) -> Option<String> {
+        let keyring = production_source().ok()?.keyring;
+        let catalog = official_packs::stored_catalog(&self.root, &keyring)?;
+        official_packs::volume_pack_id(&catalog, &lineage).map(str::to_owned)
+    }
+
     /// Download (resuming any earlier attempt) and install an official pack
     /// listed in the verified catalog, after the image volumes it needs
     /// that are not installed. `reviewer` sees each pack, labelled Verified

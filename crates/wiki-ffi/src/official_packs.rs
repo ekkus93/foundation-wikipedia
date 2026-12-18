@@ -174,6 +174,22 @@ pub fn is_installed(library: &Library, pack: &CatalogPack) -> bool {
         .is_some_and(|installed| installed.available)
 }
 
+/// The catalog pack ID of the official image volume of `lineage` (its
+/// newest version), so an installed article pack's missing volume can be
+/// downloaded on its own (REM-014; owner decision 5). `None` if the catalog
+/// lists no such volume.
+pub fn volume_pack_id<'a>(catalog: &'a Catalog, lineage: &str) -> Option<&'a str> {
+    catalog
+        .packs
+        .iter()
+        .filter(|pack| {
+            pack.lineage == lineage
+                && pack.pack_kind() == Some(wiki_pack_format::v2::manifest::PackKind::Images)
+        })
+        .max_by_key(|pack| pack.version)
+        .map(|pack| pack.pack_id.as_str())
+}
+
 /// What downloading `pack_id` fetches, in order: the image volumes it needs
 /// that are not installed at the catalog's version or newer, then the pack.
 pub fn plan(

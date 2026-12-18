@@ -840,6 +840,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_official_volume_pack_id(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_citation(
@@ -1064,6 +1066,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_stream(`ptr`:
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_official_catalog(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_official_volume_pack_id(`ptr`: Long,`lineage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_open_page(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1439,6 +1443,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog() != 56598) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_official_volume_pack_id() != 64289) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page() != 56259) {
@@ -4541,6 +4548,15 @@ public interface OfflineLibraryInterface {
     fun `officialCatalog`(): OfficialCatalogInfo?
     
     /**
+     * The pack ID to pass to [`Self::download_official_pack`] to download
+     * the official image volume of `lineage` on its own, as an installed
+     * article pack's `DownloadOfficialVolume` repair action needs (REM-014).
+     * Read from the last verified catalog, with no network access; `None`
+     * before the first refresh or if the catalog does not list it.
+     */
+    fun `officialVolumePackId`(`lineage`: kotlin.String): kotlin.String?
+    
+    /**
      * Open one article, sanitized for display with images under
      * [`wiki_source::reader_document::READER_IMAGE_BASE`]; `None` if neither
      * an installed pack nor the saved articles hold it.
@@ -4956,6 +4972,26 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_official_catalog(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The pack ID to pass to [`Self::download_official_pack`] to download
+     * the official image volume of `lineage` on its own, as an installed
+     * article pack's `DownloadOfficialVolume` repair action needs (REM-014).
+     * Read from the last verified catalog, with no network access; `None`
+     * before the first refresh or if the catalog does not list it.
+     */override fun `officialVolumePackId`(`lineage`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_official_volume_pack_id(
+        it,
+        FfiConverterString.lower(`lineage`),_status)
 }
     }
     )
