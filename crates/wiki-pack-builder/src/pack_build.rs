@@ -929,6 +929,8 @@ where
         let mut articles = Vec::with_capacity(selected.len());
         let mut deleted = Vec::new();
         let mut hidden = Vec::new();
+        let mut recreated = Vec::new();
+        let mut empty = Vec::new();
         // Articles kept by an earlier attempt are reused only without maps,
         // whose planning needs every article's render.
         let reuse = resume.filter(|_| planner.is_none());
@@ -956,7 +958,11 @@ where
             ) {
                 Err(DumpPackError::RevisionGone(title))
                     if leave_out
-                        && not_in_dump.len() + deleted.len() + hidden.len()
+                        && not_in_dump.len()
+                            + deleted.len()
+                            + hidden.len()
+                            + recreated.len()
+                            + empty.len()
                             < MAX_LEFT_OUT_ARTICLES =>
                 {
                     deleted.push(title);
@@ -964,10 +970,38 @@ where
                 }
                 Err(DumpPackError::RevisionHidden(title))
                     if leave_out
-                        && not_in_dump.len() + deleted.len() + hidden.len()
+                        && not_in_dump.len()
+                            + deleted.len()
+                            + hidden.len()
+                            + recreated.len()
+                            + empty.len()
                             < MAX_LEFT_OUT_ARTICLES =>
                 {
                     hidden.push(title);
+                    continue;
+                }
+                Err(DumpPackError::RevisionChanged(title))
+                    if leave_out
+                        && not_in_dump.len()
+                            + deleted.len()
+                            + hidden.len()
+                            + recreated.len()
+                            + empty.len()
+                            < MAX_LEFT_OUT_ARTICLES =>
+                {
+                    recreated.push(title);
+                    continue;
+                }
+                Err(DumpPackError::EmptyRender(title))
+                    if leave_out
+                        && not_in_dump.len()
+                            + deleted.len()
+                            + hidden.len()
+                            + recreated.len()
+                            + empty.len()
+                            < MAX_LEFT_OUT_ARTICLES =>
+                {
+                    empty.push(title);
                     continue;
                 }
                 rendered => rendered?,
@@ -1025,6 +1059,12 @@ where
             }))
             .chain(hidden.iter().map(|title| {
                 format!("{title}: article left out: its text was hidden on the wiki since the dump")
+            }))
+            .chain(recreated.iter().map(|title| {
+                format!("{title}: article left out: re-created on the wiki since the dump")
+            }))
+            .chain(empty.iter().map(|title| {
+                format!("{title}: article left out: it renders with no readable text")
             }))
             .collect();
         notices.extend(

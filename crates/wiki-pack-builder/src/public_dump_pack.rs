@@ -44,7 +44,7 @@ use wiki_source::media_download::{
 };
 use wiki_source::online_article::{
     parse_dump_rendered_revision_with_source, reply_says_revision_is_gone,
-    reply_says_revision_text_is_hidden, OnlineRevision,
+    reply_says_revision_text_is_hidden, OnlineArticleError, OnlineRevision,
 };
 use wiki_source::online_fetch::MediaWikiTransport;
 use wiki_source::online_requests::{
@@ -53,7 +53,9 @@ use wiki_source::online_requests::{
 use wiki_source::public_dump::DumpChecksum;
 use wiki_source::public_dump_bzip2::decode_bzip2_xml_article_metadata_for_project;
 use wiki_source::public_dump_page_meta::PublicDumpPage;
-use wiki_source::rendered_article::{assemble_article, extract_rendered_article};
+use wiki_source::rendered_article::{
+    assemble_article, extract_rendered_article, RenderedArticleError,
+};
 use wiki_source::rendered_media::{parse_image_metadata, MediaMetadataError};
 use wiki_store::catalog::SnapshotCatalog;
 use wiki_store::pack_install::snapshot_pack_metadata;
@@ -85,6 +87,12 @@ pub enum DumpPackError {
     /// the wiki since the dump (revision deletion; the Action API's
     /// `permissiondenied`), though the page remains.
     RevisionHidden(String),
+    /// The page was re-created since the dump: the pinned revision no longer
+    /// renders as the dumped page and revision.
+    RevisionChanged(String),
+    /// The render of the pinned revision has no readable text (for example
+    /// a Wikidata soft-redirect stub).
+    EmptyRender(String),
     /// A title could not be rendered or read; names the title.
     Render {
         title: String,
@@ -110,6 +118,14 @@ impl std::fmt::Display for DumpPackError {
             Self::RevisionHidden(title) => write!(
                 f,
                 "could not build \"{title}\": its revision's text has been hidden on the wiki since the dump"
+            ),
+            Self::RevisionChanged(title) => write!(
+                f,
+                "could not build \"{title}\": the page was re-created on the wiki since the dump"
+            ),
+            Self::EmptyRender(title) => write!(
+                f,
+                "could not build \"{title}\": it renders with no readable text"
             ),
             Self::Render { title, reason } => write!(f, "could not build \"{title}\": {reason}"),
             Self::Write(reason) => write!(f, "could not write the pack: {reason}"),
@@ -773,8 +789,17 @@ where
     // The same page and revision, perhaps under a newer title: the pack
     // keeps the dump's title, and the rename is reported.
     let (rendered, raw, renamed) = parse_dump_rendered_revision_with_source(&body, &pinned)
-        .map_err(|e| fail(format!("rendered revision rejected: {e:?}")))?;
-    let mut extracted = extract_rendered_article(&raw).map_err(|e| fail(format!("{e:?}")))?;
+        .map_err(|e| match e {
+            // This page and revision no longer render as dumped: re-created.
+            OnlineArticleError::RevisionMismatch => {
+                DumpPackError::RevisionChanged(page.title.clone())
+            }
+            e => fail(format!("rendered revision rejected: {e:?}")),
+        })?;
+    let mut extracted = extract_rendered_article(&raw).map_err(|e| match e {
+        RenderedArticleError::Empty => DumpPackError::EmptyRender(page.title.clone()),
+        e => fail(format!("{e:?}")),
+    })?;
     let files: Vec<String> = extracted
         .images
         .iter()
@@ -1297,6 +1322,14 @@ mod tests {
         gone: Option<u64>,
         /// A revision whose text was hidden on the wiki since the dump.
         hidden: Option<u64>,
+        /// A page re-created since the dump: asking for this dumped
+        /// revision answers with the same page ID at a newer revision.
+        recreated: Option<(u64, u64)>,
+        /// A page whose render has no readable text (a soft-redirect stub):
+        /// the dumped revision, title and page ID, answered as pinned.
+        empty: Option<(u64, &'static str, u64)>,
+        /// A revision whose render cannot be fetched at all.
+        unreachable: Option<u64>,
         /// A file whose metadata makes it a small PNG original, with a
         /// SHA-1 the bytes served for it do not match.
         mismatched: Option<&'static str>,
@@ -1317,6 +1350,9 @@ mod tests {
             renamed: None,
             gone: None,
             hidden: None,
+            recreated: None,
+            empty: None,
+            unreachable: None,
             mismatched: None,
             oversized: None,
             huge_gif: None,
@@ -1419,6 +1455,27 @@ mod tests {
                     // deleted since the dump.
                     return Ok(b"{\"error\":{\"code\":\"permissiondenied\",\"info\":\"You don't have permission to view deleted text or changes between deleted revisions.\"},\"servedby\":\"mw-api-ext\"}".to_vec());
                 }
+            }
+            let asks = |oldid: u64| {
+                url.contains("action=parse")
+                    && (url.contains(&format!("oldid={oldid}&"))
+                        || url.ends_with(&format!("oldid={oldid}")))
+            };
+            if let Some((old, new)) = self.recreated.filter(|(old, _)| asks(*old)) {
+                let _ = old;
+                return Ok(format!(
+                    "{{\"parse\":{{\"title\":\"Recreated page\",\"pageid\":111,\"revid\":{new},\"text\":\"<p>New text.</p>\"}}}}"
+                )
+                .into_bytes());
+            }
+            if let Some((old, title, page_id)) = self.empty.filter(|(old, ..)| asks(*old)) {
+                return Ok(format!(
+                    "{{\"parse\":{{\"title\":\"{title}\",\"pageid\":{page_id},\"revid\":{old},\"text\":\"<div class=\\\"mw-parser-output\\\"></div>\"}}}}"
+                )
+                .into_bytes());
+            }
+            if self.unreachable.is_some_and(asks) {
+                return Err("connection reset".to_owned());
             }
             if url.contains("action=parse") {
                 // The recorded reply, whatever revision is asked for.
@@ -2635,6 +2692,105 @@ mod tests {
     }
 
     #[test]
+    fn a_job_leaves_out_recreated_and_empty_articles_but_stops_on_other_failures() {
+        use crate::pack_build::{
+            build_pack_with, BuildControl, DumpSource, MapSources, PackDefinition,
+        };
+        // enwiki: *Recreated page* was deleted and re-created after the
+        // dump (the dumped revision now answers at a newer revision);
+        // *Wikidata stub* renders with no readable text (REM-013.2).
+        let xml = "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>\
+             <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>1383416967</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+             <page><title>Recreated page</title><ns>0</ns><id>111</id><revision><id>222</id><timestamp>2026-08-24T14:38:51Z</timestamp><text>r</text></revision></page>\
+             <page><title>Wikidata stub</title><ns>0</ns><id>333</id><revision><id>444</id><timestamp>2026-10-31T15:05:39Z</timestamp><text>w</text></revision></page>\
+             <page><title>Unreachable page</title><ns>0</ns><id>555</id><revision><id>666</id><timestamp>2026-10-31T15:05:39Z</timestamp><text>u</text></revision></page>\
+             </mediawiki>";
+        let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+        encoder.write_all(xml.as_bytes()).unwrap();
+        let bytes = encoder.finish().unwrap();
+        let member = DumpChecksum {
+            relative_path: "enwiki-2026-11-01-p1p2.xml.bz2".into(),
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let member_path = dir.path().join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let definition = |include: &[&str]| PackDefinition {
+            schema: 1,
+            definition_id: "left-out".into(),
+            pack_id: "left-out".into(),
+            name: "Left out".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            include: include.iter().map(|t| (*t).to_owned()).collect(),
+            exclude: Vec::new(),
+            categories: None,
+            image_width: None,
+        };
+        let changed = || Replay {
+            recreated: Some((222, 999)),
+            empty: Some((444, "Wikidata stub", 333)),
+            unreachable: Some(666),
+            ..replay()
+        };
+        let build = |definition: &PackDefinition, attempt: &str, leave_out: bool| {
+            let images = dir.path().join(format!("images-{attempt}"));
+            build_pack_with(
+                definition,
+                &member_path,
+                &dir.path().join(format!("tree-{attempt}")),
+                &dir.path().join(format!("{attempt}.wpack")),
+                &mut changed(),
+                &MapSources::default(),
+                &mut |_| {},
+                &BuildControl {
+                    image_cache: Some(&images),
+                    resume: None,
+                    cancelled: &|| false,
+                    leave_out_unavailable: leave_out,
+                },
+            )
+        };
+        let both = definition(&["Hypotenuse", "Recreated page", "Wikidata stub"]);
+
+        // A job packs the rest and lists both, by name.
+        let report = build(&both, "job", true).unwrap();
+        assert_eq!(report.articles, 1);
+        for line in [
+            "Recreated page: article left out: re-created on the wiki since the dump",
+            "Wikidata stub: article left out: it renders with no readable text",
+        ] {
+            assert!(
+                report.notices.iter().any(|n| n == line),
+                "{line}: {:?}",
+                report.notices
+            );
+        }
+
+        // Outside a job each still stops the build, as before.
+        assert!(matches!(
+            build(&definition(&["Hypotenuse", "Recreated page"]), "strict-recreated", false),
+            Err(DumpPackError::RevisionChanged(title)) if title == "Recreated page"
+        ));
+        assert!(matches!(
+            build(&definition(&["Hypotenuse", "Wikidata stub"]), "strict-empty", false),
+            Err(DumpPackError::EmptyRender(title)) if title == "Wikidata stub"
+        ));
+
+        // A render that cannot be fetched is not a per-article omission.
+        assert!(matches!(
+            build(&definition(&["Hypotenuse", "Unreachable page"]), "unreachable", true),
+            Err(DumpPackError::Render { title, .. }) if title == "Unreachable page"
+        ));
+    }
+
+    #[test]
     fn one_read_of_a_member_selects_for_each_pack_as_its_own_read_would() {
         let xml = "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>\
              <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>11</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
@@ -2892,9 +3048,7 @@ mod tests {
             &mut media,
             None,
         ) {
-            Err(DumpPackError::Render { reason, .. }) => {
-                assert!(reason.contains("RevisionMismatch"), "{reason}")
-            }
+            Err(DumpPackError::RevisionChanged(title)) => assert_eq!(title, "Hypotenuse"),
             other => panic!("expected a revision mismatch, got {other:?}"),
         }
     }
@@ -4406,10 +4560,7 @@ mod tests {
         let mut media = DumpMediaStore::create(&dir).unwrap();
         let mut replay = replay();
         match render_dump_article(&mut replay, "enwiki", "en", &selected[0], &mut media, None) {
-            Err(DumpPackError::Render { title, reason }) => {
-                assert_eq!(title, "Hypotenuse");
-                assert!(reason.contains("RevisionMismatch"), "{reason}");
-            }
+            Err(DumpPackError::RevisionChanged(title)) => assert_eq!(title, "Hypotenuse"),
             other => panic!("expected a revision mismatch, got {other:?}"),
         }
         fs::remove_dir_all(&dir).unwrap();
