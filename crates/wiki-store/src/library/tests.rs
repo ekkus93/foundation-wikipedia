@@ -18,6 +18,8 @@ use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
 
+mod kill;
+
 /// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
 const SECRET: [u8; 32] = [7; 32];
 
