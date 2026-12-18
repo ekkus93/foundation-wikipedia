@@ -62,7 +62,7 @@ test("the chat request is transmitted only from the Send button of the review st
   const chat = sources["ArticleChat.tsx"];
   assert.equal(chat.match(/"send_pack_chat"/g).length, 1);
   assert.equal(chat.match(/\bsend\(/g).length, 2, "definition plus exactly one call");
-  assert.match(chat, /<button type="button" onClick=\{\(\) => void send\(preview\)\}>Send<\/button>/);
+  assert.match(chat, /onClick=\{\(\) => void send\(preview\)\}>Send<\/button>/);
   // Submitting the question form only prepares a review; it never sends.
   assert.match(chat, /onSubmit=\{\(event\) => \{ event\.preventDefault\(\); void review\(\); \}\}/);
   const review = chat.slice(chat.indexOf("async function review()"), chat.indexOf("async function send("));
@@ -95,7 +95,7 @@ test("every network-capable command is called only from the files audited for of
     discover_local_ai_models: ["AiAssistantSettings.tsx"],
     test_local_ai_model: ["AiAssistantSettings.tsx"],
     save_offline_article: ["OfflineArticlePanel.tsx"],
-    // Known gaps: not gated on Work offline (see the audit doc).
+    // Gated on Work offline since the owner's decision (2026-12-18).
     builder_official_catalog: ["OfflinePacksSettings.tsx", "PackBuilder.tsx"],
     builder_install_official: ["OfflinePacksSettings.tsx", "PackBuilder.tsx"],
     builder_start_build: ["PackBuilder.tsx"],
@@ -173,4 +173,31 @@ test("the front end only enables history through the explicit toggle and never s
   assert.match(fn.slice(0, 400), /historyEnabled === null/);
   // While the stored value is unknown the UI shows no "on" state.
   assert.match(app, /useState<boolean \| null>\(null\)/);
+});
+
+test("official catalog checks, downloads, builds and chat to a network model are blocked while Work offline is on", async () => {
+  const { chatAllowedOffline, workOfflineHint } = await import("../src/readerOfflineMode.ts");
+  // Only a model server on this computer may answer offline.
+  assert.equal(chatAllowedOffline({ provider: "local", localhost: true }), true);
+  assert.equal(chatAllowedOffline({ provider: "local", localhost: false }), false);
+  assert.equal(chatAllowedOffline({ provider: "openai", localhost: false }), false);
+  assert.equal(workOfflineHint("build"), "Turn off Work offline to build.");
+  const app = sources["App.tsx"];
+  assert.match(app, /<WorkOfflineContext\.Provider value=\{workOffline\}>/);
+  const builder = sources["PackBuilder.tsx"];
+  // Each network action refuses before invoking, and its button is disabled.
+  assert.match(builder, /if \(refresh && offline\) \{[^}]*workOfflineHint\("check for official packs"\)/);
+  assert.match(builder, /async function install\(pack: OfficialPack\) \{\s*if \(offline\)/);
+  assert.match(builder, /if \(offline\) return workOfflineHint\("build"\);\s*await invoke\("builder_run_job"/);
+  assert.match(builder, /if \(offline\) return workOfflineHint\("build"\);\s*const jobId = await invoke<string>\("builder_start_build"/);
+  assert.match(builder, /disabled=\{working !== null \|\| offline\}/);
+  assert.match(builder, /disabled=\{busy \|\| !summary\.fits \|\| offline\}/);
+  const packs = sources["OfflinePacksSettings.tsx"];
+  assert.match(packs, /const downloadVolume = \(lineage: string\) => run\(async \(\) => \{\s*setConfirmDownload\(null\);\s*if \(offline\) return/);
+  assert.match(packs, /if \(action\.kind === "download-official-volume"\) \{\s*if \(offline\)/);
+  assert.match(sources["PackImagesBanner.tsx"], /disabled=\{offline && action\.kind === "download-official-volume"\}/);
+  const chat = sources["ArticleChat.tsx"];
+  assert.match(chat, /if \(blockedOffline\) throw new Error/);
+  assert.match(chat, /async function send\(pending: ChatPreview\) \{\s*if \(offline && pending\.locality !== "this device"\)/);
+  assert.match(chat, /disabled=\{busy \|\| !question\.trim\(\) \|\| !choice \|\| blockedOffline\}/);
 });

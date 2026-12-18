@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { WorkOfflineContext, workOfflineHint } from "./readerOfflineMode";
 import { invoke } from "@tauri-apps/api/core";
 import {
   actionLabel, actionNote, bannerActions, parseRepairActions, unavailableImagesBanner,
@@ -12,6 +13,7 @@ import {
  */
 export default function PackImagesBanner({ images, onRepair }: { images: UnavailableImage[]; onRepair: (action: RepairAction) => void }) {
   const banner = unavailableImagesBanner(images);
+  const offline = useContext(WorkOfflineContext);
   const [packActions, setPackActions] = useState<RepairAction[]>([]);
   const key = images.map((image) => image.sha256).join(",");
 
@@ -41,8 +43,11 @@ export default function PackImagesBanner({ images, onRepair }: { images: Unavail
         <div>
           {actions.map((action) => (
             <span key={`${action.kind}:${action.lineage}`}>
-              <button type="button" onClick={() => onRepair(action)}>{actionLabel(action)}</button>
-              {actionNote(action) && <small> {actionNote(action)}</small>}
+              <button type="button" disabled={offline && action.kind === "download-official-volume"}
+                onClick={() => onRepair(action)}>{actionLabel(action)}</button>
+              {offline && action.kind === "download-official-volume"
+                ? <small> {workOfflineHint("download")}</small>
+                : actionNote(action) && <small> {actionNote(action)}</small>}
             </span>
           ))}
         </div>

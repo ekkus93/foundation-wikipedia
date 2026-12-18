@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { WorkOfflineContext, workOfflineHint } from "./readerOfflineMode";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import OfflinePacksSettings from "./OfflinePacksSettings";
@@ -146,6 +147,7 @@ function StorageLine({ overview }: { overview: BuilderOverview }) {
 }
 
 function OfficialPacks() {
+  const offline = useContext(WorkOfflineContext);
   const [catalog, setCatalog] = useState<OfficialCatalog | null>(null);
   const [checked, setChecked] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -154,6 +156,11 @@ function OfficialPacks() {
 
   async function load(refresh: boolean) {
     setStatus(null);
+    // Reading the stored catalog is local; checking for a new one is not.
+    if (refresh && offline) {
+      setStatus(workOfflineHint("check for official packs"));
+      return;
+    }
     if (refresh) setWorking("catalog");
     try {
       setCatalog(parseOfficialCatalog(await invoke("builder_official_catalog", { refresh })));
@@ -168,6 +175,10 @@ function OfficialPacks() {
   useEffect(() => { void load(false); }, []);
 
   async function install(pack: OfficialPack) {
+    if (offline) {
+      setStatus(workOfflineHint("download official packs"));
+      return;
+    }
     setWorking(pack.packId);
     setStatus(null);
     setProgress(null);
@@ -190,7 +201,8 @@ function OfficialPacks() {
   return (
     <div className="pack-builder-view">
       <p>Packs published by the project, listed in a catalog signed by the publisher key built into this app. A pack installs only after its signature and every byte verify.</p>
-      <button type="button" disabled={working !== null} onClick={() => void load(true)}>Check for official packs</button>
+      <button type="button" disabled={working !== null || offline} onClick={() => void load(true)}>Check for official packs</button>
+      {offline && <p className="builder-offline-note">{workOfflineHint("check for or download official packs")}</p>}
       {working !== null && <p role="status">
         {working === "catalog" ? "Checking the official catalog…" : `Downloading ${working}…`}
         {progress && progress[1] > 0 && ` ${formatBytes(progress[0])} of ${formatBytes(progress[1])}`}
@@ -213,7 +225,7 @@ function OfficialPacks() {
                 {pack.updatesVersion !== null && !pack.installed && <p>Update for your installed version {pack.updatesVersion}. The new version replaces it once it is installed and verified.</p>}
                 <div>
                   {pack.installed ? <span>Installed</span> : <>
-                    <button type="button" disabled={working !== null || !space.fits} onClick={() => void install(pack)}>
+                    <button type="button" disabled={working !== null || !space.fits || offline} onClick={() => void install(pack)}>
                       {pack.downloadedBytes > 0 ? "Resume download and install" : pack.updatesVersion !== null ? "Update" : "Download and install"}</button>
                     <small> {space.note}</small>
                   </>}
@@ -292,6 +304,7 @@ function JobCard({ job, live, busy, run, log, onLog, onInspect, onOpenDefinition
   onInspect: (paths: string[]) => void;
   onOpenDefinition: (definitionId: string, action: Focus["action"]) => void;
 }) {
+  const offline = useContext(WorkOfflineContext);
   const actions = jobActions(job);
   const [comparison, setComparison] = useState<PackComparison | "none" | null>(null);
   const [rebasing, setRebasing] = useState(false);
@@ -330,7 +343,8 @@ function JobCard({ job, live, busy, run, log, onLog, onInspect, onOpenDefinition
           await invoke("builder_cancel_job", { jobId: job.jobId });
           return "Cancel requested: the build stops after its current step and keeps what it downloaded.";
         })}>Cancel build</button>}
-        {(actions.runAgain || actions.resume) && <button type="button" disabled={busy} onClick={() => void run(async () => {
+        {(actions.runAgain || actions.resume) && <button type="button" disabled={busy || offline} title={offline ? workOfflineHint("build") : undefined} onClick={() => void run(async () => {
+          if (offline) return workOfflineHint("build");
           await invoke("builder_run_job", { jobId: job.jobId, takeover: actions.resume });
           return `Building ${name} again; images already downloaded and verified are reused.`;
         })}>{actions.resume ? "Resume build" : job.state === "queued" ? "Start build" : "Run again"}</button>}
@@ -380,6 +394,7 @@ function CreatePack({ overview, busy, run, focus, onFocusUsed, onStarted }: View
   onFocusUsed: () => void;
   onStarted: () => void;
 }) {
+  const offline = useContext(WorkOfflineContext);
   const [tiles, setTiles] = useState<CuratedTile[]>([]);
   const [draft, setDraft] = useState<DefinitionDraft | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -526,6 +541,7 @@ function CreatePack({ overview, busy, run, focus, onFocusUsed, onStarted }: View
                 {estimate?.id === definition.definitionId && (
                   <EstimatePanel estimate={estimate.result} reading={estimate.reading} busy={busy}
                     onBuild={() => void run(async () => {
+                      if (offline) return workOfflineHint("build");
                       const jobId = await invoke<string>("builder_start_build", { definitionId: definition.definitionId });
                       setEstimate(null);
                       onStarted();
@@ -558,6 +574,7 @@ function EstimatePanel({ estimate, reading, busy, onBuild }: {
   busy: boolean;
   onBuild: () => void;
 }) {
+  const offline = useContext(WorkOfflineContext);
   if (!estimate) return <p role="status">Counting the articles… {reading ?? ""}</p>;
   const summary = estimateSummary(estimate);
   return (
@@ -566,7 +583,8 @@ function EstimatePanel({ estimate, reading, busy, onBuild }: {
       <ul>{summary.lines.map((line) => <li key={line}>{line}</li>)}</ul>
       <p className={summary.fits ? undefined : "builder-problems"} role={summary.fits ? undefined : "alert"}>{summary.space}</p>
       <p>Building downloads each article's rendering and every image it shows from Wikipedia and Wikimedia Commons, then writes and verifies the pack. You can cancel at any time; a stopped build resumes with what it already downloaded.</p>
-      <button type="button" disabled={busy || !summary.fits} onClick={onBuild}>Build this pack</button>
+      <button type="button" disabled={busy || !summary.fits || offline} onClick={onBuild}>Build this pack</button>
+      {offline && <p className="builder-offline-note">{workOfflineHint("build: building downloads from Wikipedia")}</p>}
     </div>
   );
 }

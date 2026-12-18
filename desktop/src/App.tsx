@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import AiAssistantSettings from "./AiAssistantSettings";
 import HostedAiSettings from "./HostedAiSettings";
 import { AboutSettings, AdvancedSettings, GeneralSettings, PrivacySettings, StorageSettings } from "./SettingsPages";
@@ -17,7 +17,7 @@ import { READER_ACTIONS, type ReaderAction } from "./readerActions";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./settingsSections";
 import { THEMES, isTheme, type Theme } from "./theme";
 import { TEXT_SIZE_OPTIONS, WIDTH_OPTIONS, parseReaderLayout, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
-import { ReaderOfflineMode } from "./readerOfflineMode";
+import { ReaderOfflineMode, WorkOfflineContext } from "./readerOfflineMode";
 import { ReaderPersonalDataSession } from "./readerPersonalDataSession";
 import { ReaderLatestPreferenceWriter } from "./readerLatestPreferenceWriter";
 import { ReaderBookmarkInFlight } from "./readerBookmarkInFlight";
@@ -39,6 +39,7 @@ export default function App() {
   const [readerSessionId, setReaderSessionId] = useState(0);
   // A single offline switch is shared by every existing and future tab.
   const [offlineMode] = useState(() => new ReaderOfflineMode());
+  const workOffline = useSyncExternalStore(offlineMode.subscribe, offlineMode.getSnapshot, offlineMode.getSnapshot);
   const [message, setMessage] = useState<string | null>(null);
   const [savedBookmarks, setSavedBookmarks] = useState<ReaderBookmark[]>([]);
   const [recentVisits, setRecentVisits] = useState<ReaderVisit[]>([]);
@@ -499,6 +500,7 @@ export default function App() {
   }
 
   return (
+    <WorkOfflineContext.Provider value={workOffline}>
     <div className="shell">
       <header className="topbar">
         <div className="brand"><span aria-hidden="true" className="brandmark">FL</span><span>
@@ -748,5 +750,6 @@ export default function App() {
           onClick={() => setExpanded(!expanded)}>{expanded ? "×" : "✦"}</button>
       </div>}
     </div>
+    </WorkOfflineContext.Provider>
   );
 }

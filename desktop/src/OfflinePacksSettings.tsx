@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { WorkOfflineContext, workOfflineHint } from "./readerOfflineMode";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
@@ -199,6 +200,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
   /** An image-volume repair chosen in the reader's article banner. */
   repairRequest?: { id: number; action: RepairAction } | null;
 } = {}) {
+  const offline = useContext(WorkOfflineContext);
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [legacy, setLegacy] = useState(false);
   const [searchState, setSearchState] = useState<string>("ready");
@@ -251,6 +253,10 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
   /** Import and restore open the existing import flow; a download first asks. */
   async function startRepair(action: RepairAction) {
     if (action.kind === "download-official-volume") {
+      if (offline) {
+        setMessage(workOfflineHint(`download ${action.lineage}, or import its file instead`));
+        return;
+      }
       setConfirmDownload(action.lineage);
       return;
     }
@@ -259,6 +265,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
 
   const downloadVolume = (lineage: string) => run(async () => {
     setConfirmDownload(null);
+    if (offline) return workOfflineHint(`download ${lineage}`);
     setDownloading(lineage);
     const stop = await listen<[number, number]>("official-download-progress", (event) => {
       const [done, total] = event.payload;
@@ -573,6 +580,7 @@ function SavedArticlesList() {
 
 /** REM-014: a pack's text and image state, one line per volume that is not present, and the repairs. */
 function PackAvailabilityView({ pack, busy, onAction }: { pack: InstalledPack; busy: boolean; onAction: (action: RepairAction) => void }) {
+  const offline = useContext(WorkOfflineContext);
   if (pack.kind === "images") return null;
   const lines = packAvailabilityLines(pack);
   return (
@@ -587,8 +595,11 @@ function PackAvailabilityView({ pack, busy, onAction }: { pack: InstalledPack; b
         <div className="pack-repairs">
           {pack.repairActions.map((action) => (
             <span key={`${action.kind}:${action.lineage}`}>
-              <button type="button" disabled={busy} onClick={() => onAction(action)}>{actionLabel(action)}</button>
-              {actionNote(action) && <small> {actionNote(action)}</small>}
+              <button type="button" disabled={busy || (offline && action.kind === "download-official-volume")}
+                onClick={() => onAction(action)}>{actionLabel(action)}</button>
+              {offline && action.kind === "download-official-volume"
+                ? <small> {workOfflineHint("download")}</small>
+                : actionNote(action) && <small> {actionNote(action)}</small>}
             </span>
           ))}
         </div>

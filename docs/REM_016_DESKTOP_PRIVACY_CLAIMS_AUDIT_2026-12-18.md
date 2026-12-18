@@ -142,3 +142,12 @@ Verdict: default enforced and tested in Rust; no TS test for the default.
 ## Verification
 
 `cd desktop && npm test` — 188 tests pass (12 new). `npm run lint` — clean.
+
+## Resolved: Work offline now blocks the three gaps (2026-12-18)
+
+The owner decided to **block** them while Work offline is on, so the claim holds without rewording.
+- **Shared state:** `App` provides the live switch through `WorkOfflineContext` (`readerOfflineMode.ts`), together with `workOfflineHint` ("Turn off Work offline to …") and `chatAllowedOffline`.
+- **Official catalog and downloads:** "Check for official packs" and "Download and install" in Pack Builder are disabled, and refuse before invoking. The image-volume Download repair, in Settings and in the reader banner, is disabled with the hint, and import stays available. Reading the stored catalog (`refresh: false`) is local and still allowed.
+- **Pack Builder builds:** "Build this pack" and "Run again" / "Resume build" are disabled, and refuse before invoking `builder_start_build` / `builder_run_job`. A build already running when Work offline is switched on is not stopped; this remains a UI request gate, as `readerOfflineMode.ts` states.
+- **Chat:** only a model server on this computer (a localhost endpoint) may be asked while offline. A hosted provider or a local-network server cannot be reviewed, and Send is refused unless the review's locality is "this device".
+- **Tests:** `privacyClaims.test.mjs` gains "official catalog checks, downloads, builds and chat to a network model are blocked while Work offline is on". Removing the chat block makes it fail. Desktop: 189 node tests pass, and lint passes.

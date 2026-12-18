@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { WorkOfflineContext, chatAllowedOffline, workOfflineHint } from "./readerOfflineMode";
+import { classifyAiLocalEndpoint } from "./aiLocalModels";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -13,6 +15,8 @@ interface ChatChoice {
   provider: "local" | HostedProviderId;
   model: string | null;
   label: string;
+  /** A local model server on this computer: the only chat Work offline allows. */
+  localhost: boolean;
 }
 
 /** Choices available now; never includes a provider without a saved key. */
@@ -24,7 +28,10 @@ async function loadChoices(): Promise<ChatChoice[]> {
     const profile = Array.isArray(profiles?.profiles)
       ? (profiles.profiles as Array<Record<string, unknown>>).find((item) => item?.name === active) : undefined;
     if (active && profile && typeof profile.model === "string") {
-      choices.push({ provider: "local", model: null, label: `${profile.model} (local, profile ${active})` });
+      choices.push({
+        provider: "local", model: null, label: `${profile.model} (local, profile ${active})`,
+        localhost: classifyAiLocalEndpoint(profile.endpoint) === "localhost",
+      });
     }
   } catch {
     // No local profile store yet.
@@ -35,7 +42,7 @@ async function loadChoices(): Promise<ChatChoice[]> {
     if (!model) continue;
     try {
       if (await invoke<boolean>("hosted_ai_key_configured", { provider }) === true) {
-        choices.push({ provider, model, label: `${HOSTED_LABELS[provider]} ${model} (internet)` });
+        choices.push({ provider, model, label: `${HOSTED_LABELS[provider]} ${model} (internet)`, localhost: false });
       }
     } catch {
       // Secure storage unavailable: the provider is not offered.
@@ -83,6 +90,8 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
     return () => { current = false; };
   }, []);
   const choice = choices?.[choiceIndex] ?? null;
+  const offline = useContext(WorkOfflineContext);
+  const blockedOffline = offline && choice !== null && !chatAllowedOffline(choice);
 
   useEffect(() => {
     let stop: (() => void) | null = null;
@@ -112,6 +121,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
     setMessage(null);
     try {
       if (!choice) throw new Error("Set up a local or hosted model in Settings › AI Assistant first.");
+      if (blockedOffline) throw new Error(workOfflineHint(`ask ${choice.label}`));
       setPreview(parseChatPreview(await invoke<unknown>("prepare_pack_chat", {
         project: article.project, pageId: article.pageId, question, selection,
         provider: choice.provider, model: choice.model, threadId,
@@ -124,6 +134,10 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
   }
 
   async function send(pending: ChatPreview) {
+    if (offline && pending.locality !== "this device") {
+      setMessage(workOfflineHint("send this request"));
+      return;
+    }
     const asked = question.trim();
     setPreview(null);
     setSending(pending.id);
@@ -181,7 +195,8 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       <p className="article-chat-note">{preview.saved
         ? "A supported answer and this question will be saved in your private history on this device."
         : "This conversation will not be saved: reading history is off (Settings › History & Saved Content)."}</p>
-      <button type="button" onClick={() => void send(preview)}>Send</button>
+      <button type="button" disabled={offline && preview.locality !== "this device"} onClick={() => void send(preview)}>Send</button>
+      {offline && preview.locality !== "this device" && <p className="article-chat-note">{workOfflineHint("send this request")}</p>}
       <button type="button" onClick={() => { void invoke("cancel_pack_chat", { id: preview.id }); setPreview(null); setMessage("Nothing was sent."); }}>Cancel</button>
     </div> : sending === null && <form onSubmit={(event) => { event.preventDefault(); void review(); }}>
       {choices !== null && choices.length === 0 && <p>No model is set up. Add a local model or a hosted provider's key and model in Settings › AI Assistant.</p>}
@@ -194,7 +209,8 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       <label htmlFor="article-chat-question">Question</label>
       <textarea id="article-chat-question" value={question} maxLength={2000} rows={3}
         onChange={(event) => setQuestion(event.target.value)} />
-      <button type="submit" disabled={busy || !question.trim() || !choice}>Review request</button>
+      {blockedOffline && <p className="article-chat-note">{workOfflineHint(`ask ${choice.label}`)} Only a model server on this computer can answer while it is on.</p>}
+      <button type="submit" disabled={busy || !question.trim() || !choice || blockedOffline}>Review request</button>
       <p className="article-chat-note">Nothing is sent until you review the request and choose Send.</p>
     </form>}
   </section>;
