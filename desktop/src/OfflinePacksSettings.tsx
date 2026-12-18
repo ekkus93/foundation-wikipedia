@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
 import PackNoticesView from "./PackNoticesView";
+import { parseOfficialCatalog } from "./packBuilderData";
+import {
+  actionLabel, actionNote, packAvailabilityLines, parseRepairActions, parseVolumes,
+  type RepairAction, type VolumeDependency,
+} from "./packAvailability";
 
 type PackKind = "articles" | "images";
 
@@ -38,6 +44,12 @@ interface InstalledPack {
   bytes: number;
   /** Article packs: image volumes they use that are not installed. */
   missingVolumes: string[];
+  /** Article packs: every image volume they name, with its state (REM-014). */
+  volumes: VolumeDependency[];
+  textInstalled: boolean;
+  imagesComplete: boolean;
+  /** What can be done about each volume that is not present. */
+  repairActions: RepairAction[];
   /** False when the pack's file has gone or it failed verification. */
   available: boolean;
   /** Why it is not read. */
@@ -144,6 +156,10 @@ export function parseInstalledPacks(value: unknown): InstalledPack[] {
       images: count(record.images),
       bytes: count(record.bytes),
       missingVolumes: missing.map((volume) => text(volume, 256)),
+      volumes: parseVolumes(record.volumes),
+      textInstalled: flag(record.text_installed),
+      imagesComplete: flag(record.images_complete),
+      repairActions: parseRepairActions(record.repair_actions),
       available: flag(record.available),
       condition: condition(record.condition),
     };
@@ -178,7 +194,11 @@ function packContents(pack: { kind: PackKind; articles: number; images: number }
  * pack is searched and read together (ADR 0012); image volumes hold the
  * images article packs share.
  */
-export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPaths?: string[] | null } = {}) {
+export default function OfflinePacksSettings({ reviewPaths = null, repairRequest = null }: {
+  reviewPaths?: string[] | null;
+  /** An image-volume repair chosen in the reader's article banner. */
+  repairRequest?: { id: number; action: RepairAction } | null;
+} = {}) {
   const [packs, setPacks] = useState<InstalledPack[] | null>(null);
   const [legacy, setLegacy] = useState(false);
   const [searchState, setSearchState] = useState<string>("ready");
@@ -192,6 +212,9 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
   const [noticesFor, setNoticesFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** The lineage of an official volume awaiting the download confirmation. */
+  const [confirmDownload, setConfirmDownload] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
 
   async function refresh() {
     try {
@@ -218,6 +241,44 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
     if (reviewPaths === null) return;
     void reviewFiles(reviewPaths);
   }, [reviewPaths]);
+
+  // A repair chosen in the reader opens the same flow as the pack row's button.
+  useEffect(() => {
+    if (repairRequest === null) return;
+    void startRepair(repairRequest.action);
+  }, [repairRequest?.id]);
+
+  /** Import and restore open the existing import flow; a download first asks. */
+  async function startRepair(action: RepairAction) {
+    if (action.kind === "download-official-volume") {
+      setConfirmDownload(action.lineage);
+      return;
+    }
+    await importPack();
+  }
+
+  const downloadVolume = (lineage: string) => run(async () => {
+    setConfirmDownload(null);
+    setDownloading(lineage);
+    const stop = await listen<[number, number]>("official-download-progress", (event) => {
+      const [done, total] = event.payload;
+      setMessage(total > 0 ? `Downloading ${lineage}… ${formatBytes(done)} of ${formatBytes(total)}` : `Downloading ${lineage}…`);
+    });
+    try {
+      setMessage("Checking the official catalog…");
+      const catalog = parseOfficialCatalog(await invoke("builder_official_catalog", { refresh: true }));
+      const volume = catalog?.packs.find((pack) => pack.kind === "images" && pack.lineage === lineage);
+      if (!volume) {
+        return `The official catalog has no image volume ${lineage}. Import its file instead.`;
+      }
+      await invoke<string>("builder_install_official", { packId: volume.packId });
+      await refresh();
+      return `Installed the image volume ${lineage}. Its images now show in the articles that use them.`;
+    } finally {
+      stop();
+      setDownloading(null);
+    }
+  });
 
   async function run(action: () => Promise<string | null>) {
     setBusy(true);
@@ -348,6 +409,15 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
         Import a folder of packs
       </button>
       {message && <p role="status">{message}</p>}
+      {downloading !== null && <button type="button" onClick={() => void invoke("builder_cancel_download")}>Cancel download</button>}
+      {confirmDownload !== null && (
+        <div className="pack-review" role="dialog" aria-label="Download image volume?">
+          <h3>Download this image volume?</h3>
+          <p>{confirmDownload} is published by the project. It downloads from the project's release host on GitHub, so it needs a connection, and installs only after its publisher signature and every byte verify. You can instead import its file with no connection.</p>
+          <button type="button" disabled={busy} onClick={() => void downloadVolume(confirmDownload)}>Download</button>
+          <button type="button" disabled={busy} onClick={() => setConfirmDownload(null)}>Cancel</button>
+        </div>
+      )}
 
       {review && (
         <div className="pack-review" role="dialog" aria-label={review.packs.length === 1 ? "Install pack?" : "Install packs?"}>
@@ -386,7 +456,7 @@ export default function OfflinePacksSettings({ reviewPaths = null }: { reviewPat
               {pack.condition !== "missing" && <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />}
               <span>{pack.project} · {packContents(pack)} · {formatBytes(pack.bytes)}</span>
               {pack.condition !== "ready" && <p role="note">{CONDITION_NOTES[pack.condition]}</p>}
-              {pack.missingVolumes.length > 0 && <p role="note">Some of its images are in image volumes that are not installed; those images are not shown.</p>}
+              <PackAvailabilityView pack={pack} busy={busy} onAction={(action) => void startRepair(action)} />
               <div>
                 {pack.kind === "articles" && pack.available && (
                   <button type="button" aria-label={`Licence and credits of ${pack.packId}`} aria-expanded={noticesFor === pack.digest}
@@ -498,6 +568,32 @@ function SavedArticlesList() {
         </ul>
       )}
     </>
+  );
+}
+
+/** REM-014: a pack's text and image state, one line per volume that is not present, and the repairs. */
+function PackAvailabilityView({ pack, busy, onAction }: { pack: InstalledPack; busy: boolean; onAction: (action: RepairAction) => void }) {
+  if (pack.kind === "images") return null;
+  const lines = packAvailabilityLines(pack);
+  return (
+    <div className="pack-availability">
+      <p>{lines.text}{lines.images && ` ${lines.images}`}</p>
+      {lines.volumeLines.length > 0 && (
+        <ul className="pack-volume-lines">
+          {lines.volumeLines.map((line) => <li key={line} role="note">{line}</li>)}
+        </ul>
+      )}
+      {pack.repairActions.length > 0 && (
+        <div className="pack-repairs">
+          {pack.repairActions.map((action) => (
+            <span key={`${action.kind}:${action.lineage}`}>
+              <button type="button" disabled={busy} onClick={() => onAction(action)}>{actionLabel(action)}</button>
+              {actionNote(action) && <small> {actionNote(action)}</small>}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

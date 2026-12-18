@@ -113,6 +113,10 @@ function wikipediaStyle(dark: boolean): string {
     `.foundation-attribution h2{font-size:1.1em}.foundation-attribution h3{font-size:1em}`,
     `.foundation-attribution-note{font-size:.9em}`,
     `.foundation-too-complex{border:1px solid ${rule};background:${box};padding:.6em .8em;color:${muted}}`,
+    // REM-014: an image left out of the pack (a quiet note) differs from one
+    // that is in a volume not installed (a dashed, tinted box a repair fixes).
+    `.foundation-image-note{display:block;border:1px solid ${rule};background:${box};padding:.4em .7em;color:${muted};font-size:.9em}`,
+    `.foundation-image-note.foundation-image-unavailable{border:2px dashed ${link};background:${dark ? "#3b3220" : "#fef6e7"};color:inherit}`,
     `.foundation-av-note{display:block;border:1px solid ${rule};background:${box};padding:.4em .7em;color:${muted};font-size:.9em}`,
     ".mwe-math-fallback-image-display{display:block;margin:.5em auto}",
     "@media (max-width:720px){.infobox,.sidebar,.thumb,figure[typeof]{float:none;width:auto;max-width:100%;margin:1em 0}}",

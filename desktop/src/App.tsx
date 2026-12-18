@@ -3,6 +3,7 @@ import AiAssistantSettings from "./AiAssistantSettings";
 import HostedAiSettings from "./HostedAiSettings";
 import { AboutSettings, AdvancedSettings, GeneralSettings, PrivacySettings, StorageSettings } from "./SettingsPages";
 import OfflinePacksSettings from "./OfflinePacksSettings";
+import type { RepairAction } from "./packAvailability";
 import OfflineArticlePanel from "./OfflineArticlePanel";
 import PackBuilder from "./PackBuilder";
 import ReaderChatHistory from "./ReaderChatHistory";
@@ -56,6 +57,8 @@ export default function App() {
   const [layoutBusy, setLayoutBusy] = useState(false);
   const [destination, setDestination] = useState<"article" | "settings" | "builder">("article");
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  /** An image-volume repair chosen in an article's banner (REM-014). */
+  const [packRepair, setPackRepair] = useState<{ id: number; action: RepairAction } | null>(null);
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       const saved = readWithLegacy(window.localStorage, "foundation-library.theme", "foundation-wikipedia.theme", isTheme);
@@ -559,7 +562,12 @@ export default function App() {
           {readerTabs.tabs.map((tab) => (
             <section key={`${readerSessionId}:${tab.id}`} role="tabpanel" id={`reader-panel-${tab.id}`} aria-labelledby={`reader-tab-${tab.id}`} tabIndex={0}
               hidden={readerTabs.activeId !== tab.id}>
-              <OnlineReader offlineMode={offlineMode} textSize={textSize} readingWidth={readingWidth} theme={theme} bookmarkRequest={bookmarkOpen?.tabId === tab.id ? bookmarkOpen : null}
+              <OnlineReader offlineMode={offlineMode} onRepair={(action) => {
+                  setPackRepair((previous) => ({ id: (previous?.id ?? 0) + 1, action }));
+                  rememberTabScroll();
+                  setSettingsSection("Wikipedia & Offline Data");
+                  setDestination("settings");
+                }} textSize={textSize} readingWidth={readingWidth} theme={theme} bookmarkRequest={bookmarkOpen?.tabId === tab.id ? bookmarkOpen : null}
                 citationRequest={citationRequest?.tabId === tab.id ? citationRequest : null}
                 onSelection={(text) => setSelections((previous) => {
                   if ((previous.get(tab.id) ?? "") === text) return previous;
@@ -673,7 +681,7 @@ export default function App() {
             </div>
           )}
         </section> : settingsSection === "AI Assistant" ? <><AiAssistantSettings offlineMode={offlineMode} /><HostedAiSettings offlineMode={offlineMode} /></>
-        : settingsSection === "Wikipedia & Offline Data" ? <OfflinePacksSettings />
+        : settingsSection === "Wikipedia & Offline Data" ? <OfflinePacksSettings repairRequest={packRepair} />
         : settingsSection === "General" ? <GeneralSettings />
         : settingsSection === "Storage" ? <StorageSettings onOpenPacks={() => setSettingsSection("Wikipedia & Offline Data")} />
         : settingsSection === "Privacy & Network" ? <PrivacySettings offlineMode={offlineMode} onOpenHistory={() => setSettingsSection("History & Saved Content")} />

@@ -18,7 +18,7 @@ use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
     pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackCondition, PackKind,
-    PackReview, PackSource, SearchIndexState,
+    PackReview, PackSource, RepairKind, SearchIndexState, VolumeDependency, VolumeStatus,
 };
 
 /// Packs larger than this are refused by the import dialog (the shared
@@ -419,12 +419,71 @@ pub struct InstalledPackDto {
     bytes: u64,
     /// Article packs: image volumes they use that are not installed.
     missing_volumes: Vec<String>,
+    /// Article packs: every image volume they name, with its state (REM-014).
+    volumes: Vec<VolumeDto>,
+    /// Its text is installed and read; says nothing about images.
+    text_installed: bool,
+    /// Every image volume it names is present.
+    images_complete: bool,
+    /// What can be done about each volume that is not present.
+    repair_actions: Vec<RepairActionDto>,
     /// False when the pack's file has gone or it failed verification; it is
     /// not read until it returns or verifies again.
     available: bool,
     /// Why it is not read: "ready", "missing", "failed-verification" or
     /// "damaged" (REM-003, REM-005).
     condition: &'static str,
+}
+
+/// One image volume an article pack names, with its state: "present",
+/// "not-installed", "file-missing", "damaged", "failed-verification" or
+/// "other-source".
+#[derive(Serialize)]
+pub struct VolumeDto {
+    lineage: String,
+    status: &'static str,
+}
+
+/// A named repair: "download-official-volume", "import-volume-file" or
+/// "restore-volume-file", for the volume of that lineage.
+#[derive(Serialize)]
+pub struct RepairActionDto {
+    kind: &'static str,
+    lineage: String,
+}
+
+/// An image an article uses that cannot be shown, with the volume that
+/// should hold it (`volume` is absent for an older pack with no per-image map).
+#[derive(Serialize)]
+pub struct UnavailableImageDto {
+    file: String,
+    sha256: String,
+    volume: Option<VolumeDto>,
+}
+
+fn volume_dto(volume: VolumeDependency) -> VolumeDto {
+    VolumeDto {
+        lineage: volume.lineage,
+        status: match volume.status {
+            VolumeStatus::Present => "present",
+            VolumeStatus::NotInstalled => "not-installed",
+            VolumeStatus::FileMissing => "file-missing",
+            VolumeStatus::Damaged => "damaged",
+            VolumeStatus::FailedVerification => "failed-verification",
+            VolumeStatus::OtherSource => "other-source",
+        },
+    }
+}
+
+fn repair_action_dto(action: wiki_ffi::android::RepairAction) -> RepairActionDto {
+    RepairActionDto {
+        kind: match action.kind {
+            RepairKind::DownloadOfficialVolume => "download-official-volume",
+            RepairKind::ImportVolumeFile => "import-volume-file",
+            RepairKind::RestoreVolumeFile => "restore-volume-file",
+        },
+        lineage: action.lineage,
+    }
 }
 
 #[tauri::command]
@@ -453,6 +512,14 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
                 images: pack.images,
                 bytes: pack.bytes,
                 missing_volumes: pack.missing_volumes,
+                volumes: pack.volumes.into_iter().map(volume_dto).collect(),
+                text_installed: pack.text_installed,
+                images_complete: pack.images_complete,
+                repair_actions: pack
+                    .repair_actions
+                    .into_iter()
+                    .map(repair_action_dto)
+                    .collect(),
                 available: pack.available,
             })
             .collect())
@@ -670,7 +737,9 @@ pub async fn search_offline_packs(
 
 /// `(page ID, revision ID, title, sanitized body HTML)` of an installed
 /// article, or `None` if no installed pack has it.
-pub type OfflineArticle = Option<(u64, u64, String, String)>;
+/// Page ID, revision ID, title, HTML, and the images it uses that cannot be
+/// shown (REM-014).
+pub type OfflineArticle = Option<(u64, u64, String, String, Vec<UnavailableImageDto>)>;
 
 /// Where the article frame loads pack images: the app's `packimage`
 /// scheme, which Tauri exposes as `http://packimage.localhost/` on Windows.
@@ -680,13 +749,23 @@ pub const PACK_IMAGE_BASE: &str = if cfg!(windows) {
     "packimage://localhost/"
 };
 
-fn sanitized(page: wiki_ffi::android::ArticlePage) -> (u64, u64, String, String) {
+fn sanitized(
+    page: wiki_ffi::android::ArticlePage,
+) -> (u64, u64, String, String, Vec<UnavailableImageDto>) {
     // `open_page_for_display` has already sanitized the body (TRUST-003).
     (
         page.page_id,
         page.revision_id,
         page.display_title,
         with_attribution(page.html, &page.attribution_html),
+        page.unavailable_images
+            .into_iter()
+            .map(|image| UnavailableImageDto {
+                file: image.file,
+                sha256: image.sha256,
+                volume: image.volume.map(volume_dto),
+            })
+            .collect(),
     )
 }
 
@@ -872,7 +951,7 @@ mod tests {
             unavailable_images: vec![],
             omitted_images: vec![],
         };
-        let (_, _, _, html) = sanitized(page);
+        let (_, _, _, html, _) = sanitized(page);
         assert!(html.starts_with("<p>Body</p>"), "{html}");
         assert!(
             html.ends_with("<section class=\"foundation-attribution\">credits</section>"),

@@ -10,6 +10,8 @@ import { backReaderArticle, emptyReaderNavigation, forwardReaderArticle, mounted
 import { AvPlayer } from "./AvPlayer";
 import { AV_STREAM_DISCLOSURE, loadDisclosureAccepted, parseAvStreamInfo, saveDisclosureAccepted, type AvStreamInfo } from "./avStream";
 import { classifyReaderLink, extractWikiArticleLinks, isCommonsAudioOrVideo, outsideLinkBlocked, type WikiArticleLink } from "./articleLinks";
+import PackImagesBanner from "./PackImagesBanner";
+import { parsePackArticle, type RepairAction, type UnavailableImage } from "./packAvailability";
 import { navigationTitleKey, normalizedReaderSearchQuery, parseReaderArticle, parseReaderSearchHits, validReaderTitleInput, type ReaderSearchHit } from "./readerResponse";
 
 
@@ -50,10 +52,14 @@ interface ArticlePreview {
   source: "online" | "pack";
   /** Online only: the temporary copy, reused after confirming it is current. */
   cached?: boolean;
+  /** Pack only: images it uses that cannot be shown (REM-014). */
+  unavailable?: UnavailableImage[];
 }
 
 // Isolated preview HTML is built using whitelisted, app-controlled layout choices.
-export default function OnlineReader({ onArticleChange, bookmarkRequest, citationRequest, onSelection, textSize, readingWidth, theme, offlineMode }: {
+export default function OnlineReader({ onArticleChange, bookmarkRequest, citationRequest, onSelection, onRepair, textSize, readingWidth, theme, offlineMode }: {
+  /** Run an image-volume repair in Settings › Wikipedia & Offline Data. */
+  onRepair?: (action: RepairAction) => void;
   onArticleChange?: (title: string | null, context: ReaderArticleContext | null) => void;
   citationRequest?: ReaderCitationRequest | null;
   /** Text the user selected in the visible installed-pack article ("" when none). */
@@ -157,10 +163,11 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         return;
       }
       if (!fromPack && offlineMode.getSnapshot()) return;
-      const [pageId, revisionId, title, html, cached] = parseReaderArticle(result, request.pageId);
+      const packArticle = fromPack ? parsePackArticle(result, request.pageId) : null;
+      const [pageId, revisionId, title, html, cached] = packArticle ? packArticle.article : parseReaderArticle(result, request.pageId);
       const next = { project: request.project, frameId: nextFrameId.current++, pageId, revisionId, title, html,
         links: fromPack ? [] : extractWikiArticleLinks(html, request.project), source: fromPack ? "pack" as const : "online" as const,
-        cached: !fromPack && cached === true };
+        cached: !fromPack && cached === true, unavailable: packArticle?.unavailable };
       setNavigation((previous) => openBookmarkedReaderArticle(previous, next));
       setProject(request.project);
       setHits([]);
@@ -397,9 +404,9 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         setNotice(args.title ? `“${args.title}” is not in the installed pack.` : "That article is not in the installed pack.");
         return;
       }
-      const [pageId, revisionId, title, html] = parseReaderArticle(result, args.pageId);
+      const { article: [pageId, revisionId, title, html], unavailable } = parsePackArticle(result, args.pageId);
       setNavigation((state) => openReaderArticle(state, {
-        project: args.project, frameId: nextFrameId.current++, pageId, revisionId, title, html, links: [], source: "pack",
+        project: args.project, frameId: nextFrameId.current++, pageId, revisionId, title, html, links: [], source: "pack", unavailable,
       }));
     } catch (error) {
       if (requestEpoch.current.matches(epoch)) setNotice(`Offline article unavailable: ${String(error)}`);
@@ -530,6 +537,9 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
             setNotice(null);
           }}>→ Forward to article</button>}
           <h2 ref={articleHeading} tabIndex={-1}>{article.title}</h2>
+          {article.source === "pack" && article.unavailable && article.unavailable.length > 0 && onRepair && (
+            <PackImagesBanner images={article.unavailable} onRepair={onRepair} />
+          )}
           <p>{article.source === "pack" ? "Installed pack revision" : offline || !connected ? "Retained online text preview" : "Online revision"} {article.revisionId} · page ID {article.pageId}
             {article.source === "online" && article.cached && !offline && connected ? " · temporary copy, confirmed current just now" : ""}</p>
           {(() => {
