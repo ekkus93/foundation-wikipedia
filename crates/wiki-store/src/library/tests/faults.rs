@@ -1,10 +1,10 @@
 //! REM-009.2: injected write, sync, rename, directory-sync and commit
-//! failures for the current v2 [`Library`].
+//! failures, and failed file removals, for the current v2 [`Library`].
 //!
 //! Each test fails one operation at every point it reaches each kind of
 //! fault, one point per run: a write fails short with ENOSPC (half its
 //! bytes written), a file or directory sync fails with EIO, a rename or a
-//! transaction commit fails with ENOSPC. After each failure the library is
+//! transaction commit fails with ENOSPC, a file removal fails with EIO. After each failure the library is
 //! reopened, as an app would after the error, and must show either the old
 //! state or the new one, whole and readable, with no staging, pending or
 //! orphaned file. Retrying without the fault then reaches the new state.
@@ -19,12 +19,13 @@ use crate::library::{PackState, SearchHealth};
 
 const ENOSPC: i32 = 28;
 const EIO: i32 = 5;
-const FAULTS: [(Op, i32); 5] = [
+const FAULTS: [(Op, i32); 6] = [
     (Op::Write, ENOSPC),
     (Op::Sync, EIO),
     (Op::Rename, ENOSPC),
     (Op::DirSync, EIO),
     (Op::Commit, ENOSPC),
+    (Op::Remove, EIO),
 ];
 
 /// For every fault kind, fail the `nth` matching operation of `action`
@@ -55,8 +56,11 @@ fn sweep(
                 let _ = std::fs::remove_dir_all(&base);
                 break;
             }
+            // A removal that fails after its change is committed is left
+            // for the next open to finish (the pack's file, a released saved
+            // object): success is then right, if the reopen below settles it.
             assert!(
-                result.is_err(),
+                result.is_err() || op == Op::Remove,
                 "{at}: a failed {op:?} was reported as success"
             );
             points += 1;

@@ -17,6 +17,7 @@ pub(crate) enum Op {
     Rename,
     DirSync,
     Commit,
+    Remove,
 }
 
 #[cfg(test)]

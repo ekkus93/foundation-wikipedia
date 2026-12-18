@@ -506,11 +506,16 @@ fn dir_for(kind: PackKind) -> &'static str {
     }
 }
 
-/// The library's file syncs, renames and commits, each a point a test can
+/// The library's file syncs, renames, removals and commits, each a point a test can
 /// make fail (REM-009.2).
 fn sync_file(file: &File) -> io::Result<()> {
     fault::hit(Op::Sync)?;
     file.sync_all()
+}
+
+fn remove_file(path: &Path) -> io::Result<()> {
+    fault::hit(Op::Remove)?;
+    fs::remove_file(path)
 }
 
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
@@ -1761,7 +1766,7 @@ impl Library {
         }
         commit(tx)?;
         drop(conn);
-        match fs::remove_file(self.pack_path(pack.kind, digest)) {
+        match remove_file(&self.pack_path(pack.kind, digest)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             // Left for the next open to remove: no row refers to it now.

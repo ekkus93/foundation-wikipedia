@@ -594,7 +594,7 @@ impl Library {
         for (sha256, listed) in unsettled {
             if !listed {
                 if let Ok(raw) = <[u8; 32]>::try_from(sha256.as_slice()) {
-                    match fs::remove_file(self.object_path(&raw)) {
+                    match super::remove_file(&self.object_path(&raw)) {
                         Ok(()) => {}
                         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                         Err(error) => return Err(error.into()),
@@ -707,6 +707,7 @@ impl Library {
                 super::sync_dir(&self.root.join(SAVED_OBJECTS_DIR))?;
             }
             for plan in &plans {
+                crate::fault::hit(crate::fault::Op::Remove)?;
                 fs::remove_dir_all(saved_articles::saved_article_dir(&old, &plan.saved.key())?)?;
                 outcome.migrated += 1;
             }
@@ -845,7 +846,7 @@ fn private_dir(path: &Path) -> io::Result<()> {
 }
 
 fn remove_if_present(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
+    match super::remove_file(path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
