@@ -211,7 +211,19 @@ pub fn index_dump_pages<R: Read>(
                 if pages.len() >= MAX_INDEXED_PAGES {
                     return Err(io::Error::other("too many pages"));
                 }
-                pages.insert(title_key(&page.title), page);
+                // A title is unique within a namespace (owner decision 7): a
+                // second page ID under the same title means a corrupt or
+                // spliced member, so fail closed rather than pick one. The
+                // check costs nothing extra: the index already holds every
+                // namespace-0 title of this member.
+                let key = title_key(&page.title);
+                if let Some(first) = pages.get(&key) {
+                    return Err(io::Error::other(format!(
+                        "pages {} and {} share the title {:?}",
+                        first.page_id, page.page_id, page.title
+                    )));
+                }
+                pages.insert(key, page);
             }
             Ok(())
         },
@@ -2883,6 +2895,51 @@ mod tests {
         assert!(
             index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20).is_err()
         );
+    }
+
+    #[test]
+    fn two_page_ids_with_one_title_in_a_member_fail_the_read() {
+        // Owner decision 7 (REM-011.2): a title is unique within a namespace,
+        // so two page IDs sharing one mean a corrupt or spliced member.
+        let member_of = |pages: &str| {
+            let xml = format!(
+                "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>{pages}</mediawiki>"
+            );
+            let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+            encoder.write_all(xml.as_bytes()).unwrap();
+            let bytes = encoder.finish().unwrap();
+            let member = DumpChecksum {
+                relative_path: "enwiki-2026-11-01-p1p2.xml.bz2".into(),
+                sha256: format!("{:x}", Sha256::digest(&bytes)),
+            };
+            (bytes, member)
+        };
+        let page = |title: &str, id: u64, ns: i32| {
+            format!(
+                "<page><title>{title}</title><ns>{ns}</ns><id>{id}</id><revision><id>{}</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>",
+                id + 1000
+            )
+        };
+        let read = |pages: String| {
+            let (bytes, member) = member_of(&pages);
+            index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20)
+        };
+        // Same namespace and title, different IDs: fails closed.
+        let both = format!("{}{}", page("Cathetus", 300, 0), page("Cathetus", 301, 0));
+        assert!(matches!(read(both), Err(DumpPackError::Dump(_))));
+        // Underscore and first-letter spellings are the same title identity.
+        let spelled = format!(
+            "{}{}",
+            page("Right angle", 300, 0),
+            page("right_angle", 301, 0)
+        );
+        assert!(matches!(read(spelled), Err(DumpPackError::Dump(_))));
+        // The same title in another namespace is a different page.
+        let other_ns = format!("{}{}", page("Cathetus", 300, 0), page("Cathetus", 301, 1));
+        assert!(read(other_ns).is_ok());
+        // Distinct titles are fine.
+        let distinct = format!("{}{}", page("Cathetus", 300, 0), page("Triangle", 301, 0));
+        assert!(read(distinct).is_ok());
     }
 
     #[test]
