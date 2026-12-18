@@ -2813,3 +2813,65 @@ fn a_stopped_migration_changes_nothing_and_a_stale_old_copy_gives_way() {
     assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), newer);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// REM-017: opening an unchanged library does not count search coverage
+/// again. Any change to articles or packs clears the record, so the next
+/// open counts and finds a gap; a deep check that finds damage clears it
+/// too.
+#[test]
+fn search_coverage_is_counted_again_only_after_a_change() {
+    use super::{SearchHealth, SearchProblem as P};
+    let root = temp_root("search-verified");
+    let verified = |root: &Path| -> i64 {
+        rusqlite::Connection::open(root.join("library.sqlite"))
+            .unwrap()
+            .query_row(
+                "SELECT value FROM search_meta WHERE key='verified'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let library = open(&root);
+    install(&library, &biology().bytes()).unwrap();
+    // Installing changed articles: not counted since.
+    drop(library);
+    assert_eq!(verified(&root), 0);
+    let library = open(&root);
+    assert_eq!(health(&library), SearchHealth::Ready);
+    drop(library);
+    assert_eq!(verified(&root), 1);
+
+    // A change outside any check clears it, and the next open finds it.
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .execute("UPDATE articles SET fts_rowid=NULL WHERE page_id=12", [])
+        .unwrap();
+    assert_eq!(verified(&root), 0);
+    let library = open(&root);
+    assert_eq!(health(&library), SearchHealth::NeedsRebuild(P::Incomplete));
+    quiet_rebuild(&library);
+    assert_eq!(health(&library), SearchHealth::Ready);
+    drop(library);
+    assert_eq!(verified(&root), 1);
+
+    // Damage only a deep check sees clears it as well.
+    rusqlite::Connection::open(root.join("library.sqlite"))
+        .unwrap()
+        .execute_batch("UPDATE article_fts_data SET block=zeroblob(length(block)) WHERE id > 10;")
+        .unwrap();
+    let library = open(&root);
+    assert_eq!(
+        library.check_search(true),
+        SearchHealth::NeedsRebuild(P::Corrupt)
+    );
+    drop(library);
+    assert_eq!(verified(&root), 0);
+    // So the next open counts again (block damage is only ever visible to
+    // the deep check, as before REM-017).
+    let library = open(&root);
+    let _ = health(&library);
+    drop(library);
+    assert_eq!(verified(&root), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}

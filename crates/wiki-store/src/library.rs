@@ -682,6 +682,35 @@ impl Library {
              DROP TABLE IF EXISTS search_rebuild;",
         )?;
         conn.execute_batch(saved::SAVED_SCHEMA_SQL)?;
+        // REM-017: whether search coverage was counted and found complete
+        // since the last change to articles or packs. Each such change
+        // clears it in its own transaction, so opening an unchanged library
+        // skips the count. A library from before this (or any schema
+        // upgrade) is counted once.
+        if version < SCHEMA_VERSION {
+            conn.execute("DELETE FROM search_meta WHERE key='verified'", [])?;
+        }
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO search_meta (key, value) VALUES ('verified', 0);
+             CREATE TRIGGER IF NOT EXISTS search_unverified_article_in
+               AFTER INSERT ON articles BEGIN
+               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
+             CREATE TRIGGER IF NOT EXISTS search_unverified_article_out
+               AFTER DELETE ON articles BEGIN
+               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
+             CREATE TRIGGER IF NOT EXISTS search_unverified_article_entry
+               AFTER UPDATE OF fts_rowid ON articles BEGIN
+               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
+             CREATE TRIGGER IF NOT EXISTS search_unverified_pack_in
+               AFTER INSERT ON packs BEGIN
+               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
+             CREATE TRIGGER IF NOT EXISTS search_unverified_pack_out
+               AFTER DELETE ON packs BEGIN
+               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
+             CREATE TRIGGER IF NOT EXISTS search_unverified_pack_state
+               AFTER UPDATE OF state ON packs BEGIN
+               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;",
+        )?;
         let has_fts: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='article_fts')",
             [],
@@ -2359,6 +2388,17 @@ const READABLE_PAGES_COUNT: &str = "SELECT count(*) FROM (
 /// [`Library::check_search`] on an open connection; an SQLite error is
 /// the caller's to treat as a damaged index.
 fn search_health_of(conn: &Connection, deep: bool) -> Result<SearchHealth, LibraryError> {
+    let health = counted_search_health(conn, deep)?;
+    // REM-017: the flag says what the last check found; a deep check that
+    // finds damage the counts missed clears it.
+    conn.execute(
+        "INSERT OR REPLACE INTO search_meta (key, value) VALUES ('verified', ?1)",
+        params![i64::from(health == SearchHealth::Ready)],
+    )?;
+    Ok(health)
+}
+
+fn counted_search_health(conn: &Connection, deep: bool) -> Result<SearchHealth, LibraryError> {
     use SearchProblem as P;
     let squash = |sql: &str| -> String {
         sql.split_whitespace()
@@ -2378,6 +2418,19 @@ fn search_health_of(conn: &Connection, deep: bool) -> Result<SearchHealth, Libra
     };
     if squash(&sql) != squash(&fts_definition("article_fts")) {
         return Ok(SearchHealth::NeedsRebuild(P::Incompatible));
+    }
+    let meta = |key: &str| -> Result<Option<i64>, LibraryError> {
+        Ok(conn
+            .query_row(
+                "SELECT value FROM search_meta WHERE key=?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    };
+    // REM-017: counted complete, and nothing changed since.
+    if !deep && meta("verified")? == Some(1) && meta("format")? == Some(SEARCH_FORMAT) {
+        return Ok(SearchHealth::Ready);
     }
     let expected: i64 = conn.query_row(READABLE_PAGES_COUNT, [], |row| row.get(0))?;
     let indexed_ready: i64 = conn.query_row(

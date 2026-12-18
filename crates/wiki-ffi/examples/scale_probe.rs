@@ -245,6 +245,12 @@ fn main() {
         let health = library.check_search(false);
         let check_search = checking.elapsed();
         assert_eq!(health, SearchHealth::Ready);
+        // REM-017: a launch with nothing changed since the last one skips
+        // the coverage count.
+        drop(library);
+        let reopening = Instant::now();
+        library = Library::open(&library_dir, &[]).unwrap();
+        let reopen = reopening.elapsed();
 
         let listing = Instant::now();
         let listed = library.packs().unwrap();
@@ -304,12 +310,13 @@ fn main() {
         let (s50, s95) = spread(searches);
         println!(
             "{{\"packs\":{count},\"articles\":{},\"images\":{images},\
-             \"open_ms\":{},\"check_search_ms\":{},\"list_ms\":{},\"install_ms_recent\":{},\
+             \"open_ms\":{},\"reopen_ms\":{},\"check_search_ms\":{},\"list_ms\":{},\"install_ms_recent\":{},\
              \"title_us\":[{t50},{t95}],\"article_us\":[{o50},{o95}],\
              \"image_us\":[{r50},{r95}],\"search_us\":[{s50},{s95}],\
              \"search_hits\":{hits},\"index_bytes\":{bytes}}}",
             count * per_pack,
             open.as_millis(),
+            reopen.as_millis(),
             check_search.as_millis(),
             list.as_millis(),
             install.as_millis(),
