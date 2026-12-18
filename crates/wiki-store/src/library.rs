@@ -43,6 +43,7 @@ use wiki_model::{valid_navigation_title, wikipedia_title_key, Article, ArticleKe
 use wiki_pack_format::manifest::Origin;
 use wiki_pack_format::signature::{hex, SignatureError, TrustedKey};
 use wiki_pack_format::v2::container::{read_header, read_objects, ContainerError, Header};
+use wiki_pack_format::v2::image_volume_map::{self, IMAGE_VOLUME_MAP};
 use wiki_pack_format::v2::manifest::{PackKind, ARTICLE_SHARD, IMAGE_INDEX, RECORD_TABLE};
 use wiki_pack_format::v2::records::{RecordTable, RecordTableError};
 use wiki_pack_format::v2::signature::{verify, Trust};
@@ -60,7 +61,7 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 /// Bump when what a search row holds or how it is tokenized changes: an
 /// index made under another format is rebuilt (REM-006).
 const SEARCH_FORMAT: i64 = 1;
@@ -304,6 +305,87 @@ impl InstalledPack {
             && self.publisher == volume.publisher
             && self.image_volumes.contains(&volume.lineage)
     }
+}
+
+/// The state of one image volume an article pack depends on (REM-014). Text,
+/// trust and image availability are separate facts: this says nothing about
+/// whether the article pack's own text is readable or trusted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeStatus {
+    /// A ready volume of the pack's own project and authority.
+    Present,
+    /// No volume of that lineage is installed.
+    NotInstalled,
+    /// Installed, but its file has gone (restore by importing it again).
+    FileMissing,
+    /// Installed, but its file failed full validation.
+    Damaged,
+    /// Installed, but its header no longer verifies under the current keys.
+    FailedVerification,
+    /// Only a volume of the same lineage from another authority (a custom
+    /// or other publisher's volume) is installed; it does not stand in for
+    /// this pack's own (REM-004; owner decision 6).
+    OtherAuthority,
+}
+
+/// One image volume an article pack names, and its state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VolumeDependency {
+    pub lineage: String,
+    pub status: VolumeStatus,
+}
+
+/// Each image volume `pack` names and its state among `installed` (as
+/// [`Library::packs`] lists them). Empty for an image volume.
+pub fn volume_dependencies(
+    pack: &InstalledPack,
+    installed: &[InstalledPack],
+) -> Vec<VolumeDependency> {
+    if pack.kind != PackKind::Articles {
+        return Vec::new();
+    }
+    pack.image_volumes
+        .iter()
+        .map(|lineage| {
+            let own: Vec<&InstalledPack> = installed
+                .iter()
+                .filter(|volume| &volume.lineage == lineage && pack.uses_volume(volume))
+                .collect();
+            let has = |state: PackState| own.iter().any(|volume| volume.state == state);
+            let status = if has(PackState::Ready) {
+                VolumeStatus::Present
+            } else if has(PackState::Missing) {
+                VolumeStatus::FileMissing
+            } else if has(PackState::Damaged) {
+                VolumeStatus::Damaged
+            } else if has(PackState::Untrusted) {
+                VolumeStatus::FailedVerification
+            } else if installed
+                .iter()
+                .any(|volume| volume.kind == PackKind::Images && &volume.lineage == lineage)
+            {
+                VolumeStatus::OtherAuthority
+            } else {
+                VolumeStatus::NotInstalled
+            };
+            VolumeDependency {
+                lineage: lineage.clone(),
+                status,
+            }
+        })
+        .collect()
+}
+
+/// An image an article uses that cannot be shown: no ready volume holds it
+/// and no save owns it (REM-014).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingImage {
+    /// Its SHA-256, lowercase hex.
+    pub sha256: String,
+    /// The volume that should hold it: from the pack's image-volume map, or
+    /// the pack's only volume. `None` for a pack written before the map
+    /// that names several volumes.
+    pub volume: Option<String>,
 }
 
 /// An installed pack's trust, decided again from its header under the
@@ -703,6 +785,16 @@ impl Library {
                PRIMARY KEY (sha256, pack)
              );
              CREATE INDEX IF NOT EXISTS images_by_pack ON images(pack);
+             -- Version 6 (REM-014): which of an article pack's volumes holds
+             -- each image it uses, from its optional image-volume map;
+             -- `volume` indexes the pack's `image_volumes`. A pack without
+             -- a map has no rows.
+             CREATE TABLE IF NOT EXISTS image_volume_of (
+               pack TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
+               sha256 BLOB NOT NULL,
+               volume INTEGER NOT NULL,
+               PRIMARY KEY (pack, sha256)
+             ) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS search_meta (
                key TEXT PRIMARY KEY,
                value INTEGER NOT NULL
@@ -1395,6 +1487,7 @@ impl Library {
     ) -> Result<(), LibraryError> {
         let manifest = &header.manifest;
         let mut record_table = Vec::new();
+        let mut volume_map = Vec::new();
         match manifest.kind {
             PackKind::Images => self.stream_volume(header, tee, digest)?,
             PackKind::Articles => {
@@ -1405,6 +1498,12 @@ impl Library {
                         }
                         reader.read_to_end(&mut record_table)?;
                     }
+                    if object.path == IMAGE_VOLUME_MAP {
+                        if object.bytes > image_volume_map::MAX_MAP_BYTES {
+                            return Err(ContainerError::ResourceBudget);
+                        }
+                        reader.read_to_end(&mut volume_map)?;
+                    }
                     // The shard is copied and hashed as it streams past;
                     // its frames are read back from the local copy below.
                     Ok(())
@@ -1414,10 +1513,38 @@ impl Library {
         sync_file(tee.out)?;
         if manifest.kind == PackKind::Articles {
             self.index_articles(header, tee.out, &record_table, digest)?;
+            if !volume_map.is_empty() {
+                self.index_image_volumes(header, &volume_map, digest)?;
+            }
         }
         rename(part_path, final_path)?;
         sync_dir(final_path.parent().expect("pack directory"))?;
         self.publish(digest)
+    }
+
+    /// Record a staging article pack's image-volume map (REM-014). The map
+    /// was checked against the pack's digest as it streamed; here its
+    /// entries are checked against the pack's own volumes.
+    fn index_image_volumes(
+        &self,
+        header: &Header,
+        map: &[u8],
+        digest: &str,
+    ) -> Result<(), LibraryError> {
+        let entries = image_volume_map::decode(map, header.manifest.image_volumes.len())
+            .map_err(|error| LibraryError::Corrupt(format!("image-volume map: {error:?}")))?;
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT INTO image_volume_of (pack, sha256, volume) VALUES (?1, ?2, ?3)",
+            )?;
+            for (sha, volume) in &entries {
+                insert.execute(params![digest, &sha[..], volume])?;
+            }
+        }
+        commit(tx)?;
+        Ok(())
     }
 
     /// Make a staging pack ready: its copies that won take over the search
@@ -2010,6 +2137,67 @@ impl Library {
     }
 
     /// An image by SHA-256: its media type and bytes, re-hashed.
+    /// Of `images` (lowercase hex SHA-256s an article of article pack
+    /// `pack` uses), those that cannot be shown, each with the volume that
+    /// should hold it. Reads only the index, never image bytes. A digest
+    /// that is not SHA-256 is skipped: it never named a pack image.
+    pub fn missing_images(
+        &self,
+        pack: &str,
+        images: &[String],
+    ) -> Result<Vec<MissingImage>, LibraryError> {
+        let conn = lock(&self.conn);
+        let volumes: Vec<String> = conn
+            .query_row(
+                "SELECT image_volumes FROM packs WHERE digest=?1",
+                params![pack],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .map(|joined| {
+                joined
+                    .split('\n')
+                    .filter(|lineage| !lineage.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut shown = conn.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM images i JOIN packs p ON p.digest=i.pack
+                            WHERE i.sha256=?1 AND p.state='ready')
+                 OR EXISTS(SELECT 1 FROM saved_objects
+                            WHERE sha256=?1 AND mime IS NOT NULL)",
+        )?;
+        let mut mapped =
+            conn.prepare_cached("SELECT volume FROM image_volume_of WHERE pack=?1 AND sha256=?2")?;
+        let mut missing = Vec::new();
+        let mut seen = BTreeSet::new();
+        for sha in images {
+            let Some(raw) = decode_sha(sha) else {
+                continue;
+            };
+            if !seen.insert(raw) || shown.query_row(params![raw.to_vec()], |row| row.get(0))? {
+                continue;
+            }
+            let index: Option<i64> = mapped
+                .query_row(params![pack, raw.to_vec()], |row| row.get(0))
+                .optional()?;
+            let volume = match (index, volumes.as_slice()) {
+                (Some(index), _) => usize::try_from(index)
+                    .ok()
+                    .and_then(|index| volumes.get(index))
+                    .cloned(),
+                (None, [only]) => Some(only.clone()),
+                (None, _) => None,
+            };
+            missing.push(MissingImage {
+                sha256: sha.to_ascii_lowercase(),
+                volume,
+            });
+        }
+        Ok(missing)
+    }
+
     pub fn image(&self, sha256: &str) -> Result<Option<(String, Vec<u8>)>, LibraryError> {
         let Some(raw) = decode_sha(sha256) else {
             return Ok(None);

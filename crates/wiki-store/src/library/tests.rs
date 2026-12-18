@@ -18,6 +18,7 @@ use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
 
+mod availability;
 mod faults;
 mod kill;
 
@@ -1374,8 +1375,9 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    // Schema 5 adds the saved store (REM-008).
-    assert_eq!(version, 5);
+    // Schema 5 adds the saved store (REM-008), 6 the image-volume map
+    // (REM-014).
+    assert_eq!(version, 6);
 }
 
 /// REM-004 (F04): an unsigned custom pack claiming an official family's

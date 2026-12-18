@@ -36,6 +36,8 @@ pub const MAX_VOLUME_IMAGES: usize = 200_000;
 pub const MAX_IMAGE_VOLUMES: usize = 4096;
 const MAX_LINEAGE_BYTES: usize = 256;
 
+use super::image_volume_map::{IMAGE_VOLUME_MAP, MAX_MAP_BYTES};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PackKind {
     Articles,
@@ -259,13 +261,25 @@ impl Manifest {
                 if total > MAX_ARTICLE_PACK_BYTES {
                     return Err(ManifestError::ResourceBudget);
                 }
-                // Exactly the shard and its record table; images live in volumes.
+                // The shard and its record table, and optionally the map of
+                // which volume holds each image (REM-014), only when the
+                // pack names volumes; images themselves live in volumes.
+                let has_map = paths.contains(IMAGE_VOLUME_MAP);
                 if has_index
-                    || self.objects.len() != 2
+                    || self.objects.len() != 2 + usize::from(has_map)
                     || !paths.contains(ARTICLE_SHARD)
                     || !paths.contains(RECORD_TABLE)
                 {
                     return Err(ManifestError::UnsafeObject);
+                }
+                if has_map
+                    && (self.image_volumes.is_empty()
+                        || self
+                            .objects
+                            .iter()
+                            .any(|o| o.path == IMAGE_VOLUME_MAP && o.bytes > MAX_MAP_BYTES))
+                {
+                    return Err(ManifestError::InvalidMetadata);
                 }
                 if self.counts.images != 0 || self.counts.articles == 0 {
                     return Err(ManifestError::InvalidMetadata);

@@ -48,6 +48,7 @@ use wiki_model::PageRecord;
 use wiki_pack_format::container::{visit_objects, ContainerError as V1Error};
 use wiki_pack_format::manifest::{License, Origin, SourceSnapshot};
 use wiki_pack_format::v2::container::{write_pack, ContainerError};
+use wiki_pack_format::v2::image_volume_map::{self, IMAGE_VOLUME_MAP};
 use wiki_pack_format::v2::manifest::{
     Counts, Manifest, Object, PackKind, ARTICLE_SHARD, IMAGE_INDEX, IMAGE_PREFIX, RECORD_TABLE,
 };
@@ -890,6 +891,8 @@ fn write_article_pack(
     let mut table = RecordTable::default();
     let mut titles = TitleTable::default();
     let mut volumes: BTreeSet<String> = BTreeSet::new();
+    // Which volume holds each image the pack's articles use (REM-014).
+    let mut image_volume: BTreeMap<[u8; 32], &str> = BTreeMap::new();
     for page in pages {
         let article = &articles[page];
         let frame = read_at(&mut inputs[article.input], article.offset, article.bytes)?;
@@ -917,6 +920,10 @@ fn write_article_pack(
         for sha in &article.images {
             if let Some(volume) = registry.images.get(sha) {
                 volumes.insert(volume.clone());
+                let digest = sha_bytes(sha).ok_or_else(|| {
+                    ConvertError::Input(format!("{pack_id}: image digest {sha:?} is not SHA-256"))
+                })?;
+                image_volume.insert(digest, volume);
             }
         }
     }
@@ -940,7 +947,30 @@ fn write_article_pack(
         images: 0,
     };
     manifest.image_volumes = volumes.into_iter().collect();
-    for (path, bytes) in [(ARTICLE_SHARD, &shard), (RECORD_TABLE, &records)] {
+    let map = if image_volume.is_empty() {
+        Vec::new()
+    } else {
+        let index: BTreeMap<&str, u16> = manifest
+            .image_volumes
+            .iter()
+            .enumerate()
+            .map(|(n, lineage)| (lineage.as_str(), n as u16))
+            .collect();
+        let mut entries: Vec<([u8; 32], u16)> = image_volume
+            .iter()
+            .map(|(sha, lineage)| (*sha, index[lineage]))
+            .collect();
+        image_volume_map::encode(&mut entries, manifest.image_volumes.len())
+            .map_err(|error| ConvertError::Input(format!("{pack_id}: {error:?}")))?
+    };
+    for (path, bytes) in [
+        (ARTICLE_SHARD, &shard),
+        (RECORD_TABLE, &records),
+        (IMAGE_VOLUME_MAP, &map),
+    ] {
+        if bytes.is_empty() {
+            continue;
+        }
         manifest.objects.push(Object {
             path: path.into(),
             sha256: format!("{:x}", Sha256::digest(bytes)),
@@ -948,12 +978,24 @@ fn write_article_pack(
         });
     }
     publish(out_dir, &manifest, options, |object, writer| {
-        writer.write_all(if object.path == ARTICLE_SHARD {
-            &shard
-        } else {
-            &records
+        writer.write_all(match object.path.as_str() {
+            ARTICLE_SHARD => &shard,
+            IMAGE_VOLUME_MAP => &map,
+            _ => &records,
         })
     })
+}
+
+/// A lowercase or uppercase hex SHA-256 as bytes.
+fn sha_bytes(hex: &str) -> Option<[u8; 32]> {
+    if hex.len() != 64 || !hex.is_ascii() {
+        return None;
+    }
+    let mut out = [0_u8; 32];
+    for (byte, pair) in out.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(out)
 }
 
 #[cfg(test)]

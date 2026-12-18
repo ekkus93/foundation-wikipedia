@@ -3,6 +3,7 @@
 //! given by its transcript digest.
 
 pub mod container;
+pub mod image_volume_map;
 pub mod manifest;
 pub mod records;
 pub mod signature;

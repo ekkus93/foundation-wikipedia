@@ -496,3 +496,41 @@ fn record_tables_with_gaps_disorder_or_orphan_titles_are_refused() {
         Err(RecordTableError::Malformed)
     );
 }
+
+/// REM-014 (owner decision 3): an article pack may carry the map of which
+/// volume holds each image, only when it names volumes, and in an image
+/// volume it is out of place.
+#[test]
+fn an_article_pack_may_carry_its_image_volume_map() {
+    use super::image_volume_map::{self, IMAGE_VOLUME_MAP};
+    let (articles, _) = article_pack(custom());
+    let map = image_volume_map::encode(&mut [([7; 32], 0)], 1).unwrap();
+    let mut with_map = articles.clone();
+    with_map.objects.push(object(IMAGE_VOLUME_MAP, &map));
+    assert_eq!(with_map.validate(), Ok(()));
+
+    let mut without_volumes = with_map.clone();
+    without_volumes.image_volumes.clear();
+    assert_eq!(
+        without_volumes.validate(),
+        Err(ManifestError::InvalidMetadata)
+    );
+
+    let mut another = with_map.clone();
+    another.objects.push(object("notes.txt", b"x"));
+    assert_eq!(another.validate(), Err(ManifestError::UnsafeObject));
+
+    let mut oversized = with_map.clone();
+    oversized
+        .objects
+        .iter_mut()
+        .find(|o| o.path == IMAGE_VOLUME_MAP)
+        .unwrap()
+        .bytes = image_volume_map::MAX_MAP_BYTES + 1;
+    assert_eq!(oversized.validate(), Err(ManifestError::InvalidMetadata));
+
+    let (volume, _) = image_volume();
+    let mut in_volume = volume.clone();
+    in_volume.objects.push(object(IMAGE_VOLUME_MAP, &map));
+    assert_eq!(in_volume.validate(), Err(ManifestError::UnsafeObject));
+}

@@ -1610,3 +1610,43 @@ fn an_explicitly_approved_custom_rebuild_replaces_only_the_generations_it_names(
     assert_eq!(library.image(&sha(&img_x)).unwrap().unwrap().1, img_x);
     assert_eq!(library.image(&sha(&img_y)).unwrap().unwrap().1, img_y);
 }
+
+/// REM-014 (owner decision 3): a converted article pack records which of its
+/// volumes holds each image, so with no volume installed the library still
+/// names the exact volume each missing image is in, even when the pack
+/// names several.
+#[test]
+fn converted_article_packs_name_the_volume_of_each_image() {
+    let fixture = fixture();
+    let out = temp_dir("out-map");
+    let report = convert(&fixture.subjects, &out, &options(2)).unwrap();
+    let library_root = temp_dir("library-map");
+    let library = Library::open(&library_root, &keyring()).unwrap();
+    for pack in report.packs.iter().filter(|p| p.kind == PackKind::Articles) {
+        library
+            .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+    let biology_pack = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.lineage.starts_with("enwiki/biology/") && p.kind == PackKind::Articles)
+        .unwrap();
+    assert_eq!(biology_pack.image_volumes.len(), 2);
+    let missing = library
+        .missing_images(
+            &biology_pack.digest,
+            &[sha(&fixture.shared), sha(&fixture.biology_only)],
+        )
+        .unwrap();
+    let volume_of = |image: &[u8]| {
+        missing
+            .iter()
+            .find(|m| m.sha256 == sha(image))
+            .and_then(|m| m.volume.clone())
+            .unwrap()
+    };
+    assert!(volume_of(&fixture.shared).starts_with("enwiki/images/maths/"));
+    assert!(volume_of(&fixture.biology_only).starts_with("enwiki/images/biology/"));
+}
