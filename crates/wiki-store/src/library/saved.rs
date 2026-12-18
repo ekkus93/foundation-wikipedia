@@ -435,7 +435,7 @@ impl Library {
                     params![object.sha256.to_vec()],
                 )?;
             }
-            tx.commit()?;
+            super::commit(tx)?;
         }
         let mut dirs = BTreeSet::new();
         for (object, path) in &fresh {
@@ -445,14 +445,14 @@ impl Library {
                 .expect("object path has a parent")
                 .to_path_buf();
             private_dir(&parent)?;
-            fs::rename(path, &target)?;
+            super::rename(path, &target)?;
             dirs.insert(parent);
         }
         for dir in &dirs {
-            crate::pack_install::sync_dir(dir)?;
+            super::sync_dir(dir)?;
         }
         if !dirs.is_empty() {
-            crate::pack_install::sync_dir(&self.root.join(SAVED_OBJECTS_DIR))?;
+            super::sync_dir(&self.root.join(SAVED_OBJECTS_DIR))?;
         }
 
         let replaced_revision;
@@ -482,7 +482,7 @@ impl Library {
                     params![object.sha256.to_vec()],
                 )?;
             }
-            tx.commit()?;
+            super::commit(tx)?;
         }
         self.settle_saved_files()?;
         Ok(SaveReport {
@@ -572,7 +572,7 @@ impl Library {
             }
             let released = Self::delete_save(&tx, key)?;
             Self::release_unowned(&tx, released)?;
-            tx.commit()?;
+            super::commit(tx)?;
         }
         self.settle_saved_files()?;
         Ok(true)
@@ -674,7 +674,7 @@ impl Library {
                     }
                     Self::release_unowned(&tx, released)?;
                 }
-                tx.commit()?;
+                super::commit(tx)?;
             }
             // The rows are durable: move the files (renames on the same file
             // system), then drop each old folder.
@@ -694,23 +694,23 @@ impl Library {
                                 .expect("object path has a parent")
                                 .to_path_buf();
                             private_dir(&parent)?;
-                            fs::rename(old_path, &target)?;
+                            super::rename(old_path, &target)?;
                             dirs.insert(parent);
                         }
                     }
                 }
             }
             for dir in &dirs {
-                crate::pack_install::sync_dir(dir)?;
+                super::sync_dir(dir)?;
             }
             if !dirs.is_empty() {
-                crate::pack_install::sync_dir(&self.root.join(SAVED_OBJECTS_DIR))?;
+                super::sync_dir(&self.root.join(SAVED_OBJECTS_DIR))?;
             }
             for plan in &plans {
                 fs::remove_dir_all(saved_articles::saved_article_dir(&old, &plan.saved.key())?)?;
                 outcome.migrated += 1;
             }
-            crate::pack_install::sync_dir(&old.join(saved_articles::SAVED_DIR))?;
+            super::sync_dir(&old.join(saved_articles::SAVED_DIR))?;
             self.settle_saved_files()?;
             progress(outcome.migrated);
         }

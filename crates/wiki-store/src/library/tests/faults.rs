@@ -1,0 +1,397 @@
+//! REM-009.2: injected write, sync, rename, directory-sync and commit
+//! failures for the current v2 [`Library`].
+//!
+//! Each test fails one operation at every point it reaches each kind of
+//! fault, one point per run: a write fails short with ENOSPC (half its
+//! bytes written), a file or directory sync fails with EIO, a rename or a
+//! transaction commit fails with ENOSPC. After each failure the library is
+//! reopened, as an app would after the error, and must show either the old
+//! state or the new one, whole and readable, with no staging, pending or
+//! orphaned file. Retrying without the fault then reaches the new state.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+
+use super::kill::{assert_settled, downloads, family, kepler, old_page, OFFICIAL_FAMILY};
+use super::*;
+use crate::fault::{self, Op};
+use crate::library::{PackState, SearchHealth};
+
+const ENOSPC: i32 = 28;
+const EIO: i32 = 5;
+const FAULTS: [(Op, i32); 5] = [
+    (Op::Write, ENOSPC),
+    (Op::Sync, EIO),
+    (Op::Rename, ENOSPC),
+    (Op::DirSync, EIO),
+    (Op::Commit, ENOSPC),
+];
+
+/// For every fault kind, fail the `nth` matching operation of `action`
+/// for n = 0, 1, … until the action no longer reaches an nth one. Each run
+/// starts from a fresh `setup`; after a failure the library is reopened and
+/// `consistent` checked, then `action` is retried without faults and
+/// `finished` checked. Returns how many failure points were exercised.
+fn sweep(
+    name: &str,
+    setup: impl Fn(&Path) -> Library,
+    action: impl Fn(&Library, &Path) -> Result<(), LibraryError>,
+    consistent: impl Fn(&Library, &Path, &str),
+    finished: impl Fn(&Library, &Path),
+) -> usize {
+    let mut points = 0;
+    for (op, errno) in FAULTS {
+        let before = points;
+        for nth in 0.. {
+            let base = temp_root(&format!("fault-{name}"));
+            let library = setup(&base);
+            fault::arm(op, nth, errno);
+            let result = action(&library, &base);
+            let fired = fault::disarm();
+            let at = format!("{name}: {op:?} #{nth}");
+            if !fired {
+                result.unwrap_or_else(|error| panic!("{at}: failed without a fault: {error}"));
+                finished(&library, &base);
+                let _ = std::fs::remove_dir_all(&base);
+                break;
+            }
+            assert!(
+                result.is_err(),
+                "{at}: a failed {op:?} was reported as success"
+            );
+            points += 1;
+            drop(library);
+            let library = reopen(&base);
+            consistent(&library, &base, &at);
+            match action(&library, &base) {
+                Ok(()) | Err(LibraryError::AlreadyInstalled) => {}
+                Err(error) => panic!("{at}: retry failed: {error}"),
+            }
+            finished(&library, &base);
+            drop(library);
+            let _ = std::fs::remove_dir_all(&base);
+        }
+        eprintln!("{name}: {op:?} failed at {} points", points - before);
+    }
+    points
+}
+
+fn root(base: &Path) -> PathBuf {
+    base.join("library")
+}
+
+fn reopen(base: &Path) -> Library {
+    let library = open(&root(base));
+    if base.join("saved").exists() {
+        library.use_old_saves(base);
+    }
+    library
+}
+
+/// Every listed pack is ready, its articles read, its file is the only one
+/// beside it; search covers the library; nothing is left unsettled.
+fn packs_whole(library: &Library, base: &Path, at: &str) {
+    let root = root(base);
+    let packs = library.packs().unwrap();
+    for pack in &packs {
+        assert_eq!(pack.state, PackState::Ready, "{at}: {pack:?}");
+    }
+    let mut files = files_in(&root.join("packs"));
+    files.retain(|name| name.ends_with(".wpack"));
+    assert_eq!(
+        files.len(),
+        packs.len(),
+        "{at}: stray or missing pack files"
+    );
+    assert_eq!(library.search_health(), SearchHealth::Ready, "{at}");
+    assert_settled(library, &root);
+}
+
+fn with_biology(base: &Path) -> Library {
+    let library = open(&root(base));
+    install(&library, &biology().bytes()).unwrap();
+    library
+}
+
+fn second() -> ArticlePack {
+    ArticlePack::new(
+        "enwiki/fault/02",
+        vec![(
+            article(90, "Comet", 9, "A comet has a coma and a tail."),
+            vec![],
+        )],
+    )
+}
+
+#[test]
+fn a_failed_install_leaves_the_library_as_it_was() {
+    let points = sweep(
+        "install",
+        with_biology,
+        |library, _| install(library, &second().bytes()).map(|_| ()),
+        |library, base, at| {
+            packs_whole(library, base, at);
+            assert_eq!(
+                library.article("enwiki", 12).unwrap().unwrap().title,
+                "Cell"
+            );
+            // The new pack is wholly there or not at all.
+            let comet = library.article("enwiki", 90).unwrap();
+            assert_eq!(
+                search_titles(library, "coma").len(),
+                usize::from(comet.is_some())
+            );
+        },
+        |library, base| {
+            packs_whole(library, base, "after retry");
+            assert_eq!(library.packs().unwrap().len(), 2);
+            assert_eq!(search_titles(library, "coma"), vec!["Comet"]);
+        },
+    );
+    assert!(points >= FAULTS.len(), "only {points} failure points");
+}
+
+#[test]
+fn a_failed_supersede_leaves_exactly_one_readable_version() {
+    let points = sweep(
+        "supersede",
+        |base| {
+            let library = open(&root(base));
+            install(&library, &kepler(OFFICIAL_FAMILY, 1)).unwrap();
+            library
+        },
+        |library, _| install(library, &kepler(OFFICIAL_FAMILY, 2)).map(|_| ()),
+        |library, base, at| {
+            packs_whole(library, base, at);
+            let versions = family(library, OFFICIAL_FAMILY);
+            assert_eq!(versions.len(), 1, "{at}: {versions:?}");
+            let article = library.article("enwiki", 7).unwrap().unwrap();
+            assert_eq!(article.revision.revision_id, 100 + versions[0].version);
+            assert_eq!(search_titles(library, "Kepler"), vec!["Kepler"]);
+        },
+        |library, base| {
+            packs_whole(library, base, "after retry");
+            assert_eq!(family(library, OFFICIAL_FAMILY)[0].version, 2);
+        },
+    );
+    assert!(points >= FAULTS.len(), "only {points} failure points");
+}
+
+#[test]
+fn a_failed_pack_removal_leaves_it_whole_or_gone() {
+    let points = sweep(
+        "remove",
+        |base| {
+            let library = with_biology(base);
+            install(&library, &second().bytes()).unwrap();
+            library
+        },
+        |library, _| {
+            let digest = family(library, "enwiki/fault/02")
+                .first()
+                .map(|pack| pack.digest.clone());
+            match digest {
+                Some(digest) => library.remove(&digest),
+                None => Ok(()),
+            }
+        },
+        |library, base, at| {
+            packs_whole(library, base, at);
+            let listed = !family(library, "enwiki/fault/02").is_empty();
+            assert_eq!(
+                library.article("enwiki", 90).unwrap().is_some(),
+                listed,
+                "{at}"
+            );
+            assert_eq!(
+                library.article("enwiki", 12).unwrap().unwrap().title,
+                "Cell"
+            );
+        },
+        |library, base| {
+            packs_whole(library, base, "after retry");
+            assert!(family(library, "enwiki/fault/02").is_empty());
+            assert!(search_titles(library, "coma").is_empty());
+        },
+    );
+    assert!(points >= 1, "no failure points");
+}
+
+#[test]
+fn a_failed_save_keeps_the_earlier_save_and_leaves_no_files() {
+    let (first, second) = (png(4, 1), png(5, 2));
+    let earlier = saved_with(1, "Alpha", 10, &[&first]);
+    let newer = saved_with(1, "Alpha", 11, &[&second, &first]);
+    let points = sweep(
+        "save",
+        |base| {
+            let library = open(&root(base));
+            save(&library, base, &earlier, &[&first], 1);
+            library
+        },
+        |library, base| {
+            let dir = image_dir(base, &[&second, &first]);
+            library.save_article(&newer, &dir, 2).map(|_| ())
+        },
+        |library, base, at| {
+            assert_settled(library, &root(base));
+            let read = library.open_saved_article(&key(1)).unwrap().unwrap();
+            assert!(read == earlier || read == newer, "{at}: neither copy reads");
+            for media in &read.media {
+                let sha = media.sha256.as_ref().unwrap();
+                assert!(library.image(sha).unwrap().is_some(), "{at}: image lost");
+            }
+        },
+        |library, base| {
+            assert_settled(library, &root(base));
+            assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), newer);
+        },
+    );
+    assert!(points >= FAULTS.len() - 1, "only {points} failure points");
+}
+
+#[test]
+fn a_failed_saved_removal_leaves_the_save_whole_or_gone() {
+    let image = png(4, 1);
+    let alpha = saved_with(1, "Alpha", 10, &[&image]);
+    let points = sweep(
+        "unsave",
+        |base| {
+            let library = open(&root(base));
+            save(&library, base, &alpha, &[&image], 1);
+            library
+        },
+        |library, _| library.remove_saved_article(&key(1)).map(|_| ()),
+        |library, base, at| {
+            assert_settled(library, &root(base));
+            if let Some(read) = library.open_saved_article(&key(1)).unwrap() {
+                assert_eq!(read, alpha, "{at}");
+                assert!(library.image(&sha(&image)).unwrap().is_some(), "{at}");
+            }
+        },
+        |library, base| {
+            assert_settled(library, &root(base));
+            assert!(library.saved_articles().unwrap().is_empty());
+            assert!(library.image(&sha(&image)).unwrap().is_none());
+        },
+    );
+    assert!(points >= 1, "no failure points");
+}
+
+#[test]
+fn a_failed_migration_keeps_every_save_readable() {
+    const SAVES: u64 = 5;
+    let points = sweep(
+        "migrate",
+        |base| {
+            let dir = downloads(base);
+            for page in 1..=SAVES {
+                crate::saved_articles::save_article(base, &old_page(page), &dir, page).unwrap();
+            }
+            let library = open(&root(base));
+            library.use_old_saves(base);
+            library
+        },
+        |library, _| library.migrate_saved(&|| false, &mut |_| {}).map(|_| ()),
+        |library, base, at| {
+            assert_settled(library, &root(base));
+            for page in 1..=SAVES {
+                let read = if library.saved_article(&key(page)).unwrap().is_some() {
+                    library.open_saved_article(&key(page)).unwrap()
+                } else {
+                    crate::saved_articles::open_saved_article(base, &key(page)).unwrap()
+                };
+                assert_eq!(read, Some(old_page(page)), "{at}: page {page}");
+            }
+        },
+        |library, base| {
+            assert_settled(library, &root(base));
+            assert!(!library.old_saves_remain().unwrap());
+            for page in 1..=SAVES {
+                assert_eq!(
+                    library.open_saved_article(&key(page)).unwrap(),
+                    Some(old_page(page))
+                );
+            }
+        },
+    );
+    assert!(points >= 1, "no failure points");
+}
+
+#[test]
+fn a_failed_search_rebuild_keeps_the_published_index() {
+    let expected = answers(&mixed_library(&temp_root("fault-rebuild-expected")));
+    let points = sweep(
+        "rebuild",
+        |base| mixed_library(&root(base)),
+        |library, _| library.rebuild_search(&|| false, &|_, _| {}).map(|_| ()),
+        |library, base, at| {
+            assert_eq!(library.check_search(true), SearchHealth::Ready, "{at}");
+            assert_eq!(answers(library), expected, "{at}");
+            assert_settled(library, &root(base));
+        },
+        |library, _| {
+            assert_eq!(library.check_search(true), SearchHealth::Ready);
+            assert_eq!(answers(library), expected);
+        },
+    );
+    assert!(points >= 1, "no failure points");
+}
+
+/// Corrupt bytes: a stored pack or saved object altered on disk is refused
+/// when read, never served, and nothing else is affected. (Opening checks
+/// pack headers only; content damage is caught when the damaged part is
+/// read or the files are verified.)
+#[test]
+fn corrupted_stored_bytes_are_refused_and_nothing_else_is_affected() {
+    let base = temp_root("fault-corrupt");
+    let library = with_biology(&base);
+    install(&library, &second().bytes()).unwrap();
+    let image = png(4, 1);
+    let alpha = saved_with(1, "Alpha", 10, &[&image]);
+    save(&library, &base, &alpha, &[&image], 1);
+    let root = root(&base);
+    let saved = library.saved_article(&key(1)).unwrap().unwrap();
+    let comet = family(&library, "enwiki/fault/02")[0].digest.clone();
+    drop(library);
+
+    let flip = |path: &Path, from_end: usize| {
+        let mut bytes = std::fs::read(path).unwrap();
+        let at = bytes.len() - from_end;
+        bytes[at] ^= 1;
+        std::fs::write(path, bytes).unwrap();
+    };
+    // The saved frame's last byte, and the last byte of the second pack's
+    // article shard (just before its record table).
+    flip(
+        &root
+            .join(crate::library::SAVED_OBJECTS_DIR)
+            .join(&saved.record_sha256[..2])
+            .join(&saved.record_sha256),
+        1,
+    );
+    let records = second().parts().1[1].1.len();
+    flip(
+        &root.join("packs").join(format!("{comet}.wpack")),
+        records + 1,
+    );
+
+    let library = open(&root);
+    assert!(library.open_saved_article(&key(1)).is_err());
+    assert_eq!(library.image(&sha(&image)).unwrap().unwrap().1, image);
+    assert!(library.article("enwiki", 90).is_err());
+    let failed: Vec<_> = library
+        .verify_files()
+        .unwrap()
+        .into_iter()
+        .filter(|(_, outcome)| outcome.is_err())
+        .collect();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    // The undamaged pack and the search over it are untouched.
+    assert_eq!(
+        library.article("enwiki", 12).unwrap().unwrap().title,
+        "Cell"
+    );
+    assert_eq!(search_titles(&library, "basic unit"), vec!["Cell"]);
+    let _ = std::fs::remove_dir_all(&base);
+}

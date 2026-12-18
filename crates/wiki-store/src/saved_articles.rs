@@ -18,7 +18,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -161,7 +161,8 @@ fn read_bounded(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
 
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = File::create(path)?;
-    file.write_all(bytes)?;
+    crate::fault::write_all(&mut file, bytes)?;
+    crate::fault::hit(crate::fault::Op::Sync)?;
     file.sync_all()
 }
 

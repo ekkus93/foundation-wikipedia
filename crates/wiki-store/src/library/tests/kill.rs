@@ -61,13 +61,13 @@ fn numbered_pack(n: u64) -> ArticlePack {
     )
 }
 
-const OFFICIAL_FAMILY: &str = "enwiki/kill/kepler";
+pub(super) const OFFICIAL_FAMILY: &str = "enwiki/kill/kepler";
 const CUSTOM_FAMILY: &str = "enwiki/kill/notes";
 
 /// Version `version` of one family: official (signed with the test key),
 /// whose newer version retires the older, or custom, which replaces only
 /// what the caller names.
-fn kepler(lineage: &'static str, version: u64) -> Vec<u8> {
+pub(super) fn kepler(lineage: &'static str, version: u64) -> Vec<u8> {
     let mut pack = ArticlePack::new(
         lineage,
         vec![(
@@ -95,7 +95,7 @@ fn kepler(lineage: &'static str, version: u64) -> Vec<u8> {
     bytes
 }
 
-fn family(library: &Library, lineage: &str) -> Vec<crate::library::InstalledPack> {
+pub(super) fn family(library: &Library, lineage: &str) -> Vec<crate::library::InstalledPack> {
     library
         .packs()
         .unwrap()
@@ -134,7 +134,7 @@ fn saved_page(n: u64) -> Article {
     saved_with(page, &format!("Saved {page}"), 1000 + n, &images)
 }
 
-fn old_page(page: u64) -> Article {
+pub(super) fn old_page(page: u64) -> Article {
     let pool = pool();
     let images = [
         &pool[(page % 6) as usize][..],
@@ -143,7 +143,7 @@ fn old_page(page: u64) -> Article {
     saved_with(page, &format!("Old {page}"), 10 + page, &images)
 }
 
-fn downloads(base: &Path) -> PathBuf {
+pub(super) fn downloads(base: &Path) -> PathBuf {
     let dir = base.join("downloads");
     std::fs::create_dir_all(&dir).unwrap();
     for bytes in pool() {
@@ -311,27 +311,37 @@ fn base(name: &str) -> PathBuf {
 }
 
 /// What every reopen must leave: no staging and, for the saved store, no
-/// pending or released file and exactly one file per stored object.
-fn assert_settled(library: &Library, root: &Path) {
+/// pending or released file and no file that no stored object owns. Once
+/// no old saves remain to move in, every stored object has its file.
+pub(super) fn assert_settled(library: &Library, root: &Path) {
     assert_eq!(files_in(&root.join("incoming")), Vec::<String>::new());
     let conn = super::super::lock(&library.conn);
     let pending: i64 = conn
         .query_row("SELECT count(*) FROM saved_files", [], |row| row.get(0))
         .unwrap();
     assert_eq!(pending, 0, "saved files left unsettled");
-    let objects: i64 = conn
-        .query_row("SELECT count(*) FROM saved_objects", [], |row| row.get(0))
-        .unwrap();
-    drop(conn);
-    let dir = root.join(SAVED_OBJECTS_DIR);
-    let stored: usize = std::fs::read_dir(&dir)
+    let owned: std::collections::BTreeSet<String> = conn
+        .prepare("SELECT sha256 FROM saved_objects")
         .unwrap()
-        .map(|prefix| std::fs::read_dir(prefix.unwrap().path()).unwrap().count())
-        .sum();
-    assert_eq!(
-        stored as i64, objects,
-        "saved-objects holds orphans or lacks files"
+        .query_map([], |row| row.get::<_, Vec<u8>>(0))
+        .unwrap()
+        .map(|sha| wiki_pack_format::signature::hex(&sha.unwrap()))
+        .collect();
+    drop(conn);
+    let mut stored = std::collections::BTreeSet::new();
+    for prefix in std::fs::read_dir(root.join(SAVED_OBJECTS_DIR)).unwrap() {
+        for file in std::fs::read_dir(prefix.unwrap().path()).unwrap() {
+            stored.insert(file.unwrap().file_name().to_string_lossy().into_owned());
+        }
+    }
+    let orphans: Vec<_> = stored.difference(&owned).collect();
+    assert!(
+        orphans.is_empty(),
+        "saved-objects holds orphans: {orphans:?}"
     );
+    if !library.old_saves_remain().unwrap() {
+        assert_eq!(stored, owned, "stored objects lack their files");
+    }
 }
 
 #[test]

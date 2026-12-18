@@ -31,7 +31,9 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+
+use crate::fault::{self, Op};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -444,7 +446,7 @@ impl<R: Read> Read for Tee<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let count = self.input.read(buffer)?;
         if self.copy {
-            self.out.write_all(&buffer[..count])?;
+            fault::write_all(self.out, &buffer[..count])?;
         }
         Ok(count)
     }
@@ -504,11 +506,30 @@ fn dir_for(kind: PackKind) -> &'static str {
     }
 }
 
+/// The library's file syncs, renames and commits, each a point a test can
+/// make fail (REM-009.2).
+fn sync_file(file: &File) -> io::Result<()> {
+    fault::hit(Op::Sync)?;
+    file.sync_all()
+}
+
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fault::hit(Op::Rename)?;
+    fs::rename(from, to)
+}
+
+fn commit(tx: rusqlite::Transaction<'_>) -> Result<(), LibraryError> {
+    fault::hit(Op::Commit)?;
+    tx.commit()?;
+    Ok(())
+}
+
 fn as_i64(value: u64) -> Result<i64, LibraryError> {
     i64::try_from(value).map_err(|_| LibraryError::Corrupt("value out of range".into()))
 }
 
 fn sync_dir(path: &Path) -> io::Result<()> {
+    fault::hit(Op::DirSync)?;
     #[cfg(unix)]
     {
         File::open(path)?.sync_all()
@@ -953,7 +974,7 @@ impl Library {
         for (project, page) in pages {
             settle_winner(&tx, &self.root, &project, page)?;
         }
-        tx.commit()?;
+        commit(tx)?;
         Ok(())
     }
 
@@ -982,7 +1003,7 @@ impl Library {
             "DELETE FROM packs WHERE digest=?1 AND state='staging'",
             params![digest],
         )?;
-        tx.commit()?;
+        commit(tx)?;
         Ok(())
     }
 
@@ -1290,7 +1311,7 @@ impl Library {
                 params![digest, old],
             )?;
         }
-        tx.commit()?;
+        commit(tx)?;
         drop(conn);
         let final_path = self
             .root
@@ -1337,9 +1358,9 @@ impl Library {
             )));
         }
         read_objects(tee, header, |_, _, _| Ok(()))?;
-        tee.out.sync_all()?;
+        sync_file(tee.out)?;
         let final_path = self.pack_path(installed.kind, &digest);
-        fs::rename(part_path, &final_path)?;
+        rename(part_path, &final_path)?;
         sync_dir(final_path.parent().expect("pack directory"))?;
         let key_id = match trust {
             Trust::Official { key_id, .. } => Some(hex(key_id)),
@@ -1380,11 +1401,11 @@ impl Library {
                 })?;
             }
         }
-        tee.out.sync_all()?;
+        sync_file(tee.out)?;
         if manifest.kind == PackKind::Articles {
             self.index_articles(header, tee.out, &record_table, digest)?;
         }
-        fs::rename(part_path, final_path)?;
+        rename(part_path, final_path)?;
         sync_dir(final_path.parent().expect("pack directory"))?;
         self.publish(digest)
     }
@@ -1414,7 +1435,7 @@ impl Library {
             "UPDATE packs SET state='ready' WHERE digest=?1 AND state='staging'",
             params![digest],
         )?;
-        tx.commit()?;
+        commit(tx)?;
         Ok(())
     }
 
@@ -1449,7 +1470,7 @@ impl Library {
                     ])?;
                 }
             }
-            tx.commit()?;
+            commit(tx)?;
             Ok(())
         };
         read_objects(input, header, |object, offset, reader| {
@@ -1561,7 +1582,7 @@ impl Library {
                     ])?;
                 }
             }
-            tx.commit()?;
+            commit(tx)?;
         }
         part.seek(SeekFrom::Start(shard_offset))?;
         let mut frame = Vec::new();
@@ -1673,7 +1694,7 @@ impl Library {
                     )?;
                 }
             }
-            tx.commit()?;
+            commit(tx)?;
         }
         Ok(())
     }
@@ -1738,7 +1759,7 @@ impl Library {
                 settle_winner(&tx, &self.root, project, *page)?;
             }
         }
-        tx.commit()?;
+        commit(tx)?;
         drop(conn);
         match fs::remove_file(self.pack_path(pack.kind, digest)) {
             Ok(()) => {}
@@ -2116,7 +2137,7 @@ impl Library {
                             params![digest],
                         )?;
                     }
-                    tx.commit()?;
+                    commit(tx)?;
                     damaged_packs.extend(damaged);
                 }
                 Err(error) => {
@@ -2233,7 +2254,7 @@ impl Library {
                     }
                 }
             }
-            tx.commit()?;
+            commit(tx)?;
             drop(conn);
             done += pages.len() as u64;
             progress(done.min(total), total);
@@ -2265,7 +2286,7 @@ impl Library {
             "INSERT OR REPLACE INTO search_meta (key, value) VALUES ('format', ?1)",
             params![SEARCH_FORMAT],
         )?;
-        tx.commit()?;
+        commit(tx)?;
         Ok(Ok(done))
     }
 

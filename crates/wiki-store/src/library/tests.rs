@@ -18,6 +18,7 @@ use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
 
+mod faults;
 mod kill;
 
 /// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
