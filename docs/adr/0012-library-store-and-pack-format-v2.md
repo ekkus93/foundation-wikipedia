@@ -108,6 +108,8 @@ The folder import's holding copy becomes the install itself: the copier writes t
 
 Saved articles move into the user-state database, with their images in a small user image file indexed in the same `images` table. Per-article folders go away. This is the last step, after packs, and is migrated in place because saved articles cannot be rebuilt from packs.
 
+**Amendment (owner, 2026-12-18, REM-008).** Saved records, article frames and images all live in the library: tables in `library.sqlite` and a content-addressed `saved-objects/` directory. They do not go in the user-state database. Saves always own their bytes and share them with other saves by content. The migration moves existing files in by rename. Bookmarks, positions, history and chats stay in user state. The design is in [REM_008_SAVED_STORE_DESIGN_2026-12-18.md](../REM_008_SAVED_STORE_DESIGN_2026-12-18.md).
+
 ### 5. Building and converting
 
 - **No re-downloading.** A converter (`wiki-pack convert-v2`) reads the existing v1 series packs, whose articles and images are hash-checked, and writes the v2 article packs and image volumes: stable partition, shared-image registry, record tables. Chemistry and earth and space keep building in v1 meanwhile and convert the same way.
