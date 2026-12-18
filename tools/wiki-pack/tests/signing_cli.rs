@@ -96,6 +96,7 @@ fn write_v2_pack(path: &Path, signed: bool) {
         media: vec![],
         rendered_html: "<p>A push or a pull.</p>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     };
     let origin = if signed {
         Origin::Official {

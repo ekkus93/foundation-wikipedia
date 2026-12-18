@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use wiki_model::OmissionCategory;
 
 use sha2::{Digest, Sha256};
 
@@ -847,7 +848,7 @@ where
             match parse_image_metadata(&body, &batch) {
                 Err(MediaMetadataError::MissingLicense(file)) if batch.contains(&file) => {
                     batch.retain(|name| *name != file);
-                    extracted.leave_out_image(&file);
+                    extracted.leave_out_image(&file, OmissionCategory::NoLicence);
                     media.left_out.push((page.title.clone(), file));
                 }
                 Err(e) => return Err(fail(format!("image metadata rejected: {e:?}"))),
@@ -878,7 +879,7 @@ where
                             }
                             for file in too_large {
                                 batch.retain(|name| *name != file);
-                                extracted.leave_out_image(&file);
+                                extracted.leave_out_image(&file, OmissionCategory::TooLarge);
                                 media.too_large.push((page.title.clone(), file));
                             }
                         }
@@ -901,7 +902,7 @@ where
                             .as_ref()
                             .is_some_and(|(url, _)| media.hash_mismatched.contains(url)) =>
                 {
-                    extracted.leave_out_image(&download.file_title);
+                    extracted.leave_out_image(&download.file_title, OmissionCategory::Unverifiable);
                     media
                         .unverified
                         .push((page.title.clone(), download.file_title.clone()));
@@ -910,7 +911,7 @@ where
                 // Too large to download, even as a rendering: left out,
                 // with a note (the owner's choice, 2026-12-08).
                 Err(_) if media.oversized.contains(&download.url) => {
-                    extracted.leave_out_image(&download.file_title);
+                    extracted.leave_out_image(&download.file_title, OmissionCategory::TooLarge);
                     media
                         .too_large
                         .push((page.title.clone(), download.file_title.clone()));
@@ -919,7 +920,8 @@ where
                 // No rendering and no original that can be packed: left
                 // out, with a note (the owner's choice, 2026-12-12).
                 Err(_) if media.unpackable.contains(&download.url) => {
-                    extracted.leave_out_image(&download.file_title);
+                    extracted
+                        .leave_out_image(&download.file_title, OmissionCategory::NotConvertible);
                     media
                         .unrendered
                         .push((page.title.clone(), download.file_title.clone()));
@@ -945,26 +947,24 @@ where
         )?;
     }
     let mut html = rendered.html;
-    use wiki_source::reader_document::{
-        leave_out_image_html_noting, IMAGE_LEFT_OUT_NOTE, IMAGE_TOO_LARGE_NOTE,
-        IMAGE_UNRENDERED_NOTE, IMAGE_UNVERIFIED_NOTE,
-    };
+    // The note for each category comes from one table (REM-014.2).
+    use wiki_source::reader_document::{leave_out_image_html_noting, omission_note};
     let left_out = media
         .left_out
         .iter()
-        .map(|left| (left, IMAGE_LEFT_OUT_NOTE));
+        .map(|left| (left, omission_note(OmissionCategory::NoLicence)));
     let unverified = media
         .unverified
         .iter()
-        .map(|left| (left, IMAGE_UNVERIFIED_NOTE));
+        .map(|left| (left, omission_note(OmissionCategory::Unverifiable)));
     let too_large = media
         .too_large
         .iter()
-        .map(|left| (left, IMAGE_TOO_LARGE_NOTE));
+        .map(|left| (left, omission_note(OmissionCategory::TooLarge)));
     let unrendered = media
         .unrendered
         .iter()
-        .map(|left| (left, IMAGE_UNRENDERED_NOTE));
+        .map(|left| (left, omission_note(OmissionCategory::NotConvertible)));
     for ((title, file), note) in left_out
         .chain(unverified)
         .chain(too_large)
@@ -1206,6 +1206,41 @@ impl MapPlanner {
 
 /// Add an article's drawn maps (after its images, in document order) and
 /// recompute its content digest.
+/// Record each interactive map of `article` the builder did not draw as an
+/// accepted omission, `map:<n>` (REM-014.2): its stored note stays, and
+/// the article says it is left out. Run after [`attach_maps`]; maps are
+/// drawn all or none per article.
+pub fn record_undrawn_maps(article: &mut Article) -> Result<(), DumpPackError> {
+    let notes = wiki_source::reader_document::stored_map_notes(&article.rendered_html);
+    let drawn = article
+        .media
+        .iter()
+        .filter(|asset| asset.derivation == Some(wiki_model::MediaDerivation::RenderedMap))
+        .count();
+    let before = article.omitted_media.len();
+    for n in drawn..notes {
+        let file = wiki_source::reader_document::map_image_key(n);
+        if !article.omitted_media.iter().any(|left| left.file == file) {
+            article.omitted_media.push(wiki_model::MediaOmission {
+                file,
+                category: OmissionCategory::MapNotDrawn,
+            });
+        }
+    }
+    if article.omitted_media.len() == before {
+        return Ok(());
+    }
+    article.revision.content_sha256 = "0".repeat(64);
+    article.revision.content_sha256 =
+        wiki_source::enterprise_verified::enterprise_normalize::digest_article(article).map_err(
+            |e| DumpPackError::Render {
+                title: article.title.clone(),
+                reason: format!("{e:?}"),
+            },
+        )?;
+    Ok(())
+}
+
 pub fn attach_maps(article: &mut Article, maps: Vec<MediaAsset>) -> Result<(), DumpPackError> {
     if maps.is_empty() {
         return Ok(());
@@ -1366,6 +1401,8 @@ mod tests {
         /// A file whose metadata makes it a 200 MB GIF, 200 px wide:
         /// too large to pack, with no narrower rendering.
         huge_gif: Option<&'static str>,
+        /// A URL part Wikimedia refuses to render (HTTP 422).
+        refused: Option<&'static str>,
     }
 
     fn replay() -> Replay {
@@ -1385,6 +1422,7 @@ mod tests {
             mismatched: None,
             oversized: None,
             huge_gif: None,
+            refused: None,
         }
     }
 
@@ -1410,6 +1448,9 @@ mod tests {
 
     impl MediaFileTransport for Replay {
         type Error = String;
+        fn is_refused(error: &String) -> bool {
+            error == "HTTP 422"
+        }
         fn get_media(&mut self, url: &str, accept: &str, _max: usize) -> Result<Vec<u8>, String> {
             self.requests.push(url.to_owned());
             assert!(
@@ -1421,6 +1462,9 @@ mod tests {
             }
             if self.oversized.is_some_and(|part| url.contains(part)) {
                 return Err("ResponseTooLarge".into());
+            }
+            if self.refused.is_some_and(|part| url.contains(part)) {
+                return Err("HTTP 422".into());
             }
             if accept == "image/svg+xml" {
                 // The SVG originals, as committed (their SHA-1 is in IMAGES).
@@ -3168,6 +3212,7 @@ mod tests {
         // The other images are packed; the unmatched bytes are not, in any
         // form.
         assert_eq!(article.media.len(), 2);
+        assert_eq!(omitted(&article), [OmissionCategory::Unverifiable]);
         assert!(article
             .media
             .iter()
@@ -3228,6 +3273,110 @@ mod tests {
         )
     }
 
+    /// The categories an article records for what it left out, each for a
+    /// `File:` title (REM-014.2).
+    fn omitted(article: &Article) -> Vec<OmissionCategory> {
+        article
+            .omitted_media
+            .iter()
+            .map(|left| {
+                assert!(left.file.starts_with("File:"), "{left:?}");
+                left.category
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_image_wikimedia_cannot_render_is_recorded_as_not_convertible() {
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let mut transport = Replay {
+            diagrams: true,
+            refused: Some("Pythagorean"),
+            ..replay()
+        };
+        let article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        assert_eq!(article.media.len(), 2);
+        assert_eq!(omitted(&article), [OmissionCategory::NotConvertible]);
+        assert_eq!(
+            media.unrendered_left_out(),
+            [("Hypotenuse".to_owned(), "File:Pythagorean.svg".to_owned())]
+        );
+        article.validate().unwrap();
+        let note = wiki_source::reader_document::IMAGE_UNRENDERED_NOTE;
+        assert_eq!(notes_in(&article, note), (1, 2));
+    }
+
+    #[test]
+    fn undrawn_maps_are_recorded_as_omitted_once() {
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let mut transport = Replay {
+            diagrams: true,
+            ..replay()
+        };
+        let mut article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        let note = "<span class=\"foundation-map-note\">Map (online only)</span>";
+        article.rendered_html = format!("{}{note}{note}", article.rendered_html);
+        let digest = article.revision.content_sha256.clone();
+        record_undrawn_maps(&mut article).unwrap();
+        assert_eq!(
+            article
+                .omitted_media
+                .iter()
+                .map(|left| (left.file.as_str(), left.category))
+                .collect::<Vec<_>>(),
+            [
+                ("map:0", OmissionCategory::MapNotDrawn),
+                ("map:1", OmissionCategory::MapNotDrawn),
+            ]
+        );
+        assert_ne!(
+            article.revision.content_sha256, digest,
+            "the digest covers them"
+        );
+        article.validate().unwrap();
+        // Recording again adds nothing; an article with no map is unchanged.
+        let once = article.clone();
+        record_undrawn_maps(&mut article).unwrap();
+        assert_eq!(article, once);
+        let mut plain = render_dump_article(
+            &mut Replay {
+                diagrams: true,
+                ..replay()
+            },
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut DumpMediaStore::create(&dir.path().join("plain")).unwrap(),
+            None,
+        )
+        .unwrap();
+        let before = plain.clone();
+        record_undrawn_maps(&mut plain).unwrap();
+        assert_eq!(plain, before);
+    }
+
     #[test]
     fn an_image_too_large_to_download_is_left_out_with_a_note() {
         // enwiki *Fluorescence*: Wikimedia's 500 px rendering of
@@ -3252,6 +3401,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(article.media.len(), 2);
+        assert_eq!(omitted(&article), [OmissionCategory::TooLarge]);
         assert!(article
             .media
             .iter()
@@ -3310,6 +3460,7 @@ mod tests {
         assert_eq!(metadata.len(), 2, "asked again without it");
         assert!(!metadata[1].contains("Pythagorean"));
         assert_eq!(article.media.len(), 2);
+        assert_eq!(omitted(&article), [OmissionCategory::TooLarge]);
         assert_eq!(
             media.too_large_left_out(),
             [("Hypotenuse".to_owned(), "File:Pythagorean.svg".to_owned())]
@@ -3338,6 +3489,7 @@ mod tests {
         .unwrap();
         // The other images are packed; this one is not, nor asked for again.
         assert_eq!(article.media.len(), 2);
+        assert_eq!(omitted(&article), [OmissionCategory::NoLicence]);
         assert!(article
             .media
             .iter()

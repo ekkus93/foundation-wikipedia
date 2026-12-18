@@ -80,6 +80,7 @@ fn article(page_id: u64, title: &str, revision_id: u64, text: &str) -> Article {
         media: vec![],
         rendered_html: format!("<p>{text}</p>"),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 
@@ -2498,6 +2499,24 @@ fn save(library: &Library, root: &Path, article: &Article, images: &[&[u8]], at:
     let dir = image_dir(root, images);
     library.save_article(article, &dir, at).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A saved copy keeps what its pack left out, and why (REM-014.2).
+#[test]
+fn a_saved_article_keeps_its_recorded_omissions() {
+    use wiki_model::{MediaOmission, OmissionCategory};
+    let root = temp_root("saved-omissions");
+    let library = open(&root);
+    let shown = png(4, 1);
+    let mut article = saved_with(1, "Alpha", 10, &[&shown]);
+    article.omitted_media = vec![MediaOmission {
+        file: "File:Unlicensed.png".into(),
+        category: OmissionCategory::NoLicence,
+    }];
+    save(&library, &root, &article, &[&shown], 100);
+    let reopened = library.open_saved_article(&key(1)).unwrap().unwrap();
+    assert_eq!(reopened.omitted_media, article.omitted_media);
+    assert_eq!(reopened, article);
 }
 
 #[test]

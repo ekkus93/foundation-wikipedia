@@ -70,6 +70,7 @@ fn build_tree(tree: &Path) -> ShardInventory {
         media: vec![],
         rendered_html: "<article>Venus</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     };
     let mut shard = Vec::new();
     append_record_frame(&mut shard, &PageRecord::Article(Box::new(article))).unwrap();

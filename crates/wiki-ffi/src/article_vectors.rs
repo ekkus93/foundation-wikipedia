@@ -136,6 +136,7 @@ mod tests {
             media: vec![],
             rendered_html: "<p>x</p>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 

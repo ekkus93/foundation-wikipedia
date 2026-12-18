@@ -85,6 +85,7 @@ fn article(page_id: u64, rng: &mut Rng) -> Article {
         media: vec![],
         rendered_html: format!("<article>Topic {page_id}</article>"),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

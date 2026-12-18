@@ -1034,6 +1034,7 @@ mod identity_tests {
                 media: vec![],
                 rendered_html: format!("<article>{title}</article>"),
                 is_disambiguation: false,
+                omitted_media: Vec::new(),
             }));
             let start = bytes.len() as u64;
             append_record_frame(&mut bytes, &record).unwrap();
@@ -1266,6 +1267,7 @@ mod identity_tests {
             media: vec![],
             rendered_html: "<article>Earth</article>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }));
         let mut bytes = Vec::new();
         append_record_frame(&mut bytes, &record).unwrap();
@@ -1613,6 +1615,7 @@ mod identity_tests {
             media: vec![],
             rendered_html: "<article></article>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         let mut shard = Vec::new();
         append_record_frame(
@@ -1808,6 +1811,7 @@ mod unsegmented_script_tests {
             media: vec![],
             rendered_html: format!("<article>{title}</article>"),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }))
     }
 

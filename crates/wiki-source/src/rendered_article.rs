@@ -89,6 +89,9 @@ pub struct ExtractedArticle {
     pub sections: Vec<Section>,
     /// `Media { media_index }` blocks index into this list.
     pub images: Vec<ImageReference>,
+    /// Images left out under an accepted category (REM-014.2), carried
+    /// into [`Article::omitted_media`].
+    pub omitted: Vec<wiki_model::MediaOmission>,
 }
 
 impl ExtractedArticle {
@@ -96,8 +99,13 @@ impl ExtractedArticle {
     /// stated licence is never packed): its media blocks go, later images
     /// move up one place, and other blocks keep their ordinals. The stored
     /// page then shows a note where it was ([`crate::reader_document`]).
-    /// Returns whether the article named the file.
-    pub fn leave_out_image(&mut self, file_title: &str) -> bool {
+    /// Records the omission under `category` (REM-014.2). Returns whether
+    /// the article named the file.
+    pub fn leave_out_image(
+        &mut self,
+        file_title: &str,
+        category: wiki_model::OmissionCategory,
+    ) -> bool {
         let Some(gone) = self
             .images
             .iter()
@@ -106,6 +114,12 @@ impl ExtractedArticle {
             return false;
         };
         self.images.remove(gone);
+        if !self.omitted.iter().any(|left| left.file == file_title) {
+            self.omitted.push(wiki_model::MediaOmission {
+                file: file_title.to_owned(),
+                category,
+            });
+        }
         fn renumber(blocks: &mut Vec<Block>, gone: usize) {
             blocks.retain(|block| block.content != BlockContent::Media { media_index: gone });
             for block in blocks {
@@ -771,6 +785,7 @@ impl Walker {
             lead: self.lead,
             sections: self.done,
             images: self.images,
+            omitted: Vec::new(),
         })
     }
 }
@@ -870,6 +885,7 @@ pub fn assemble_article(
         media,
         rendered_html: sanitized_html,
         is_disambiguation: false,
+        omitted_media: extracted.omitted,
     };
     article.revision.content_sha256 =
         crate::enterprise_verified::enterprise_normalize::digest_article(&article)
@@ -967,10 +983,19 @@ mod tests {
                 image("File:Lorenz.jpg"),
                 image("File:C.svg"),
             ],
+            omitted: Vec::new(),
         };
-        assert!(!article.leave_out_image("File:Nowhere.png"));
-        assert!(article.leave_out_image("File:Lorenz.jpg"));
+        use wiki_model::{MediaOmission, OmissionCategory};
+        assert!(!article.leave_out_image("File:Nowhere.png", OmissionCategory::NoLicence));
+        assert!(article.leave_out_image("File:Lorenz.jpg", OmissionCategory::TooLarge));
         assert_eq!(article.images, [image("File:A.png"), image("File:C.svg")]);
+        assert_eq!(
+            article.omitted,
+            [MediaOmission {
+                file: "File:Lorenz.jpg".into(),
+                category: OmissionCategory::TooLarge,
+            }]
+        );
         let contents = |blocks: &[Block]| -> Vec<(u32, BlockContent)> {
             blocks
                 .iter()

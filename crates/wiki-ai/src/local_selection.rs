@@ -469,6 +469,7 @@ mod tests {
             media: Vec::new(),
             rendered_html: "<article/>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         // Expected evidence comes from the same structural retriever that
         // chat context preparation ranks with (including its rank score).

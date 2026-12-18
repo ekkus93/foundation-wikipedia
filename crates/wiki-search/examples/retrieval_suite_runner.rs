@@ -1147,6 +1147,7 @@ mod tests {
             media: vec![],
             rendered_html: "<p>Gravity shapes spacetime.</p>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         let mut shard = Vec::new();
         append_record_frame(&mut shard, &PageRecord::Article(Box::new(article.clone()))).unwrap();

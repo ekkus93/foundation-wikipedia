@@ -638,6 +638,7 @@ mod tests {
                 .collect(),
             rendered_html: html.into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 

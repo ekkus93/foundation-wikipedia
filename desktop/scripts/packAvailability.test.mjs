@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionLabel, bannerActions, packAvailabilityLines, parsePackArticle, parseRepairActions,
+  actionLabel, bannerActions, omittedLine, packAvailabilityLines, parseOmittedImages, parsePackArticle, parseRepairActions,
   parseUnavailableImages, parseVolumes, unavailableImagesBanner, volumeLine,
 } from "../src/packAvailability.ts";
 
@@ -76,8 +76,21 @@ test("native data is validated", () => {
   assert.throws(() => parseVolumes([{ lineage: L, status: "gone" }]), /Invalid offline pack data/);
   assert.throws(() => parseRepairActions([{ kind: "format-disk", lineage: L }]), /Invalid/);
   assert.deepEqual(parseUnavailableImages([{ file: "A.png", sha256: "a", volume: null }]), [{ file: "A.png", sha256: "a", volume: null }]);
-  const page = parsePackArticle([1, 2, "T", "<p>x</p>", [{ file: "A.png", sha256: "a", volume: { lineage: L, status: "not-installed" } }]], 1);
+  const omission = { file: "map:0", category: "map-not-drawn", label: "map not drawn", reason: "Map (online only)" };
+  const page = parsePackArticle([1, 2, "T", "<p>x</p>", [{ file: "A.png", sha256: "a", volume: { lineage: L, status: "not-installed" } }], [omission]], 1);
   assert.equal(page.article[2], "T");
   assert.equal(page.unavailable[0].volume.status, "not-installed");
+  assert.deepEqual(page.omitted, [omission]);
   assert.throws(() => parsePackArticle([1, 2, "T", "<p>x</p>"], 1), /Invalid/);
+  assert.throws(() => parsePackArticle([1, 2, "T", "<p>x</p>", []], 1), /Invalid/);
+  assert.throws(() => parseOmittedImages([{ ...omission, category: "decorative" }]), /Invalid/);
+});
+
+test("what a pack left out is summarised by category, with no repair", () => {
+  assert.equal(omittedLine([]), null);
+  const left = (file, category, label) => ({ file, category, label, reason: "note" });
+  assert.equal(
+    omittedLine([left("File:A.jpg", "too-large", "too large to pack"), left("map:0", "map-not-drawn", "map not drawn"), left("map:1", "map-not-drawn", "map not drawn")]),
+    "Left out of this pack: too large to pack (1), map not drawn (2).",
+  );
 });

@@ -318,7 +318,65 @@ mod tests {
             media: vec![],
             rendered_html: "<article><p>Gravity bends spacetime.</p></article>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }))
+    }
+
+    /// A current-version envelope around any MessagePack payload, as a
+    /// writer other than [`encode_record`] might produce.
+    fn envelope(raw: &[u8]) -> Vec<u8> {
+        let compressed = zstd::stream::encode_all(raw, ZSTD_LEVEL).unwrap();
+        let mut out = Vec::new();
+        out.extend_from_slice(MAGIC);
+        out.extend_from_slice(&CURRENT_CODEC_VERSION.major.to_le_bytes());
+        out.extend_from_slice(&CURRENT_CODEC_VERSION.minor.to_le_bytes());
+        out.push(ENCODING_MESSAGEPACK_NAMED);
+        out.push(COMPRESSION_ZSTD);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&(raw.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(compressed.len() as u64).to_le_bytes());
+        out.extend_from_slice(&compressed);
+        out
+    }
+
+    #[test]
+    fn omissions_roundtrip_are_not_written_when_empty_and_an_unknown_category_fails() {
+        use wiki_model::{MediaOmission, OmissionCategory};
+        // None recorded: the field is not written, so the record is the
+        // same bytes as before omissions existed.
+        let plain = article(7, 70);
+        let raw = rmp_serde::to_vec_named(&plain).unwrap();
+        assert!(!raw.windows(13).any(|w| w == b"omitted_media"));
+        let mut with = plain.clone();
+        let PageRecord::Article(body) = &mut with else {
+            unreachable!()
+        };
+        body.omitted_media = vec![
+            MediaOmission {
+                file: "File:Starry Night.jpg".into(),
+                category: OmissionCategory::TooLarge,
+            },
+            MediaOmission {
+                file: "map:0".into(),
+                category: OmissionCategory::MapNotDrawn,
+            },
+        ];
+        let decoded = decode_record(&encode_record(&with).unwrap()).unwrap();
+        assert_eq!(decoded.record, with);
+        // A category outside the closed list is refused, not read as some
+        // other state.
+        let mut value = serde_json::to_value(&with).unwrap();
+        value["Article"]["omitted_media"][0]["category"] = "decorative".into();
+        let raw = rmp_serde::to_vec_named(&value).unwrap();
+        assert!(matches!(
+            decode_record(&envelope(&raw)),
+            Err(RecordCodecError::Serialization(_))
+        ));
+        // So is an omission the model rejects: a map under an image category.
+        value["Article"]["omitted_media"][0]["category"] = "too-large".into();
+        value["Article"]["omitted_media"][1]["category"] = "no-licence".into();
+        let raw = rmp_serde::to_vec_named(&value).unwrap();
+        assert!(decode_record(&envelope(&raw)).is_err());
     }
 
     #[test]

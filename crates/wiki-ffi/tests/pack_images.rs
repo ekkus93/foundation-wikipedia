@@ -502,3 +502,61 @@ fn a_pack_without_its_volume_names_the_volume_and_notes_each_figure() {
     assert!(!page.html.contains("Image not installed"));
     assert!(page.html.contains(&red_png_sha256()));
 }
+
+/// REM-014.2 through the exported API: what the builder left out under an
+/// accepted category is listed with that category and the note the article
+/// shows, in both the desktop page and the Android reader document, and is
+/// never reported as a missing image or a missing volume.
+#[test]
+fn an_accepted_omission_is_listed_with_its_reason_and_never_as_missing() {
+    use wiki_ffi::android::{OmissionCategory, OmittedImage};
+    use wiki_model::{MediaOmission, OmissionCategory as Category};
+    use wiki_source::reader_document::{IMAGE_TOO_LARGE_NOTE, MAP_NOTE};
+    let dir = test_dir("omitted-images");
+    let library = library(&dir.0);
+    let mut article = support::article(5, "Starry Night", "A painting.");
+    article.rendered_html = format!(
+        "<article><p>A painting.</p><img alt=\"The painting\">\
+         <span class=\"foundation-image-note\">{IMAGE_TOO_LARGE_NOTE}</span>\
+         <span class=\"foundation-map-note\">{MAP_NOTE}</span></article>"
+    );
+    article.omitted_media = vec![
+        MediaOmission {
+            file: "File:Starry Night.jpg".into(),
+            category: Category::TooLarge,
+        },
+        MediaOmission {
+            file: "map:0".into(),
+            category: Category::MapNotDrawn,
+        },
+    ];
+    let pack = support::build_pack_of(&dir.0, "omissions", vec![article]);
+    let installed = install(&library, &pack).unwrap();
+    assert!(installed.images_complete && installed.repair_actions.is_empty());
+
+    let expected = vec![
+        OmittedImage {
+            file: "File:Starry Night.jpg".into(),
+            category: OmissionCategory::TooLarge,
+            reason: IMAGE_TOO_LARGE_NOTE.into(),
+            label: "too large to pack".into(),
+        },
+        OmittedImage {
+            file: "map:0".into(),
+            category: OmissionCategory::MapNotDrawn,
+            reason: MAP_NOTE.into(),
+            label: "map not drawn".into(),
+        },
+    ];
+    let page = library.open_page("enwiki".into(), 5).unwrap().unwrap();
+    assert_eq!(page.omitted_images, expected);
+    assert!(page.unavailable_images.is_empty());
+    assert!(page.html.contains(IMAGE_TOO_LARGE_NOTE), "{}", page.html);
+    let reader = library
+        .open_reader_page("enwiki".into(), 5, false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(reader.omitted_images, expected);
+    assert!(reader.unavailable_images.is_empty());
+    assert!(reader.document.contains(IMAGE_TOO_LARGE_NOTE));
+}

@@ -461,6 +461,32 @@ pub struct UnavailableImageDto {
     volume: Option<VolumeDto>,
 }
 
+/// A visual the pack deliberately left out under an accepted category
+/// (REM-014.2): `category` is its stable code, e.g. `too-large`.
+#[derive(Serialize)]
+pub struct OmittedImageDto {
+    file: String,
+    category: &'static str,
+    label: String,
+    reason: String,
+}
+
+fn omitted_dto(image: wiki_ffi::android::OmittedImage) -> OmittedImageDto {
+    use wiki_ffi::android::OmissionCategory as C;
+    OmittedImageDto {
+        file: image.file,
+        category: match image.category {
+            C::NoLicence => "no-licence",
+            C::Unverifiable => "unverifiable",
+            C::TooLarge => "too-large",
+            C::NotConvertible => "not-convertible",
+            C::MapNotDrawn => "map-not-drawn",
+        },
+        label: image.label,
+        reason: image.reason,
+    }
+}
+
 fn volume_dto(volume: VolumeDependency) -> VolumeDto {
     VolumeDto {
         lineage: volume.lineage,
@@ -737,9 +763,19 @@ pub async fn search_offline_packs(
 
 /// `(page ID, revision ID, title, sanitized body HTML)` of an installed
 /// article, or `None` if no installed pack has it.
-/// Page ID, revision ID, title, HTML, and the images it uses that cannot be
-/// shown (REM-014).
-pub type OfflineArticle = Option<(u64, u64, String, String, Vec<UnavailableImageDto>)>;
+/// Page ID, revision ID, title, HTML, the images it uses that cannot be
+/// shown (REM-014), and what its pack deliberately left out (REM-014.2).
+pub type OfflineArticle = Option<PackArticle>;
+
+/// One installed article, as [`OfflineArticle`] describes.
+pub type PackArticle = (
+    u64,
+    u64,
+    String,
+    String,
+    Vec<UnavailableImageDto>,
+    Vec<OmittedImageDto>,
+);
 
 /// Where the article frame loads pack images: the app's `packimage`
 /// scheme, which Tauri exposes as `http://packimage.localhost/` on Windows.
@@ -749,9 +785,7 @@ pub const PACK_IMAGE_BASE: &str = if cfg!(windows) {
     "packimage://localhost/"
 };
 
-fn sanitized(
-    page: wiki_ffi::android::ArticlePage,
-) -> (u64, u64, String, String, Vec<UnavailableImageDto>) {
+fn sanitized(page: wiki_ffi::android::ArticlePage) -> PackArticle {
     // `open_page_for_display` has already sanitized the body (TRUST-003).
     (
         page.page_id,
@@ -766,6 +800,7 @@ fn sanitized(
                 volume: image.volume.map(volume_dto),
             })
             .collect(),
+        page.omitted_images.into_iter().map(omitted_dto).collect(),
     )
 }
 
@@ -962,7 +997,7 @@ mod tests {
             unavailable_images: vec![],
             omitted_images: vec![],
         };
-        let (_, _, _, html, _) = sanitized(page);
+        let (_, _, _, html, _, _) = sanitized(page);
         assert!(html.starts_with("<p>Body</p>"), "{html}");
         assert!(
             html.ends_with("<section class=\"foundation-attribution\">credits</section>"),

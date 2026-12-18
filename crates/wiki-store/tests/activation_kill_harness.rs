@@ -75,6 +75,7 @@ fn stage_snapshot(root: &Path, id: &str) -> ShardInventory {
         media: vec![],
         rendered_html: "<article>Moon</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     };
     let mut shard = Vec::new();
     append_record_frame(&mut shard, &PageRecord::Article(Box::new(article))).unwrap();

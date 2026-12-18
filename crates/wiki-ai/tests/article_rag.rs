@@ -89,6 +89,7 @@ fn sample() -> Article {
         media: vec![],
         rendered_html: "<article>Physics</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

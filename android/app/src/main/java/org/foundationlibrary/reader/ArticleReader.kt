@@ -930,6 +930,19 @@ fun ArticleReader(
             // REM-014: images this article cannot show, and where to fix it.
             val imageBanner = (content as? ReaderContent.Article)?.page?.unavailableImages
                 ?.let(ImageAvailabilityText::articleBanner)
+            // REM-014.2: what the pack deliberately left out, with no action.
+            val omittedLine = (content as? ReaderContent.Article)?.page?.omittedImages
+                ?.let(ImageAvailabilityText::omittedLine)
+            if (!hidden && imageBanner == null && omittedLine != null && navigation.results == null) {
+                Text(
+                    omittedLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Images left out of this pack" },
+                )
+            }
             if (!hidden && imageBanner != null && navigation.results == null) {
                 Column(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -941,6 +954,7 @@ fun ArticleReader(
                     for (line in imageBanner.volumeLines) {
                         Text(line, style = MaterialTheme.typography.bodySmall)
                     }
+                    omittedLine?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     TextButton(onClick = onManagePacks) { Text("Manage image volumes") }
                 }
             }

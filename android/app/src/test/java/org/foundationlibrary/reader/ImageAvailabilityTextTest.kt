@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.wiki_ffi.OmissionCategory
+import uniffi.wiki_ffi.OmittedImage
 import uniffi.wiki_ffi.RepairAction
 import uniffi.wiki_ffi.RepairKind
 import uniffi.wiki_ffi.UnavailableImage
@@ -102,6 +104,24 @@ class ImageAvailabilityTextTest {
         assertEquals(
             "Another download is running. Download this volume when it finishes.",
             ImageAvailabilityText.VOLUME_DOWNLOAD_BUSY_MESSAGE,
+        )
+    }
+
+    @Test
+    fun omissionsAreSummarisedByCategoryLabelAndNothingIsNull() {
+        assertEquals(null, ImageAvailabilityText.omittedLine(emptyList()))
+        val left = { file: String, category: OmissionCategory, label: String ->
+            OmittedImage(file, category, "note", label)
+        }
+        assertEquals(
+            "Left out of this pack: too large to pack (1), map not drawn (2).",
+            ImageAvailabilityText.omittedLine(
+                listOf(
+                    left("File:A.jpg", OmissionCategory.TOO_LARGE, "too large to pack"),
+                    left("map:0", OmissionCategory.MAP_NOT_DRAWN, "map not drawn"),
+                    left("map:1", OmissionCategory.MAP_NOT_DRAWN, "map not drawn"),
+                ),
+            ),
         )
     }
 }

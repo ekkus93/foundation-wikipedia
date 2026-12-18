@@ -37,6 +37,7 @@ fn article(id: u64, title: &str, body: &str) -> Article {
         media: vec![],
         rendered_html: "<article>verified fixture</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

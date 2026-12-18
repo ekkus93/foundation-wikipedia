@@ -11,7 +11,7 @@ import { AvPlayer } from "./AvPlayer";
 import { AV_STREAM_DISCLOSURE, loadDisclosureAccepted, parseAvStreamInfo, saveDisclosureAccepted, type AvStreamInfo } from "./avStream";
 import { classifyReaderLink, extractWikiArticleLinks, isCommonsAudioOrVideo, outsideLinkBlocked, type WikiArticleLink } from "./articleLinks";
 import PackImagesBanner from "./PackImagesBanner";
-import { parsePackArticle, type RepairAction, type UnavailableImage } from "./packAvailability";
+import { omittedLine, parsePackArticle, type OmittedImage, type RepairAction, type UnavailableImage } from "./packAvailability";
 import { navigationTitleKey, normalizedReaderSearchQuery, parseReaderArticle, parseReaderSearchHits, validReaderTitleInput, type ReaderSearchHit } from "./readerResponse";
 
 
@@ -54,6 +54,8 @@ interface ArticlePreview {
   cached?: boolean;
   /** Pack only: images it uses that cannot be shown (REM-014). */
   unavailable?: UnavailableImage[];
+  /** Pack only: what its pack deliberately left out (REM-014.2). */
+  omitted?: OmittedImage[];
 }
 
 // Isolated preview HTML is built using whitelisted, app-controlled layout choices.
@@ -167,7 +169,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
       const [pageId, revisionId, title, html, cached] = packArticle ? packArticle.article : parseReaderArticle(result, request.pageId);
       const next = { project: request.project, frameId: nextFrameId.current++, pageId, revisionId, title, html,
         links: fromPack ? [] : extractWikiArticleLinks(html, request.project), source: fromPack ? "pack" as const : "online" as const,
-        cached: !fromPack && cached === true, unavailable: packArticle?.unavailable };
+        cached: !fromPack && cached === true, unavailable: packArticle?.unavailable, omitted: packArticle?.omitted };
       setNavigation((previous) => openBookmarkedReaderArticle(previous, next));
       setProject(request.project);
       setHits([]);
@@ -404,9 +406,9 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         setNotice(args.title ? `“${args.title}” is not in the installed pack.` : "That article is not in the installed pack.");
         return;
       }
-      const { article: [pageId, revisionId, title, html], unavailable } = parsePackArticle(result, args.pageId);
+      const { article: [pageId, revisionId, title, html], unavailable, omitted } = parsePackArticle(result, args.pageId);
       setNavigation((state) => openReaderArticle(state, {
-        project: args.project, frameId: nextFrameId.current++, pageId, revisionId, title, html, links: [], source: "pack", unavailable,
+        project: args.project, frameId: nextFrameId.current++, pageId, revisionId, title, html, links: [], source: "pack", unavailable, omitted,
       }));
     } catch (error) {
       if (requestEpoch.current.matches(epoch)) setNotice(`Offline article unavailable: ${String(error)}`);
@@ -539,6 +541,9 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
           <h2 ref={articleHeading} tabIndex={-1}>{article.title}</h2>
           {article.source === "pack" && article.unavailable && article.unavailable.length > 0 && onRepair && (
             <PackImagesBanner images={article.unavailable} onRepair={onRepair} />
+          )}
+          {article.source === "pack" && article.omitted && omittedLine(article.omitted) && (
+            <p className="pack-omitted-note" role="note">{omittedLine(article.omitted)}</p>
           )}
           <p>{article.source === "pack" ? "Installed pack revision" : offline || !connected ? "Retained online text preview" : "Online revision"} {article.revisionId} · page ID {article.pageId}
             {article.source === "online" && article.cached && !offline && connected ? " · temporary copy, confirmed current just now" : ""}</p>

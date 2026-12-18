@@ -326,6 +326,7 @@ mod tests {
             media: Vec::new(),
             rendered_html: "<article/>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 

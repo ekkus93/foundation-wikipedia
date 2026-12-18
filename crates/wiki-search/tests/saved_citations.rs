@@ -57,6 +57,7 @@ fn article(revision_id: u64, sections: Vec<(&str, Vec<&str>)>) -> Article {
         media: vec![],
         rendered_html: "<article>Comet</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

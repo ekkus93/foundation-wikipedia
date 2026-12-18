@@ -403,6 +403,7 @@ mod tests {
             media,
             rendered_html: String::new(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 

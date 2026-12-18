@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import uniffi.wiki_ffi.OmittedImage
 import uniffi.wiki_ffi.RepairAction
 import uniffi.wiki_ffi.RepairKind
 import uniffi.wiki_ffi.UnavailableImage
@@ -62,6 +63,19 @@ object ImageAvailabilityText {
 
     /** True for actions that open the pack file picker. */
     fun usesFilePicker(kind: RepairKind): Boolean = kind != RepairKind.DOWNLOAD_OFFICIAL_VOLUME
+
+    /**
+     * REM-014.2: one line naming what the pack deliberately left out of this
+     * article, by category, e.g. "Left out of this pack: too large to pack
+     * (1), map not drawn (2)." Labels come from Rust. Null when nothing was
+     * left out. Never offers a repair: no volume holds these.
+     */
+    fun omittedLine(omitted: List<OmittedImage>): String? {
+        if (omitted.isEmpty()) return null
+        val counts = omitted.groupingBy { it.label }.eachCount()
+        return "Left out of this pack: " +
+            counts.entries.joinToString(", ") { (label, n) -> "$label ($n)" } + "."
+    }
 
     /** What the reader says about the images an open article cannot show. */
     data class ArticleBanner(val headline: String, val volumeLines: List<String>)

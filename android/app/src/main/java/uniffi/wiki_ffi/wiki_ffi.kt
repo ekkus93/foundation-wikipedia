@@ -7067,10 +7067,11 @@ data class ArticlePage (
     var `unavailableImages`: List<UnavailableImage>
     , 
     /**
-     * Images deliberately left out of the pack. Reserved (owner decision
-     * 2): always empty until REM-014.2 names the accepted categories.
+     * Visuals deliberately left out of the pack, each with its accepted
+     * category and the note the article shows for it (REM-014.2). Empty
+     * for packs built before omissions were recorded.
      */
-    var `omittedImages`: List<kotlin.String>
+    var `omittedImages`: List<OmittedImage>
     
 ){
     
@@ -7097,7 +7098,7 @@ public object FfiConverterTypeArticlePage: FfiConverterRustBuffer<ArticlePage> {
             FfiConverterSequenceString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterSequenceTypeUnavailableImage.read(buf),
-            FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeOmittedImage.read(buf),
         )
     }
 
@@ -7112,7 +7113,7 @@ public object FfiConverterTypeArticlePage: FfiConverterRustBuffer<ArticlePage> {
             FfiConverterSequenceString.allocationSize(value.`stillImages`) +
             FfiConverterString.allocationSize(value.`attributionHtml`) +
             FfiConverterSequenceTypeUnavailableImage.allocationSize(value.`unavailableImages`) +
-            FfiConverterSequenceString.allocationSize(value.`omittedImages`)
+            FfiConverterSequenceTypeOmittedImage.allocationSize(value.`omittedImages`)
     )
 
     override fun write(value: ArticlePage, buf: ByteBuffer) {
@@ -7126,7 +7127,7 @@ public object FfiConverterTypeArticlePage: FfiConverterRustBuffer<ArticlePage> {
             FfiConverterSequenceString.write(value.`stillImages`, buf)
             FfiConverterString.write(value.`attributionHtml`, buf)
             FfiConverterSequenceTypeUnavailableImage.write(value.`unavailableImages`, buf)
-            FfiConverterSequenceString.write(value.`omittedImages`, buf)
+            FfiConverterSequenceTypeOmittedImage.write(value.`omittedImages`, buf)
     }
 }
 
@@ -8012,6 +8013,68 @@ public object FfiConverterTypeOfficialPackInfo: FfiConverterRustBuffer<OfficialP
 
 
 /**
+ * A visual the pack deliberately left out, under an accepted category
+ * (REM-014.2). Never a missing image: no volume holds it and there is
+ * nothing to install or repair.
+ */
+data class OmittedImage (
+    /**
+     * The file title (`File:…`), or `map:<n>` for the n-th map.
+     */
+    var `file`: kotlin.String
+    , 
+    var `category`: OmissionCategory
+    , 
+    /**
+     * The reader's note for it, as shown in the article.
+     */
+    var `reason`: kotlin.String
+    , 
+    /**
+     * A short label for summaries, e.g. "too large to pack".
+     */
+    var `label`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOmittedImage: FfiConverterRustBuffer<OmittedImage> {
+    override fun read(buf: ByteBuffer): OmittedImage {
+        return OmittedImage(
+            FfiConverterString.read(buf),
+            FfiConverterTypeOmissionCategory.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OmittedImage) = (
+            FfiConverterString.allocationSize(value.`file`) +
+            FfiConverterTypeOmissionCategory.allocationSize(value.`category`) +
+            FfiConverterString.allocationSize(value.`reason`) +
+            FfiConverterString.allocationSize(value.`label`)
+    )
+
+    override fun write(value: OmittedImage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`file`, buf)
+            FfiConverterTypeOmissionCategory.write(value.`category`, buf)
+            FfiConverterString.write(value.`reason`, buf)
+            FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
+/**
  * A question for the on-device model chosen in Settings (LOCAL-002).
  */
 data class OnDeviceChatRequest (
@@ -8596,6 +8659,11 @@ data class ReaderPage (
      * hold it (REM-014); in `document` each shows a note instead.
      */
     var `unavailableImages`: List<UnavailableImage>
+    , 
+    /**
+     * Visuals deliberately left out of the pack (REM-014.2).
+     */
+    var `omittedImages`: List<OmittedImage>
     
 ){
     
@@ -8620,6 +8688,7 @@ public object FfiConverterTypeReaderPage: FfiConverterRustBuffer<ReaderPage> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterSequenceTypeUnavailableImage.read(buf),
+            FfiConverterSequenceTypeOmittedImage.read(buf),
         )
     }
 
@@ -8631,7 +8700,8 @@ public object FfiConverterTypeReaderPage: FfiConverterRustBuffer<ReaderPage> {
             FfiConverterString.allocationSize(value.`displayTitle`) +
             FfiConverterString.allocationSize(value.`document`) +
             FfiConverterString.allocationSize(value.`baseUrl`) +
-            FfiConverterSequenceTypeUnavailableImage.allocationSize(value.`unavailableImages`)
+            FfiConverterSequenceTypeUnavailableImage.allocationSize(value.`unavailableImages`) +
+            FfiConverterSequenceTypeOmittedImage.allocationSize(value.`omittedImages`)
     )
 
     override fun write(value: ReaderPage, buf: ByteBuffer) {
@@ -8643,6 +8713,7 @@ public object FfiConverterTypeReaderPage: FfiConverterRustBuffer<ReaderPage> {
             FfiConverterString.write(value.`document`, buf)
             FfiConverterString.write(value.`baseUrl`, buf)
             FfiConverterSequenceTypeUnavailableImage.write(value.`unavailableImages`, buf)
+            FfiConverterSequenceTypeOmittedImage.write(value.`omittedImages`, buf)
     }
 }
 
@@ -10659,6 +10730,62 @@ public object FfiConverterTypeOfflineAvailability: FfiConverterRustBuffer<Offlin
 
 
 /**
+ * Why a visual was deliberately left out of a pack (REM-014.2): the
+ * closed list of accepted categories.
+ */
+
+enum class OmissionCategory {
+    
+    /**
+     * The file states no licence.
+     */
+    NO_LICENCE,
+    /**
+     * The file did not match what the wiki states.
+     */
+    UNVERIFIABLE,
+    /**
+     * Too large to pack, even as a rendering.
+     */
+    TOO_LARGE,
+    /**
+     * It could not be converted for offline reading.
+     */
+    NOT_CONVERTIBLE,
+    /**
+     * An interactive map the builder did not draw.
+     */
+    MAP_NOT_DRAWN;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOmissionCategory: FfiConverterRustBuffer<OmissionCategory> {
+    override fun read(buf: ByteBuffer) = try {
+        OmissionCategory.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: OmissionCategory) = 4UL
+
+    override fun write(value: OmissionCategory, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * Why the on-device model cannot answer now.
  */
 
@@ -12402,6 +12529,34 @@ public object FfiConverterSequenceTypeOfficialPackInfo: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeOfficialPackInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeOmittedImage: FfiConverterRustBuffer<List<OmittedImage>> {
+    override fun read(buf: ByteBuffer): List<OmittedImage> {
+        val len = buf.getInt()
+        return List<OmittedImage>(len) {
+            FfiConverterTypeOmittedImage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<OmittedImage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeOmittedImage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<OmittedImage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeOmittedImage.write(it, buf)
         }
     }
 }

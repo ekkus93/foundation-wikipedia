@@ -120,6 +120,7 @@ mod tests {
             }],
             rendered_html: "<p>Physics</p>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 

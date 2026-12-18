@@ -110,6 +110,7 @@ fn fixture(page_id: u64) -> PageRecord {
         }],
         rendered_html: "<article><h1>Representative science article</h1><p>Gravity bends spacetime.</p></article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }))
 }
 

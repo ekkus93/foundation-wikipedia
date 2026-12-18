@@ -31,6 +31,7 @@ fn article() -> Article {
         media: vec![],
         rendered_html: "<article><p>Gravity attracts matter.</p></article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

@@ -396,6 +396,62 @@ pub struct UnavailableImage {
     pub volume: Option<VolumeDependency>,
 }
 
+/// Why a visual was deliberately left out of a pack (REM-014.2): the
+/// closed list of accepted categories.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OmissionCategory {
+    /// The file states no licence.
+    NoLicence,
+    /// The file did not match what the wiki states.
+    Unverifiable,
+    /// Too large to pack, even as a rendering.
+    TooLarge,
+    /// It could not be converted for offline reading.
+    NotConvertible,
+    /// An interactive map the builder did not draw.
+    MapNotDrawn,
+}
+
+impl From<wiki_model::OmissionCategory> for OmissionCategory {
+    fn from(category: wiki_model::OmissionCategory) -> Self {
+        use wiki_model::OmissionCategory as C;
+        match category {
+            C::NoLicence => Self::NoLicence,
+            C::Unverifiable => Self::Unverifiable,
+            C::TooLarge => Self::TooLarge,
+            C::NotConvertible => Self::NotConvertible,
+            C::MapNotDrawn => Self::MapNotDrawn,
+        }
+    }
+}
+
+/// A visual the pack deliberately left out, under an accepted category
+/// (REM-014.2). Never a missing image: no volume holds it and there is
+/// nothing to install or repair.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OmittedImage {
+    /// The file title (`File:…`), or `map:<n>` for the n-th map.
+    pub file: String,
+    pub category: OmissionCategory,
+    /// The reader's note for it, as shown in the article.
+    pub reason: String,
+    /// A short label for summaries, e.g. "too large to pack".
+    pub label: String,
+}
+
+fn omitted_images(article: &Article) -> Vec<OmittedImage> {
+    article
+        .omitted_media
+        .iter()
+        .map(|omission| OmittedImage {
+            file: omission.file.clone(),
+            category: omission.category.into(),
+            reason: wiki_source::reader_document::omission_note(omission.category).to_owned(),
+            label: omission.category.label().to_owned(),
+        })
+        .collect()
+}
+
 /// One installed pack.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LibraryPack {
@@ -646,9 +702,10 @@ pub struct ArticlePage {
     /// hold it (REM-014). In `html` each has lost its source and shows a note
     /// instead. Empty for a saved article (its images are its own).
     pub unavailable_images: Vec<UnavailableImage>,
-    /// Images deliberately left out of the pack. Reserved (owner decision
-    /// 2): always empty until REM-014.2 names the accepted categories.
-    pub omitted_images: Vec<String>,
+    /// Visuals deliberately left out of the pack, each with its accepted
+    /// category and the note the article shows for it (REM-014.2). Empty
+    /// for packs built before omissions were recorded.
+    pub omitted_images: Vec<OmittedImage>,
 }
 
 /// One app-private offline library. Create a single instance per data
@@ -1060,7 +1117,7 @@ impl OfflineLibrary {
         still_images.sort();
         Ok(Some(ArticlePage {
             unavailable_images,
-            omitted_images: Vec::new(),
+            omitted_images: omitted_images(&article),
             attribution_html: wiki_source::attribution::attribution_section_for_license(
                 &article,
                 text_license.as_deref(),
@@ -2784,6 +2841,8 @@ pub struct ReaderPage {
     /// Images it uses that cannot be shown, each with the volume that should
     /// hold it (REM-014); in `document` each shows a note instead.
     pub unavailable_images: Vec<UnavailableImage>,
+    /// Visuals deliberately left out of the pack (REM-014.2).
+    pub omitted_images: Vec<OmittedImage>,
 }
 
 /// Percent-encode a title as a URL path (spaces become `_`, as on
@@ -2811,6 +2870,7 @@ fn reader_theme(dark: bool) -> wiki_source::reader_document::ReaderTheme {
 
 fn reader_page_with(article: Article, document: String) -> ReaderPage {
     use wiki_source::reader_document::{ARTICLE_PATH, READER_ORIGIN};
+    let omitted = omitted_images(&article);
     ReaderPage {
         base_url: format!(
             "{READER_ORIGIN}{ARTICLE_PATH}{}",
@@ -2820,6 +2880,7 @@ fn reader_page_with(article: Article, document: String) -> ReaderPage {
         page_id: article.key.page_id,
         revision_id: article.revision.revision_id,
         title: article.title,
+        omitted_images: omitted,
         display_title: article.display_title,
         document,
         unavailable_images: Vec::new(),

@@ -85,6 +85,32 @@ export function parseUnavailableImages(value: unknown): UnavailableImage[] {
   });
 }
 
+/** A visual the pack deliberately left out under an accepted category (REM-014.2). */
+export type OmittedImage = { file: string; category: OmissionCategory; label: string; reason: string };
+export type OmissionCategory = "no-licence" | "unverifiable" | "too-large" | "not-convertible" | "map-not-drawn";
+const OMISSION_CATEGORIES: readonly OmissionCategory[] = ["no-licence", "unverifiable", "too-large", "not-convertible", "map-not-drawn"];
+
+export function parseOmittedImages(value: unknown): OmittedImage[] {
+  return list(value).map((entry) => {
+    const image = record(entry);
+    const category = str(image.category, 32) as OmissionCategory;
+    if (!OMISSION_CATEGORIES.includes(category)) invalid();
+    return { file: str(image.file, 512), category, label: str(image.label, 128), reason: str(image.reason, 256) };
+  });
+}
+
+/**
+ * One line naming what the pack left out of this article, by category
+ * (labels come from Rust); null when nothing was left out. No repair is
+ * offered: no volume holds these.
+ */
+export function omittedLine(omitted: OmittedImage[]): string | null {
+  if (omitted.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const image of omitted) counts.set(image.label, (counts.get(image.label) ?? 0) + 1);
+  return `Left out of this pack: ${[...counts].map(([label, n]) => `${label} (${n})`).join(", ")}.`;
+}
+
 /** One line about a volume that is not present; null for a present one. */
 export function volumeLine(volume: VolumeDependency): string | null {
   const name = volume.lineage;
@@ -163,9 +189,9 @@ export function bannerActions(volumes: VolumeDependency[], packActions: RepairAc
   return actions;
 }
 
-/** An installed-pack article from the native side: the usual four parts, then its unavailable images. */
-export function parsePackArticle(input: unknown, expectedPageId?: number): { article: [number, number, string, string]; unavailable: UnavailableImage[] } {
-  if (!Array.isArray(input) || input.length !== 5) invalid();
+/** An installed-pack article from the native side: the usual four parts, its unavailable images, then what its pack left out. */
+export function parsePackArticle(input: unknown, expectedPageId?: number): { article: [number, number, string, string]; unavailable: UnavailableImage[]; omitted: OmittedImage[] } {
+  if (!Array.isArray(input) || input.length !== 6) invalid();
   const [pageId, revisionId, title, html] = parseReaderArticle(input.slice(0, 4), expectedPageId);
-  return { article: [pageId, revisionId, title, html], unavailable: parseUnavailableImages(input[4]) };
+  return { article: [pageId, revisionId, title, html], unavailable: parseUnavailableImages(input[4]), omitted: parseOmittedImages(input[5]) };
 }

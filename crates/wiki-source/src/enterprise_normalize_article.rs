@@ -296,6 +296,7 @@ fn normalize_with_index(
         media: Vec::new(),
         rendered_html,
         is_disambiguation,
+        omitted_media: Vec::new(),
     };
     article.validate().map_err(NormalizeError::Model)?;
     article.revision.content_sha256 = digest_article(&article)?;

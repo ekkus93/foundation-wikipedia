@@ -40,6 +40,7 @@ fn run() -> Result<(), String> {
         media: vec![],
         rendered_html: "<p>Gravity bends spacetime.</p>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     };
     let index = CorpusLexicalIndex::build(&[article])
         .map_err(|error| format!("invalid synthetic corpus: {error:?}"))?;

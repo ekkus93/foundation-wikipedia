@@ -84,6 +84,7 @@ fn article(page_id: u64, title: &str, text: &str) -> Article {
         media: vec![],
         rendered_html: format!("<p>{text}</p>"),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

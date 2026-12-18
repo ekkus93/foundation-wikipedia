@@ -131,6 +131,7 @@ fn article_rev(
             .collect(),
         rendered_html: format!("<p>{text}</p>"),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

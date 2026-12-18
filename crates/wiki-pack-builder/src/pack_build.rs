@@ -1022,6 +1022,11 @@ where
                 }
             }
         }
+        // Maps left undrawn (no map data, or no base map given) are
+        // recorded as accepted omissions (REM-014.2).
+        for article in &mut articles {
+            crate::public_dump_pack::record_undrawn_maps(article)?;
+        }
 
         stop()?;
         progress(BuildProgress::Writing);

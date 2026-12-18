@@ -78,6 +78,7 @@ mod tests {
             media: vec![],
             rendered_html: "<article>Earth</article>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }));
         let mut bytes = Vec::new();
         append_record_frame(&mut bytes, &article).unwrap();

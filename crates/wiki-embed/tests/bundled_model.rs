@@ -78,6 +78,7 @@ fn article(revision_id: u64, tide_text: &str) -> Article {
         media: vec![],
         rendered_html: "<p>Tide</p>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

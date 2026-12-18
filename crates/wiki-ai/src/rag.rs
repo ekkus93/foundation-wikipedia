@@ -1136,6 +1136,7 @@ mod citation_parser_tests {
             media: Vec::new(),
             rendered_html: "<article/>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         let oversized = "🧠".repeat(MAX_LEXICAL_QUERY_BYTES / 4 + 1);
         let forged_selected = EvidenceHit {
@@ -1434,6 +1435,7 @@ mod citation_parser_tests {
             media: Vec::new(),
             rendered_html: "<article/>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         let question = ArticleQuestion {
             question: "gravity",
@@ -1538,6 +1540,7 @@ mod citation_parser_tests {
             media: Vec::new(),
             rendered_html: "<article/>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         let index = ArticleLexicalIndex::build(&article).unwrap();
         let selected = index.search("gravity", 1).pop().unwrap();
@@ -1759,6 +1762,7 @@ mod citation_parser_tests {
             media: Vec::new(),
             rendered_html: "<article/>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         let hit = ArticleLexicalIndex::build(&article)
             .unwrap()
@@ -1985,6 +1989,7 @@ mod history_tests {
             media: vec![],
             rendered_html: "<article/>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 

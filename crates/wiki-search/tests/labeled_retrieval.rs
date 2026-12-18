@@ -85,6 +85,7 @@ fn article() -> Article {
         media: vec![],
         rendered_html: "<article>synthetic</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

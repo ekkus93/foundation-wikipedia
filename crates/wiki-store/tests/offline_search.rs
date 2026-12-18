@@ -38,6 +38,7 @@ fn article(page_id: u64, title: &str, body: &str) -> Article {
         media: vec![],
         rendered_html: "<article>fixture</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

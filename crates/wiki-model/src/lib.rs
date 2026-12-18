@@ -55,6 +55,77 @@ pub struct Article {
     /// Sanitization is a renderer/security concern; never evaluate as script.
     pub rendered_html: String,
     pub is_disambiguation: bool,
+    /// Visuals the pack builder deliberately left out, each under one of
+    /// the accepted categories (REM-014.2). Empty, and not written, for
+    /// articles with none and for records made before omissions were
+    /// recorded; such a record hashes as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub omitted_media: Vec<MediaOmission>,
+}
+
+/// Most omissions one article may record.
+pub const MAX_OMITTED_MEDIA: usize = 10_000;
+
+/// One visual left out of an article under an accepted category
+/// (REM-014.2). It is not in [`Article::media`], so it has no bytes, no
+/// digest and no volume: it is never a missing image.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaOmission {
+    /// The file title (`File:…`), or `map:<n>` for the article's n-th
+    /// interactive map.
+    pub file: String,
+    pub category: OmissionCategory,
+}
+
+/// The closed list of accepted omissions (owner decisions, 2026-12-18).
+/// Anything else missing is an error or an unavailable image, never an
+/// omission; a record naming another category fails to decode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OmissionCategory {
+    /// The file states no licence, so it can be neither packed nor credited.
+    NoLicence,
+    /// The file did not match the size and SHA-1 the wiki states.
+    Unverifiable,
+    /// Too large to pack, even as Wikimedia's largest standard rendering.
+    TooLarge,
+    /// Wikimedia cannot render it and no original can be packed.
+    NotConvertible,
+    /// An interactive map the builder did not draw.
+    MapNotDrawn,
+}
+
+impl OmissionCategory {
+    /// Every category, in a stable order.
+    pub const ALL: [Self; 5] = [
+        Self::NoLicence,
+        Self::Unverifiable,
+        Self::TooLarge,
+        Self::NotConvertible,
+        Self::MapNotDrawn,
+    ];
+
+    /// A short label for summaries ("Left out of this pack: …").
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NoLicence => "no licence stated",
+            Self::Unverifiable => "file could not be verified",
+            Self::TooLarge => "too large to pack",
+            Self::NotConvertible => "could not be converted",
+            Self::MapNotDrawn => "map not drawn",
+        }
+    }
+
+    /// The stable code written in records, e.g. `no-licence`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::NoLicence => "no-licence",
+            Self::Unverifiable => "unverifiable",
+            Self::TooLarge => "too-large",
+            Self::NotConvertible => "not-convertible",
+            Self::MapNotDrawn => "map-not-drawn",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,6 +272,7 @@ pub enum ModelError {
     DuplicateReference(String),
     InvalidFootnote(String),
     InvalidRedirect,
+    InvalidOmission(usize),
 }
 
 impl fmt::Display for ModelError {
@@ -493,6 +565,28 @@ impl Article {
                 if !valid_external_url(url) {
                     return Err(ModelError::InvalidReferenceUrl(reference.id.clone()));
                 }
+            }
+        }
+        if self.omitted_media.len() > MAX_OMITTED_MEDIA {
+            return Err(ModelError::InvalidOmission(MAX_OMITTED_MEDIA));
+        }
+        let mut omitted = HashSet::new();
+        for (index, omission) in self.omitted_media.iter().enumerate() {
+            let valid = match omission.file.strip_prefix("map:") {
+                Some(n) => {
+                    omission.category == OmissionCategory::MapNotDrawn
+                        && !n.is_empty()
+                        && n.bytes().all(|byte| byte.is_ascii_digit())
+                        && n.parse::<u32>().is_ok()
+                }
+                None => {
+                    omission.category != OmissionCategory::MapNotDrawn
+                        && omission.file.starts_with("File:")
+                        && valid_navigation_title(&omission.file)
+                }
+            };
+            if !valid || !omitted.insert(omission.file.as_str()) {
+                return Err(ModelError::InvalidOmission(index));
             }
         }
         for (index, media) in self.media.iter().enumerate() {
@@ -806,6 +900,57 @@ mod tests {
             media: vec![],
             rendered_html: "<article>Gravité 🌍</article>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn omissions_take_only_accepted_categories_files_and_maps() {
+        use super::{MediaOmission, OmissionCategory};
+        let left = |file: &str, category| MediaOmission {
+            file: file.into(),
+            category,
+        };
+        let mut record = article();
+        record.omitted_media = vec![
+            left("File:Starry Night.jpg", OmissionCategory::TooLarge),
+            left("File:Unlicensed.png", OmissionCategory::NoLicence),
+            left("map:0", OmissionCategory::MapNotDrawn),
+        ];
+        record.validate().unwrap();
+        for bad in [
+            vec![left("Starry Night.jpg", OmissionCategory::TooLarge)],
+            vec![left("File:A.png", OmissionCategory::MapNotDrawn)],
+            vec![left("map:0", OmissionCategory::TooLarge)],
+            vec![left("map:x", OmissionCategory::MapNotDrawn)],
+            vec![left("map:", OmissionCategory::MapNotDrawn)],
+            vec![
+                left("File:A.png", OmissionCategory::TooLarge),
+                left("File:A.png", OmissionCategory::NoLicence),
+            ],
+        ] {
+            record.omitted_media = bad.clone();
+            assert!(
+                matches!(record.validate(), Err(ModelError::InvalidOmission(_))),
+                "{bad:?}"
+            );
+        }
+        let codes: Vec<&str> = OmissionCategory::ALL.iter().map(|c| c.code()).collect();
+        assert_eq!(
+            codes,
+            [
+                "no-licence",
+                "unverifiable",
+                "too-large",
+                "not-convertible",
+                "map-not-drawn"
+            ]
+        );
+        for category in OmissionCategory::ALL {
+            assert_eq!(
+                serde_json::to_value(category).unwrap(),
+                serde_json::Value::from(category.code())
+            );
         }
     }
 

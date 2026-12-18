@@ -65,6 +65,7 @@ fn article(revision_id: u64, body: &str) -> Article {
         media: vec![],
         rendered_html: "<article>Earth</article>".into(),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

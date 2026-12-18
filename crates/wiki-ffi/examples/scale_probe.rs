@@ -146,6 +146,7 @@ fn article(pack: u64, index: u64, images: u64, rng: &mut Lcg) -> Article {
         media: shown.iter().map(|n| media(*n)).collect(),
         rendered_html: format!("<article><h1>{title}</h1><p>{text}</p></article>"),
         is_disambiguation: false,
+        omitted_media: Vec::new(),
     }
 }
 

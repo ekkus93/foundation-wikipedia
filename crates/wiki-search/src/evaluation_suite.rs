@@ -375,6 +375,7 @@ mod tests {
             media: vec![],
             rendered_html: "<p>Gravity bends spacetime.</p>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         };
         let index = CorpusLexicalIndex::build(&[article]).unwrap();
         let thresholds = RetrievalThresholds {

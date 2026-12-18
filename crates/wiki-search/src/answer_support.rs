@@ -653,6 +653,7 @@ mod tests {
             media: vec![],
             rendered_html: "<article>Moons</article>".into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 

@@ -259,6 +259,26 @@ pub const IMAGE_TOO_LARGE_NOTE: &str = "Image not included: its file is too larg
 pub const IMAGE_UNRENDERED_NOTE: &str =
     "Image not included: it could not be converted for offline reading.";
 
+/// The reader's note for each accepted omission category (REM-014.2): the
+/// one table the builder and the apps take the wording from.
+pub fn omission_note(category: wiki_model::OmissionCategory) -> &'static str {
+    use wiki_model::OmissionCategory::*;
+    match category {
+        NoLicence => IMAGE_LEFT_OUT_NOTE,
+        Unverifiable => IMAGE_UNVERIFIED_NOTE,
+        TooLarge => IMAGE_TOO_LARGE_NOTE,
+        NotConvertible => IMAGE_UNRENDERED_NOTE,
+        MapNotDrawn => MAP_NOTE,
+    }
+}
+
+/// How many interactive-map notes stored article HTML holds: one per map,
+/// in document order, the n-th standing for `map:<n>`.
+pub fn stored_map_notes(html: &str) -> usize {
+    html.matches(&format!("<span class=\"{MAP_NOTE_CLASS}\">"))
+        .count()
+}
+
 /// In stored (sanitized) article HTML, take the source off each image of
 /// the file named `name` (as [`crate::media_download::media_file_name`]
 /// gives it) and put [`IMAGE_LEFT_OUT_NOTE`] after it. A pack build does
@@ -1399,6 +1419,7 @@ mod tests {
             media: vec![],
             rendered_html: html.into(),
             is_disambiguation: false,
+            omitted_media: Vec::new(),
         }
     }
 
