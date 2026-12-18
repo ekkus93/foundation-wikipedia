@@ -1,0 +1,91 @@
+package org.foundationlibrary.reader
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import uniffi.wiki_ffi.RepairAction
+import uniffi.wiki_ffi.RepairKind
+import uniffi.wiki_ffi.UnavailableImage
+import uniffi.wiki_ffi.VolumeDependency
+import uniffi.wiki_ffi.VolumeStatus
+
+class ImageAvailabilityTextTest {
+    private fun vol(status: VolumeStatus, lineage: String = "enwiki/images/biology/02") =
+        VolumeDependency(lineage, status)
+
+    @Test
+    fun eachStatusHasItsOwnWordingAndPresentHasNone() {
+        assertNull(ImageAvailabilityText.volumeLine(vol(VolumeStatus.PRESENT)))
+        val lines = listOf(
+            VolumeStatus.NOT_INSTALLED, VolumeStatus.FILE_MISSING, VolumeStatus.DAMAGED,
+            VolumeStatus.FAILED_VERIFICATION, VolumeStatus.OTHER_SOURCE,
+        ).map { ImageAvailabilityText.volumeLine(vol(it))!! }
+        assertEquals(lines.size, lines.toSet().size)
+        assertTrue(lines.all { "enwiki/images/biology/02" in it })
+        assertTrue("is not installed" in lines[0])
+        assertTrue("file is missing" in lines[1])
+        assertTrue("file is damaged" in lines[2])
+        assertTrue("failed verification" in lines[3])
+        assertEquals(
+            "Image volume enwiki/images/biology/02 is present, but from another source; it is not used.",
+            lines[4],
+        )
+    }
+
+    @Test
+    fun volumeLinesSkipPresentVolumes() {
+        val lines = ImageAvailabilityText.volumeLines(
+            listOf(vol(VolumeStatus.PRESENT, "a/1"), vol(VolumeStatus.DAMAGED, "a/2")),
+        )
+        assertEquals(1, lines.size)
+        assertTrue("a/2" in lines.single())
+    }
+
+    @Test
+    fun anIncompletePackIsNeverCalledComplete() {
+        assertEquals("Text and images installed.", ImageAvailabilityText.summary(true, true))
+        val incomplete = ImageAvailabilityText.summary(true, false)!!
+        assertTrue("incomplete" in incomplete)
+        assertFalse("images installed" in incomplete.lowercase())
+        assertNull(ImageAvailabilityText.summary(false, false))
+        assertNull(ImageAvailabilityText.summary(false, true))
+    }
+
+    @Test
+    fun actionsAreNamedAndOnlyFileActionsUseThePicker() {
+        val labels = RepairKind.values().map {
+            ImageAvailabilityText.actionLabel(RepairAction(it, "x/1"))
+        }
+        assertEquals(3, labels.toSet().size)
+        assertTrue(ImageAvailabilityText.usesFilePicker(RepairKind.IMPORT_VOLUME_FILE))
+        assertTrue(ImageAvailabilityText.usesFilePicker(RepairKind.RESTORE_VOLUME_FILE))
+        assertFalse(ImageAvailabilityText.usesFilePicker(RepairKind.DOWNLOAD_OFFICIAL_VOLUME))
+    }
+
+    @Test
+    fun articleBannerNamesEachVolumeOnceAndCountsImages() {
+        assertNull(ImageAvailabilityText.articleBanner(emptyList()))
+        val missing = vol(VolumeStatus.NOT_INSTALLED, "a/1")
+        val banner = ImageAvailabilityText.articleBanner(
+            listOf(
+                UnavailableImage("A.png", "aa", missing),
+                UnavailableImage("B.png", "bb", missing),
+                UnavailableImage("C.png", "cc", vol(VolumeStatus.DAMAGED, "a/2")),
+            ),
+        )!!
+        assertEquals("3 images in this article are not available offline.", banner.headline)
+        assertEquals(2, banner.volumeLines.size)
+        assertEquals(
+            "1 image in this article is not available offline.",
+            ImageAvailabilityText.articleBanner(listOf(UnavailableImage("A.png", "aa", missing)))!!.headline,
+        )
+    }
+
+    @Test
+    fun anImageWithNoKnownVolumeStillGetsAnExplanation() {
+        val banner = ImageAvailabilityText.articleBanner(listOf(UnavailableImage("", "aa", null)))!!
+        assertEquals(1, banner.volumeLines.size)
+    }
+}

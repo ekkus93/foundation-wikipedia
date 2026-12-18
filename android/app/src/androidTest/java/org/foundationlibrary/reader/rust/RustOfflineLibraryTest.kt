@@ -145,7 +145,8 @@ class RustOfflineLibraryTest {
             val packs = library.listPacks()
             val article = packs.single { it.kind == uniffi.wiki_ffi.PackKind.ARTICLES }
             val volume = packs.single { it.kind == uniffi.wiki_ffi.PackKind.IMAGES }
-            assertTrue(article.missingVolumes.isEmpty())
+            assertTrue(article.imagesComplete)
+            assertTrue(article.volumes.all { it.status == uniffi.wiki_ffi.VolumeStatus.PRESENT })
             val images = library.openPage("enwiki", 3)!!.images
             assertEquals(2, images.size)
             for (digest in images.values) {

@@ -89,10 +89,13 @@ class PackFolderImportLibraryTest {
             assertTrue(installed.all { it.trust == uniffi.wiki_ffi.PackTrust.CUSTOM_INTEGRITY_VERIFIED })
             // Both are found by search at once; the images pack lists its
             // image volume, which the folder did not hold, as missing.
+            val images = installed.single { it.packId == "android-images" }
             assertEquals(
                 listOf("enwiki/images/android-images"),
-                installed.single { it.packId == "android-images" }.missingVolumes,
+                images.volumes.filter { it.status != uniffi.wiki_ffi.VolumeStatus.PRESENT }
+                    .map { it.lineage },
             )
+            assertTrue(!images.imagesComplete)
             // Every copy in the holding area is gone once the run ends.
             assertTrue(!holding.exists())
         }

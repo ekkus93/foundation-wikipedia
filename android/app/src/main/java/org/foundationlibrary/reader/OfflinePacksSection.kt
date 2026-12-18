@@ -471,12 +471,30 @@ fun OfflinePacksSection(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (pack.missingVolumes.isNotEmpty()) {
-                Text(
-                    "Some of its images are in image volumes that are not installed; those " +
-                        "images are not shown.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            if (pack.kind == PackKind.ARTICLES) {
+                ImageAvailabilityText.summary(pack.textInstalled, pack.imagesComplete)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium)
+                }
+                for (line in ImageAvailabilityText.volumeLines(pack.volumes)) {
+                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                }
+                for (action in pack.repairActions) {
+                    if (ImageAvailabilityText.usesFilePicker(action.kind)) {
+                        PaperButton(
+                            onClick = { picker.launch(arrayOf("*/*")) },
+                            enabled = library != null && !busy && !folderRunning,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text(ImageAvailabilityText.actionLabel(action)) }
+                    } else {
+                        // No screen downloads one volume alone; the official
+                        // list below does it, with its usual confirmation.
+                        Text(
+                            "${ImageAvailabilityText.actionLabel(action)}. " +
+                                ImageAvailabilityText.OFFICIAL_DOWNLOAD_HINT,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DangerButton(

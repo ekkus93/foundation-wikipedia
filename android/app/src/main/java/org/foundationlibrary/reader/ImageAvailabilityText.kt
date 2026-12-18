@@ -1,0 +1,83 @@
+package org.foundationlibrary.reader
+
+import uniffi.wiki_ffi.RepairAction
+import uniffi.wiki_ffi.RepairKind
+import uniffi.wiki_ffi.UnavailableImage
+import uniffi.wiki_ffi.VolumeDependency
+import uniffi.wiki_ffi.VolumeStatus
+
+/**
+ * REM-014: what the app says about an article pack's image volumes, and the
+ * repair actions it offers. Pure, so the wording is unit-tested; the states
+ * and actions themselves come from Rust (`LibraryPack.volumes`,
+ * `repairActions`) and are never re-derived here.
+ */
+object ImageAvailabilityText {
+    /** One line about a volume, worded by its status; null when it is present. */
+    fun volumeLine(volume: VolumeDependency): String? {
+        val name = volume.lineage
+        return when (volume.status) {
+            VolumeStatus.PRESENT -> null
+            VolumeStatus.NOT_INSTALLED -> "Image volume $name is not installed."
+            VolumeStatus.FILE_MISSING ->
+                "Image volume $name is installed, but its file is missing."
+            VolumeStatus.DAMAGED -> "Image volume $name is installed, but its file is damaged."
+            VolumeStatus.FAILED_VERIFICATION ->
+                "Image volume $name is installed, but it failed verification."
+            VolumeStatus.OTHER_SOURCE ->
+                "Image volume $name is present, but from another source; it is not used."
+        }
+    }
+
+    /** Lines for every volume that is not present, in the order given. */
+    fun volumeLines(volumes: List<VolumeDependency>): List<String> =
+        volumes.mapNotNull(::volumeLine)
+
+    /**
+     * The one-line state of an article pack's text and images. Never says the
+     * pack works fully offline unless its text is installed and every image
+     * volume is present. Null when the text is not installed (the pack's own
+     * condition note says why).
+     */
+    fun summary(textInstalled: Boolean, imagesComplete: Boolean): String? = when {
+        !textInstalled -> null
+        imagesComplete -> "Text and images installed."
+        else -> "Text installed. Images incomplete."
+    }
+
+    /** The button label for an action. */
+    fun actionLabel(action: RepairAction): String = when (action.kind) {
+        RepairKind.DOWNLOAD_OFFICIAL_VOLUME -> "Download ${action.lineage} (official)"
+        RepairKind.IMPORT_VOLUME_FILE -> "Import ${action.lineage} from a file"
+        RepairKind.RESTORE_VOLUME_FILE -> "Restore ${action.lineage} from its file"
+    }
+
+    /**
+     * Shown for an official download: no existing screen downloads one image
+     * volume alone, so the user is pointed to the official pack list.
+     */
+    const val OFFICIAL_DOWNLOAD_HINT =
+        "Official image volumes are fetched with their pack: use Official packs below, " +
+            "or import the volume file."
+
+    /** True for actions that open the pack file picker. */
+    fun usesFilePicker(kind: RepairKind): Boolean = kind != RepairKind.DOWNLOAD_OFFICIAL_VOLUME
+
+    /** What the reader says about the images an open article cannot show. */
+    data class ArticleBanner(val headline: String, val volumeLines: List<String>)
+
+    /** Null when every image can be shown. */
+    fun articleBanner(unavailable: List<UnavailableImage>): ArticleBanner? {
+        if (unavailable.isEmpty()) return null
+        val n = unavailable.size
+        val headline = if (n == 1) "1 image in this article is not available offline."
+        else "$n images in this article are not available offline."
+        val volumes = unavailable.mapNotNull { it.volume }.distinctBy { it.lineage }
+        val lines = if (volumes.isEmpty()) {
+            listOf("The image volume that holds them is not installed.")
+        } else {
+            volumes.map { volumeLine(it) ?: "Image volume ${it.lineage} does not hold them." }
+        }
+        return ArticleBanner(headline, lines)
+    }
+}

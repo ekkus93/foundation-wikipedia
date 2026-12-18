@@ -360,6 +360,10 @@ private fun FoundationApp() {
                     },
                     openEntry = openEntry,
                     onOpenConsumed = { openEntry = null },
+                    onManagePacks = {
+                        shell = shell.showSettings()
+                            .openSettingsCategory(ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA)
+                    },
                     controls = readerControls,
                     onMessage = { requested, requestedUrl ->
                         // An outside link is offered only when it could work

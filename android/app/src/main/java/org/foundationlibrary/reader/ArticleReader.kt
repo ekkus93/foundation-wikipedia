@@ -221,6 +221,7 @@ fun ArticleReader(
     onPageShown: (ShownPage?) -> Unit = {},
     openEntry: ReaderEntry? = null,
     onOpenConsumed: () -> Unit = {},
+    onManagePacks: () -> Unit = {},
     controls: ReaderControls = remember { ReaderControls() },
 ) {
     val context = LocalContext.current
@@ -925,6 +926,23 @@ fun ArticleReader(
             )
             zoomed?.let { digest ->
                 ImageViewer(digest, library) { zoomed = null }
+            }
+            // REM-014: images this article cannot show, and where to fix it.
+            val imageBanner = (content as? ReaderContent.Article)?.page?.unavailableImages
+                ?.let(ImageAvailabilityText::articleBanner)
+            if (!hidden && imageBanner != null && navigation.results == null) {
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .semantics { contentDescription = "Images not available" },
+                ) {
+                    Text(imageBanner.headline, style = MaterialTheme.typography.titleSmall)
+                    for (line in imageBanner.volumeLines) {
+                        Text(line, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = onManagePacks) { Text("Manage image volumes") }
+                }
             }
             val shownResults = navigation.results
             if (!hidden && shownResults != null) {
