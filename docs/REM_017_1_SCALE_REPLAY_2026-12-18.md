@@ -124,3 +124,21 @@ No regression was seen in lookup, article open, image read, listing or install.
 - No owner budgets exist, so nothing above is pass or fail.
 - Phone, exFAT and FUSE behaviour; real article and image sizes; cold-cache numbers (the probe reopens in-process and the page cache is warm); memory use.
 - Library moves, garbage collection and the real-pack migration cost (REM-017.3).
+
+## CI and follow-up
+
+Exact-head CI for `48418577d1ee85e569d969e95095135d8394090d` (this replay and the probe extension), all passed:
+
+| Workflow | Run |
+| --- | --- |
+| Rust workspace | 50260626905 |
+| Platform shells | 50260627024 |
+| Android FFI bridge | 50260627143 |
+| Android Rust ABI qualification | 50260626939 |
+| Pack inputs on Windows and macOS | 50260626951 |
+
+**Follow-up `b6ed0b5f`:** the first recommendation above is implemented, with CI recorded separately.
+- `search_meta` keeps a `verified` flag. Triggers on `articles` and `packs` clear it in the transaction of any change, and every check rewrites it to its own result.
+- An unchanged open skips the coverage count. The first open after a change still counts.
+- The probe now also reports `reopen_ms`. At 500 article packs, the first open after a change took 189 ms and the unchanged reopen 136 ms, in the same run on a loaded machine (load average about 4).
+- The remaining open time follows image-volume header size, from the REM-003 re-verification. Caching it is the owner's decision.

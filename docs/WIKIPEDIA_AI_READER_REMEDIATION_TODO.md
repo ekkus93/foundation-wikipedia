@@ -172,21 +172,23 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 
 - [ ] **REM-016 — Observe current UI/accessibility and correct policy copy.** Requirement: [R-016](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-016). Original: PUI-002/004, STATE-003, MOB-003, QA-001. Observe corrected REM-002/006/012/014 surfaces as they land.
   - [ ] **REM-016.1** Exercise related-article rules, reviewed counts, save/edit/reopen, warnings, build completion/install/export and platform-appropriate Settings in the running desktop app.
-  - [ ] **REM-016.2** Correct stale development/Settings descriptions, especially desktop A/V and reader-offline versus explicit AI requests; preserve disclosed endpoint/context policies.
+  - [x] **REM-016.2** Correct stale development/Settings descriptions, especially desktop A/V and reader-offline versus explicit AI requests; preserve disclosed endpoint/context policies.
   - [ ] **REM-016.3** Check keyboard/focus, labels, contrast, motion, themes/widths/large text, Android rotation/dynamic color/touch and the same page/tab/scroll/chat on Settings return.
   - [ ] **REM-016.4** Complete live TalkBack and remaining supported desktop assistive-technology checks on candidate artifacts with human observation; retain explicit owner-accepted reader limitations.
   - [ ] **REM-016.5** Record current screenshots/steps and selected-text → chat → citation → exact highlight, including offline image zoom and restart behavior.
   - **Accept:** current supported interfaces and explanations agree with behavior; required interactive/accessibility evidence is present rather than substituted with static checks.
+  - Progress (2026-12-18): .2 done at `ddf23515` with exact-head CI ([evidence](REM_016_2_SETTINGS_COPY_2026-12-18.md)): desktop A/V privacy text, README and DEVELOPMENT corrected against the code.
 
 **Scale, documentation and release qualification**
 
 - [ ] **REM-017 — Set and meet measured full-library budgets.** Requirement: [R-017](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-017). Original: ARCH-001, QA-002, MOBPACK-004. Complete REM-008/009/010/013 as relevant to the dataset and lifecycle being measured.
-  - [ ] **REM-017.1** Retain/replay the synthetic 500-pack/100,000-image scale probe and inspect query plans/regressions for install, global ranking, lookup/list/start and ownership operations.
+  - [x] **REM-017.1** Retain/replay the synthetic 500-pack/100,000-image scale probe and inspect query plans/regressions for install, global ranking, lookup/list/start and ownership operations.
   - [ ] **REM-017.2** Assemble the complete declared v2 science library with exact counts/bytes/digests; measure install, cold searchable start, cold/warm search p50/p95, article/image open and pack listing on A54/exFAT and internal storage.
   - [ ] **REM-017.3** Profile the observed slow warm-search path and scale costs; measure GC/migration, library moves, update/build time, memory/disk, scrolling and current inference/thermal behavior, including journal/storage comparisons left open by ADR 0012.
   - [ ] **REM-017.4** Add release-APK and desktop app-startup measurements and practical continuing device/host CI checks. Record hardware, OS, storage, build mode, dataset and method for every result.
   - [ ] **REM-017.5** Have the owner set/accept budgets from those measurements, fix overruns and rerun reproducibly; distinguish synthetic/host thresholds from real phone acceptance.
   - **Accept:** the full declared library meets recorded supported-hardware budgets; small fixtures or the earlier 40-pack run are not extrapolated into full-scale qualification.
+  - Progress (2026-12-18): .1 done at `48418577` with exact-head CI ([evidence](REM_017_1_SCALE_REPLAY_2026-12-18.md)): full 500-pack/100,000-image replay plus 10,000 saves; every per-request query is an index search. Open-time growth found (REM-003 header re-verification and REM-006 coverage count); the count is skipped for unchanged libraries at `b6ed0b5f`. `saved_titles_matching` is not index-driven (26 ms at 10,000 saves).
 
 - [ ] **REM-018 — Reconcile current docs, debt and completion claims.** Requirement: [R-018](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-018). Original: checklist operating rules, STATE-003, REL-003, ARCH-001. Work continuously; finalize against implemented evidence.
   - [ ] **REM-018.1** Reconcile accepted ADR 0012 implementation/supersession, visual exceptions, signing/catalog/current CLI/build/reader semantics, development prerequisites and stale code/module overview claims.
