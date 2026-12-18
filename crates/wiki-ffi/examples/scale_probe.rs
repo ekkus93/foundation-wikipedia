@@ -2,13 +2,19 @@
 //! 500 article packs. Lookups, listing and start time must not grow with
 //! pack count beyond index depth.
 //!
-//! `cargo run --release -p wiki-ffi --example scale_probe -- <empty-dir> [packs] [articles-per-pack] [images]`
+//! `cargo run --release -p wiki-ffi --example scale_probe -- <empty-dir> [packs] [articles-per-pack] [images] [saved]`
 //!
 //! Defaults: 500 packs of 100 articles, 100,000 images in 50 volumes. Each
 //! article shows two images. The image volumes are installed first; article
 //! packs are then built and installed one by one, and at 10, 50, 100, 250
 //! and 500 packs the library is closed, reopened and timed. Prints one JSON
-//! object per checkpoint. Nothing is downloaded; `<empty-dir>` holds the
+//! object per checkpoint. A fifth argument (default 0) adds a saved-article
+//! phase (REM-017.1): that many articles saved with `Library::save_article`
+//! (two images each, kept out of the volumes), then timed: listing, lookup,
+//! open, image fall-through to the saved store, title matching, reopen and
+//! removal. Its JSON line has `\"phase\":\"saved\"`. The checkpoint lines
+//! also carry `check_search_ms`, the open-time search health count on its
+//! own. Nothing is downloaded; `<empty-dir>` holds the
 //! source packs and the library, and may be deleted afterwards.
 
 use std::fs;
@@ -21,7 +27,7 @@ use wiki_model::{
 };
 use wiki_pack_builder::v2_pack::{article_pack, image_volume, PackLabel};
 use wiki_pack_format::manifest::{Origin, SourceKind, SourceSnapshot};
-use wiki_store::library::Library;
+use wiki_store::library::{Library, SearchHealth};
 use wiki_store::search_index::TermMatch;
 
 const VOLUMES: u64 = 50;
@@ -168,6 +174,7 @@ fn main() {
     let packs: u64 = args.get(2).map_or(500, |a| a.parse().unwrap());
     let per_pack: u64 = args.get(3).map_or(100, |a| a.parse().unwrap());
     let images: u64 = args.get(4).map_or(100_000, |a| a.parse().unwrap());
+    let saved_count: u64 = args.get(5).map_or(0, |a| a.parse().unwrap());
     let checkpoints: Vec<u64> = [10, 50, 100, 250, 500, 1000]
         .into_iter()
         .filter(|c| *c <= packs)
@@ -234,6 +241,11 @@ fn main() {
         library = Library::open(&library_dir, &[]).unwrap();
         let open = opening.elapsed();
 
+        let checking = Instant::now();
+        let health = library.check_search(false);
+        let check_search = checking.elapsed();
+        assert_eq!(health, SearchHealth::Ready);
+
         let listing = Instant::now();
         let listed = library.packs().unwrap();
         let list = listing.elapsed();
@@ -292,14 +304,124 @@ fn main() {
         let (s50, s95) = spread(searches);
         println!(
             "{{\"packs\":{count},\"articles\":{},\"images\":{images},\
-             \"open_ms\":{},\"list_ms\":{},\"install_ms_recent\":{},\
+             \"open_ms\":{},\"check_search_ms\":{},\"list_ms\":{},\"install_ms_recent\":{},\
              \"title_us\":[{t50},{t95}],\"article_us\":[{o50},{o95}],\
              \"image_us\":[{r50},{r95}],\"search_us\":[{s50},{s95}],\
              \"search_hits\":{hits},\"index_bytes\":{bytes}}}",
             count * per_pack,
             open.as_millis(),
+            check_search.as_millis(),
             list.as_millis(),
             install.as_millis(),
         );
     }
+    if saved_count > 0 {
+        saved_phase(library, &library_dir, &source, images, saved_count);
+    }
+}
+
+/// Saved article `n`: two images numbered above the volumes' range, so a
+/// lookup of one misses the volumes and falls through to `saved_objects`.
+fn saved_article(n: u64, images: u64, rng: &mut Lcg) -> Article {
+    let mut article = article(900_000 + n / 100, n % 100, images, rng);
+    article.title = format!("Saved {n}");
+    article.display_title = article.title.clone();
+    article.media = vec![media(images + 2 * n), media(images + 2 * n + 1)];
+    article
+}
+
+/// REM-017.1: the saved store at scale. Prints one JSON line.
+fn saved_phase(library: Library, library_dir: &Path, source: &Path, images: u64, count: u64) {
+    let image_dir = source.join("saved-images");
+    fs::create_dir_all(&image_dir).unwrap();
+    for n in 0..2 * count {
+        write(&image_dir.join(image_sha(images + n)), image(images + n));
+    }
+    let mut rng = Lcg(777);
+    let mut saves = Vec::new();
+    let started = Instant::now();
+    for n in 0..count {
+        let article = saved_article(n, images, &mut rng);
+        let t = Instant::now();
+        library
+            .save_article(&article, &image_dir, 1_800_000_000 + n)
+            .unwrap();
+        saves.push(t.elapsed());
+    }
+    let save_total = started.elapsed();
+    eprintln!(
+        "{count} articles saved in {:.1} s",
+        save_total.as_secs_f64()
+    );
+    let key = |n: u64| ArticleKey {
+        project: "enwiki".into(),
+        page_id: page_id(900_000 + n / 100, n % 100),
+    };
+
+    // Reopen as the app does at launch, with the saved store populated.
+    drop(library);
+    let opening = Instant::now();
+    let library = Library::open(library_dir, &[]).unwrap();
+    let open = opening.elapsed();
+
+    let t = Instant::now();
+    let listed = library.saved_articles().unwrap();
+    let list = t.elapsed();
+    assert_eq!(listed.len() as u64, count);
+
+    let mut probe = Lcg(count);
+    let (mut rows, mut opens, mut hits, mut misses) = (vec![], vec![], vec![], vec![]);
+    for _ in 0..SAMPLES {
+        let n = probe.below(count);
+        let t = Instant::now();
+        let row = library.saved_article(&key(n)).unwrap().expect("saved");
+        rows.push(t.elapsed());
+        assert_eq!(row.title, format!("Saved {n}"));
+        let t = Instant::now();
+        let article = library.open_saved_article(&key(n)).unwrap().expect("opens");
+        opens.push(t.elapsed());
+        let sha = article.media[0].sha256.clone().unwrap();
+        // Not in any volume: the volume lookup misses, then saved_objects.
+        let t = Instant::now();
+        let (mime, bytes) = library.image(&sha).unwrap().expect("saved image");
+        hits.push(t.elapsed());
+        assert_eq!((mime.as_str(), bytes.len()), ("image/png", 300));
+        // In no volume and no save: both lookups miss.
+        let t = Instant::now();
+        assert!(library.image(&"ab".repeat(32)).unwrap().is_none());
+        misses.push(t.elapsed());
+    }
+    let mut matching = Vec::new();
+    let mut matched = 0;
+    for _ in 0..20 {
+        let words = vec!["saved".to_owned(), probe.below(count).to_string()];
+        let t = Instant::now();
+        matched += library.saved_titles_matching(&words, 20).unwrap().len();
+        matching.push(t.elapsed());
+    }
+    let mut removals = Vec::new();
+    for n in 0..SAMPLES as u64 {
+        let target = key(n * (count / SAMPLES as u64).max(1) % count);
+        let t = Instant::now();
+        assert!(library.remove_saved_article(&target).unwrap());
+        removals.push(t.elapsed());
+    }
+    let (sv50, sv95) = spread(saves);
+    let (r50, r95) = spread(rows);
+    let (o50, o95) = spread(opens);
+    let (h50, h95) = spread(hits);
+    let (m50, m95) = spread(misses);
+    let (t50, t95) = spread(matching);
+    let (d50, d95) = spread(removals);
+    println!(
+        "{{\"phase\":\"saved\",\"saved\":{count},\"save_total_s\":{:.1},\
+         \"save_us\":[{sv50},{sv95}],\"open_ms\":{},\"list_ms\":{},\
+         \"row_us\":[{r50},{r95}],\"open_saved_us\":[{o50},{o95}],\
+         \"saved_image_us\":[{h50},{h95}],\"image_miss_us\":[{m50},{m95}],\
+         \"titles_matching_us\":[{t50},{t95}],\"titles_matched\":{matched},\
+         \"remove_us\":[{d50},{d95}]}}",
+        save_total.as_secs_f64(),
+        open.as_millis(),
+        list.as_millis(),
+    );
 }
