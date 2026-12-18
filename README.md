@@ -4,7 +4,7 @@ The app was called Foundation Wikipedia until 2026-11-26. It is not made by or a
 
 An offline-first reader for Wikipedia content, with optional grounded AI, offline topic packs and a shared Rust core.
 
-**Status:** Implementation in progress. The desktop and Android projects are **bootstrap previews**, not functioning Wikipedia readers. Search, article retrieval, pack management and AI remain TODO work.
+**Status:** Implementation in progress. The desktop and Android apps are **development previews**: they read installed offline packs, and the desktop app can also read online when Work offline is off. AI chat is optional and sends nothing until you review a request and choose Send. Release qualification remains open; see the TODO documents.
 
 - [Authoritative product/technical specification](docs/WIKIPEDIA_AI_READER_SPEC.md)
 - [Canonical implementation checklist](docs/WIKIPEDIA_AI_READER_TODO.md)
@@ -12,10 +12,10 @@ An offline-first reader for Wikipedia content, with optional grounded AI, offlin
 
 ## Architecture
 
-- Shared Rust workspace: nine platform-independent crates plus the `wiki-pack` CLI.
+- Shared Rust workspace: eleven platform-independent crates plus the `wiki-pack` CLI.
 - Desktop: Tauri 2 Rust adapter with React/TypeScript/Vite UI.
-- Android: Kotlin/Jetpack Compose shell with a restricted WebView showing a static placeholder.
-- Later: Rust UniFFI bindings, actual normalized Wikimedia article HTML, pack engine, article-grounded RAG and local/remote AI.
+- Android: Kotlin/Jetpack Compose app that reads installed offline packs in a restricted WebView.
+- Rust UniFFI bindings (`wiki-ffi`) connect the shared core to Android.
 
 ## Quick checks
 

@@ -13,7 +13,7 @@ cargo test --workspace --locked
 cargo run -p wiki-pack -- --help
 ```
 
-The nine library crates are platform independent and **must not** import Tauri or Android APIs. The CLI currently only prints bootstrap help; no packs are built.
+The eleven library crates are platform independent and **must not** import Tauri or Android APIs. The `wiki-pack` CLI builds, converts and inspects packs (see its `--help`).
 
 ## Host Wikipedia HTTPS adapter (partial SRC-004)
 
@@ -45,7 +45,7 @@ To check native Tauri while at repo root (avoid accidental root Rust 1.85 overri
 cargo +1.90.0 check --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The React shell displays a static placeholder in Wikipedia-style typography and a nonfunctional action hub. Real article fetching and WebView bridge are future tasks. Desktop npm dependencies are directly pinned; a committed transitive lockfile and installer qualification remain TODO work.
+The React app reads installed offline packs, reads Wikipedia online only while Work offline is off, and offers explicit AI chat. Desktop npm dependencies are directly pinned; a committed transitive lockfile and installer qualification remain TODO work.
 
 ## Android (Kotlin / Compose / WebView)
 
@@ -56,7 +56,7 @@ cd android
 gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
 ```
 
-Debug APK expected at `android/app/build/outputs/apk/debug/app-debug.apk` after a successful build. This is not proof of real-device installation until tested. Android shell shows a static local article placeholder with JavaScript disabled and file/content access blocked. No Internet permission is requested yet.
+Debug APK expected at `android/app/build/outputs/apk/debug/app-debug.apk` after a successful build. This is not proof of real-device installation until tested. The Android app reads installed offline packs in a WebView with file/content access blocked and makes no network requests while reading; pack downloads, audio/video streaming and AI requests are explicit user actions (the INTERNET permission comes from the rustls-platform-verifier AAR).
 
 ### Shared Rust arm64 build stub
 
