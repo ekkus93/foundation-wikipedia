@@ -69,6 +69,12 @@ impl Default for PageMetadataCollector {
     }
 }
 
+/// Whether a redirect names its own page, under the shared title identity
+/// (underscores are spaces; only the first letter is case-folded).
+pub(crate) fn is_self_redirect(title: &str, target: &str) -> bool {
+    wiki_model::wikipedia_title_key(title) == wiki_model::wikipedia_title_key(target)
+}
+
 impl PageMetadataCollector {
     pub fn new() -> Self {
         Self {
@@ -189,6 +195,12 @@ impl PageMetadataCollector {
                 // never packed, only an alias of its target, so it may go.
                 if self.unusable && self.namespace == Some(0) && self.redirect.is_none() {
                     return self.invalid(PageMetadataError::InvalidField);
+                }
+                // A redirect to its own title is malformed (owner decision 9).
+                if let (Some(title), Some(target)) = (&self.title, &self.redirect) {
+                    if is_self_redirect(title, target) {
+                        return self.invalid(PageMetadataError::InvalidField);
+                    }
                 }
                 self.state = State::Revision;
             }
@@ -518,6 +530,30 @@ mod tests {
         collector.push(PageEvent::Timestamp("2005-11-08T23:59:44Z"))?;
         collector.push(PageEvent::EndRevision)?;
         collector.push(PageEvent::EndPage)
+    }
+
+    #[test]
+    fn a_redirect_to_its_own_title_is_rejected_as_malformed() {
+        // Owner decision 9 (REM-011.2). Title identity is the shared
+        // underscore and first-letter normalization.
+        for (title, target) in [
+            ("Physics", "Physics"),
+            ("Physics history", "Physics_history"),
+            ("physics", "Physics"),
+            ("Talk:Physics", "Talk:Physics"),
+        ] {
+            let mut collector = PageMetadataCollector::new();
+            assert_eq!(
+                page(&mut collector, title, 0, Some(target)),
+                Err(PageMetadataError::InvalidField),
+                "{title} -> {target}"
+            );
+        }
+        // A redirect to another title, or a different case after the first
+        // letter, is still a redirect.
+        let mut collector = PageMetadataCollector::new();
+        assert!(page(&mut collector, "Physics", 0, Some("Natural philosophy")).is_ok());
+        assert!(page(&mut collector, "Physics", 0, Some("PHYSICS")).is_ok());
     }
 
     #[test]

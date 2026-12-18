@@ -123,6 +123,10 @@ impl<R: BufRead> DiagnosticRevisionLines<R> {
                 .redirect_target
                 .as_ref()
                 .is_some_and(|s| !valid_title(s))
+            // A redirect to its own title is malformed (owner decision 9).
+            || record.redirect_target.as_ref().is_some_and(|target| {
+                crate::public_dump_page_meta::is_self_redirect(&record.title, target)
+            })
 
             || record.wikitext.len() > MAX_TEXT_BYTES
             || !valid_xml_text(&record.wikitext)
@@ -379,6 +383,33 @@ mod tests {
         row["redirect_target"] = serde_json::json!("東京");
         let input = format!("{row}\n");
         assert_eq!(parse(input.as_bytes()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_redirect_to_its_own_title_is_rejected_as_malformed() {
+        // Owner decision 9 (REM-011.2).
+        let baseline: serde_json::Value =
+            serde_json::from_str(&record(1, "#REDIRECT [[x]]")).unwrap();
+        for (title, target) in [
+            ("München", "München"),
+            ("Right angle", "Right_angle"),
+            ("right angle", "Right angle"),
+        ] {
+            let mut row = baseline.clone();
+            row["title"] = serde_json::json!(title);
+            row["redirect_target"] = serde_json::json!(target);
+            let input = format!("{row}\n");
+            assert!(
+                matches!(
+                    parse(input.as_bytes()),
+                    Err(RevisionRecordError::InvalidRecord)
+                ),
+                "{title} -> {target}"
+            );
+        }
+        let mut row = baseline.clone();
+        row["redirect_target"] = serde_json::json!("Munich");
+        assert_eq!(parse(format!("{row}\n").as_bytes()).unwrap().len(), 1);
     }
 
     #[test]
