@@ -172,3 +172,51 @@ fn an_image_volume_map_naming_a_volume_the_pack_lacks_is_refused_and_leaves_noth
     assert!(!articles.exists() || files_in(&articles).is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A volume whose header no longer verifies under the keyring is reported
+/// as failed verification, not as missing or absent, and the article pack's
+/// own text and trust are untouched (REM-014).
+#[test]
+fn a_volume_that_no_longer_verifies_is_reported_as_failed_verification() {
+    const LINEAGE: &str = "enwiki/images/biology/01";
+    let root = temp_root("availability-untrusted-volume");
+    let (good, _) = official_biology(&[SECRET]);
+    let images = [("image/png", png(30, 3))];
+    let (articles, volume) = {
+        let library = open(&root);
+        let volume = install(&library, &official_volume(LINEAGE, 1, &images)).unwrap();
+        let articles = install(&library, &good).unwrap().digest;
+        assert_eq!(
+            statuses(&library, &articles),
+            vec![(LINEAGE.to_string(), VolumeStatus::Present)]
+        );
+        (articles, volume.digest)
+    };
+    // The same volume, signed by a key the keyring does not hold.
+    let (mut manifest, contents) = volume_parts(LINEAGE, 1, &images);
+    manifest.origin = official();
+    let mut forged = Vec::new();
+    write_pack(
+        &mut forged,
+        &manifest,
+        &[sign(&manifest, &[9; 32]).unwrap()],
+        |object, writer| {
+            writer.write_all(&contents.iter().find(|(p, _)| *p == object.path).unwrap().1)
+        },
+    )
+    .unwrap();
+    std::fs::write(root.join("images").join(format!("{volume}.wpack")), forged).unwrap();
+    let library = open(&root);
+    assert_eq!(
+        library.pack(&volume).unwrap().unwrap().state,
+        super::super::PackState::Untrusted
+    );
+    assert_eq!(
+        statuses(&library, &articles),
+        vec![(LINEAGE.to_string(), VolumeStatus::FailedVerification)]
+    );
+    let pack = library.pack(&articles).unwrap().unwrap();
+    assert_eq!(pack.state, super::super::PackState::Ready);
+    assert_eq!(pack.trust, InstalledTrust::VerifiedPublisher);
+    let _ = std::fs::remove_dir_all(&root);
+}
