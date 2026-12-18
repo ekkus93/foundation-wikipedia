@@ -939,7 +939,7 @@ mod tests {
         assert_eq!(
             error.cause,
             FetchCause::Flow(OnlineFlowError::Article(
-                crate::online_article::OnlineArticleError::RevisionMismatch
+                crate::online_article::OnlineArticleError::IdentityMismatch
             ))
         );
         assert_eq!(transport.requests.len(), 2);

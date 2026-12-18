@@ -90,6 +90,10 @@ pub enum DumpPackError {
     /// The page was re-created since the dump: the pinned revision no longer
     /// renders as the dumped page and revision.
     RevisionChanged(String),
+    /// The pinned page and revision IDs render under a namespace or title
+    /// that cannot be that page: an identity failure, never left out of a job
+    /// (owner decision 10, REM-013.2).
+    IdentityMismatch(String),
     /// The render of the pinned revision has no readable text (for example
     /// a Wikidata soft-redirect stub).
     EmptyRender(String),
@@ -122,6 +126,10 @@ impl std::fmt::Display for DumpPackError {
             Self::RevisionChanged(title) => write!(
                 f,
                 "could not build \"{title}\": the page was re-created on the wiki since the dump"
+            ),
+            Self::IdentityMismatch(title) => write!(
+                f,
+                "could not build \"{title}\": the wiki renders its page and revision under a different namespace or title"
             ),
             Self::EmptyRender(title) => write!(
                 f,
@@ -806,6 +814,11 @@ where
             OnlineArticleError::RevisionMismatch => {
                 DumpPackError::RevisionChanged(page.title.clone())
             }
+            // The same page and revision under another namespace or title is
+            // an identity failure: it fails the build, even in a job.
+            OnlineArticleError::IdentityMismatch => {
+                DumpPackError::IdentityMismatch(page.title.clone())
+            }
             e => fail(format!("rendered revision rejected: {e:?}")),
         })?;
     let mut extracted = extract_rendered_article(&raw).map_err(|e| match e {
@@ -1337,6 +1350,9 @@ mod tests {
         /// A page re-created since the dump: asking for this dumped
         /// revision answers with the same page ID at a newer revision.
         recreated: Option<(u64, u64)>,
+        /// A revision (the dumped page ID and revision) that renders under
+        /// namespace 1: the identity disagrees though both IDs match.
+        wrong_namespace: Option<(u64, &'static str, u64)>,
         /// A page whose render has no readable text (a soft-redirect stub):
         /// the dumped revision, title and page ID, answered as pinned.
         empty: Option<(u64, &'static str, u64)>,
@@ -1363,6 +1379,7 @@ mod tests {
             gone: None,
             hidden: None,
             recreated: None,
+            wrong_namespace: None,
             empty: None,
             unreachable: None,
             mismatched: None,
@@ -1477,6 +1494,13 @@ mod tests {
                 let _ = old;
                 return Ok(format!(
                     "{{\"parse\":{{\"title\":\"Recreated page\",\"pageid\":111,\"revid\":{new},\"text\":\"<p>New text.</p>\"}}}}"
+                )
+                .into_bytes());
+            }
+            if let Some((old, title, page_id)) = self.wrong_namespace.filter(|(old, ..)| asks(*old))
+            {
+                return Ok(format!(
+                    "{{\"parse\":{{\"title\":\"{title}\",\"ns\":1,\"pageid\":{page_id},\"revid\":{old},\"text\":\"<p>Talk text.</p>\"}}}}"
                 )
                 .into_bytes());
             }
@@ -2715,6 +2739,7 @@ mod tests {
              <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>1383416967</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
              <page><title>Recreated page</title><ns>0</ns><id>111</id><revision><id>222</id><timestamp>2026-08-24T14:38:51Z</timestamp><text>r</text></revision></page>\
              <page><title>Wikidata stub</title><ns>0</ns><id>333</id><revision><id>444</id><timestamp>2026-10-31T15:05:39Z</timestamp><text>w</text></revision></page>\
+             <page><title>Moved page</title><ns>0</ns><id>777</id><revision><id>888</id><timestamp>2026-10-31T15:05:39Z</timestamp><text>m</text></revision></page>\
              <page><title>Unreachable page</title><ns>0</ns><id>555</id><revision><id>666</id><timestamp>2026-10-31T15:05:39Z</timestamp><text>u</text></revision></page>\
              </mediawiki>";
         let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
@@ -2747,6 +2772,7 @@ mod tests {
         };
         let changed = || Replay {
             recreated: Some((222, 999)),
+            wrong_namespace: Some((888, "Moved page", 777)),
             empty: Some((444, "Wikidata stub", 333)),
             unreachable: Some(666),
             ..replay()
@@ -2794,6 +2820,16 @@ mod tests {
             build(&definition(&["Hypotenuse", "Wikidata stub"]), "strict-empty", false),
             Err(DumpPackError::EmptyRender(title)) if title == "Wikidata stub"
         ));
+
+        // The same page and revision IDs under another namespace is an
+        // identity failure: it stops the build even in a job (owner
+        // decision 10), where a re-creation or an empty render is left out.
+        for leave_out in [true, false] {
+            assert!(matches!(
+                build(&definition(&["Hypotenuse", "Moved page"]), "identity", leave_out),
+                Err(DumpPackError::IdentityMismatch(title)) if title == "Moved page"
+            ));
+        }
 
         // A render that cannot be fetched is not a per-article omission.
         assert!(matches!(

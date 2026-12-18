@@ -36,7 +36,12 @@ pub enum OnlineArticleError {
     InvalidIdentity,
     MissingPage,
     RedirectNeedsResolution,
+    /// The page ID or revision ID is not the pinned one: the page was
+    /// re-created or the revision replaced.
     RevisionMismatch,
+    /// The page and revision IDs are the pinned ones but the title or
+    /// namespace is not an acceptable identity for them (owner decision 10).
+    IdentityMismatch,
     UnsafeHtml,
 }
 
@@ -290,10 +295,12 @@ fn check_rendered_revision(
     {
         return Err(OnlineArticleError::RevisionMismatch);
     }
+    // From here the page and revision IDs are the pinned ones, so a title or
+    // namespace that does not fit is an identity failure, not a re-creation.
     let renamed = match title {
         Some(title) if title == pinned.title => None,
         Some(title) if renamed_ok && valid_title(title) => Some(title.to_owned()),
-        _ => return Err(OnlineArticleError::RevisionMismatch),
+        _ => return Err(OnlineArticleError::IdentityMismatch),
     };
     // Some MediaWiki parse responses include an explicit namespace. Never
     // accept rendered content claiming a different namespace than the pinned
@@ -302,7 +309,7 @@ fn check_rendered_revision(
         .get("ns")
         .is_some_and(|ns| ns.as_i64() != Some(i64::from(pinned.namespace)))
     {
-        return Err(OnlineArticleError::RevisionMismatch);
+        return Err(OnlineArticleError::IdentityMismatch);
     }
     let raw_html = parsed
         .get("text")
@@ -471,7 +478,6 @@ mod tests {
         for bad in [
             RENDER.replace(r#""revid":300"#, r#""revid":301"#),
             RENDER.replace(r#""pageid":42"#, r#""pageid":43"#),
-            RENDER.replace("Énergie", "Another"),
             RENDER.replace(r#","revid":300"#, ""),
         ] {
             assert_eq!(
@@ -479,6 +485,12 @@ mod tests {
                 Err(OnlineArticleError::RevisionMismatch)
             );
         }
+        // The pinned IDs under another title: an identity failure (owner
+        // decision 10), not a re-creation.
+        assert_eq!(
+            parse_rendered_revision(&RENDER.replace("Énergie", "Another"), &revision),
+            Err(OnlineArticleError::IdentityMismatch)
+        );
     }
 
     #[test]
@@ -644,7 +656,7 @@ mod tests {
         // The online reader stays strict.
         assert_eq!(
             parse_rendered_revision(&renamed, &revision),
-            Err(OnlineArticleError::RevisionMismatch)
+            Err(OnlineArticleError::IdentityMismatch)
         );
         let (rendered, _, now) =
             parse_dump_rendered_revision_with_source(&renamed, &revision).unwrap();
@@ -652,9 +664,21 @@ mod tests {
         assert_eq!(now.as_deref(), Some("Énergie (physique)"));
         let (_, _, now) = parse_dump_rendered_revision_with_source(RENDER, &revision).unwrap();
         assert_eq!(now, None);
+        // Another page or revision is a re-creation (owner decision 10:
+        // omitted with a notice).
         for bad in [
             renamed.replace(r#""revid":300"#, r#""revid":301"#),
             renamed.replace(r#""pageid":42"#, r#""pageid":43"#),
+        ] {
+            assert_eq!(
+                parse_dump_rendered_revision_with_source(&bad, &revision).map(|_| ()),
+                Err(OnlineArticleError::RevisionMismatch),
+                "{bad}"
+            );
+        }
+        // The same page and revision with another namespace, or a title that
+        // is empty, forbidden or absent, is an identity failure.
+        for bad in [
             RENDER.replace(
                 r#""title":"Énergie""#,
                 r#""ns":1,"title":"Énergie (physique)""#,
@@ -665,7 +689,7 @@ mod tests {
         ] {
             assert_eq!(
                 parse_dump_rendered_revision_with_source(&bad, &revision).map(|_| ()),
-                Err(OnlineArticleError::RevisionMismatch),
+                Err(OnlineArticleError::IdentityMismatch),
                 "{bad}"
             );
         }
@@ -683,7 +707,7 @@ mod tests {
             );
             assert_eq!(
                 parse_rendered_revision(&forged, &revision),
-                Err(OnlineArticleError::RevisionMismatch),
+                Err(OnlineArticleError::IdentityMismatch),
                 "{ns}"
             );
         }
