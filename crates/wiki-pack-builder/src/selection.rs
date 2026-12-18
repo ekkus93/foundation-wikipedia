@@ -1021,4 +1021,40 @@ mod pinned_tests {
             Err(ResolveError::InvalidPage)
         );
     }
+
+    #[test]
+    fn self_loops_and_longer_category_cycles_terminate_with_each_page_once() {
+        let cat = |articles: Vec<u64>, children: &[&str]| Category {
+            articles,
+            children: children.iter().map(|c| (*c).to_owned()).collect(),
+            administrative: false,
+        };
+        let rules = |roots: &[&str], depth_limit| Rules {
+            roots: roots.iter().map(|r| (*r).to_owned()).collect(),
+            include: vec![],
+            exclude: vec![],
+            depth_limit,
+            page_limit: 100,
+        };
+        // A is its own child.
+        let self_loop =
+            BTreeMap::from([("Category:A".to_owned(), cat(vec![5, 5, 4], &["Category:A"]))]);
+        let selected = resolve(&self_loop, &rules(&["Category:A"], 100)).unwrap();
+        assert_eq!(selected.page_ids, vec![4, 5]);
+        // A -> B -> C -> A, entered from any root, with a deep limit.
+        let ring = BTreeMap::from([
+            ("Category:A".to_owned(), cat(vec![1], &["Category:B"])),
+            ("Category:B".to_owned(), cat(vec![2], &["Category:C"])),
+            (
+                "Category:C".to_owned(),
+                cat(vec![3], &["Category:A", "Category:C"]),
+            ),
+        ]);
+        for root in ["Category:A", "Category:B", "Category:C"] {
+            let selected = resolve(&ring, &rules(&[root], 100)).unwrap();
+            assert_eq!(selected.page_ids, vec![1, 2, 3], "{root}");
+        }
+        let again = resolve(&ring, &rules(&["Category:A"], 100)).unwrap();
+        assert_eq!(again, resolve(&ring, &rules(&["Category:A"], 100)).unwrap());
+    }
 }

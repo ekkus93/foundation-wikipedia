@@ -104,7 +104,9 @@ pub fn decode_pinned_deletions<D: BufRead>(
         if bytes > MAX_DELETION_LINE_BYTES {
             return Err(DeletionPinnedImportError::OversizedRecord);
         }
-        if line.last() != Some(&b'\n') || line.get(line.len().saturating_sub(2)) == Some(&b'\r') {
+        // The feed is LF-only: a CR anywhere (not just before the LF) would be
+        // read as JSON whitespace, so it is refused rather than normalised.
+        if line.last() != Some(&b'\n') || line.contains(&b'\r') {
             return Err(DeletionPinnedImportError::InvalidTerminator);
         }
         if markers.len() >= MAX_BATCH_TOMBSTONES {
@@ -371,5 +373,53 @@ mod tests {
                 "unexpected acceptance: {bad}"
             );
         }
+    }
+
+    fn decode(feed: &str) -> Result<Vec<DeletionMarker>, DeletionPinnedImportError> {
+        decode_pinned_deletions(Cursor::new(feed), "enwiki", "20261010", &pin(feed))
+    }
+
+    #[test]
+    fn deletion_feed_rejects_bare_cr_blank_lines_and_scope_or_schema_drift() {
+        let cr_in_record = DELETION.replacen("{\"", "{\r\"", 1);
+        let cr_before_lf = DELETION.replace('\n', "\r\n");
+        let cr_separator = format!("{}\r{}", DELETION.trim_end_matches('\n'), DELETION);
+        let wrong_project = DELETION.replace("enwiki", "dewiki");
+        let wrong_generation = DELETION.replace("20261010", "20261001");
+        for bad in [
+            cr_in_record,
+            cr_before_lf,
+            cr_separator,
+            format!("\n{DELETION}"),
+            format!("{DELETION}\n{DELETION}"),
+            wrong_project,
+            wrong_generation,
+            DELETION.replace("\"page_id\":2", "\"page_id\":9223372036854775808"),
+            DELETION.replace("\"page_id\":2", "\"page_id\":-2"),
+            DELETION.replace("\"page_id\":2", "\"page_id\":\"2\""),
+            DELETION.replace("\"page_id\":2", "\"page\\u005fid\":2,\"page_id\":2"),
+            DELETION.replace(",\"page_id\":2", ""),
+            DELETION.replace("\"schema_version\":1,", ""),
+            "[]\n".to_owned(),
+            "{}\n".to_owned(),
+        ] {
+            assert!(decode(&bad).is_err(), "accepted deletion record: {bad:?}");
+        }
+        assert_eq!(decode(DELETION).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn deletion_feed_accepts_the_largest_page_id_in_any_order_but_never_a_duplicate() {
+        let max = DELETION.replace("\"page_id\":2", "\"page_id\":9223372036854775807");
+        assert_eq!(decode(&max).unwrap()[0].page.page_id, i64::MAX as u64);
+        // Deleted-page order is the producer's; duplicates are the failure.
+        let descending = DELETION.replace("\"page_id\":2", "\"page_id\":9")
+            + &DELETION.replace("\"page_id\":2", "\"page_id\":3");
+        assert_eq!(decode(&descending).unwrap().len(), 2);
+        let repeated = DELETION.to_owned() + DELETION;
+        assert_eq!(
+            decode(&repeated),
+            Err(DeletionPinnedImportError::DuplicateRecord)
+        );
     }
 }

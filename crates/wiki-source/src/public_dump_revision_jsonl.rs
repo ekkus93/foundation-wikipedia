@@ -577,4 +577,237 @@ mod tests {
         assert!(lines.next().unwrap().is_ok());
         assert!(lines.next().is_none());
     }
+
+    fn first_error(input: &str) -> Option<RevisionRecordError> {
+        let mut lines = DiagnosticRevisionLines::new(
+            Cursor::new(input.as_bytes().to_vec()),
+            "enwiki",
+            "2026-10-01",
+            0,
+        )
+        .unwrap();
+        let outcome = lines.find_map(|row| row.err());
+        if outcome.is_some() {
+            assert!(lines.next().is_none(), "error must poison the reader");
+        }
+        outcome
+    }
+
+    #[test]
+    fn bare_cr_anywhere_in_a_record_is_rejected_but_escaped_cr_text_is_kept() {
+        let valid = record(1, "Sample");
+        // CR as JSON whitespace between tokens, before the LF, as the only
+        // separator, and inside a string are all outside the LF-only contract.
+        for bad in [
+            valid.replacen("{\"", "{\r\"", 1),
+            valid.replacen(",\"", ",\r\"", 1),
+            valid.replace('\n', "\r"),
+            valid.replacen("Sample", "Sam\rple", 1),
+            format!("{}\r{}", valid.trim_end_matches('\n'), record(2, "Next")),
+        ] {
+            assert!(
+                matches!(
+                    first_error(&bad),
+                    Some(RevisionRecordError::InvalidRecord | RevisionRecordError::TruncatedRecord)
+                ),
+                "accepted a bare CR: {bad:?}"
+            );
+        }
+        // A CR that is part of the wikitext travels as the JSON escape \r.
+        let rows = parse(record(1, "line\rone\r\ntwo").as_bytes()).unwrap();
+        assert_eq!(rows[0].wikitext, "line\rone\r\ntwo");
+    }
+
+    #[test]
+    fn blank_and_whitespace_only_lines_are_not_skipped() {
+        let valid = record(1, "Sample");
+        for bad in [
+            format!("\n{valid}"),
+            format!("{valid}\n"),
+            format!("{valid} \n"),
+            format!("{valid}\t\n"),
+        ] {
+            assert!(
+                matches!(first_error(&bad), Some(RevisionRecordError::InvalidRecord)),
+                "tolerated blank/whitespace line: {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn schema_drift_in_fields_types_and_digest_encoding_fails_closed() {
+        let base: serde_json::Value = serde_json::from_str(&record(1, "Sample")).unwrap();
+        let fields: Vec<String> = base.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(fields.len(), 11);
+        for field in &fields {
+            let mut missing = base.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            let input = format!("{missing}\n");
+            let expect_ok = field == "redirect_target";
+            assert_eq!(
+                first_error(&input).is_none(),
+                expect_ok,
+                "missing {field} (only the optional redirect may be omitted)"
+            );
+        }
+        let mut renamed = base.clone();
+        renamed["extra_field"] = serde_json::json!(1);
+        let mut variants = vec![renamed];
+        for (field, value) in [
+            ("schema_version", serde_json::json!(0)),
+            ("schema_version", serde_json::json!("1")),
+            ("schema_version", serde_json::json!(1.5)),
+            ("schema_version", serde_json::json!(null)),
+            ("page_id", serde_json::json!("1")),
+            ("page_id", serde_json::json!(-1)),
+            ("page_id", serde_json::json!(1.5)),
+            ("page_id", serde_json::json!(i64::MAX as u64 + 1)),
+            ("revision_id", serde_json::json!(0)),
+            ("revision_id", serde_json::json!(i64::MAX as u64 + 1)),
+            ("namespace", serde_json::json!(-1)),
+            ("namespace", serde_json::json!("0")),
+            ("title", serde_json::json!(null)),
+            ("title", serde_json::json!("")),
+            ("title", serde_json::json!(5)),
+            ("timestamp", serde_json::json!(null)),
+            ("redirect_target", serde_json::json!(7)),
+            ("redirect_target", serde_json::json!("")),
+            ("wikitext", serde_json::json!(null)),
+            ("wikitext_sha256", serde_json::json!(null)),
+            ("wikitext_sha256", serde_json::json!("")),
+            (
+                "wikitext_sha256",
+                serde_json::json!(format!("{:x}", Sha256::digest(b"Sample")).to_uppercase()),
+            ),
+            (
+                "wikitext_sha256",
+                serde_json::json!(format!("{:x}x", Sha256::digest(b"Sample"))),
+            ),
+        ] {
+            let mut row = base.clone();
+            row[field] = value;
+            variants.push(row);
+        }
+        for row in variants {
+            let input = format!("{row}\n");
+            assert!(first_error(&input).is_some(), "accepted drift: {input}");
+        }
+        // A non-object top level and a trailing second value on one line.
+        for bad in ["[]\n", "null\n", "{}\n", &format!("{} {}\n", base, base)] {
+            assert!(first_error(bad).is_some(), "accepted {bad}");
+        }
+    }
+
+    #[test]
+    fn duplicate_keys_are_rejected_for_every_field_including_escaped_spellings() {
+        let valid = record(1, "Sample");
+        for (needle, duplicate) in [
+            (
+                "\"project\":\"enwiki\"",
+                "\"project\":\"enwiki\",\"project\":\"dewiki\"",
+            ),
+            ("\"page_id\":1", "\"page_id\":1,\"page_id\":2"),
+            ("\"page_id\":1", "\"page_id\":1,\"page\\u005fid\":1"),
+            (
+                "\"wikitext\":\"Sample\"",
+                "\"wikitext\":\"Sample\",\"wikitext\":\"Sample\"",
+            ),
+            (
+                "\"redirect_target\":null",
+                "\"redirect_target\":null,\"redirect_target\":null",
+            ),
+            (
+                "\"timestamp\"",
+                "\"timestamp\":\"2026-10-01T00:00:00Z\",\"timestamp\"",
+            ),
+        ] {
+            assert!(valid.contains(needle), "{needle}");
+            let bad = valid.replacen(needle, duplicate, 1);
+            assert!(
+                matches!(first_error(&bad), Some(RevisionRecordError::InvalidRecord)),
+                "accepted duplicate: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn timestamps_use_the_canonical_calendar_form_and_the_publication_day_bound() {
+        let at = |stamp: &str| record(1, "Valid").replace("2026-10-01T12:30:00Z", stamp);
+        for rejected in [
+            "2026-10-01t12:30:00z",
+            "2026-10-01 12:30:00Z",
+            "2026-10-01T12:30:00",
+            "2026-10-01T12:30:00.000Z",
+            "2026-10-01T12:30:00+00:00",
+            "2026-10-01T23:59:60Z",
+            "2026-13-01T00:00:00Z",
+            "2026-00-10T00:00:00Z",
+            "2026-09-31T00:00:00Z",
+            "2025-02-29T00:00:00Z",
+            "1900-02-29T00:00:00Z",
+            "0000-01-01T00:00:00Z",
+            "2026-10-00T00:00:00Z",
+            "2026-1-01T00:00:00Z",
+            "",
+        ] {
+            assert!(
+                matches!(
+                    first_error(&at(rejected)),
+                    Some(RevisionRecordError::InvalidRecord)
+                ),
+                "accepted timestamp {rejected:?}"
+            );
+        }
+        // Leap days are real calendar days, and the publication-day bound is
+        // inclusive of the whole generation day.
+        let leap = record(1, "Valid").replace("2026-10-01T12:30:00Z", "2024-02-29T23:59:59Z");
+        assert_eq!(parse(leap.as_bytes()).unwrap().len(), 1);
+        assert_eq!(
+            parse(at("2026-10-01T23:59:59Z").as_bytes()).unwrap().len(),
+            1
+        );
+        assert!(first_error(&at("2026-10-02T00:00:00Z")).is_some());
+        // A leap-day generation accepts its own leap-day revisions only.
+        let generation = "2024-02-29";
+        let row = record(1, "Valid")
+            .replace("2026-10-01T12:30:00Z", "2024-02-29T10:00:00Z")
+            .replace(
+                "\"generation_id\":\"2026-10-01\"",
+                "\"generation_id\":\"2024-02-29\"",
+            );
+        let rows: Result<Vec<_>, _> = DiagnosticRevisionLines::new(
+            Cursor::new(row.as_bytes().to_vec()),
+            "enwiki",
+            generation,
+            0,
+        )
+        .unwrap()
+        .collect();
+        assert_eq!(rows.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_recreated_page_id_with_a_new_revision_is_a_duplicate_not_an_update() {
+        // Deleted-then-recreated pages can surface as the same page ID with a
+        // different revision; a single-snapshot export must not carry both.
+        let recreated = record(7, "Original")
+            + &record(7, "Recreated").replace("\"revision_id\":307", "\"revision_id\":900");
+        assert!(matches!(
+            first_error(&recreated),
+            Some(RevisionRecordError::InvalidOrder)
+        ));
+        // Page 6 is absent (deleted); a gap in IDs is not an error.
+        let gap = record(5, "Five") + &record(7, "Seven");
+        assert_eq!(parse(gap.as_bytes()).unwrap().len(), 2);
+        // A record from a different generation or project cannot be spliced in.
+        let foreign = record(5, "Five")
+            + &record(6, "Six").replace(
+                "\"generation_id\":\"2026-10-01\"",
+                "\"generation_id\":\"2026-09-01\"",
+            );
+        assert!(matches!(
+            first_error(&foreign),
+            Some(RevisionRecordError::InvalidRecord)
+        ));
+    }
 }
