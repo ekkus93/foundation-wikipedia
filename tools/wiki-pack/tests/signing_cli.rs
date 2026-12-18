@@ -194,9 +194,21 @@ fn generate_sign_and_verify_with_a_pinned_key_and_refuse_everything_else() {
     assert!(text(&ok.stdout).contains("Verified publisher: foundation"));
     // A throwaway key is not in the app's keyring; another publisher's key is refused.
     let unpinned = verify(&pack, None);
-    assert!(text(&unpinned.stderr).contains("unrecognized publisher key"));
+    assert!(
+        text(&unpinned.stderr).contains("unrecognized publisher key"),
+        "status {:?}, stdout {:?}, stderr {:?}",
+        unpinned.status,
+        text(&unpinned.stdout),
+        text(&unpinned.stderr)
+    );
     let other = verify(&pack, Some(("someone-else", &public)));
-    assert!(text(&other.stderr).contains("does not match the pack's publisher"));
+    assert!(
+        text(&other.stderr).contains("does not match the pack's publisher"),
+        "status {:?}, stdout {:?}, stderr {:?}",
+        other.status,
+        text(&other.stdout),
+        text(&other.stderr)
+    );
 
     // A tampered pack neither verifies nor gets signed.
     let tampered = dir.join("tampered.wpack");
