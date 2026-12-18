@@ -1,0 +1,101 @@
+# REM-008 — Saved articles in the library's indexed store (2026-12-18)
+
+**Remediation ID / requirement / original task IDs:** REM-008 / [R-008](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-008) / STORE-002, UX-004, UPD-004, ARCH-001.
+
+**Exact tested code:**
+- Code commit `13550643`. It was pushed together with the docs-only commit `f4c01cc2`, and CI ran on that combined head: `f4c01cc2a3fc5288848e9cdbcaf7713a9034aef9`.
+- Design: [REM_008_SAVED_STORE_DESIGN_2026-12-18.md](REM_008_SAVED_STORE_DESIGN_2026-12-18.md), and the ADR 0012 §4 amendment for the owner's 2026-12-18 decision to keep everything saved inside the library.
+
+## Baseline failure
+
+New regression `an_old_layout_save_moves_into_the_librarys_indexed_store` (`crates/wiki-ffi/src/saved_offline.rs`):
+1. It makes a save in the per-folder layout earlier versions wrote.
+2. It reopens the library.
+3. It expects the save in the library's indexed store, with unchanged details and no old folder.
+
+Against the code before the fix:
+
+```
+the old saved folder is still there after reopening
+```
+
+Before the fix:
+- A save was `<data>/saved/<project>.<page_id>/`, with its images in `shared-images/`.
+- Every image miss, saved listing and saved-title search read every saved folder (the ADR 0012 "Leftovers" scan).
+
+## Corrected behaviour
+
+| Area | Behaviour |
+| --- | --- |
+| Store | `library.sqlite` schema 5 adds `saved`, `saved_objects`, `saved_images` and `saved_files`. Bytes (frames and images) are content-addressed files `saved-objects/<aa>/<sha256>`, stored once per content and re-hashed on every read. |
+| Lookup | `Library::image` checks ready volumes, then `saved_objects`. Saved rows, frames and images are found by indexed queries. `OfflineLibrary` (both apps) no longer walks saved folders, except to read old-layout saves that have not moved in yet. |
+| Ownership | Saves always own their bytes, so removing, superseding or losing a pack or volume cannot damage a save. Two saves listing an image store it once. The last save that lists an object reclaims it. |
+| Crash safety | Files being written are recorded `pending` and released files `reclaim`, so opening settles them without a directory scan. Staging leftovers in `incoming/save-*` are removed on open. |
+| Migration | `Library::migrate_saved` runs in batches of 64. Each save's rows are committed before its files are renamed in (same filesystem, no extra space); then the old folder is dropped. Until the files move, reads fall back to the old paths. A rerun after any interruption finishes the move. |
+| Damaged or stale old saves | An old save whose frame does not re-hash, or whose identity, image presence or image size does not check out, is left untouched, reported and still removable. If the page has been saved again with different content, the old folder is dropped. |
+| Apps | `OfflineLibrary::open` migrates under a 5-second budget. Anything left moves on a later open and stays readable meanwhile. A save writes into the store and removes any old-layout copy of the same page. |
+| Preserved details | Revision, `saved_at`, title, frame bytes (and with them the article's credits and media notices), and image bytes. User-state anchors (bookmarks, positions, history) are keyed by article and revision, which do not change. |
+
+While reviewing crash recovery before commit, I fixed a bug in my own first draft. A rerun after a crash between the commit and the renames would have treated the old folder as stale and dropped a frame that had not moved yet. Now only a save with *different* content makes the old folder stale. `a_migration_a_crash_interrupted_still_reads_and_finishes` covers this.
+
+## Tests
+
+Store (`cargo test -p wiki-store --lib library::`, 58 run):
+
+| Test | Shows |
+| --- | --- |
+| `saves_share_bytes_and_the_last_owner_reclaims_them` | an image two saves list is stored once (`shared_image_bytes`); removing one keeps it; removing the last reclaims every file |
+| `a_save_owns_its_images_whatever_happens_to_the_packs_holding_them` | an image both a save and a volume hold, removed in both orders: whichever owner remains still reads it |
+| `a_newer_save_replaces_the_older_and_its_frame_is_reclaimed` | replacement reports the old revision and reclaims the old frame |
+| `files_a_crash_left_pending_or_released_are_settled_on_open` | an unlisted pending file is deleted on open; a released file listed again is kept |
+| `old_saves_move_in_by_rename_keeping_every_detail_and_survive_a_move` | two old saves sharing an image migrate with identical details. The files are moved, not copied (no files left in `shared-images`). After the whole data directory is copied elsewhere and reopened offline, everything reads. |
+| `a_migration_a_crash_interrupted_still_reads_and_finishes` | a kill between commit and renames, emulated: rows in, files and folder at the old place. The save still reads, and the rerun finishes. |
+| `an_old_save_that_does_not_verify_is_left_untouched_and_reported` | a corrupted old frame is reported, left byte-for-byte and still removable |
+| `a_stopped_migration_changes_nothing_and_a_stale_old_copy_gives_way` | a stopped migration leaves everything in place; a newer save of the same page wins over the old folder |
+
+FFI (`crates/wiki-ffi/src/saved_offline.rs`):
+- The regression above.
+- The saved-article round trip now checks that removal empties `saved-objects/`.
+- The REM-001 tests run against old-layout saves beside an old v1 pack, the state a library is in before it migrates.
+
+Scale: 10,000 saves in `scale_probe`. Every per-request saved query is an index search (see [REM_017_1_SCALE_REPLAY_2026-12-18.md](REM_017_1_SCALE_REPLAY_2026-12-18.md)):
+
+| Operation | p50 |
+| --- | --- |
+| Row lookup | 25 µs |
+| `open_saved_article` | 40 µs |
+| Image fall-through to `saved_objects` | 31 µs |
+| Miss in both | 12 µs |
+
+`saved_titles_matching` filters the 10,000-row listing in Rust, at 26 ms. That is recorded as a follow-up.
+
+Local at the tested code:
+- `cargo fmt --check`, clippy `-D warnings` and `cargo test --workspace --locked --no-fail-fast` (117 test binaries, 0 failures).
+- The desktop backend's `cargo +1.90.0 test` (68).
+- The UniFFI bindings regenerate unchanged.
+
+## CI
+
+Exact head `f4c01cc2a3fc5288848e9cdbcaf7713a9034aef9`, all passed:
+
+| Workflow | Run | Result |
+| --- | --- | --- |
+| Rust workspace | 50257479205 | success |
+| Platform shells | 50257479118 | success |
+| Android FFI bridge | 50257479169 | success |
+| Android Rust ABI qualification | 50257479289 | success |
+| Android record codec probe | 50257479206 | success |
+| Pack inputs on Windows and macOS | 50257479176 | success |
+
+This qualifies REM-008.1–.3.
+
+## Remaining gaps
+
+- **REM-008.4:**
+  - Disk full during migration and during a save, and storage removed mid-batch, were not simulated.
+  - The migration kill was emulated at one boundary only (after commit, before renames). A real process kill at each step belongs with REM-009.
+  - No device run yet. The owner's A54 has no saved articles, so its migration is empty.
+- **REM-008.5:** callers are inventoried in [REM_008_5_CALLER_INVENTORY_2026-12-18.md](REM_008_5_CALLER_INVENTORY_2026-12-18.md). The 3,598 lines of dead pack-builder preflight code are removed (`7464381a`); the rest waits on REM-008.4, and the `media-maintenance` CLI on the owner.
+- **Follow-ups:**
+  - `saved_titles_matching` is not index-driven (26 ms at 10,000 saves).
+  - `old_saves_remain()` reads the old `saved/` directory on each fallback check. That is one directory listing, not a scan of saves, but it repeats while damaged old saves remain.
