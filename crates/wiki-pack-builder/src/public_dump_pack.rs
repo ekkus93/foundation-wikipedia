@@ -1403,6 +1403,9 @@ mod tests {
         huge_gif: Option<&'static str>,
         /// A URL part Wikimedia refuses to render (HTTP 422).
         refused: Option<&'static str>,
+        /// A file whose metadata makes it this GIF original (its size and
+        /// SHA-1), served as these bytes.
+        animation: Option<(&'static str, u64, Vec<u8>)>,
     }
 
     fn replay() -> Replay {
@@ -1423,6 +1426,7 @@ mod tests {
             oversized: None,
             huge_gif: None,
             refused: None,
+            animation: None,
         }
     }
 
@@ -1477,6 +1481,9 @@ mod tests {
                     )
                     .unwrap()
                 }));
+            }
+            if accept == "image/gif" {
+                return Ok(self.animation.as_ref().expect("a GIF original").2.clone());
             }
             if accept == "image/png" {
                 // A PNG original (`mismatched`): served, as the media host
@@ -1575,6 +1582,22 @@ mod tests {
                     .replace("\"size\":531", "\"size\":4194305")
                     .replace("\"size\":16278", "\"size\":4194305")
                     .into_bytes())
+            } else if let Some((file, width, gif)) = self
+                .animation
+                .as_ref()
+                .filter(|_| url.contains("prop=imageinfo"))
+            {
+                let mut reply: serde_json::Value = serde_json::from_str(IMAGES).unwrap();
+                for page in reply["query"]["pages"].as_array_mut().unwrap() {
+                    if page["title"] == *file {
+                        let info = &mut page["imageinfo"][0];
+                        info["mime"] = "image/gif".into();
+                        info["width"] = (*width).into();
+                        info["size"] = (gif.len() as u64).into();
+                        info["sha1"] = format!("{:x}", sha1::Sha1::digest(gif)).into();
+                    }
+                }
+                Ok(reply.to_string().into_bytes())
             } else if let Some(huge) = self.huge_gif.filter(|_| url.contains("prop=imageinfo")) {
                 let mut reply: serde_json::Value = serde_json::from_str(IMAGES).unwrap();
                 for page in reply["query"]["pages"].as_array_mut().unwrap() {
@@ -4637,7 +4660,202 @@ mod tests {
         .unwrap();
         let (manifest, stored, installed) = exported_articles(&pack, &dir.join("library"));
         assert_eq!(stored, [article], "the export stores the article as built");
+        // Kept for tests that convert the exported pack (REM-014.3).
+        fs::write(dir.join("exported.wpack"), &pack).unwrap();
         (dir, manifest, stored, installed)
+    }
+
+    /// REM-014.3 (R-014): a large animated diagram is packed as its first
+    /// frame, and the article keeps the file's creator, licence and source
+    /// with a derivation saying so. The export stores it unchanged, the
+    /// credits section says the animation is online only, and the pack's
+    /// bytes are the still the builder made.
+    #[test]
+    fn a_large_animation_is_packed_as_a_credited_still_through_export() {
+        use image::codecs::gif::{GifEncoder, Repeat};
+        use image::{Delay, Frame, Rgba, RgbaImage};
+        let mut seed = 7u32;
+        let mut gif = Vec::new();
+        {
+            let mut encoder = GifEncoder::new_with_speed(&mut gif, 30);
+            encoder.set_repeat(Repeat::Infinite).unwrap();
+            for _ in 0..24 {
+                let frame = RgbaImage::from_fn(480, 270, |_, _| {
+                    seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                    let v = (seed >> 24) as u8;
+                    Rgba([v, v / 2, 255 - v, 255])
+                });
+                encoder
+                    .encode_frame(Frame::from_parts(
+                        frame,
+                        0,
+                        0,
+                        Delay::from_numer_denom_ms(100, 1),
+                    ))
+                    .unwrap();
+            }
+        }
+        assert!(gif.len() > crate::image_reencode::ANIMATION_STILL_BYTES);
+        let animation_bytes = gif.len();
+
+        let (bytes, member) = dump(1383416967);
+        let selected = select(&bytes, &member, &["Hypotenuse"]).unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "dump-pack-rem014-3-gif-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let mut media = DumpMediaStore::create(&dir.join("images")).unwrap();
+        let mut transport = Replay {
+            animation: Some(("File:Pythagorean.svg", 480, gif)),
+            ..replay()
+        };
+        let article = render_dump_article(
+            &mut transport,
+            "enwiki",
+            "en",
+            &selected[0],
+            &mut media,
+            None,
+        )
+        .unwrap();
+        let still: Vec<_> = article
+            .media
+            .iter()
+            .filter(|asset| asset.derivation == Some(MediaDerivation::FirstFrameStill))
+            .collect();
+        assert_eq!(still.len(), 1, "{:?}", article.media);
+        let still = still[0];
+        assert_eq!(still.mime_type, "image/webp");
+        assert!(
+            still.source_url.contains("Pythagorean"),
+            "{}",
+            still.source_url
+        );
+        assert!(!still.creator.trim().is_empty());
+        assert!(!still.license.trim().is_empty());
+        assert!(!still.attribution.trim().is_empty());
+        assert!(
+            article.omitted_media.is_empty(),
+            "{:?}",
+            article.omitted_media
+        );
+        assert_eq!(
+            audit_article(&article, "CC-BY-SA-4.0"),
+            Vec::<String>::new()
+        );
+        let credits = wiki_source::attribution::attribution_section_for_license(
+            &article,
+            Some("CC-BY-SA-4.0"),
+        );
+        assert!(credits.contains(wiki_source::attribution::derivation_note(
+            MediaDerivation::FirstFrameStill
+        )));
+
+        let identity = DumpPackIdentity {
+            pack_id: "hypotenuse-gif",
+            project: "enwiki",
+            generation: "2026-11-01",
+            inventory_sha256: &"ab".repeat(32),
+            definition_sha256: &"cd".repeat(32),
+            definition_id: "hypotenuse",
+        };
+        let mut pack = Vec::new();
+        write_dump_pack(
+            std::slice::from_ref(&article),
+            &media,
+            &identity,
+            &dir.join("tree"),
+            &mut pack,
+        )
+        .unwrap();
+        let (_, stored, installed) = exported_articles(&pack, &dir.join("library"));
+        assert_eq!(
+            stored,
+            [article.clone()],
+            "the export stores the still as built"
+        );
+        let (mime, packed) =
+            wiki_store::pack_media::read_pack_image(&installed, still.sha256.as_deref().unwrap())
+                .unwrap()
+                .unwrap();
+        assert_eq!(mime, "image/webp");
+        assert!(packed.len() < animation_bytes / 4, "{} bytes", packed.len());
+        let shown = image::load_from_memory(&packed).unwrap();
+        assert_eq!(
+            (shown.width(), shown.height()),
+            (480, 270),
+            "one whole frame"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// REM-014.3 (R-014): converting the exported science/maths sample to
+    /// pack format v2 and installing it keeps the article exactly as built:
+    /// its formulas, captions and references, and every media object's
+    /// creator, licence, source, attribution and derivation, for both SVG
+    /// and WebP diagrams and both drawn maps. Every image resolves to the
+    /// bytes the builder made.
+    #[test]
+    fn converting_the_exported_sample_keeps_every_credit_and_visual() {
+        use crate::convert_v2::{convert, ConvertOptions, SubjectInput};
+        for (label, diagrams) in [("v2-svg", false), ("v2-webp", true)] {
+            let (dir, _, built, installed) = export_sample(label, diagrams);
+            let built = &built[0];
+            assert!(built.rendered_html.contains("<math"));
+            assert!(built.rendered_html.contains("<figcaption"));
+            assert_eq!(built.media.len(), 5);
+            let out = dir.join("v2");
+            convert(
+                &[SubjectInput {
+                    subject: "maths".into(),
+                    packs: vec![dir.join("exported.wpack")],
+                }],
+                &out,
+                &ConvertOptions {
+                    articles_per_pack: 10,
+                    ..ConvertOptions::default()
+                },
+            )
+            .unwrap();
+            let library = wiki_store::library::Library::open(&dir.join("v2-library"), &[]).unwrap();
+            let mut packs: Vec<_> = fs::read_dir(&out)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "wpack"))
+                .collect();
+            packs.sort();
+            assert!(!packs.is_empty());
+            for pack in &packs {
+                library
+                    .install(fs::File::open(pack).unwrap(), u64::MAX, |_| true)
+                    .unwrap();
+            }
+            let converted = library
+                .article("enwiki", built.key.page_id)
+                .unwrap()
+                .expect("the converted article reads");
+            assert_eq!(converted.media, built.media, "{label}: a credit changed");
+            assert_eq!(converted.references, built.references, "{label}");
+            assert_eq!(converted.rendered_html, built.rendered_html, "{label}");
+            assert_eq!(converted, *built, "{label}");
+            for asset in &built.media {
+                let digest = asset.sha256.as_deref().unwrap();
+                let (_, expected) = wiki_store::pack_media::read_pack_image(&installed, digest)
+                    .unwrap()
+                    .unwrap();
+                let (_, found) = library
+                    .image(digest)
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{label}: {} does not resolve", asset.source_url));
+                assert_eq!(found, expected, "{label}: {} changed", asset.source_url);
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

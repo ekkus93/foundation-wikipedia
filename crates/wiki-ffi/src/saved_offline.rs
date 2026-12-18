@@ -681,6 +681,117 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// How often `needle` occurs in `haystack`.
+    fn occurrences(haystack: &str, needle: &str) -> usize {
+        haystack.matches(needle).count()
+    }
+
+    /// REM-014.3 (R-014): a real science/maths article saved offline keeps
+    /// what makes it readable: every formula, figure caption and reference
+    /// the recorded rendering has, and a creator, licence and source for
+    /// every image, shown in the reader and its credits.
+    #[test]
+    fn a_saved_article_keeps_its_formulas_captions_references_and_image_credits() {
+        let (dir, library) = library("rem014-3-save");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let key = ArticleKey {
+            project: "enwiki".into(),
+            page_id: PAGE,
+        };
+        let (article, _, _) = library.open_article_with_source(&key).unwrap().unwrap();
+        let recorded: serde_json::Value = serde_json::from_str(PARSE).unwrap();
+        let source = recorded["parse"]["text"].as_str().unwrap();
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        let footnotes = |html: &str| -> std::collections::BTreeSet<String> {
+            html.split("cite_note-")
+                .skip(1)
+                .map(|rest| {
+                    rest.chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                        .collect()
+                })
+                .collect()
+        };
+        assert!(!footnotes(source).is_empty(), "the fixture has no footnote");
+        assert_eq!(
+            footnotes(&page.html),
+            footnotes(source),
+            "a footnote was lost or invented between the recorded rendering and the saved reader page"
+        );
+        for (what, needle) in [("formula", "<math"), ("figure caption", "<figcaption")] {
+            let expected = occurrences(source, needle);
+            assert!(expected > 0, "the fixture has no {what}");
+            assert_eq!(
+                occurrences(&page.html, needle),
+                expected,
+                "a {what} was lost between the recorded rendering and the saved reader page"
+            );
+        }
+        assert!(
+            page.html.contains("mw-references"),
+            "the reference list was lost"
+        );
+        assert!(!article.references.is_empty() || page.html.contains("reference-text"));
+        assert!(article.media.len() >= 3, "{:?}", article.media);
+        for media in &article.media {
+            assert!(!media.creator.trim().is_empty(), "no creator: {media:?}");
+            assert!(!media.license.trim().is_empty(), "no licence: {media:?}");
+            assert!(
+                media.source_url.starts_with("https://"),
+                "no source: {media:?}"
+            );
+            let file = media.source_url.rsplit('/').next().unwrap();
+            assert!(
+                page.attribution_html.contains(&media.license),
+                "the credits do not show {file}'s licence"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// REM-014.3 (R-014): moving an old-layout save into the library changes
+    /// nothing in the article: formulas, captions, references and every
+    /// image credit (creator, licence, source, derivation) are identical.
+    #[test]
+    fn migrating_an_old_save_keeps_the_article_and_its_credits_identical() {
+        let (dir, library) = library("rem014-3-migrate");
+        let key = ArticleKey {
+            project: "enwiki".into(),
+            page_id: PAGE,
+        };
+        let (_, images) = old_layout_save(&dir, &library, 1_700_000_000);
+        let before = saved_articles::open_saved_article(&dir, &key)
+            .unwrap()
+            .expect("the old-layout save reads");
+        let before_page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        drop(library);
+
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        let (after, _, _) = library.open_article_with_source(&key).unwrap().unwrap();
+        assert!(before.rendered_html.contains("<math"));
+        assert!(before.media.iter().all(|media| !media.creator.is_empty()));
+        assert_eq!(
+            after.media, before.media,
+            "an image credit changed in migration"
+        );
+        assert_eq!(after.references, before.references);
+        assert_eq!(after.rendered_html, before.rendered_html);
+        assert_eq!(after, before);
+        let after_page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert_eq!(after_page.attribution_html, before_page.attribution_html);
+        assert_eq!(after_page.html, before_page.html);
+        assert_eq!(saved_images(&library), images);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Every image of the saved article, by SHA-256, as the reader gets it.
     fn saved_images(library: &OfflineLibrary) -> Vec<(String, Vec<u8>)> {
         saved_images_of(library, PAGE)
