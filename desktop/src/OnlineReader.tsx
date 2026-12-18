@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ARTICLE_FRAME_SANDBOX, isolatedReaderDocument, LINK_MESSAGE_KEY, READY_MESSAGE_KEY, SCROLL_MESSAGE_KEY, SCROLL_TO_KEY, SELECTION_MESSAGE_KEY, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
+import { ARTICLE_FRAME_SANDBOX, IMAGE_MESSAGE_KEY, isolatedReaderDocument, LINK_MESSAGE_KEY, READY_MESSAGE_KEY, SCROLL_MESSAGE_KEY, SCROLL_TO_KEY, SELECTION_MESSAGE_KEY, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
 import type { Theme } from "./theme";
 import { revisionSourceUrl } from "./articleProvenance";
 import { RequestEpoch } from "./requestEpoch";
@@ -11,6 +11,8 @@ import { AvPlayer } from "./AvPlayer";
 import { AV_STREAM_DISCLOSURE, loadDisclosureAccepted, parseAvStreamInfo, saveDisclosureAccepted, type AvStreamInfo } from "./avStream";
 import { classifyReaderLink, extractWikiArticleLinks, isCommonsAudioOrVideo, outsideLinkBlocked, type WikiArticleLink } from "./articleLinks";
 import PackImagesBanner from "./PackImagesBanner";
+import ImageViewer from "./ImageViewer";
+import { parseClickedImage, type ClickedImage } from "./imageZoom";
 import { omittedLine, parsePackArticle, type OmittedImage, type RepairAction, type UnavailableImage } from "./packAvailability";
 import { navigationTitleKey, normalizedReaderSearchQuery, parseReaderArticle, parseReaderSearchHits, validReaderTitleInput, type ReaderSearchHit } from "./readerResponse";
 
@@ -108,6 +110,8 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
   }, [article?.title, article?.pageId, article?.revisionId, article?.project, article?.source, onArticleChange]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // REM-014.3: the image opened in the zoom viewer, and the frame it is from.
+  const [viewer, setViewer] = useState<{ image: ClickedImage; frameId: number } | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   // DUI-001: each article frame forwards clicked links to this component.
   const frames = useRef(new Map<number, HTMLIFrameElement>());
@@ -215,6 +219,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
   // heading instead (never away from a control that still has focus).
   const articleHeading = useRef<HTMLHeadingElement>(null);
   const shownFrameId = article?.frameId;
+  useEffect(() => setViewer(null), [shownFrameId]);
   useEffect(() => {
     if (shownFrameId === undefined) return;
     const focused = document.activeElement;
@@ -281,6 +286,13 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         return;
       }
       if (!current || frameId !== current.frameId) return;
+      // A clicked image opens the viewer instead of following its link; the
+      // viewer reuses the image's own src, so it makes no request or command.
+      if (IMAGE_MESSAGE_KEY in record) {
+        const image = parseClickedImage(record[IMAGE_MESSAGE_KEY]);
+        if (image) setViewer({ image, frameId });
+        return;
+      }
       const action = classifyReaderLink(record[LINK_MESSAGE_KEY], current.project);
       if (!action) return;
       if (action.kind === "article") {
@@ -583,6 +595,9 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
           />
         ))}
       </div>
+      {article && viewer && viewer.frameId === article.frameId && (
+        <ImageViewer image={viewer.image} onClose={() => setViewer(null)} />
+      )}
       {!article && hits.length > 0 && (
         <div className="online-results">
           <h2>Search results</h2>

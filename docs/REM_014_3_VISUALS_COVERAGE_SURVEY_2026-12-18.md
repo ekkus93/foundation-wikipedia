@@ -60,3 +60,29 @@ Legend: "none" = no test found. Credit = creator, licence, source URL and deriva
 5. **Zoom/label smoke tests.**
    - Android: an `androidTest` in `ArticleReaderUiTest.kt` that opens an SVG, taps it via `tappedImage`, asserts the `ImageViewer` pane title "Image, full screen. Pinch to zoom.", and asserts `settings.supportZoom`. A JVM-only test of the `ImageViewer` HTML wrapper is cheaper **(unverified: whether it is separable)**.
    - Desktop: there is no code to test, so first record the gap in the TODO. Sanitised-SVG label legibility can be checked cheaply as a Rust test that every `<text>` in `Trigono_sine_en2.svg` survives `pack_svg` sanitising (reuse `a_drawing_keeps_everything_drawn…`, `pack_svg.rs:752`).
+
+## Desktop image zoom (added 2026-12-18)
+
+**Not yet seen running in the app.** Only node tests and `tsc` have run; no Tauri build, no click-through, no check against a real science or maths diagram.
+
+What was added (all under `desktop/`):
+
+- `src/imageZoom.ts`: pure logic. Zoom clamp (1x to 8x), step, wheel zoom, double-click toggle, pan bounds, zoom-at-pointer, fit size, key mapping (`+ - 0`, arrows, Escape), and validation of the clicked-image message. Only pack (`packimage:`) and Wikimedia image URLs are accepted.
+- `src/ImageViewer.tsx`: the modal viewer. It has `role="dialog"`, `aria-modal`, an `aria-label` from the caption or alt text, and named buttons (Zoom out, Zoom in, Reset zoom to fit, Close image viewer). Focus moves into the dialog, Tab is trapped, and focus returns to the article frame on close. It supports wheel zoom, drag to pan, and double-click. Zoom resizes the `<img>`, not a bitmap, so SVG stays sharp. It shows the figure caption and alt text only when the article has them; it adds no credit text of its own.
+- `src/readerLayout.ts`: the article frame script (`LINK_SCRIPT`) now reports an image click (src, alt, figcaption text, natural size) and calls `preventDefault()`, so a wrapping `<a>` (for example a Commons file page) is not followed. The frame is sandboxed, so the viewer lives in the parent window. The script hash changed, so `LINK_SCRIPT_HASH` and the matching hash in `src-tauri/tauri.conf.json` CSP were updated together (`readerLayout.test.mjs` keeps them in sync). Images also get `cursor: zoom-in`.
+- `src/OnlineReader.tsx`, `src/styles.css`: wiring and styling.
+- The viewer reuses the image's own `src` and calls no `invoke`, so no network command and no change to Work offline.
+
+Tests: `desktop/scripts/imageZoom.test.mjs`, in the `npm test` script (15 tests): zoom clamp; zoom steps; wheel zoom; double-click toggle; pan bounds; anchored zoom; fit size; key mapping; allowed image URLs; clicked-image message parsing; dialog label; frame script sends the image click and never follows the link; OnlineReader wiring; dialog accessibility and wiring; no network path.
+
+Not covered: Android is unchanged. Keyboard-only access to an image that is not inside a link is not provided, because images in the frame are not focusable. Touch pinch is not implemented.
+
+## Gap tests added (2026-12-18)
+
+All four pass on the current code; none found a defect.
+1. **Save** — `saved_offline::tests::a_saved_article_keeps_its_formulas_captions_references_and_image_credits` (`crates/wiki-ffi/src/saved_offline.rs`). Uses the real *Hypotenuse* save. Every `<math>` and `<figcaption>` of the recorded rendering is in the saved reader page, the set of footnote targets is identical, the reference list is kept, and every image has a creator, licence and `https` source, with its licence shown in the credits.
+2. **Migration** — `saved_offline::tests::migrating_an_old_save_keeps_the_article_and_its_credits_identical`. After an old-layout save moves into the library, the article is identical (media credits, references, rendered HTML), and so are the reader page's HTML, its credits and the image bytes.
+3. **Export and conversion** — the export step was already covered: `export_sample` asserts that the stored article equals the built one. New: `public_dump_pack::tests::converting_the_exported_sample_keeps_every_credit_and_visual`. The exported sample (3 diagrams and 2 drawn maps, as SVG and as WebP) is converted to pack format v2 and installed. The article is identical, and every image, maps included, resolves to the builder's bytes.
+4. **GIF still** — `public_dump_pack::tests::a_large_animation_is_packed_as_a_credited_still_through_export`. A 24-frame animated GIF original (more than 2 MiB, with a matching SHA-1) replaces one diagram in a build. It is packed as a 480×270 WebP first frame with `FirstFrameStill`, and keeps its creator, licence and attribution. The article audit is clean, the credits carry the "animation is online only" note, and the export stores it unchanged.
+
+Still open from the list above: an Android test that opens the zoom viewer, and a check that diagram text labels survive SVG sanitising. Desktop zoom (below) has not been seen running in the app.

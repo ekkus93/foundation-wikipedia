@@ -50,6 +50,8 @@ export const PACK_IMAGE_SOURCES = "packimage: http://packimage.localhost";
 export const ARTICLE_FRAME_SANDBOX = "allow-scripts";
 
 export const LINK_MESSAGE_KEY = "foundationReaderLink";
+/** Message a clicked image sends: its src, alt, caption and natural size. */
+export const IMAGE_MESSAGE_KEY = "foundationReaderImage";
 
 /** Messages between the article frame's script and the reader. A scroll
  * position is `block index + fraction scrolled into that block`, so it lands
@@ -60,7 +62,8 @@ export const READY_MESSAGE_KEY = "foundationReaderReady";
 export const SELECTION_MESSAGE_KEY = "foundationReaderSelection";
 
 /** The only script in an article frame. It forwards link activations
- * (click or keyboard) to the parent, which decides what to open; reports
+ * (click or keyboard) to the parent and image clicks (which never follow a
+ * wrapping link) to the viewer, which decides what to open; reports
  * the scroll position and the selected text (debounced) and that the page
  * loaded; scrolls a highlighted citation (#foundation-cited, an id article
  * markup cannot use) into view; and scrolls to a position only when the
@@ -68,9 +71,9 @@ export const SELECTION_MESSAGE_KEY = "foundationReaderSelection";
  * normally. It reads nothing else and has no same-origin access. It is
  * allowed by its fixed hash in both the frame's CSP and the app window's
  * CSP (a srcdoc frame inherits the window's policy). */
-export const LINK_SCRIPT = `(function(){var P=parent;document.addEventListener("click",function(e){var t=e.target;var a=t&&t.closest?t.closest("a[href]"):null;if(!a)return;var h=a.getAttribute("href")||"";if(h.charAt(0)==="#")return;e.preventDefault();P.postMessage({${LINK_MESSAGE_KEY}:h},"*");},true);var B="p,h1,h2,h3,h4,h5,h6,li,dd,dt,table,figure,blockquote,pre";function at(){if(scrollY<1)return 0;var l=Array.prototype.slice.call(document.querySelectorAll(B)),e=null;for(var y=2;y<200&&!e;y+=24){var h=document.elementFromPoint(innerWidth*0.2,y);e=h&&h.closest?h.closest(B):null;}var i=e?l.indexOf(e):-1;if(i<0)return 0;var r=e.getBoundingClientRect();return i+Math.min(Math.max(-r.top/r.height,0),0.999);}var T=0;function Z(){return !innerWidth||!innerHeight;}function go(v){if(Z()){T=v;return;}var l=document.querySelectorAll(B),i=Math.floor(v),e=l[i];if(!e)return;var r=e.getBoundingClientRect();scrollTo(0,scrollY+r.top+(v-i)*r.height);}addEventListener("load",function(){if(T&&!Z()){go(T);T=0;}});addEventListener("resize",function(){if(T&&!Z()){var v=T;if(document.readyState==="complete")T=0;go(v);}});var w=0;addEventListener("scroll",function(){clearTimeout(w);w=setTimeout(function(){if(Z()||T)return;P.postMessage({${SCROLL_MESSAGE_KEY}:at()},"*");},150);},{passive:true});var q=0;document.addEventListener("selectionchange",function(){clearTimeout(q);q=setTimeout(function(){P.postMessage({${SELECTION_MESSAGE_KEY}:String(getSelection()).trim().slice(0,2000)},"*");},300);});addEventListener("message",function(e){var d=e.data;if(e.source===P&&d&&typeof d.${SCROLL_TO_KEY}==="number"){T=document.readyState==="complete"?0:d.${SCROLL_TO_KEY};go(d.${SCROLL_TO_KEY});}});var c=document.getElementById("foundation-cited");if(c)c.scrollIntoView({block:"center"});P.postMessage({${READY_MESSAGE_KEY}:true},"*");})();`;
+export const LINK_SCRIPT = `(function(){var P=parent;document.addEventListener("click",function(e){var t=e.target;var a=t&&t.closest?t.closest("a[href]"):null;var im=t&&t.closest?t.closest("img"):null;if(!im&&a&&!(a.textContent||"").trim())im=a.querySelector("img");if(im){var s=im.currentSrc||im.src||"";if(s){e.preventDefault();var f=im.closest("figure,.thumb"),c=f?f.querySelector("figcaption,.thumbcaption"):null;P.postMessage({${IMAGE_MESSAGE_KEY}:{src:s,alt:im.getAttribute("alt")||"",caption:c?(c.textContent||"").trim().slice(0,1000):"",width:im.naturalWidth||0,height:im.naturalHeight||0}},"*");return;}}if(!a)return;var h=a.getAttribute("href")||"";if(h.charAt(0)==="#")return;e.preventDefault();P.postMessage({${LINK_MESSAGE_KEY}:h},"*");},true);var B="p,h1,h2,h3,h4,h5,h6,li,dd,dt,table,figure,blockquote,pre";function at(){if(scrollY<1)return 0;var l=Array.prototype.slice.call(document.querySelectorAll(B)),e=null;for(var y=2;y<200&&!e;y+=24){var h=document.elementFromPoint(innerWidth*0.2,y);e=h&&h.closest?h.closest(B):null;}var i=e?l.indexOf(e):-1;if(i<0)return 0;var r=e.getBoundingClientRect();return i+Math.min(Math.max(-r.top/r.height,0),0.999);}var T=0;function Z(){return !innerWidth||!innerHeight;}function go(v){if(Z()){T=v;return;}var l=document.querySelectorAll(B),i=Math.floor(v),e=l[i];if(!e)return;var r=e.getBoundingClientRect();scrollTo(0,scrollY+r.top+(v-i)*r.height);}addEventListener("load",function(){if(T&&!Z()){go(T);T=0;}});addEventListener("resize",function(){if(T&&!Z()){var v=T;if(document.readyState==="complete")T=0;go(v);}});var w=0;addEventListener("scroll",function(){clearTimeout(w);w=setTimeout(function(){if(Z()||T)return;P.postMessage({${SCROLL_MESSAGE_KEY}:at()},"*");},150);},{passive:true});var q=0;document.addEventListener("selectionchange",function(){clearTimeout(q);q=setTimeout(function(){P.postMessage({${SELECTION_MESSAGE_KEY}:String(getSelection()).trim().slice(0,2000)},"*");},300);});addEventListener("message",function(e){var d=e.data;if(e.source===P&&d&&typeof d.${SCROLL_TO_KEY}==="number"){T=document.readyState==="complete"?0:d.${SCROLL_TO_KEY};go(d.${SCROLL_TO_KEY});}});var c=document.getElementById("foundation-cited");if(c)c.scrollIntoView({block:"center"});P.postMessage({${READY_MESSAGE_KEY}:true},"*");})();`;
 /** CSP source for exactly {@link LINK_SCRIPT}; a test keeps it in sync. */
-export const LINK_SCRIPT_HASH = "'sha256-bRzVtMkXFtSC7xo9QSiz3N4t8DA5rh4hJejWm+BG/8s='";
+export const LINK_SCRIPT_HASH = "'sha256-04TSAFZ3ZqnTjEnNNbd7rdSnaDQwfr6MD+P3PRVm7po='";
 
 /** Wikipedia-like presentation for the classes MediaWiki emits. */
 function wikipediaStyle(dark: boolean): string {
@@ -151,7 +154,7 @@ export function isolatedReaderDocument(
     "form-action 'none'", "base-uri 'none'", "style-src 'unsafe-inline'",
     `script-src ${links ? LINK_SCRIPT_HASH : "'none'"}`,
   ].join("; ");
-  const imageStyle = images ? "img{max-width:100%;height:auto}" : "img,video,audio{display:none}";
+  const imageStyle = images ? `img{max-width:100%;height:auto}${options.links === true ? "img{cursor:zoom-in}" : ""}` : "img,video,audio{display:none}";
   const linkStyle = links ? "" : "a{pointer-events:none}";
   return [
     "<!doctype html><html><head>",
