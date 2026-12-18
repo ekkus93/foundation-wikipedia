@@ -96,4 +96,12 @@ class ImageAvailabilityTextTest {
             ImageAvailabilityText.REFRESH_CATALOG_HINT,
         )
     }
+
+    @Test
+    fun aVolumeDownloadAskedForWhileBusyIsAnsweredNotDropped() {
+        assertEquals(
+            "Another download is running. Download this volume when it finishes.",
+            ImageAvailabilityText.VOLUME_DOWNLOAD_BUSY_MESSAGE,
+        )
+    }
 }

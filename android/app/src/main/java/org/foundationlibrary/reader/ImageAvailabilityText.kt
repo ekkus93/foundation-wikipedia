@@ -56,6 +56,10 @@ object ImageAvailabilityText {
     const val REFRESH_CATALOG_HINT =
         "Refresh the official catalog to download this volume, or import the volume file."
 
+    /** Shown when a volume download is asked for while another download is running. */
+    const val VOLUME_DOWNLOAD_BUSY_MESSAGE =
+        "Another download is running. Download this volume when it finishes."
+
     /** True for actions that open the pack file picker. */
     fun usesFilePicker(kind: RepairKind): Boolean = kind != RepairKind.DOWNLOAD_OFFICIAL_VOLUME
 

@@ -214,7 +214,11 @@ fun OfficialPacksSection(
         val id = volumeRequest ?: return@LaunchedEffect
         val entry = catalog?.packs?.firstOrNull { it.packId == id } ?: return@LaunchedEffect
         onVolumeRequestConsumed()
-        if (!busy) download(entry)
+        if (busy) {
+            message = ImageAvailabilityText.VOLUME_DOWNLOAD_BUSY_MESSAGE
+        } else {
+            download(entry)
+        }
     }
     LaunchedEffect(catalog) { onCatalogChanged() }
 
