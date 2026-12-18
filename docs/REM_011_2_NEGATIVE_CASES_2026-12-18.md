@@ -50,3 +50,17 @@ Fix: any CR in a line now returns `InvalidTerminator` (`line.contains(&b'\r')`).
 2. **Enterprise NDJSON live records** (`enterprise_ndjson.rs`) deliberately accept CRLF (`joins_out_of_order_crlf_and_no_final_newline`) and treat a bare CR as JSON whitespace. That is a different, non-diagnostic contract; left as is. Confirm whether Enterprise inputs should be LF-only too.
 3. A redirect target equal to its own title (self-redirect) is accepted by the JSONL reader; not tested because the spec does not say whether a dump may contain one.
 4. Category fan-out limits in the pinned graph are warnings, not rejections; covered by existing tests, no change.
+
+## CI
+
+Merged to master and qualified on exact head `4579c996241399a85f3954739916bacad7b3b0a9` (it also contains REM-009.1), all passed:
+
+| Workflow | Run |
+| --- | --- |
+| Rust workspace | 50272823201 |
+| Platform shells | 50272823199 |
+| Android FFI bridge | 50272823316 |
+| Android Rust ABI qualification | 50272823090 |
+| Android record codec probe | 50272823146 |
+| Android install smoke | 50272823117 |
+| Pack inputs on Windows and macOS | 50272823278 |

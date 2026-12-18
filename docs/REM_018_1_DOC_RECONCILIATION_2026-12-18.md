@@ -57,3 +57,17 @@ Checked against the worktree at `74872133`. Line numbers are in the edited files
 - `crates/wiki-core/src/lib.rs`: the same sentence; the file has three `pub` items, so I did not judge it.
 - `crates/wiki-pack-format/src/lib.rs:1-4`: mentions only the manifest, objects, trust and ADR 0008 signatures; it omits `v2` (`FWPACK02`) and `publisher_catalog`. Incomplete rather than wrong.
 - `crates/wiki-pack-format/src/signature.rs:1-12`: correct for `FWPACK01` but does not say it is v1-only.
+
+## CI
+
+Merged to master and qualified on exact head `4579c996241399a85f3954739916bacad7b3b0a9` (it also contains REM-009.1), all passed:
+
+| Workflow | Run |
+| --- | --- |
+| Rust workspace | 50272823201 |
+| Platform shells | 50272823199 |
+| Android FFI bridge | 50272823316 |
+| Android Rust ABI qualification | 50272823090 |
+| Android record codec probe | 50272823146 |
+| Android install smoke | 50272823117 |
+| Pack inputs on Windows and macOS | 50272823278 |
