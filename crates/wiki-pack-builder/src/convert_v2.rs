@@ -28,6 +28,14 @@
 //! same family instead of stranding it at a conflicting version. Point
 //! [`ConvertOptions::registry_dir`] at a directory that survives the output
 //! to carry those records across generations.
+//!
+//! **Recoverable publication (REM-007.3).** Each pack lands through a
+//! partial file and a rename, and the registry is saved as each volume
+//! publishes, so an interrupted run never leaves the registry naming a
+//! volume the output does not hold. Re-running the same conversion into the
+//! same directory resumes it: a pack the earlier run already published is
+//! verified byte-for-byte against what this run would publish and kept,
+//! while any existing pack that differs is refused rather than overwritten.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -289,12 +297,15 @@ pub fn convert(
         convert_subject(
             subject,
             out_dir,
+            registry_dir,
             options,
             &mut registry,
             &mut identity,
             &mut report,
         )?;
-        // Saved after each subject: its volumes exist from here on.
+        // Saved after each subject as well: the version and content hash the
+        // next generation decides against are recorded from here on. Volumes
+        // are already saved as they publish (REM-007.3).
         registry.save(registry_dir)?;
     }
     Ok(report)
@@ -303,6 +314,7 @@ pub fn convert(
 fn convert_subject(
     subject: &SubjectInput,
     out_dir: &Path,
+    registry_dir: &Path,
     options: &ConvertOptions,
     registry: &mut Registry,
     identity: &mut Option<Identity>,
@@ -499,6 +511,10 @@ fn convert_subject(
         for sha in shas {
             registry.images.insert((*sha).to_owned(), lineage.clone());
         }
+        // Saved as each volume publishes (REM-007.3): the registry on disk
+        // always names the volumes the output directory already holds, so an
+        // interrupted run resumes without shipping an image twice.
+        registry.save(registry_dir)?;
         report.packs.push(output);
     }
 
@@ -713,7 +729,34 @@ fn read_at(input: &mut BufReader<File>, offset: u64, bytes: u64) -> io::Result<V
     Ok(buffer)
 }
 
+/// Whether two files hold exactly the same bytes, compared in chunks so a
+/// large pack never has to be held twice in memory (REM-007.3 resume check).
+fn same_file_bytes(left: &Path, right: &Path) -> io::Result<bool> {
+    let mut a = File::open(left)?;
+    let mut b = File::open(right)?;
+    let mut ab = vec![0_u8; 1 << 16];
+    let mut bb = vec![0_u8; 1 << 16];
+    loop {
+        let an = a.read(&mut ab)?;
+        let bn = b.read(&mut bb)?;
+        if an != bn {
+            return Ok(false);
+        }
+        if an == 0 {
+            return Ok(true);
+        }
+        if ab[..an] != bb[..bn] {
+            return Ok(false);
+        }
+    }
+}
+
 /// Write `manifest` to `<out_dir>/<pack_id>.wpack` via a partial file.
+///
+/// An earlier interrupted run may have published this pack already
+/// (REM-007.3): conversion is deterministic, so the existing file is kept
+/// when it is exactly what this conversion would publish and the run resumes
+/// past it. Anything else is refused rather than mixed with a new generation.
 fn publish<F>(
     out_dir: &Path,
     manifest: &Manifest,
@@ -724,12 +767,6 @@ where
     F: FnMut(&Object, &mut dyn Write) -> io::Result<()>,
 {
     let path = out_dir.join(format!("{}.wpack", manifest.pack_id));
-    if path.exists() {
-        return Err(ConvertError::Input(format!(
-            "{} already exists; convert into an empty directory",
-            path.display()
-        )));
-    }
     let signatures = match &options.signer {
         Some((_, secret)) => vec![sign(manifest, secret)
             .map_err(|error| ConvertError::Input(format!("signing failed: {error}")))?],
@@ -745,7 +782,18 @@ where
     }
     let file = writer.into_inner().map_err(|error| error.into_error())?;
     file.sync_all()?;
-    fs::rename(&partial, &path)?;
+    if path.exists() {
+        let identical = same_file_bytes(&partial, &path)?;
+        let _ = fs::remove_file(&partial);
+        if !identical {
+            return Err(ConvertError::Input(format!(
+                "{} already exists and differs from this conversion; delete it or convert into an empty directory",
+                path.display()
+            )));
+        }
+    } else {
+        fs::rename(&partial, &path)?;
+    }
     let transcript = manifest
         .identity_transcript()
         .map_err(|error| ConvertError::Input(format!("{error:?}")))?;

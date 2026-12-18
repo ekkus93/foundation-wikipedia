@@ -392,7 +392,7 @@ fn conversion_is_deterministic_and_pages_keep_their_pack() {
 fn a_later_build_reuses_published_images_and_bucket_counts() {
     let fixture = fixture();
     let out = temp_dir("later");
-    convert(&fixture.subjects[..1], &out, &options(2)).unwrap();
+    let first = convert(&fixture.subjects[..1], &out, &options(2)).unwrap();
     // Biology alone, later: its shared image is not shipped again.
     let report = convert(&fixture.subjects[1..], &out, &options(2)).unwrap();
     assert_eq!(report.images_reused, 1);
@@ -402,9 +402,27 @@ fn a_later_build_reuses_published_images_and_bucket_counts() {
         .find(|p| p.kind == PackKind::Images)
         .unwrap();
     assert_eq!(volume.images, 1);
-    // Converting a subject again into the same directory is refused, not
-    // silently overwritten.
-    assert!(convert(&fixture.subjects[..1], &out, &options(2)).is_err());
+    // Converting maths again into the same directory resumes it (REM-007.3)
+    // instead of being refused: what the first run published is verified
+    // byte-for-byte and kept, never overwritten. A pack that differs from
+    // what the conversion would publish is still refused rather than mixed
+    // in (see an_existing_pack_that_differs_is_refused).
+    let maths_volume = first
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Images)
+        .unwrap();
+    let maths_volume_bytes = std::fs::read(&maths_volume.path).unwrap();
+    let resumed = convert(&fixture.subjects[..1], &out, &options(2)).unwrap();
+    assert_eq!(
+        resumed.images_reused, 2,
+        "maths images are already published, so none ship again"
+    );
+    assert_eq!(
+        std::fs::read(&maths_volume.path).unwrap(),
+        maths_volume_bytes,
+        "the published volume is kept byte-for-byte"
+    );
 }
 
 #[test]
@@ -629,4 +647,307 @@ fn a_changed_generation_versions_above_the_published_one_and_installs_as_an_upda
             .any(|(lineage, version)| lineage.starts_with("enwiki/gensynth/") && *version == 1),
         "the superseded version 1 is retired: {families:?}"
     );
+}
+
+/// Every file in `dir`, by name, so two directories can be compared whole.
+fn dir_bytes(dir: &Path) -> BTreeSet<(String, Vec<u8>)> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read(&path).unwrap())
+        })
+        .collect()
+}
+
+/// REM-007.3: an interrupted run leaves complete packs behind (each lands by
+/// rename) and the registry may not name them yet. Re-running the same
+/// conversion into the same directory resumes it: a pack the earlier run
+/// already published is verified byte-for-byte and kept, missing ones are
+/// published, and the run ends with the registry and output exactly as an
+/// uninterrupted run would leave them.
+#[test]
+fn publication_resumes_after_an_interrupted_run() {
+    let inputs = temp_dir("resume-inputs");
+    let img_a = png(1);
+    let img_b = png(2);
+    let gen = v1_pack(
+        &inputs,
+        "resume-gen",
+        vec![
+            PageRecord::Article(Box::new(article(
+                1,
+                "Resume topic alpha",
+                "Alpha text.",
+                &[&img_a],
+            ))),
+            PageRecord::Article(Box::new(article(
+                2,
+                "Resume topic beta",
+                "Beta text.",
+                &[&img_b],
+            ))),
+        ],
+        &[img_a.clone(), img_b.clone()],
+    );
+    let subject = || SubjectInput {
+        subject: "resum".into(),
+        packs: vec![gen.clone()],
+    };
+    let opts = || options(1);
+
+    // The uninterrupted reference: what a complete run leaves behind.
+    let reference = temp_dir("resume-reference");
+    let reference_report = convert(&[subject()], &reference, &opts()).unwrap();
+    // One image volume plus one article pack per page.
+    assert_eq!(reference_report.packs.len(), 3);
+
+    // An interrupted run: the volume landed, but the process died before the
+    // registry was saved and before any article pack was published.
+    let out = temp_dir("resume-out");
+    let first = convert(&[subject()], &out, &opts()).unwrap();
+    let volume_name = first
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Images)
+        .unwrap()
+        .path
+        .file_name()
+        .unwrap()
+        .to_owned();
+    for entry in std::fs::read_dir(&out).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().unwrap() != volume_name.as_os_str() {
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+
+    // Resuming publishes the missing packs, keeps the volume it finds, and
+    // reproduces the uninterrupted run exactly.
+    let resumed = convert(&[subject()], &out, &opts()).unwrap();
+    assert_eq!(resumed.packs.len(), 3);
+    assert_eq!(dir_bytes(&out), dir_bytes(&reference));
+    assert_eq!(
+        Registry::load(&out).unwrap(),
+        Registry::load(&reference).unwrap()
+    );
+
+    // A second interruption, this time after the registry named the volume
+    // and versions: one article pack never landed. The images are already
+    // published, so a resume ships no volume again — it re-plans only the
+    // article packs and still converges to the uninterrupted run.
+    let article_name = resumed
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap()
+        .path
+        .file_name()
+        .unwrap()
+        .to_owned();
+    std::fs::remove_file(out.join(&article_name)).unwrap();
+    let resumed_again = convert(&[subject()], &out, &opts()).unwrap();
+    assert_eq!(
+        resumed_again
+            .packs
+            .iter()
+            .filter(|p| p.kind == PackKind::Articles)
+            .count(),
+        2,
+        "both article packs are re-planned"
+    );
+    assert!(
+        resumed_again
+            .packs
+            .iter()
+            .all(|p| p.kind == PackKind::Articles),
+        "the published volume is reused, not shipped again"
+    );
+    assert_eq!(dir_bytes(&out), dir_bytes(&reference));
+}
+
+/// REM-007.3: resuming must not overwrite a pack that differs from what the
+/// conversion would publish. A damaged or foreign pack is refused, the
+/// existing file is left untouched, and no partial file is left behind.
+#[test]
+fn an_existing_pack_that_differs_is_refused() {
+    let inputs = temp_dir("diff-inputs");
+    let img = png(1);
+    let gen = v1_pack(
+        &inputs,
+        "diff-gen",
+        vec![PageRecord::Article(Box::new(article(
+            1,
+            "Diff topic",
+            "Text.",
+            &[&img],
+        )))],
+        &[img.clone()],
+    );
+    let subject = || SubjectInput {
+        subject: "diff".into(),
+        packs: vec![gen.clone()],
+    };
+    let out = temp_dir("diff-out");
+    let report = convert(&[subject()], &out, &options(5)).unwrap();
+    // Damage one published pack. The image is already in the registry, so a
+    // resume re-plans only the article packs and reaches this one.
+    let victim = report
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    let mut bytes = std::fs::read(&victim.path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&victim.path, bytes).unwrap();
+    let damaged = std::fs::read(&victim.path).unwrap();
+
+    let err = convert(&[subject()], &out, &options(5)).unwrap_err();
+    assert!(err.to_string().contains("differs"), "{err}");
+    // The damaged file is untouched and no partial file remains.
+    assert_eq!(std::fs::read(&victim.path).unwrap(), damaged);
+    let parts: Vec<_> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "part"))
+        .collect();
+    assert!(parts.is_empty(), "no partial file left: {parts:?}");
+}
+
+/// REM-007.3: an article pack that reuses an image from an earlier volume
+/// keeps a resolvable dependency on that volume, and the conversion preserves
+/// the image bytes and the article's attribution (creator/attribution) from
+/// the v1 source.
+#[test]
+fn reused_image_dependency_stays_resolvable_and_credits_survive() {
+    let inputs = temp_dir("credit-inputs");
+    let img_a = png(1);
+    let img_b = png(2);
+    let mut alpha = article(1, "Credit topic alpha", "Alpha first revision.", &[&img_a]);
+    alpha.media[0].creator = "Alice".into();
+    alpha.media[0].attribution = "Alice, CC0".into();
+    let mut beta = article(2, "Credit topic beta", "Beta first revision.", &[&img_b]);
+    beta.media[0].creator = "Bob".into();
+    beta.media[0].attribution = "Bob, CC0".into();
+    let gen1 = v1_pack(
+        &inputs,
+        "credit-gen1",
+        vec![
+            PageRecord::Article(Box::new(alpha)),
+            PageRecord::Article(Box::new(beta)),
+        ],
+        &[img_a.clone(), img_b.clone()],
+    );
+    // Second generation: same pages and images, changed text, its own credits.
+    let mut alpha2 = article_rev(
+        1,
+        "Credit topic alpha",
+        "Alpha second revision.",
+        2001,
+        &[&img_a],
+    );
+    alpha2.media[0].creator = "Alice v2".into();
+    alpha2.media[0].attribution = "Alice v2, CC0".into();
+    let mut beta2 = article_rev(
+        2,
+        "Credit topic beta",
+        "Beta second revision.",
+        2002,
+        &[&img_b],
+    );
+    beta2.media[0].creator = "Bob v2".into();
+    beta2.media[0].attribution = "Bob v2, CC0".into();
+    let gen2 = v1_pack(
+        &inputs,
+        "credit-gen2",
+        vec![
+            PageRecord::Article(Box::new(alpha2)),
+            PageRecord::Article(Box::new(beta2)),
+        ],
+        &[img_a.clone(), img_b.clone()],
+    );
+
+    // One registry carries the first generation's volume into the second.
+    let registry_dir = temp_dir("credit-registry");
+    let opts = || ConvertOptions {
+        registry_dir: Some(registry_dir.clone()),
+        ..options(5)
+    };
+    let out1 = temp_dir("credit-out1");
+    let report1 = convert(
+        &[SubjectInput {
+            subject: "credit".into(),
+            packs: vec![gen1],
+        }],
+        &out1,
+        &opts(),
+    )
+    .unwrap();
+    let out2 = temp_dir("credit-out2");
+    let report2 = convert(
+        &[SubjectInput {
+            subject: "credit".into(),
+            packs: vec![gen2],
+        }],
+        &out2,
+        &opts(),
+    )
+    .unwrap();
+
+    // The second generation ships no new volume: both images are reused.
+    assert_eq!(report2.images_reused, 2);
+    assert!(report2.packs.iter().all(|p| p.kind == PackKind::Articles));
+    let volume = report1
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Images)
+        .unwrap();
+
+    // Install the first generation's volume and the second generation's
+    // article pack: the dependency must resolve across the two conversions.
+    let library = Library::open(&temp_dir("credit-library"), &keyring()).unwrap();
+    library
+        .install(std::fs::File::open(&volume.path).unwrap(), u64::MAX, |_| {
+            true
+        })
+        .unwrap();
+    for pack in &report2.packs {
+        library
+            .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+
+    // The reused images resolve to their original bytes through the earlier
+    // volume the second generation's article pack depends on.
+    assert_eq!(library.image(&sha(&img_a)).unwrap().unwrap().1, img_a);
+    assert_eq!(library.image(&sha(&img_b)).unwrap().unwrap().1, img_b);
+
+    // The second-generation article pack names the earlier volume lineage.
+    let article_pack = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.kind == PackKind::Articles && p.articles > 0)
+        .unwrap();
+    assert!(
+        article_pack
+            .image_volumes
+            .iter()
+            .any(|v| v == &volume.lineage),
+        "{:?}",
+        article_pack.image_volumes
+    );
+
+    // The served articles are the changed second revision, and the
+    // conversion preserved each image's attribution from its v1 source.
+    let alpha = library.article("enwiki", 1).unwrap().unwrap();
+    assert_eq!(alpha.revision.revision_id, 2001);
+    assert_eq!(alpha.media[0].creator, "Alice v2");
+    assert_eq!(alpha.media[0].attribution, "Alice v2, CC0");
+    let beta = library.article("enwiki", 2).unwrap().unwrap();
+    assert_eq!(beta.revision.revision_id, 2002);
+    assert_eq!(beta.media[0].creator, "Bob v2");
+    assert_eq!(beta.media[0].attribution, "Bob v2, CC0");
 }
