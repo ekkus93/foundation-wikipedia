@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -13,14 +13,19 @@ use wiki_pack_format::manifest::{
 };
 use wiki_pack_format::signature::TrustedKey;
 use wiki_pack_format::v2::manifest::PackKind;
-use wiki_store::library::Library;
+use wiki_store::library::{Library, LibraryError};
 use wiki_store::pack_media::{encode_media_index, PackImage, MEDIA_INDEX_OBJECT};
 use wiki_store::record_codec::append_record_frame;
 use wiki_store::search_index::TermMatch;
 
-use super::{bucket_of, convert, ConvertOptions, Registry, SubjectInput};
+use super::{
+    bucket_of, convert, ConvertOptions, OutputNames, Registry, SubjectInput, REGISTRY_FILE,
+};
 
 const SECRET: [u8; 32] = [7; 32];
+/// The key test-publisher rotates to in the REM-007.4 capstone (REM-004's
+/// library tests use the same throwaway rotation key).
+const ROTATED: [u8; 32] = [31; 32];
 
 fn keyring() -> Vec<TrustedKey> {
     vec![TrustedKey {
@@ -30,6 +35,25 @@ fn keyring() -> Vec<TrustedKey> {
         valid_until: None,
         revoked: false,
     }]
+}
+
+/// The keyring after test-publisher rotates keys: the first key retires
+/// before the second generation's snapshot, the new key is valid from it.
+/// Both stay pinned, so packs signed by either remain trusted (REM-007.4).
+fn rotated_keyring() -> Vec<TrustedKey> {
+    vec![
+        TrustedKey {
+            valid_until: Some("20261130"),
+            ..keyring()[0].clone()
+        },
+        TrustedKey {
+            publisher: "test-publisher",
+            public_key: wiki_pack_format::signature::public_key(&ROTATED),
+            valid_from: "20261201",
+            valid_until: None,
+            revoked: false,
+        },
+    ]
 }
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -124,8 +148,22 @@ fn redirect(page_id: u64, title: &str, to: u64) -> PageRecord {
     })
 }
 
-/// A v1 pack holding `records` and the images they use.
+/// A v1 pack holding `records` and the images they use, at the 2026-11-01
+/// generation.
 fn v1_pack(dir: &Path, name: &str, records: Vec<PageRecord>, images: &[Vec<u8>]) -> PathBuf {
+    v1_pack_at(dir, name, "20261101", records, images)
+}
+
+/// Like [`v1_pack`], at an explicit snapshot date: the converted packs carry
+/// it, and a key's validity window is checked against it, so two generations
+/// can fall on different sides of a key rotation (REM-007.4).
+fn v1_pack_at(
+    dir: &Path,
+    name: &str,
+    snapshot: &str,
+    records: Vec<PageRecord>,
+    images: &[Vec<u8>],
+) -> PathBuf {
     let mut shard = Vec::new();
     for record in &records {
         append_record_frame(&mut shard, record).unwrap();
@@ -137,7 +175,7 @@ fn v1_pack(dir: &Path, name: &str, records: Vec<PageRecord>, images: &[Vec<u8>])
     let mut metadata = PackMetadata::synthetic_fixture();
     metadata.source = SourceSnapshot {
         kind: SourceKind::PublicDump,
-        snapshot_id: "enwiki-20261101".into(),
+        snapshot_id: format!("enwiki-{snapshot}"),
         manifest_sha256: "c".repeat(64),
     };
     if !images.is_empty() {
@@ -167,7 +205,7 @@ fn v1_pack(dir: &Path, name: &str, records: Vec<PageRecord>, images: &[Vec<u8>])
         version: FORMAT_VERSION,
         pack_id: name.into(),
         project: "enwiki".into(),
-        snapshot: "20261101".into(),
+        snapshot: snapshot.into(),
         origin: Origin::Custom {
             definition_id: name.into(),
         },
@@ -950,4 +988,625 @@ fn reused_image_dependency_stays_resolvable_and_credits_survive() {
     assert_eq!(beta.revision.revision_id, 2002);
     assert_eq!(beta.media[0].creator, "Bob v2");
     assert_eq!(beta.media[0].attribution, "Bob v2, CC0");
+}
+
+/// REM-007.4 capstone, official path: a second generation whose article and
+/// image content changed installs as an authorized update across a publisher
+/// key rotation, through an interrupted publication, and across library and
+/// registry reopens. The unchanged retry stays idempotent and is recognized
+/// as already installed (no re-download, no new version), the earlier
+/// volume's reused-image dependency stays resolvable, and the superseded
+/// version is retired. This ties REM-007.2's versioning and REM-007.3's
+/// recoverable publication to REM-004's replacement and rotation behaviour
+/// through the production `convert` entrypoint and the public `Library`.
+#[test]
+fn an_official_update_with_changed_images_and_a_rotated_key_survives_an_interrupted_publication() {
+    let inputs = temp_dir("capstone-inputs");
+    let keep_a = png(21);
+    let keep_b = png(22);
+    let fresh_c = png(23);
+    // Generation 1, at the 2026-11-01 snapshot: two pages, one image each.
+    let gen1 = v1_pack_at(
+        &inputs,
+        "capstone-gen1",
+        "20261101",
+        vec![
+            PageRecord::Article(Box::new(article_rev(
+                1,
+                "Capstone alpha",
+                "Alpha first revision.",
+                1001,
+                &[&keep_a],
+            ))),
+            PageRecord::Article(Box::new(article_rev(
+                2,
+                "Capstone beta",
+                "Beta text, unchanged across generations.",
+                1002,
+                &[&keep_b],
+            ))),
+        ],
+        &[keep_a.clone(), keep_b.clone()],
+    );
+    // Generation 2, at the 2026-12-01 snapshot (after the rotation): page 1
+    // changed (revision and text) and gains a fresh image; page 2 unchanged.
+    let gen2 = v1_pack_at(
+        &inputs,
+        "capstone-gen2",
+        "20261201",
+        vec![
+            PageRecord::Article(Box::new(article_rev(
+                1,
+                "Capstone alpha",
+                "Alpha second revision with a fresh image.",
+                2001,
+                &[&keep_a, &fresh_c],
+            ))),
+            PageRecord::Article(Box::new(article_rev(
+                2,
+                "Capstone beta",
+                "Beta text, unchanged across generations.",
+                1002,
+                &[&keep_b],
+            ))),
+        ],
+        &[keep_a.clone(), keep_b.clone(), fresh_c.clone()],
+    );
+
+    // One registry directory survives both generations; each output dir is
+    // fresh, so the registry alone carries versions, buckets and volumes.
+    let registry_dir = temp_dir("capstone-registry");
+    let official = |secret: [u8; 32]| ConvertOptions {
+        signer: Some(("test-publisher".into(), secret)),
+        registry_dir: Some(registry_dir.clone()),
+        ..options(5)
+    };
+    let subject = |pack: PathBuf| SubjectInput {
+        subject: "capstone".into(),
+        packs: vec![pack],
+    };
+
+    // Generation 1 publishes at version 1 and installs under the first key.
+    let out1 = temp_dir("capstone-out1");
+    let report1 = convert(&[subject(gen1.clone())], &out1, &official(SECRET)).unwrap();
+    assert!(
+        report1.packs.iter().all(|p| p.version == 1),
+        "generation 1 publishes at version 1"
+    );
+    let gen1_registry = Registry::load(&registry_dir).unwrap();
+    assert_eq!(gen1_registry.versions["capstone"], 1);
+
+    let library_root = temp_dir("capstone-library");
+    let library = Library::open(&library_root, &keyring()).unwrap();
+    for pack in &report1.packs {
+        library
+            .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+    assert_eq!(
+        library
+            .article("enwiki", 1)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        1001
+    );
+    for image in [&keep_a, &keep_b] {
+        assert_eq!(library.image(&sha(image)).unwrap().unwrap().1, *image);
+    }
+    drop(library);
+
+    // The publisher rotates its key and the library reopens under the
+    // rotated keyring: generation 1 stays trusted, its snapshot inside the
+    // first key's (now retired) window.
+    let library = Library::open(&library_root, &rotated_keyring()).unwrap();
+    assert!(
+        library.article("enwiki", 1).unwrap().is_some(),
+        "the installed generation must stay trusted across a key rotation"
+    );
+
+    // Generation 2 converts at version 2: the changed content versions the
+    // subject up, the two unchanged images are reused, and only the fresh
+    // image ships — in a new volume of the same family.
+    let out2 = temp_dir("capstone-out2");
+    let report2 = convert(&[subject(gen2.clone())], &out2, &official(ROTATED)).unwrap();
+    assert!(
+        report2.packs.iter().all(|p| p.version == 2),
+        "changed content versions the whole subject to 2"
+    );
+    assert_eq!(report2.images_reused, 2, "the unchanged images are reused");
+    let volume = report2
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Images)
+        .unwrap();
+    assert_eq!(volume.images, 1, "only the fresh image ships");
+    assert_eq!(volume.lineage, "enwiki/images/capstone/02");
+    let article2 = report2
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    assert_eq!(
+        article2.lineage, "enwiki/capstone/01",
+        "the changed generation keeps the family identity"
+    );
+    let article2_digest = article2.digest.clone();
+
+    // Interrupted publication: the volume landed and the registry recorded
+    // it, but the run died before any article pack published and before the
+    // subject's version was recorded — exactly what a crash between the
+    // volume save and the end-of-subject save leaves (REM-007.3).
+    let full_registry = Registry::load(&registry_dir).unwrap();
+    let interrupted = Registry {
+        versions: BTreeMap::from([("capstone".to_owned(), 1_u64)]),
+        content_hashes: BTreeMap::from([(
+            "capstone".to_owned(),
+            gen1_registry.content_hashes["capstone"].clone(),
+        )]),
+        ..full_registry.clone()
+    };
+    std::fs::write(
+        registry_dir.join(REGISTRY_FILE),
+        serde_json::to_vec_pretty(&interrupted).unwrap(),
+    )
+    .unwrap();
+    for entry in std::fs::read_dir(&out2).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.contains("-images-") {
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+
+    // The resume re-versions the subject to 2, ships no volume again, and
+    // restores the registry the uninterrupted run recorded.
+    let resumed = convert(&[subject(gen2.clone())], &out2, &official(ROTATED)).unwrap();
+    assert!(
+        resumed.packs.iter().all(|p| p.kind == PackKind::Articles),
+        "the published volume is reused, not shipped again"
+    );
+    assert!(resumed.packs.iter().all(|p| p.version == 2));
+    assert_eq!(
+        Registry::load(&registry_dir).unwrap(),
+        full_registry,
+        "the resume restores the registry the uninterrupted run recorded"
+    );
+
+    // The changed official generation installs as an authorized update:
+    // the rotated key verifies it, its higher version retires version 1,
+    // and the earlier volume stays because the update still depends on it.
+    library
+        .install(std::fs::File::open(&volume.path).unwrap(), u64::MAX, |_| {
+            true
+        })
+        .unwrap();
+    for pack in &resumed.packs {
+        library
+            .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+    let alpha = library.article("enwiki", 1).unwrap().unwrap();
+    assert_eq!(
+        alpha.revision.revision_id, 2001,
+        "the changed generation is what the library serves"
+    );
+    assert_eq!(
+        library
+            .article("enwiki", 2)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        1002,
+        "the unchanged page keeps serving"
+    );
+    for image in [&keep_a, &keep_b, &fresh_c] {
+        assert_eq!(library.image(&sha(image)).unwrap().unwrap().1, *image);
+    }
+    let packs = library.packs().unwrap();
+    let families: BTreeSet<(String, u64)> = packs
+        .iter()
+        .filter(|p| p.publisher.as_deref() == Some("test-publisher"))
+        .map(|p| (p.lineage.clone(), p.version))
+        .collect();
+    assert!(
+        !families
+            .iter()
+            .any(|(lineage, version)| lineage == "enwiki/capstone/01" && *version == 1),
+        "the superseded version 1 is retired: {families:?}"
+    );
+    let updated = packs
+        .iter()
+        .find(|p| p.lineage == "enwiki/capstone/01")
+        .unwrap();
+    assert_eq!(updated.version, 2);
+    assert!(
+        updated
+            .image_volumes
+            .iter()
+            .any(|v| v == "enwiki/images/capstone/01"),
+        "the reused volume's dependency stays named: {:?}",
+        updated.image_volumes
+    );
+    assert!(updated
+        .image_volumes
+        .iter()
+        .any(|v| v == "enwiki/images/capstone/02"));
+    assert!(
+        packs
+            .iter()
+            .any(|p| p.lineage == "enwiki/images/capstone/01" && p.version == 1),
+        "the earlier volume is kept for the images it still ships"
+    );
+    let hits = library.search("fresh", 10, TermMatch::All).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].0.title, "Capstone alpha");
+    drop(library);
+
+    // Registry and library reopen: the update persists, the registry still
+    // reads version 2, and an unchanged retry reproduces the bytes, consumes
+    // no version, and is recognized as already installed — nothing is
+    // re-downloaded or re-imported merely because the conversion ran again.
+    let library = Library::open(&library_root, &rotated_keyring()).unwrap();
+    assert_eq!(
+        library
+            .article("enwiki", 1)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        2001
+    );
+    let registry = Registry::load(&registry_dir).unwrap();
+    assert_eq!(registry.versions["capstone"], 2);
+    let out3 = temp_dir("capstone-out3");
+    let retry = convert(&[subject(gen2)], &out3, &official(ROTATED)).unwrap();
+    let retry_article = retry
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    assert_eq!(retry_article.version, 2, "the retry consumes no version");
+    assert_eq!(retry_article.digest, article2_digest);
+    assert_eq!(
+        std::fs::read(&retry_article.path).unwrap(),
+        std::fs::read(out2.join(format!("{}.wpack", retry_article.pack_id))).unwrap(),
+        "the retry is byte-identical to the installed generation"
+    );
+    assert!(
+        library
+            .is_installed(std::fs::File::open(&retry_article.path).unwrap(), u64::MAX)
+            .unwrap(),
+        "the retry is recognized as already installed"
+    );
+}
+
+/// REM-007.4 capstone, custom path: a custom rebuild is versioned by the
+/// carried registry like an official generation, but a custom version alone
+/// replaces nothing — only an explicitly approved replacement retires the
+/// exact installed generations it names, a declined approval installs
+/// nothing, and no other family (official or another definition's) is
+/// touched. This is the custom-replacement review R-007's acceptance
+/// requires, through the production converter and the public installer.
+#[test]
+fn an_explicitly_approved_custom_rebuild_replaces_only_the_generations_it_names() {
+    let inputs = temp_dir("rebuild-inputs");
+    let img_x = png(31);
+    let img_y = png(32);
+    let img_bystander = png(33);
+    let img_other_x = png(34);
+    let img_other_y = png(35);
+    let names = OutputNames {
+        pack_id: "capstone-custom".into(),
+        lineage: "enwiki/custom/capstone-def/20261101".into(),
+        definition_id: "capstone-def".into(),
+    };
+    let article_lineage = "enwiki/custom/capstone-def/20261101/01";
+    let volume_lineage = "enwiki/custom/capstone-def/20261101/images/01";
+
+    // Three generations of one definition: page 1 changes from gen 1 to gen
+    // 2, page 2 from gen 2 to gen 3, the images never change.
+    let gen1 = v1_pack(
+        &inputs,
+        "rebuild-gen1",
+        vec![
+            PageRecord::Article(Box::new(article(
+                1,
+                "Rebuild alpha",
+                "Alpha first revision.",
+                &[&img_x],
+            ))),
+            PageRecord::Article(Box::new(article(
+                2,
+                "Rebuild beta",
+                "Beta first revision.",
+                &[&img_y],
+            ))),
+        ],
+        &[img_x.clone(), img_y.clone()],
+    );
+    let gen2 = v1_pack(
+        &inputs,
+        "rebuild-gen2",
+        vec![
+            PageRecord::Article(Box::new(article_rev(
+                1,
+                "Rebuild alpha",
+                "Alpha second revision.",
+                2001,
+                &[&img_x],
+            ))),
+            PageRecord::Article(Box::new(article(
+                2,
+                "Rebuild beta",
+                "Beta first revision.",
+                &[&img_y],
+            ))),
+        ],
+        &[img_x.clone(), img_y.clone()],
+    );
+    let gen3 = v1_pack(
+        &inputs,
+        "rebuild-gen3",
+        vec![
+            PageRecord::Article(Box::new(article_rev(
+                1,
+                "Rebuild alpha",
+                "Alpha second revision.",
+                2001,
+                &[&img_x],
+            ))),
+            PageRecord::Article(Box::new(article_rev(
+                2,
+                "Rebuild beta",
+                "Beta second revision.",
+                2002,
+                &[&img_y],
+            ))),
+        ],
+        &[img_x.clone(), img_y.clone()],
+    );
+    let subject = |pack: PathBuf| SubjectInput {
+        subject: "capstone-custom".into(),
+        packs: vec![pack],
+    };
+    let registry_dir = temp_dir("rebuild-registry");
+    let custom = || ConvertOptions {
+        names: Some(names.clone()),
+        registry_dir: Some(registry_dir.clone()),
+        ..options(5)
+    };
+
+    // Generation 1 publishes at version 1 and installs as a custom family.
+    let out1 = temp_dir("rebuild-out1");
+    let report1 = convert(&[subject(gen1.clone())], &out1, &custom()).unwrap();
+    assert!(report1.packs.iter().all(|p| p.version == 1));
+    let gen1_article = report1
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    assert_eq!(gen1_article.lineage, article_lineage);
+    assert_eq!(
+        report1
+            .packs
+            .iter()
+            .find(|p| p.kind == PackKind::Images)
+            .unwrap()
+            .lineage,
+        volume_lineage
+    );
+
+    // Bystanders no rebuild may touch: an official pack of another family
+    // and a custom pack of another definition.
+    let bystander_out = temp_dir("rebuild-bystander-out");
+    let bystander = convert(
+        &[SubjectInput {
+            subject: "bystand".into(),
+            packs: vec![v1_pack(
+                &inputs,
+                "bystand-gen1",
+                vec![PageRecord::Article(Box::new(article(
+                    3,
+                    "Bystand topic",
+                    "Untouched by the rebuild.",
+                    &[&img_bystander],
+                )))],
+                &[img_bystander.clone()],
+            )],
+        }],
+        &bystander_out,
+        &ConvertOptions {
+            signer: Some(("test-publisher".into(), SECRET)),
+            registry_dir: Some(registry_dir.clone()),
+            ..options(5)
+        },
+    )
+    .unwrap();
+    let other_names = OutputNames {
+        pack_id: "other-custom".into(),
+        lineage: "enwiki/custom/other-def/20261101".into(),
+        definition_id: "other-def".into(),
+    };
+    let other_out = temp_dir("rebuild-other-out");
+    let other = convert(
+        &[SubjectInput {
+            subject: "other-custom".into(),
+            packs: vec![v1_pack(
+                &inputs,
+                "other-gen1",
+                vec![PageRecord::Article(Box::new(article(
+                    4,
+                    "Other topic",
+                    "Another definition's pack.",
+                    &[&img_other_x, &img_other_y],
+                )))],
+                &[img_other_x.clone(), img_other_y.clone()],
+            )],
+        }],
+        &other_out,
+        &ConvertOptions {
+            names: Some(other_names),
+            registry_dir: Some(registry_dir.clone()),
+            ..options(5)
+        },
+    )
+    .unwrap();
+    let bystander_article = bystander
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    let other_article = other
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+
+    let library = Library::open(&temp_dir("rebuild-library"), &keyring()).unwrap();
+    for pack in report1
+        .packs
+        .iter()
+        .chain(&bystander.packs)
+        .chain(&other.packs)
+    {
+        library
+            .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+
+    // Generations 2 and 3 version up under the carried registry, keeping the
+    // family identity and shipping no new volume (the images are reused).
+    let out2 = temp_dir("rebuild-out2");
+    let report2 = convert(&[subject(gen2.clone())], &out2, &custom()).unwrap();
+    assert!(report2.packs.iter().all(|p| p.version == 2));
+    assert!(report2.packs.iter().all(|p| p.kind == PackKind::Articles));
+    let gen2_article = &report2.packs[0];
+    assert_eq!(gen2_article.lineage, article_lineage);
+    let out3 = temp_dir("rebuild-out3");
+    let report3 = convert(&[subject(gen3.clone())], &out3, &custom()).unwrap();
+    assert!(report3.packs.iter().all(|p| p.version == 3));
+    let gen3_article = &report3.packs[0];
+    assert_eq!(gen3_article.lineage, article_lineage);
+
+    // A bare install of the changed rebuild installs beside version 1 and
+    // retires nothing: a custom version claim alone is no replacement.
+    library
+        .install(
+            std::fs::File::open(&gen2_article.path).unwrap(),
+            u64::MAX,
+            |_| true,
+        )
+        .unwrap();
+    let installed: BTreeSet<String> = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.digest)
+        .collect();
+    assert!(
+        installed.contains(&gen1_article.digest) && installed.contains(&gen2_article.digest),
+        "a custom version alone replaces nothing"
+    );
+
+    // A replacement naming a pack of another family is refused outright.
+    let wrong_family = library.install_replacing(
+        std::fs::File::open(&gen3_article.path).unwrap(),
+        u64::MAX,
+        &[other_article.digest.clone()],
+        |_| true,
+    );
+    assert!(matches!(
+        wrong_family,
+        Err(LibraryError::InvalidReplacement(_))
+    ));
+
+    // A declined approval installs nothing and retires nothing.
+    let declined = library.install_replacing(
+        std::fs::File::open(&gen3_article.path).unwrap(),
+        u64::MAX,
+        &[gen1_article.digest.clone(), gen2_article.digest.clone()],
+        |_| false,
+    );
+    assert!(matches!(declined, Err(LibraryError::Declined)));
+    let installed: BTreeSet<String> = library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.digest)
+        .collect();
+    assert!(installed.contains(&gen1_article.digest));
+    assert!(installed.contains(&gen2_article.digest));
+    assert!(!installed.contains(&gen3_article.digest));
+
+    // The explicitly approved replacement retires exactly the generations
+    // it names: the approval saw them, and nothing else moved.
+    let mut seen = Vec::new();
+    let replaced = library
+        .install_replacing(
+            std::fs::File::open(&gen3_article.path).unwrap(),
+            u64::MAX,
+            &[gen1_article.digest.clone(), gen2_article.digest.clone()],
+            |summary| {
+                seen = summary.replaces.clone();
+                true
+            },
+        )
+        .unwrap();
+    let mut named = vec![gen1_article.digest.clone(), gen2_article.digest.clone()];
+    named.sort();
+    seen.sort();
+    assert_eq!(
+        seen, named,
+        "the approval saw exactly the named generations"
+    );
+    let packs = library.packs().unwrap();
+    let installed: BTreeSet<String> = packs.iter().map(|p| p.digest.clone()).collect();
+    assert!(!installed.contains(&gen1_article.digest));
+    assert!(!installed.contains(&gen2_article.digest));
+    assert!(installed.contains(&replaced.digest));
+    let family: Vec<_> = packs
+        .iter()
+        .filter(|p| p.lineage == article_lineage)
+        .collect();
+    assert_eq!(
+        family.len(),
+        1,
+        "the family holds only the approved generation"
+    );
+    assert_eq!(family[0].version, 3);
+    assert!(
+        packs.iter().any(|p| p.lineage == volume_lineage),
+        "the volume the rebuild still depends on stays"
+    );
+    assert!(
+        installed.contains(&bystander_article.digest),
+        "the official bystander is untouched"
+    );
+    assert!(
+        installed.contains(&other_article.digest),
+        "another definition's custom family is untouched"
+    );
+    assert_eq!(
+        library
+            .article("enwiki", 1)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        2001
+    );
+    assert_eq!(
+        library
+            .article("enwiki", 2)
+            .unwrap()
+            .unwrap()
+            .revision
+            .revision_id,
+        2002
+    );
+    assert_eq!(library.image(&sha(&img_x)).unwrap().unwrap().1, img_x);
+    assert_eq!(library.image(&sha(&img_y)).unwrap().unwrap().1, img_y);
 }
