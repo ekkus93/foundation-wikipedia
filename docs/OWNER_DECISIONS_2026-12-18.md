@@ -23,3 +23,18 @@ The owner accepted these recommendations on 2026-12-18, in a Claude Code session
 | # | Item | Question | Decision |
 | --- | --- | --- | --- |
 | 10a | REM-013.2 | A page renamed after the dump (same page and revision IDs, a valid newer title) | **Keep packing it under its dump title**, with a report line, as `a_page_renamed_after_the_dump_is_packed_under_its_dump_title` requires. A rename is not a data error. Decision 10 covers only title or namespace mismatches that are not valid renames. |
+
+## Image omissions (REM-014.2, 2026-12-18)
+
+The owner accepted every recommendation in the [omission categories proposal](REM_014_2_OMISSION_CATEGORIES_PROPOSAL_2026-12-18.md).
+
+| # | Question | Decision |
+| --- | --- | --- |
+| D1 | The closed list of accepted image omissions | **`no-licence`, `unverifiable`, `too-large`, `not-convertible`.** Anything else missing stays a build failure or a missing/unavailable image. |
+| D2 | Record each omission in the article itself | **Yes**: `Article.omitted_media`, written only when non-empty, so older records read and hash as before. |
+| D3 | An interactive map the builder did not draw | **A fifth category, `map-not-drawn`.** |
+| D4 | GIF stills, SVG-to-raster fallbacks, audio/video previews | **Not omissions**: a local stand-in is kept. Disclosed in notes and credits only. |
+| D5 | An unsupported image format | **Stays a build failure** until a real case and a decision name it. |
+| D6 | Reconciling the spec and PACK-003 wording | Add "required unless recorded as omitted under a closed category" to the spec's offline-ready paragraph, and a dated note under PACK-003, **without unticking it**. |
+| D7 | The reader's wording | **One table keyed by category**, keeping today's note text. |
+| D8 | Packs built before omissions were recorded | **Leave them as they are**: their notes still show, and their omission list is empty. Omissions are recorded from rebuilds on. |
