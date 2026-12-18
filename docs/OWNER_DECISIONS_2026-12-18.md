@@ -1,0 +1,19 @@
+# Owner decisions (2026-12-18)
+
+The owner accepted these recommendations on 2026-12-18, in a Claude Code session. Each one records the open question, the decision, and the remediation item it unblocks.
+
+| # | Item | Question | Decision |
+| --- | --- | --- | --- |
+| 1 | REM-017.3 | How to bound warm-search cost (bm25 scores every match; see [profile](REM_017_3_WARM_SEARCH_PROFILE_2026-12-18.md)) | **Titles first**: answer from the title column, and use the ranked body search only when title matches are fewer than the limit. **Drop very common terms** from all-words body matching when the query also has rarer terms. Measure on the A54 before and after. |
+| 2 | REM-014.1 | Approved image omission state | Reserve an `Omitted` state in the DTOs now, with **no categories** until REM-014.2 names the accepted ones. |
+| 3 | REM-014.1 | Bind each image to its volume in the pack format | **Yes.** Record each image's volume lineage, backward-compatibly, so the apps can name the exact volume to install. |
+| 4 | REM-014.1 | Old `LibraryPack.missing_volumes` | **Keep it for one release** beside the new per-volume status, then remove it. |
+| 5 | REM-014.1 | Repair action for a missing official volume | **Offer download** after the existing per-download confirmation, **and always offer import from a file** (works with no Internet). |
+| 6 | REM-014.1 | A custom volume that shares an official pack's lineage but cannot satisfy it | Show it as **"present, but from another source; not used"**, not as not installed. |
+| 7 | REM-011.2 | Two different page IDs with the same namespace and title | **Error** (fail closed). An enwiki-scale check may be bounded or external. |
+| 8 | REM-011.2 | Line endings in live Enterprise NDJSON records | **LF-only**, like every other input; CR is rejected. |
+| 9 | REM-011.2 | A redirect whose target is the page's own title | **Reject as malformed.** |
+| 10 | REM-013.2 | A title or namespace mismatch under the same page and revision IDs (currently folded into RevisionMismatch) | **Fail the build** (an identity signal). Leave-out-with-notice stays only for true re-creations and empty renders. |
+| 11 | REM-017 / REM-003 | Cache or defer the open-time pack-header re-verification | **Keep the full check.** Measure on the A54; cache it (keyed on size and mtime) only if the phone shows open is too slow. |
+| 12 | REM-013.3 | Completed-job image cache | **Remove it automatically once the job's packs are installed and verified**, keeping bytes shared with other jobs and anything a retry or resume still needs. Offer a manual **keep** for jobs expected to be rebuilt. Measure the space reclaimed. |
+| 13 | REM-008.5 / STORE-002 | `media-maintenance` / `media-owner-release` CLI | **Keep until STORE-002 is closed**, then retire it with the other v1 store code after REM-008.4. |
