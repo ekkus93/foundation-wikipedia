@@ -7022,6 +7022,19 @@ data class ArticlePage (
      * links, media credits), ready to append to the sanitized page (SEC-002).
      */
     var `attributionHtml`: kotlin.String
+    , 
+    /**
+     * Images it uses that cannot be shown, each with the volume that should
+     * hold it (REM-014). In `html` each has lost its source and shows a note
+     * instead. Empty for a saved article (its images are its own).
+     */
+    var `unavailableImages`: List<UnavailableImage>
+    , 
+    /**
+     * Images deliberately left out of the pack. Reserved (owner decision
+     * 2): always empty until REM-014.2 names the accepted categories.
+     */
+    var `omittedImages`: List<kotlin.String>
     
 ){
     
@@ -7047,6 +7060,8 @@ public object FfiConverterTypeArticlePage: FfiConverterRustBuffer<ArticlePage> {
             FfiConverterMapStringString.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterSequenceTypeUnavailableImage.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -7059,7 +7074,9 @@ public object FfiConverterTypeArticlePage: FfiConverterRustBuffer<ArticlePage> {
             FfiConverterString.allocationSize(value.`html`) +
             FfiConverterMapStringString.allocationSize(value.`images`) +
             FfiConverterSequenceString.allocationSize(value.`stillImages`) +
-            FfiConverterString.allocationSize(value.`attributionHtml`)
+            FfiConverterString.allocationSize(value.`attributionHtml`) +
+            FfiConverterSequenceTypeUnavailableImage.allocationSize(value.`unavailableImages`) +
+            FfiConverterSequenceString.allocationSize(value.`omittedImages`)
     )
 
     override fun write(value: ArticlePage, buf: ByteBuffer) {
@@ -7072,6 +7089,8 @@ public object FfiConverterTypeArticlePage: FfiConverterRustBuffer<ArticlePage> {
             FfiConverterMapStringString.write(value.`images`, buf)
             FfiConverterSequenceString.write(value.`stillImages`, buf)
             FfiConverterString.write(value.`attributionHtml`, buf)
+            FfiConverterSequenceTypeUnavailableImage.write(value.`unavailableImages`, buf)
+            FfiConverterSequenceString.write(value.`omittedImages`, buf)
     }
 }
 
@@ -7567,9 +7586,31 @@ data class LibraryPack (
     var `bytes`: kotlin.ULong
     , 
     /**
-     * Article packs: image volumes they use that are not installed.
+     * Article packs: image volumes they use that are not present. Kept for
+     * one release beside [`Self::volumes`] (owner decision 4).
      */
     var `missingVolumes`: List<kotlin.String>
+    , 
+    /**
+     * Article packs: every image volume they name, with its state.
+     */
+    var `volumes`: List<VolumeDependency>
+    , 
+    /**
+     * Its text is installed and read (`condition` is `Ready`). Says nothing
+     * about images or trust.
+     */
+    var `textInstalled`: kotlin.Boolean
+    , 
+    /**
+     * Every image volume it names is present (true for an image volume).
+     */
+    var `imagesComplete`: kotlin.Boolean
+    , 
+    /**
+     * What can be done about each volume that is not present.
+     */
+    var `repairActions`: List<RepairAction>
     , 
     /**
      * False when the pack's file has gone (e.g. its storage was removed),
@@ -7611,6 +7652,10 @@ public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceTypeVolumeDependency.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeRepairAction.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterTypePackCondition.read(buf),
         )
@@ -7630,6 +7675,10 @@ public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
             FfiConverterULong.allocationSize(value.`images`) +
             FfiConverterULong.allocationSize(value.`bytes`) +
             FfiConverterSequenceString.allocationSize(value.`missingVolumes`) +
+            FfiConverterSequenceTypeVolumeDependency.allocationSize(value.`volumes`) +
+            FfiConverterBoolean.allocationSize(value.`textInstalled`) +
+            FfiConverterBoolean.allocationSize(value.`imagesComplete`) +
+            FfiConverterSequenceTypeRepairAction.allocationSize(value.`repairActions`) +
             FfiConverterBoolean.allocationSize(value.`available`) +
             FfiConverterTypePackCondition.allocationSize(value.`condition`)
     )
@@ -7648,6 +7697,10 @@ public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
             FfiConverterULong.write(value.`images`, buf)
             FfiConverterULong.write(value.`bytes`, buf)
             FfiConverterSequenceString.write(value.`missingVolumes`, buf)
+            FfiConverterSequenceTypeVolumeDependency.write(value.`volumes`, buf)
+            FfiConverterBoolean.write(value.`textInstalled`, buf)
+            FfiConverterBoolean.write(value.`imagesComplete`, buf)
+            FfiConverterSequenceTypeRepairAction.write(value.`repairActions`, buf)
             FfiConverterBoolean.write(value.`available`, buf)
             FfiConverterTypePackCondition.write(value.`condition`, buf)
     }
@@ -8501,6 +8554,12 @@ data class ReaderPage (
      * percent-encoded). The app serves `document` for exactly this URL.
      */
     var `baseUrl`: kotlin.String
+    , 
+    /**
+     * Images it uses that cannot be shown, each with the volume that should
+     * hold it (REM-014); in `document` each shows a note instead.
+     */
+    var `unavailableImages`: List<UnavailableImage>
     
 ){
     
@@ -8524,6 +8583,7 @@ public object FfiConverterTypeReaderPage: FfiConverterRustBuffer<ReaderPage> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterSequenceTypeUnavailableImage.read(buf),
         )
     }
 
@@ -8534,7 +8594,8 @@ public object FfiConverterTypeReaderPage: FfiConverterRustBuffer<ReaderPage> {
             FfiConverterString.allocationSize(value.`title`) +
             FfiConverterString.allocationSize(value.`displayTitle`) +
             FfiConverterString.allocationSize(value.`document`) +
-            FfiConverterString.allocationSize(value.`baseUrl`)
+            FfiConverterString.allocationSize(value.`baseUrl`) +
+            FfiConverterSequenceTypeUnavailableImage.allocationSize(value.`unavailableImages`)
     )
 
     override fun write(value: ReaderPage, buf: ByteBuffer) {
@@ -8545,6 +8606,48 @@ public object FfiConverterTypeReaderPage: FfiConverterRustBuffer<ReaderPage> {
             FfiConverterString.write(value.`displayTitle`, buf)
             FfiConverterString.write(value.`document`, buf)
             FfiConverterString.write(value.`baseUrl`, buf)
+            FfiConverterSequenceTypeUnavailableImage.write(value.`unavailableImages`, buf)
+    }
+}
+
+
+
+data class RepairAction (
+    var `kind`: RepairKind
+    , 
+    /**
+     * The volume it concerns.
+     */
+    var `lineage`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRepairAction: FfiConverterRustBuffer<RepairAction> {
+    override fun read(buf: ByteBuffer): RepairAction {
+        return RepairAction(
+            FfiConverterTypeRepairKind.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RepairAction) = (
+            FfiConverterTypeRepairKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`lineage`)
+    )
+
+    override fun write(value: RepairAction, buf: ByteBuffer) {
+            FfiConverterTypeRepairKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`lineage`, buf)
     }
 }
 
@@ -8964,6 +9067,104 @@ public object FfiConverterTypeSearchRebuildResult: FfiConverterRustBuffer<Search
     override fun write(value: SearchRebuildResult, buf: ByteBuffer) {
             FfiConverterULong.write(value.`articles`, buf)
             FfiConverterSequenceString.write(value.`damagedPacks`, buf)
+    }
+}
+
+
+
+/**
+ * An image an article uses that cannot be shown, and why.
+ */
+data class UnavailableImage (
+    /**
+     * Wikimedia file name, as in [`ArticlePage::images`]; empty if the
+     * article names the image only by digest.
+     */
+    var `file`: kotlin.String
+    , 
+    var `sha256`: kotlin.String
+    , 
+    /**
+     * The volume that should hold it, with its state; `None` for an older
+     * pack naming several volumes and no per-image map.
+     */
+    var `volume`: VolumeDependency?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUnavailableImage: FfiConverterRustBuffer<UnavailableImage> {
+    override fun read(buf: ByteBuffer): UnavailableImage {
+        return UnavailableImage(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeVolumeDependency.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UnavailableImage) = (
+            FfiConverterString.allocationSize(value.`file`) +
+            FfiConverterString.allocationSize(value.`sha256`) +
+            FfiConverterOptionalTypeVolumeDependency.allocationSize(value.`volume`)
+    )
+
+    override fun write(value: UnavailableImage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`file`, buf)
+            FfiConverterString.write(value.`sha256`, buf)
+            FfiConverterOptionalTypeVolumeDependency.write(value.`volume`, buf)
+    }
+}
+
+
+
+/**
+ * One image volume an article pack names, and its state.
+ */
+data class VolumeDependency (
+    /**
+     * The volume's lineage, e.g. `enwiki/images/biology/02`.
+     */
+    var `lineage`: kotlin.String
+    , 
+    var `status`: VolumeStatus
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVolumeDependency: FfiConverterRustBuffer<VolumeDependency> {
+    override fun read(buf: ByteBuffer): VolumeDependency {
+        return VolumeDependency(
+            FfiConverterString.read(buf),
+            FfiConverterTypeVolumeStatus.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: VolumeDependency) = (
+            FfiConverterString.allocationSize(value.`lineage`) +
+            FfiConverterTypeVolumeStatus.allocationSize(value.`status`)
+    )
+
+    override fun write(value: VolumeDependency, buf: ByteBuffer) {
+            FfiConverterString.write(value.`lineage`, buf)
+            FfiConverterTypeVolumeStatus.write(value.`status`, buf)
     }
 }
 
@@ -11200,6 +11401,58 @@ public object FfiConverterTypeReaderStateError : FfiConverterRustBuffer<ReaderSt
 
 
 /**
+ * What can be done about a volume an article pack needs that is not
+ * present (REM-014; owner decision 5). Both apps show these as named
+ * actions; neither derives them itself.
+ */
+
+enum class RepairKind {
+    
+    /**
+     * Download the official volume from the verified catalog, after the
+     * usual per-download confirmation. Offered only for an official pack.
+     */
+    DOWNLOAD_OFFICIAL_VOLUME,
+    /**
+     * Import the volume from a file. Always offered: it works with no
+     * connection.
+     */
+    IMPORT_VOLUME_FILE,
+    /**
+     * Import the same volume file again to restore one whose file went
+     * missing or was damaged.
+     */
+    RESTORE_VOLUME_FILE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRepairKind: FfiConverterRustBuffer<RepairKind> {
+    override fun read(buf: ByteBuffer) = try {
+        RepairKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: RepairKind) = 4UL
+
+    override fun write(value: RepairKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * One saved part of an answer. Citations are historical: they show the
  * evidence saved with the answer, which may differ from a newer revision.
  */
@@ -11341,6 +11594,64 @@ public object FfiConverterTypeSearchIndexState: FfiConverterRustBuffer<SearchInd
     override fun allocationSize(value: SearchIndexState) = 4UL
 
     override fun write(value: SearchIndexState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * The state of one image volume an article pack needs (REM-014). Text,
+ * trust and image availability are separate facts.
+ */
+
+enum class VolumeStatus {
+    
+    PRESENT,
+    /**
+     * No volume of that lineage is installed.
+     */
+    NOT_INSTALLED,
+    /**
+     * Installed, but its file has gone; importing it again restores it.
+     */
+    FILE_MISSING,
+    /**
+     * Installed, but a full check found its file damaged.
+     */
+    DAMAGED,
+    /**
+     * Installed, but it no longer verifies under this app's keys.
+     */
+    FAILED_VERIFICATION,
+    /**
+     * Only another source's volume of that lineage is installed: present,
+     * but not used for this pack (REM-004; owner decision 6).
+     */
+    OTHER_SOURCE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVolumeStatus: FfiConverterRustBuffer<VolumeStatus> {
+    override fun read(buf: ByteBuffer) = try {
+        VolumeStatus.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: VolumeStatus) = 4UL
+
+    override fun write(value: VolumeStatus, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -11865,6 +12176,38 @@ public object FfiConverterOptionalTypeSavedArticleInfo: FfiConverterRustBuffer<S
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeVolumeDependency: FfiConverterRustBuffer<VolumeDependency?> {
+    override fun read(buf: ByteBuffer): VolumeDependency? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeVolumeDependency.read(buf)
+    }
+
+    override fun allocationSize(value: VolumeDependency?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeVolumeDependency.allocationSize(value)
+        }
+    }
+
+    override fun write(value: VolumeDependency?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeVolumeDependency.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceLong: FfiConverterRustBuffer<List<kotlin.Long>> {
     override fun read(buf: ByteBuffer): List<kotlin.Long> {
         val len = buf.getInt()
@@ -12117,6 +12460,34 @@ public object FfiConverterSequenceTypePackCredit: FfiConverterRustBuffer<List<Pa
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeRepairAction: FfiConverterRustBuffer<List<RepairAction>> {
+    override fun read(buf: ByteBuffer): List<RepairAction> {
+        val len = buf.getInt()
+        return List<RepairAction>(len) {
+            FfiConverterTypeRepairAction.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RepairAction>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRepairAction.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RepairAction>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRepairAction.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSavedArticleInfo: FfiConverterRustBuffer<List<SavedArticleInfo>> {
     override fun read(buf: ByteBuffer): List<SavedArticleInfo> {
         val len = buf.getInt()
@@ -12219,6 +12590,62 @@ public object FfiConverterSequenceTypeSearchHit: FfiConverterRustBuffer<List<Sea
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeSearchHit.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeUnavailableImage: FfiConverterRustBuffer<List<UnavailableImage>> {
+    override fun read(buf: ByteBuffer): List<UnavailableImage> {
+        val len = buf.getInt()
+        return List<UnavailableImage>(len) {
+            FfiConverterTypeUnavailableImage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<UnavailableImage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeUnavailableImage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<UnavailableImage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeUnavailableImage.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeVolumeDependency: FfiConverterRustBuffer<List<VolumeDependency>> {
+    override fun read(buf: ByteBuffer): List<VolumeDependency> {
+        val len = buf.getInt()
+        return List<VolumeDependency>(len) {
+            FfiConverterTypeVolumeDependency.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<VolumeDependency>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeVolumeDependency.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<VolumeDependency>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeVolumeDependency.write(it, buf)
         }
     }
 }

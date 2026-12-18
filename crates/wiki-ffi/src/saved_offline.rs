@@ -631,7 +631,7 @@ mod tests {
             project: "enwiki".into(),
             page_id: PAGE,
         };
-        let (article, _) = library.open_article_with_license(&key).unwrap().unwrap();
+        let (article, _, _) = library.open_article_with_source(&key).unwrap().unwrap();
         let images = saved_images(library);
         assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
         let files = dir.join("old-layout-images");

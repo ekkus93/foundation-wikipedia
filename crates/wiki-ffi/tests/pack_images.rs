@@ -425,3 +425,80 @@ fn a_text_only_pack_lists_a_licence_and_no_credits() {
     assert!(!notices.truncated);
     assert!(!notices.license_name.is_empty());
 }
+
+/// REM-014 through the exported API: an article pack installed without its
+/// image volume reads its text, says its images are incomplete, names the
+/// volume and what to do about it, and each figure shows a note instead of a
+/// broken image, in both the desktop page and the Android reader document.
+/// Once the volume is imported, everything resolves.
+#[test]
+fn a_pack_without_its_volume_names_the_volume_and_notes_each_figure() {
+    use wiki_ffi::android::{RepairAction, RepairKind, VolumeDependency, VolumeStatus};
+    let dir = test_dir("unavailable-images");
+    let library = library(&dir.0);
+    let pack = build_image_pack(&dir.0, "missing-volume");
+    let installed = install(&library, &pack).unwrap();
+    let lineage = "enwiki/images/missing-volume".to_string();
+    assert!(installed.text_installed);
+    assert!(!installed.images_complete);
+    assert_eq!(
+        installed.volumes,
+        vec![VolumeDependency {
+            lineage: lineage.clone(),
+            status: VolumeStatus::NotInstalled,
+        }]
+    );
+    assert_eq!(installed.missing_volumes, vec![lineage.clone()]);
+    // A custom pack: no catalog download, but a file can always be imported.
+    assert_eq!(
+        installed.repair_actions,
+        vec![RepairAction {
+            kind: RepairKind::ImportVolumeFile,
+            lineage: lineage.clone(),
+        }]
+    );
+
+    let page = library.open_page("enwiki".into(), 3).unwrap().unwrap();
+    let files: Vec<&str> = page
+        .unavailable_images
+        .iter()
+        .map(|image| image.file.as_str())
+        .collect();
+    assert_eq!(files, vec!["Blue_square.svg", "Red_square.png"]);
+    for image in &page.unavailable_images {
+        assert_eq!(
+            image.volume,
+            Some(VolumeDependency {
+                lineage: lineage.clone(),
+                status: VolumeStatus::NotInstalled,
+            })
+        );
+        assert!(!page.html.contains(&image.sha256), "{}", page.html);
+    }
+    let note = format!("Image not installed: it is in image volume {lineage}.");
+    assert_eq!(page.html.matches(&note).count(), 2, "{}", page.html);
+    assert!(page.html.contains("alt=\"A red square\""));
+    assert!(page.omitted_images.is_empty());
+    let reader = library
+        .open_reader_page("enwiki".into(), 3, false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(reader.unavailable_images, page.unavailable_images);
+    assert_eq!(reader.document.matches(&note).count(), 2);
+    assert!(!reader.document.contains(&red_png_sha256()));
+
+    // The volume arrives: nothing is missing, and the figures load.
+    install(&library, &image_volume_path(&dir.0, "missing-volume")).unwrap();
+    let listed = library
+        .list_packs()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.digest == installed.digest)
+        .unwrap();
+    assert!(listed.images_complete && listed.repair_actions.is_empty());
+    assert!(listed.missing_volumes.is_empty());
+    let page = library.open_page("enwiki".into(), 3).unwrap().unwrap();
+    assert!(page.unavailable_images.is_empty());
+    assert!(!page.html.contains("Image not installed"));
+    assert!(page.html.contains(&red_png_sha256()));
+}

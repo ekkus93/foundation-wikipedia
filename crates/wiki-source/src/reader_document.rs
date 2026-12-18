@@ -304,6 +304,51 @@ pub fn leave_out_image_html_noting(html: &str, name: &str, note: &str) -> String
     out
 }
 
+/// In sanitized pack HTML (images pointing at `base` + SHA-256), take the
+/// source off each image whose SHA-256 is a key of `notes` and put its note
+/// after it (REM-014): an image no installed volume holds says why, instead
+/// of loading nothing behind a broken image. Notes are plain text and are
+/// escaped.
+pub fn mark_unavailable_images(html: &str, base: &str, notes: &HashMap<String, String>) -> String {
+    if notes.is_empty() {
+        return html.to_owned();
+    }
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some((start, end)) = next_img_tag(rest) {
+        out.push_str(&rest[..start]);
+        let tag = &rest[start..end];
+        let source = tag.find(" src=\"").and_then(|at| {
+            let value = at + " src=\"".len();
+            let close = value + tag[value..].find('"')?;
+            Some((at, close + 1, tag[value..close].replace("&amp;", "&")))
+        });
+        let note = source
+            .as_ref()
+            .and_then(|(_, _, url)| url.strip_prefix(base).and_then(|digest| notes.get(digest)));
+        match (source, note) {
+            (Some((from, to, _)), Some(note)) => {
+                out.push_str(&tag[..from]);
+                out.push_str(&tag[to..]);
+                out.push_str(&format!(
+                    "<span class=\"foundation-image-note foundation-image-unavailable\">{}</span>",
+                    escape(note)
+                ));
+            }
+            _ => out.push_str(tag),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The byte range of the next `<img …>` tag in sanitized output. There
 /// every attribute value is double-quoted with `"` escaped, so the first
 /// `>` outside quotes ends the tag.
@@ -1131,6 +1176,36 @@ mod tests {
                 "{clean}"
             );
         }
+    }
+
+    /// REM-014: an image no installed volume holds loses its source and
+    /// says why; other images, and their alt text, are untouched; the note
+    /// is escaped text.
+    #[test]
+    fn an_unavailable_pack_image_is_replaced_by_its_note() {
+        let base = "foundation-image://local/";
+        let (missing, present) = ("a".repeat(64), "b".repeat(64));
+        let html = format!(
+            "<figure><img src=\"{base}{missing}\" alt=\"Lorenz\"><figcaption>Edward Lorenz</figcaption></figure><p><img src=\"{base}{present}\" alt=\"c\"></p>"
+        );
+        let notes = HashMap::from([(
+            missing.clone(),
+            "Image not installed: it is in image volume <enwiki/images/01>.".to_string(),
+        )]);
+        let marked = mark_unavailable_images(&html, base, &notes);
+        assert!(!marked.contains(&missing), "{marked}");
+        assert!(marked.contains("alt=\"Lorenz\""), "{marked}");
+        assert!(
+            marked.contains(&format!("src=\"{base}{present}\"")),
+            "{marked}"
+        );
+        assert!(
+            marked.contains(
+                "<span class=\"foundation-image-note foundation-image-unavailable\">Image not installed: it is in image volume &lt;enwiki/images/01&gt;.</span>"
+            ),
+            "{marked}"
+        );
+        assert_eq!(mark_unavailable_images(&html, base, &HashMap::new()), html);
     }
 
     #[test]

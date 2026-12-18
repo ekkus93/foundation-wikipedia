@@ -869,6 +869,8 @@ mod tests {
             images: Default::default(),
             still_images: vec![],
             attribution_html: "<section class=\"foundation-attribution\">credits</section>".into(),
+            unavailable_images: vec![],
+            omitted_images: vec![],
         };
         let (_, _, _, html) = sanitized(page);
         assert!(html.starts_with("<p>Body</p>"), "{html}");

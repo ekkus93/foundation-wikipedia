@@ -274,6 +274,128 @@ impl From<store::PackState> for PackCondition {
     }
 }
 
+/// The state of one image volume an article pack needs (REM-014). Text,
+/// trust and image availability are separate facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum VolumeStatus {
+    Present,
+    /// No volume of that lineage is installed.
+    NotInstalled,
+    /// Installed, but its file has gone; importing it again restores it.
+    FileMissing,
+    /// Installed, but a full check found its file damaged.
+    Damaged,
+    /// Installed, but it no longer verifies under this app's keys.
+    FailedVerification,
+    /// Only another source's volume of that lineage is installed: present,
+    /// but not used for this pack (REM-004; owner decision 6).
+    OtherSource,
+}
+
+impl From<store::VolumeStatus> for VolumeStatus {
+    fn from(status: store::VolumeStatus) -> Self {
+        match status {
+            store::VolumeStatus::Present => Self::Present,
+            store::VolumeStatus::NotInstalled => Self::NotInstalled,
+            store::VolumeStatus::FileMissing => Self::FileMissing,
+            store::VolumeStatus::Damaged => Self::Damaged,
+            store::VolumeStatus::FailedVerification => Self::FailedVerification,
+            store::VolumeStatus::OtherAuthority => Self::OtherSource,
+        }
+    }
+}
+
+/// One image volume an article pack names, and its state.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VolumeDependency {
+    /// The volume's lineage, e.g. `enwiki/images/biology/02`.
+    pub lineage: String,
+    pub status: VolumeStatus,
+}
+
+/// What can be done about a volume an article pack needs that is not
+/// present (REM-014; owner decision 5). Both apps show these as named
+/// actions; neither derives them itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RepairKind {
+    /// Download the official volume from the verified catalog, after the
+    /// usual per-download confirmation. Offered only for an official pack.
+    DownloadOfficialVolume,
+    /// Import the volume from a file. Always offered: it works with no
+    /// connection.
+    ImportVolumeFile,
+    /// Import the same volume file again to restore one whose file went
+    /// missing or was damaged.
+    RestoreVolumeFile,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RepairAction {
+    pub kind: RepairKind,
+    /// The volume it concerns.
+    pub lineage: String,
+}
+
+/// The repair actions for `volumes`, in order: download first where
+/// offered, then importing a file.
+fn repair_actions_for(official: bool, volumes: &[VolumeDependency]) -> Vec<RepairAction> {
+    let mut actions = Vec::new();
+    for volume in volumes {
+        let file = match volume.status {
+            VolumeStatus::Present => continue,
+            VolumeStatus::FileMissing | VolumeStatus::Damaged => RepairKind::RestoreVolumeFile,
+            VolumeStatus::NotInstalled
+            | VolumeStatus::FailedVerification
+            | VolumeStatus::OtherSource => RepairKind::ImportVolumeFile,
+        };
+        if official {
+            actions.push(RepairAction {
+                kind: RepairKind::DownloadOfficialVolume,
+                lineage: volume.lineage.clone(),
+            });
+        }
+        actions.push(RepairAction {
+            kind: file,
+            lineage: volume.lineage.clone(),
+        });
+    }
+    actions
+}
+
+/// The note an article shows where an image of `volume` cannot be shown.
+fn unavailable_image_note(volume: Option<&VolumeDependency>) -> String {
+    match volume {
+        None => "Image not installed: its image volume is not installed.".to_owned(),
+        Some(VolumeDependency { lineage, status }) => match status {
+            VolumeStatus::Present | VolumeStatus::NotInstalled => {
+                format!("Image not installed: it is in image volume {lineage}.")
+            }
+            VolumeStatus::FileMissing => {
+                format!("Image unavailable: image volume {lineage} is missing from storage.")
+            }
+            VolumeStatus::Damaged => format!("Image unavailable: image volume {lineage} is damaged."),
+            VolumeStatus::FailedVerification => {
+                format!("Image unavailable: image volume {lineage} failed verification.")
+            }
+            VolumeStatus::OtherSource => format!(
+                "Image not installed: image volume {lineage} is present, but from another source, so it is not used."
+            ),
+        },
+    }
+}
+
+/// An image an article uses that cannot be shown, and why.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UnavailableImage {
+    /// Wikimedia file name, as in [`ArticlePage::images`]; empty if the
+    /// article names the image only by digest.
+    pub file: String,
+    pub sha256: String,
+    /// The volume that should hold it, with its state; `None` for an older
+    /// pack naming several volumes and no per-image map.
+    pub volume: Option<VolumeDependency>,
+}
+
 /// One installed pack.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct LibraryPack {
@@ -293,8 +415,18 @@ pub struct LibraryPack {
     pub articles: u64,
     pub images: u64,
     pub bytes: u64,
-    /// Article packs: image volumes they use that are not installed.
+    /// Article packs: image volumes they use that are not present. Kept for
+    /// one release beside [`Self::volumes`] (owner decision 4).
     pub missing_volumes: Vec<String>,
+    /// Article packs: every image volume they name, with its state.
+    pub volumes: Vec<VolumeDependency>,
+    /// Its text is installed and read (`condition` is `Ready`). Says nothing
+    /// about images or trust.
+    pub text_installed: bool,
+    /// Every image volume it names is present (true for an image volume).
+    pub images_complete: bool,
+    /// What can be done about each volume that is not present.
+    pub repair_actions: Vec<RepairAction>,
     /// False when the pack's file has gone (e.g. its storage was removed),
     /// or it failed verification under the current keys: its articles are
     /// not found until it returns or verifies again.
@@ -303,23 +435,31 @@ pub struct LibraryPack {
     pub condition: PackCondition,
 }
 
-/// `volumes`: the installed, available image volumes. An article pack's
-/// volume is present only if one of its own project and authority is
-/// (REM-004): another publisher's or a custom volume of the same lineage
-/// does not stand in.
-fn library_pack(pack: store::InstalledPack, volumes: &[store::InstalledPack]) -> LibraryPack {
+/// `installed`: every installed pack, as [`store::Library::packs`] lists
+/// them. An article pack's volume is present only if a ready one of its own
+/// project and authority is (REM-004): another publisher's or a custom
+/// volume of the same lineage does not stand in.
+fn library_pack(pack: store::InstalledPack, installed: &[store::InstalledPack]) -> LibraryPack {
     let trust = trust_of(pack.trust);
+    let volumes: Vec<VolumeDependency> = store::volume_dependencies(&pack, installed)
+        .into_iter()
+        .map(|dependency| VolumeDependency {
+            lineage: dependency.lineage,
+            status: dependency.status.into(),
+        })
+        .collect();
     LibraryPack {
-        missing_volumes: pack
-            .image_volumes
+        missing_volumes: volumes
             .iter()
-            .filter(|lineage| {
-                !volumes
-                    .iter()
-                    .any(|volume| &volume.lineage == *lineage && pack.uses_volume(volume))
-            })
-            .cloned()
+            .filter(|volume| volume.status != VolumeStatus::Present)
+            .map(|volume| volume.lineage.clone())
             .collect(),
+        text_installed: pack.state == store::PackState::Ready,
+        images_complete: volumes
+            .iter()
+            .all(|volume| volume.status == VolumeStatus::Present),
+        repair_actions: repair_actions_for(pack.publisher.is_some(), &volumes),
+        volumes,
         digest: pack.digest,
         pack_id: pack.pack_id,
         kind: pack.kind.into(),
@@ -502,6 +642,13 @@ pub struct ArticlePage {
     /// The article's attribution section (licence, revision and history
     /// links, media credits), ready to append to the sanitized page (SEC-002).
     pub attribution_html: String,
+    /// Images it uses that cannot be shown, each with the volume that should
+    /// hold it (REM-014). In `html` each has lost its source and shows a note
+    /// instead. Empty for a saved article (its images are its own).
+    pub unavailable_images: Vec<UnavailableImage>,
+    /// Images deliberately left out of the pack. Reserved (owner decision
+    /// 2): always empty until REM-014.2 names the accepted categories.
+    pub omitted_images: Vec<String>,
 }
 
 /// One app-private offline library. Create a single instance per data
@@ -542,17 +689,7 @@ impl OfflineLibrary {
     }
 
     fn installed(&self, pack: store::InstalledPack) -> Result<LibraryPack, LibraryError> {
-        Ok(library_pack(pack, &self.available_volumes()?))
-    }
-
-    /// The installed, available image volumes.
-    fn available_volumes(&self) -> Result<Vec<store::InstalledPack>, LibraryError> {
-        Ok(self
-            .library
-            .packs()?
-            .into_iter()
-            .filter(|pack| pack.kind == StoreKind::Images && pack.available)
-            .collect())
+        Ok(library_pack(pack, &self.library.packs()?))
     }
 }
 
@@ -640,12 +777,11 @@ impl OfflineLibrary {
     /// Installed packs, article packs and image volumes, by lineage then
     /// version.
     pub fn list_packs(&self) -> Result<Vec<LibraryPack>, LibraryError> {
-        let volumes = self.available_volumes()?;
-        Ok(self
-            .library
-            .packs()?
-            .into_iter()
-            .map(|pack| library_pack(pack, &volumes))
+        let installed = self.library.packs()?;
+        Ok(installed
+            .iter()
+            .cloned()
+            .map(|pack| library_pack(pack, &installed))
             .collect())
     }
 
@@ -897,7 +1033,7 @@ impl OfflineLibrary {
     ) -> Result<Option<ArticlePage>, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
-        let Some((article, text_license)) = self.open_article_with_license(&key)? else {
+        let Some((article, text_license, pack)) = self.open_article_with_source(&key)? else {
             return Ok(None);
         };
         let sources =
@@ -906,9 +1042,25 @@ impl OfflineLibrary {
             &article.rendered_html,
             &sources,
         );
+        let unavailable_images = match &pack {
+            Some(pack) => self.unavailable_images(pack, &sources.by_file)?,
+            None => Vec::new(),
+        };
+        let notes: std::collections::HashMap<String, String> = unavailable_images
+            .iter()
+            .map(|image| {
+                (
+                    image.sha256.clone(),
+                    unavailable_image_note(image.volume.as_ref()),
+                )
+            })
+            .collect();
+        let html = wiki_source::reader_document::mark_unavailable_images(&html, image_base, &notes);
         let mut still_images: Vec<String> = sources.stills.into_iter().collect();
         still_images.sort();
         Ok(Some(ArticlePage {
+            unavailable_images,
+            omitted_images: Vec::new(),
             attribution_html: wiki_source::attribution::attribution_section_for_license(
                 &article,
                 text_license.as_deref(),
@@ -924,15 +1076,15 @@ impl OfflineLibrary {
         }))
     }
 
-    /// The article from an installed pack (with that pack's text licence),
-    /// or else the saved copy (Wikipedia's CC BY-SA 4.0); `None` if neither
-    /// holds it.
-    pub(crate) fn open_article_with_license(
+    /// The article from an installed pack (with that pack's text licence and
+    /// digest), or else the saved copy (Wikipedia's CC BY-SA 4.0, no pack);
+    /// `None` if neither holds it.
+    pub(crate) fn open_article_with_source(
         &self,
         key: &ArticleKey,
-    ) -> Result<Option<(Article, Option<String>)>, LibraryError> {
-        if let Some((article, license, _)) = self.find_pack_article(key)? {
-            return Ok(Some((article, license)));
+    ) -> Result<Option<SourcedArticle>, LibraryError> {
+        if let Some((article, license, pack)) = self.find_pack_article(key)? {
+            return Ok(Some((article, license, Some(pack))));
         }
         let saved = match self.library.open_saved_article(key)? {
             Some(article) => Some(article),
@@ -941,7 +1093,57 @@ impl OfflineLibrary {
             }
             None => None,
         };
-        Ok(saved.map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()))))
+        Ok(saved.map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()), None)))
+    }
+
+    /// Of an article's images (`by_file`: file name → SHA-256), those no
+    /// installed volume holds and no save owns, with the state of the volume
+    /// that should hold each (REM-014).
+    fn unavailable_images(
+        &self,
+        pack: &str,
+        by_file: &std::collections::HashMap<String, String>,
+    ) -> Result<Vec<UnavailableImage>, LibraryError> {
+        let mut digests: Vec<String> = by_file.values().cloned().collect();
+        digests.sort();
+        digests.dedup();
+        let missing = self.library.missing_images(pack, &digests)?;
+        if missing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let installed = self.library.packs()?;
+        let volumes: Vec<store::VolumeDependency> = installed
+            .iter()
+            .find(|candidate| candidate.digest == pack)
+            .map(|pack| store::volume_dependencies(pack, &installed))
+            .unwrap_or_default();
+        let mut images: Vec<UnavailableImage> = missing
+            .into_iter()
+            .map(|image| {
+                let mut files: Vec<&String> = by_file
+                    .iter()
+                    .filter(|(_, sha)| sha.eq_ignore_ascii_case(&image.sha256))
+                    .map(|(file, _)| file)
+                    .collect();
+                files.sort();
+                UnavailableImage {
+                    file: files
+                        .first()
+                        .map(|file| (*file).clone())
+                        .unwrap_or_default(),
+                    volume: image.volume.map(|lineage| {
+                        let status = volumes
+                            .iter()
+                            .find(|volume| volume.lineage == lineage)
+                            .map_or(VolumeStatus::NotInstalled, |volume| volume.status.into());
+                        VolumeDependency { lineage, status }
+                    }),
+                    sha256: image.sha256,
+                }
+            })
+            .collect();
+        images.sort_by(|a, b| a.file.cmp(&b.file).then(a.sha256.cmp(&b.sha256)));
+        Ok(images)
     }
 
     /// The winning installed copy of an article, with its pack's text
@@ -955,20 +1157,11 @@ impl OfflineLibrary {
             .article_with_source(&key.project, key.page_id)?
             .map(|found| (found.article, Some(found.text_license), found.pack)))
     }
-
-    /// The article an in-app link names (its title, an alias or a
-    /// redirect), from the installed packs; `None` if none holds it.
-    pub(crate) fn find_pack_title(
-        &self,
-        project: &str,
-        title: &str,
-    ) -> Result<Option<Article>, LibraryError> {
-        let Some(key) = self.library.lookup_title(project, title)? else {
-            return Ok(None);
-        };
-        Ok(self.find_pack_article(&key)?.map(|(article, _, _)| article))
-    }
 }
+
+/// An article, its text licence, and the digest of the pack it came from
+/// (`None` for a saved copy).
+type SourcedArticle = (Article, Option<String>, Option<String>);
 
 /// A title compared as a reader would: case and spacing ignored.
 fn normalized_title(text: &str) -> String {
@@ -2588,6 +2781,9 @@ pub struct ReaderPage {
     /// The document's URL in the reserved reader origin (title
     /// percent-encoded). The app serves `document` for exactly this URL.
     pub base_url: String,
+    /// Images it uses that cannot be shown, each with the volume that should
+    /// hold it (REM-014); in `document` each shows a note instead.
+    pub unavailable_images: Vec<UnavailableImage>,
 }
 
 /// Percent-encode a title as a URL path (spaces become `_`, as on
@@ -2613,11 +2809,6 @@ fn reader_theme(dark: bool) -> wiki_source::reader_document::ReaderTheme {
     }
 }
 
-fn reader_page(article: Article, dark: bool) -> ReaderPage {
-    let document = wiki_source::reader_document::reader_document(&article, reader_theme(dark));
-    reader_page_with(article, document)
-}
-
 fn reader_page_with(article: Article, document: String) -> ReaderPage {
     use wiki_source::reader_document::{ARTICLE_PATH, READER_ORIGIN};
     ReaderPage {
@@ -2631,6 +2822,7 @@ fn reader_page_with(article: Article, document: String) -> ReaderPage {
         title: article.title,
         display_title: article.display_title,
         document,
+        unavailable_images: Vec::new(),
     }
 }
 
@@ -2666,8 +2858,9 @@ impl OfflineLibrary {
         if block_id.is_empty() || block_id.len() > 512 {
             return Err(LibraryError::InvalidInput);
         }
-        let article = self.find_pack_article(&key)?.map(|(article, _, _)| article);
-        let Some(article) = article.filter(|article| article.revision.revision_id == revision_id)
+        let Some((article, _, pack)) = self
+            .find_pack_article(&key)?
+            .filter(|(article, _, _)| article.revision.revision_id == revision_id)
         else {
             return Ok(None);
         };
@@ -2677,7 +2870,7 @@ impl OfflineLibrary {
             return Ok(None);
         };
         Ok(Some(CitedReaderPage {
-            page: reader_page_with(article, document),
+            page: self.marked_reader_page(article, Some(&pack), document)?,
             fragment: wiki_source::reader_document::CITED_FRAGMENT.to_owned(),
             located: passage == CitedPassage::Located,
         }))
@@ -2693,9 +2886,13 @@ impl OfflineLibrary {
     ) -> Result<Option<ReaderPage>, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
-        Ok(self
-            .open_article_with_license(&key)?
-            .map(|(article, _)| reader_page(article, dark)))
+        self.open_article_with_source(&key)?
+            .map(|(article, _, pack)| {
+                let document =
+                    wiki_source::reader_document::reader_document(&article, reader_theme(dark));
+                self.marked_reader_page(article, pack.as_deref(), document)
+            })
+            .transpose()
     }
 
     /// Resolve an in-app article link (a title or installed redirect) within
@@ -2715,8 +2912,117 @@ impl OfflineLibrary {
         if !wiki_model::valid_navigation_title(&title) {
             return Err(LibraryError::InvalidInput);
         }
-        self.find_pack_title(&project, &title)
-            .map(|article| article.map(|article| reader_page(article, dark)))
+        let Some(key) = self.library.lookup_title(&project, &title)? else {
+            return Ok(None);
+        };
+        self.find_pack_article(&key)?
+            .map(|(article, _, pack)| {
+                let document =
+                    wiki_source::reader_document::reader_document(&article, reader_theme(dark));
+                self.marked_reader_page(article, Some(&pack), document)
+            })
+            .transpose()
+    }
+}
+
+impl OfflineLibrary {
+    /// A reader page whose images no installed volume holds show a note
+    /// instead (REM-014). `pack`: the article's pack; `None` for a saved
+    /// copy, whose images are its own.
+    fn marked_reader_page(
+        &self,
+        article: Article,
+        pack: Option<&str>,
+        document: String,
+    ) -> Result<ReaderPage, LibraryError> {
+        use wiki_source::reader_document::{
+            mark_unavailable_images, PackImageSources, READER_IMAGE_BASE,
+        };
+        let Some(pack) = pack else {
+            return Ok(reader_page_with(article, document));
+        };
+        let sources = PackImageSources::for_article(&article, READER_IMAGE_BASE);
+        let unavailable = self.unavailable_images(pack, &sources.by_file)?;
+        let notes: std::collections::HashMap<String, String> = unavailable
+            .iter()
+            .map(|image| {
+                (
+                    image.sha256.clone(),
+                    unavailable_image_note(image.volume.as_ref()),
+                )
+            })
+            .collect();
+        let document = mark_unavailable_images(&document, READER_IMAGE_BASE, &notes);
+        let mut page = reader_page_with(article, document);
+        page.unavailable_images = unavailable;
+        Ok(page)
+    }
+}
+
+#[cfg(test)]
+mod repair_action_tests {
+    use super::*;
+
+    fn volume(lineage: &str, status: VolumeStatus) -> VolumeDependency {
+        VolumeDependency {
+            lineage: lineage.into(),
+            status,
+        }
+    }
+
+    /// REM-014 (owner decision 5): an official pack's missing volume can be
+    /// downloaded and imported from a file; a custom pack's only imported.
+    /// A volume whose file went or was damaged is restored; one present is
+    /// left alone; another source's volume is replaced by importing.
+    #[test]
+    fn repair_actions_follow_each_volumes_state_and_the_packs_authority() {
+        let volumes = [
+            volume("a", VolumeStatus::Present),
+            volume("b", VolumeStatus::NotInstalled),
+            volume("c", VolumeStatus::FileMissing),
+            volume("d", VolumeStatus::Damaged),
+            volume("e", VolumeStatus::OtherSource),
+            volume("f", VolumeStatus::FailedVerification),
+        ];
+        let kinds = |official| -> Vec<(String, RepairKind)> {
+            repair_actions_for(official, &volumes)
+                .into_iter()
+                .map(|action| (action.lineage, action.kind))
+                .collect()
+        };
+        use RepairKind::RestoreVolumeFile as Restore;
+        use RepairKind::{DownloadOfficialVolume as Download, ImportVolumeFile as Import};
+        assert_eq!(
+            kinds(false),
+            [
+                ("b", Import),
+                ("c", Restore),
+                ("d", Restore),
+                ("e", Import),
+                ("f", Import)
+            ]
+            .map(|(l, k)| (l.to_string(), k))
+        );
+        assert_eq!(
+            kinds(true),
+            [
+                ("b", Download),
+                ("b", Import),
+                ("c", Download),
+                ("c", Restore),
+                ("d", Download),
+                ("d", Restore),
+                ("e", Download),
+                ("e", Import),
+                ("f", Download),
+                ("f", Import),
+            ]
+            .map(|(l, k)| (l.to_string(), k))
+        );
+        assert_eq!(
+            unavailable_image_note(Some(&volume("e", VolumeStatus::OtherSource))),
+            "Image not installed: image volume e is present, but from another source, so it is not used."
+        );
     }
 }
 
@@ -2873,10 +3179,10 @@ impl OfflineLibrary {
             &|done, total| observer.progress(done, total),
             &mut |summary| reviewer.approve(pack_review(summary)),
         )?;
-        let volumes = self.available_volumes()?;
+        let all = self.library.packs()?;
         Ok(installed
             .into_iter()
-            .map(|pack| library_pack(pack, &volumes))
+            .map(|pack| library_pack(pack, &all))
             .collect())
     }
 }
