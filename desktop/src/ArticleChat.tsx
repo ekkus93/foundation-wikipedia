@@ -211,7 +211,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
         onChange={(event) => setQuestion(event.target.value)} />
       {blockedOffline && <p className="article-chat-note">{workOfflineHint(`ask ${choice.label}`)} Only a model server on this computer can answer while it is on.</p>}
       <button type="submit" disabled={busy || !question.trim() || !choice || blockedOffline}>Review request</button>
-      <p className="article-chat-note">Nothing is sent until you review the request and choose Send.</p>
+      <p className="article-chat-note">Your question and the article text are not sent until you review the request and choose Send.</p>
     </form>}
   </section>;
 }

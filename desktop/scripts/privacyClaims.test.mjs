@@ -55,7 +55,7 @@ test("the app window cannot make script network requests (connect-src 'self'); f
   }
 });
 
-// ---- Claim: "nothing is sent until you review a request and choose Send." --
+// ---- Claim: "your question and the article text are not sent until you choose Send." --
 
 test("the chat request is transmitted only from the Send button of the review step", () => {
   assert.deepEqual(callers("send_pack_chat"), ["ArticleChat.tsx"]);
@@ -200,4 +200,13 @@ test("official catalog checks, downloads, builds and chat to a network model are
   assert.match(chat, /if \(blockedOffline\) throw new Error/);
   assert.match(chat, /async function send\(pending: ChatPreview\) \{\s*if \(offline && pending\.locality !== "this device"\)/);
   assert.match(chat, /disabled=\{busy \|\| !question\.trim\(\) \|\| !choice \|\| blockedOffline\}/);
+});
+
+test("the chat wording promises only what the code keeps: question and text wait for Send", () => {
+  for (const file of ["ArticleChat.tsx", "ReaderChatProviderStatus.tsx", "SettingsPages.tsx"]) {
+    assert.doesNotMatch(sources[file], /othing is sent until/, file);
+    assert.match(sources[file], /your question and the article text are not sent until/i, file);
+  }
+  // The review step's only request to a model server is its model list.
+  assert.match(sources["SettingsPages.tsx"], /only asks that server which models it has/);
 });

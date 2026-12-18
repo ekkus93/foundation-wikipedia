@@ -92,7 +92,7 @@ export function PrivacySettings({ offlineMode, onOpenHistory }: { offlineMode: R
       <li>Online reading: searches and article requests go to Wikipedia (wikipedia.org); images and formulas load from Wikimedia servers. Nothing is requested while Work offline is on.</li>
       <li>Links to other sites open in your browser only after you confirm each one.</li>
       <li>Audio and video are not stored in packs. They play online only when you open one, after a one-time notice; they stream from Wikimedia's media servers (upload.wikimedia.org), which see your IP address and the file played. Nothing is saved, and nothing is requested while Work offline is on.</li>
-      <li>AI chat: nothing is sent until you review a request and choose Send. A local or local-network model receives the question and the listed passages; a hosted provider (Anthropic or OpenAI) receives them over the internet.</li>
+      <li>AI chat: your question and the article text are not sent until you review a request and choose Send (preparing the review for a local or local-network model only asks that server which models it has). A local or local-network model receives the question and the listed passages; a hosted provider (Anthropic or OpenAI) receives them over the internet.</li>
       <li>Installed packs, search in packs and saved data stay on this computer. The app sends no analytics or usage data.</li>
     </ul>
     <h2>Saved data</h2>
