@@ -160,7 +160,8 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 - [ ] **REM-014 — Make offline completeness and credits truthful.** Requirement: [R-014](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-014). Original: PACK-003, UX-004, MOBPACK-003; preserve SEC-002. Coordinate REM-001/002/008.
   - [ ] **REM-014.1** Separate installed-text, missing-volume, approved-omission and origin-trust states in shared status DTOs and both apps; provide named missing dependency/repair actions.
     - Progress 2026-12-18: implemented in the store, the FFI and both apps, with CI passing on every commit ([evidence](REM_014_1_AVAILABILITY_STATES_2026-12-18.md)). Left open until both apps' screens are seen running.
-  - [ ] **REM-014.2** Record accepted image-omission categories/reasons and reconcile literal PACK-003/spec wording without silently broadening exceptions to any missing asset.
+  - [x] **REM-014.2** Record accepted image-omission categories/reasons and reconcile literal PACK-003/spec wording without silently broadening exceptions to any missing asset.
+    - Done 2026-12-18: five closed categories recorded per image in the article, shown in both apps apart from missing images; spec and PACK-003 reconciled. Exact-head CI `c25fe03f` (9/9) and `d0327dba` (5/5). [Evidence](REM_014_2_OMISSION_RECORDING_2026-12-18.md).
   - [ ] **REM-014.3** Verify representative current science/math visuals, SVG/MathML/resources, diagram zoom/labels, captions/references and source/creator/licence/derivative credits through build/conversion/export/save/migration.
   - [ ] **REM-014.4** Test missing volumes arriving later, explicitly omitted assets, shared-save cleanup and network-off resource handling; A/V keeps local previews and follows explicit connected playback policy.
   - **Accept:** offline claims match actual available resources and accepted exceptions; current artifact sets remain legible/attributed offline without hidden requests.
