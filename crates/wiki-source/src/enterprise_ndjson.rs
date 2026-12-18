@@ -50,6 +50,11 @@ pub enum BatchImportError {
         kind: InputKind,
         line: usize,
     },
+    /// A CR anywhere in a record (the input is LF-only).
+    InvalidLineEnding {
+        kind: InputKind,
+        line: usize,
+    },
     OversizedRecord {
         kind: InputKind,
         line: usize,
@@ -124,12 +129,17 @@ fn parse_lines<R: BufRead, T>(
         }
         if bytes.last() == Some(&b'\n') {
             bytes.pop();
-            if bytes.last() == Some(&b'\r') {
-                bytes.pop();
-            }
         }
         if bytes.len() > MAX_ENTERPRISE_RECORD_BYTES {
             return Err(BatchImportError::OversizedRecord {
+                kind,
+                line: line_number,
+            });
+        }
+        // LF-only like every other input (owner decision 8): a CR anywhere,
+        // including a CRLF terminator, is not JSON whitespace here.
+        if bytes.contains(&b'\r') {
+            return Err(BatchImportError::InvalidLineEnding {
                 kind,
                 line: line_number,
             });
@@ -312,8 +322,51 @@ mod tests {
     }
 
     #[test]
-    fn joins_out_of_order_crlf_and_no_final_newline() {
-        let s = format!("{}\r\n{}", structured(2, 18), structured(1, 17));
+    fn rejects_cr_anywhere_in_a_record_like_every_other_input() {
+        // Owner decision 8 (REM-011.2): live Enterprise NDJSON is LF-only.
+        let join = |s: String, r: String| {
+            join_enterprise_ndjson(Cursor::new(s), Cursor::new(r), "20261010", vec![])
+        };
+        let ok_s = format!("{}\n", structured(1, 17));
+        let ok_r = format!("{}\n", regular(1, 17));
+        assert!(join(ok_s.clone(), ok_r.clone()).is_ok());
+        // CRLF terminator.
+        let crlf = format!("{}\r\n", structured(1, 17));
+        assert_eq!(
+            join(crlf, ok_r.clone()).unwrap_err(),
+            BatchImportError::InvalidLineEnding {
+                kind: InputKind::Structured,
+                line: 1
+            }
+        );
+        // A bare CR as JSON whitespace inside the record.
+        let inner = format!("{}\n", structured(1, 17).replacen('{', "{\r", 1));
+        assert_eq!(
+            join(inner, ok_r.clone()).unwrap_err(),
+            BatchImportError::InvalidLineEnding {
+                kind: InputKind::Structured,
+                line: 1
+            }
+        );
+        let inner_regular = format!("{}\n", regular(1, 17).replacen('{', "{\r", 1));
+        assert_eq!(
+            join(ok_s.clone(), inner_regular).unwrap_err(),
+            BatchImportError::InvalidLineEnding {
+                kind: InputKind::Regular,
+                line: 1
+            }
+        );
+        // A CR on the unterminated final line is rejected too.
+        let last = format!("{}\n{}\r", structured(2, 18), structured(1, 17));
+        assert!(matches!(
+            join(last, ok_r).unwrap_err(),
+            BatchImportError::InvalidLineEnding { line: 2, .. }
+        ));
+    }
+
+    #[test]
+    fn joins_out_of_order_lf_and_no_final_newline() {
+        let s = format!("{}\n{}", structured(2, 18), structured(1, 17));
         let r = format!("{}\n{}\n", regular(1, 17), regular(2, 18));
         let joined =
             join_enterprise_ndjson(Cursor::new(s), Cursor::new(r), "20261010", vec![]).unwrap();
