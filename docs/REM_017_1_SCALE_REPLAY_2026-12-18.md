@@ -142,3 +142,14 @@ Exact-head CI for `48418577d1ee85e569d969e95095135d8394090d` (this replay and th
 - An unchanged open skips the coverage count. The first open after a change still counts.
 - The probe now also reports `reopen_ms`. At 500 article packs, the first open after a change took 189 ms and the unchanged reopen 136 ms, in the same run on a loaded machine (load average about 4).
 - The remaining open time follows image-volume header size, from the REM-003 re-verification. Caching it is the owner's decision.
+
+## Follow-up CI
+
+| Change | Exact head | Runs (all success) |
+| --- | --- | --- |
+| Open-time coverage count skipped when nothing changed (`b6ed0b5f`) | `b6ed0b5f82a0d7cc391bca18105471695eb1fec8` | Rust workspace 50262299410, Platform shells 50262299352, Android FFI bridge 50262299340, Android Rust ABI qualification 50262299607, Android record codec probe 50262299292, Pack inputs on Windows and macOS 50262299382 |
+| Saved-title search scans titles only (`90a40afa`) | `afdae16cc43c98e80a7b84e34fea92672bbc71c6` (includes it) | Rust workspace 50266132143, Platform shells 50266132293, Android FFI bridge 50266132229, Android Rust ABI qualification 50266132323, Android record codec probe 50266132235, Pack inputs on Windows and macOS 50266132254 |
+
+`saved_titles_matching` now reads only the titles (Unicode-aware matching stays in Rust) and fetches each matching row by key. A new test, `saved_titles_match_every_word_unicode_aware_up_to_the_limit`, covers it.
+
+At 10,000 saves, p50 dropped from 26.1 ms to 3.4 ms (p95 4.2 ms). That figure comes from a run on a loaded machine where listing all saves took 58 ms against 25 ms in the original replay, so the gain is likely larger.

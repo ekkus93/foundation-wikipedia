@@ -99,3 +99,28 @@ This qualifies REM-008.1–.3.
 - **Follow-ups:**
   - `saved_titles_matching` is not index-driven (26 ms at 10,000 saves).
   - `old_saves_remain()` reads the old `saved/` directory on each fallback check. That is one directory listing, not a scan of saves, but it repeats while damaged old saves remain.
+
+## Follow-up: REM-008.4 disk full, and an REM-008.5 caller moved (2026-12-18)
+
+Tests added at `5c529bbf`. They use a SQLite page quota, as REM-006's rebuild test does: SQLITE_FULL without filling the host filesystem.
+
+| Test | Shows |
+| --- | --- |
+| `a_save_the_full_disk_stops_keeps_the_earlier_save_and_leaves_no_files` | A replacement save fails with DiskFull **after** its new frame and image are moved into `saved-objects/`, because its row needs an overflow page. The earlier save still reads, nothing new is left in `saved-objects/` or `incoming/`, and the same save succeeds after reopening with room. |
+| `a_migration_the_full_disk_stops_leaves_every_old_save_as_it_was` | A migration batch fails with DiskFull. Every file under the old `saved/` and `shared-images/` is byte-for-byte unchanged, and the library holds no saves or objects. The next open migrates both saves. |
+
+**Mutation check:** I temporarily removed the cleanup that `save_article` runs on failure (`settle_saved_files`). The first test then failed, with the new frame and image left in `saved-objects/`. So it does reach the point after the files are moved in. No product code changed for these tests; the behaviour was already correct.
+
+**REM-008.5:** `crates/wiki-ai/examples/local_answer_eval.rs` reads its single article through `Library` with the official keys (`--library <dir>`) at `afdae16c`. It no longer uses the v1 reader or `pack_install`. I smoke-tested it against a scratch v2 library: a present title passes the lookup, and a missing one is reported.
+
+**CI:** exact head `afdae16cc43c98e80a7b84e34fea92672bbc71c6` includes both changes, and all six workflows passed (run IDs in the REM-017.1 follow-up table).
+
+**Earlier failure:** the head `5c529bbf` itself failed one test, `tools/wiki-pack/tests/signing_cli.rs:197`, in the Rust workspace run (50264814311). That test is unrelated to this change.
+- It passed 300 times in a row locally and passed again in the Rust workspace runs on `afdae16c` and `4d0ccd5f` (50267551036).
+- Its assertions now print the command's output (`4d0ccd5f`), so a recurrence can be diagnosed.
+
+**Still open for REM-008.4:**
+- ENOSPC while the files themselves are written (only the database running out of room is simulated);
+- storage removed mid-batch;
+- a real process kill at each step;
+- a device run.
