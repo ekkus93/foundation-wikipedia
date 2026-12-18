@@ -284,15 +284,33 @@ impl Library {
         if words.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let mut found = Vec::new();
-        for saved in self.saved_articles()? {
-            if found.len() == limit {
-                break;
+        // Only the titles are scanned (Unicode-aware matching stays in Rust);
+        // the sizes are joined in for the matches alone (REM-017).
+        let matches: Vec<ArticleKey> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn
+                .prepare("SELECT project, page_id, title FROM saved ORDER BY project, page_id")?;
+            let mut rows = stmt.query([])?;
+            let mut matches = Vec::new();
+            while let Some(row) = rows.next()? {
+                if matches.len() == limit {
+                    break;
+                }
+                let title: String = row.get(2)?;
+                let title = title.to_lowercase();
+                if words.iter().all(|word| title.contains(word.as_str())) {
+                    matches.push(ArticleKey {
+                        project: row.get(0)?,
+                        page_id: row.get::<_, i64>(1)? as u64,
+                    });
+                }
             }
-            let title = saved.title.to_lowercase();
-            if words.iter().all(|word| title.contains(word.as_str())) {
-                found.push(saved);
-            }
+            matches
+        };
+        let conn = lock(&self.conn);
+        let mut found = Vec::with_capacity(matches.len());
+        for key in &matches {
+            found.extend(Self::saved_row(&conn, key)?);
         }
         Ok(found)
     }

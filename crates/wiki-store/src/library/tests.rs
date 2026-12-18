@@ -2875,3 +2875,56 @@ fn search_coverage_is_counted_again_only_after_a_change() {
     assert_eq!(verified(&root), 1);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Saved-title search matches every word, Unicode-aware, in key order, up
+/// to the limit, with each match's sizes (REM-017 made it scan titles only).
+#[test]
+fn saved_titles_match_every_word_unicode_aware_up_to_the_limit() {
+    let root = temp_root("saved-titles");
+    let library = open(&root);
+    let image = png(4, 1);
+    for (page, title) in [
+        (1, "Électricité statique"),
+        (2, "Static electricity"),
+        (3, "ÉLECTRICITÉ du sol"),
+        (4, "Magnetism"),
+    ] {
+        save(
+            &library,
+            &root,
+            &saved_with(page, title, page * 10, &[&image]),
+            &[&image],
+            page,
+        );
+    }
+    let words =
+        |query: &str| -> Vec<String> { query.split_whitespace().map(str::to_lowercase).collect() };
+    let titles = |found: Vec<crate::saved_articles::SavedArticle>| -> Vec<String> {
+        found.into_iter().map(|saved| saved.title).collect()
+    };
+    assert_eq!(
+        titles(
+            library
+                .saved_titles_matching(&words("électricité"), 10)
+                .unwrap()
+        ),
+        vec!["Électricité statique", "ÉLECTRICITÉ du sol"]
+    );
+    assert_eq!(
+        titles(
+            library
+                .saved_titles_matching(&words("static ELECTRIC"), 10)
+                .unwrap()
+        ),
+        vec!["Static electricity"]
+    );
+    let first = library.saved_titles_matching(&words("é"), 1).unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!((first[0].page_id, first[0].images), (1, 1));
+    assert!(library
+        .saved_titles_matching(&words("gravity"), 10)
+        .unwrap()
+        .is_empty());
+    assert!(library.saved_titles_matching(&[], 10).unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
