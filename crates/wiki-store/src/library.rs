@@ -58,7 +58,7 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 /// Bump when what a search row holds or how it is tokenized changes: an
 /// index made under another format is rebuilt (REM-006).
 const SEARCH_FORMAT: i64 = 1;
@@ -121,6 +121,9 @@ pub enum LibraryError {
     /// a symlink or not what it should be; nothing is followed or written.
     UnsafeDirectory(PathBuf),
     NotInstalled,
+    /// A saved article was refused or no longer matches what was saved
+    /// (REM-008).
+    Saved(crate::saved_articles::SavedArticleError),
 }
 
 impl std::fmt::Display for LibraryError {
@@ -155,6 +158,7 @@ impl std::fmt::Display for LibraryError {
                 write!(f, "the search index needs rebuilding ({problem:?})")
             }
             Self::Cancelled => f.write_str("stopped"),
+            Self::Saved(error) => write!(f, "saved article: {error:?}"),
             Self::UnsafeDirectory(path) => {
                 write!(
                     f,
@@ -416,6 +420,8 @@ pub struct Library {
     /// Decided when the library opens and after a rebuild; search is
     /// refused unless it is ready.
     search_health: Mutex<SearchHealth>,
+    /// The data directory where earlier versions kept saves (REM-008).
+    old_saves: Mutex<Option<PathBuf>>,
 }
 
 /// A lock whose holder panicked is still usable: every database change is a
@@ -535,7 +541,12 @@ impl Library {
         if !plain_dir(root) {
             return Err(LibraryError::UnsafeDirectory(root.to_path_buf()));
         }
-        for dir in [PACKS_DIR, IMAGES_DIR, INCOMING_DIR] {
+        for dir in [
+            PACKS_DIR,
+            IMAGES_DIR,
+            INCOMING_DIR,
+            saved::SAVED_OBJECTS_DIR,
+        ] {
             let path = root.join(dir);
             match fs::create_dir(&path) {
                 Ok(()) => {}
@@ -565,6 +576,7 @@ impl Library {
             writer: Mutex::new(()),
             keyring: keyring.to_vec(),
             search_health: Mutex::new(SearchHealth::Ready),
+            old_saves: Mutex::new(None),
         };
         library.recover()?;
         let health = library.check_search_unlocked(false);
@@ -669,6 +681,7 @@ impl Library {
              DROP TABLE IF EXISTS article_fts_rebuild;
              DROP TABLE IF EXISTS search_rebuild;",
         )?;
+        conn.execute_batch(saved::SAVED_SCHEMA_SQL)?;
         let has_fts: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='article_fts')",
             [],
@@ -796,8 +809,17 @@ impl Library {
             let path = entry?.path();
             if path.is_file() {
                 fs::remove_file(&path)?;
+            } else if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with(saved::SAVE_STAGING_PREFIX))
+                && fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir())
+            {
+                // A save a crash interrupted (REM-008).
+                fs::remove_dir_all(&path)?;
             }
         }
+        self.settle_saved_files()?;
         type Known = (String, String, Option<String>, Option<String>);
         let known: BTreeMap<String, Known> = {
             let conn = lock(&self.conn);
@@ -1942,7 +1964,8 @@ impl Library {
             )
             .optional()?;
         let Some((pack, mime, offset, bytes)) = found else {
-            return Ok(None);
+            // Not in a volume: an image a save owns (REM-008).
+            return self.saved_image(&raw);
         };
         let bytes = read_range(
             &self.pack_path(PackKind::Images, &pack),
@@ -2513,3 +2536,6 @@ fn search_row(article: &Article, redirects: &[&str]) -> Result<(String, String),
 
 #[cfg(test)]
 mod tests;
+
+mod saved;
+pub use saved::{SavedMigration, SAVED_OBJECTS_DIR};

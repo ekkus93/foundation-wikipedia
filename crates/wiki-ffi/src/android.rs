@@ -33,6 +33,8 @@ pub(crate) const LIBRARY_DIR: &str = "library";
 /// Where downloads and folder-import copies wait, on the library's file
 /// system so installing moves them instead of copying (ADR 0012).
 pub(crate) const HOLDING_DIR: &str = "library-holding";
+/// How long opening the library may spend moving old saves in (REM-008).
+const SAVED_MIGRATION_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 /// Typed errors surfaced to Kotlin as exceptions.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum LibraryError {
@@ -118,6 +120,7 @@ impl From<store::LibraryError> for LibraryError {
             E::ArticleTooComplex(_) => Self::ArticleTooComplex,
             E::VolumeInUse(_) => Self::ImagesInUse,
             E::NotInstalled => Self::NotInstalled,
+            E::Saved(error) => error.into(),
             E::Container(_)
             | E::Signature(_)
             | E::Records(_)
@@ -524,6 +527,12 @@ impl OfflineLibrary {
     ) -> Result<Arc<Self>, LibraryError> {
         std::fs::create_dir_all(root.join(HOLDING_DIR)).map_err(|_| LibraryError::Storage)?;
         let library = Library::open(&root.join(LIBRARY_DIR), keyring)?;
+        // REM-008: saves of earlier versions move into the library, a bounded
+        // amount per open; any left (or a failure) stay readable where they
+        // are and move on a later open.
+        library.use_old_saves(&root);
+        let started = std::time::Instant::now();
+        let _ = library.migrate_saved(&|| started.elapsed() > SAVED_MIGRATION_BUDGET, &mut |_| {});
         Ok(Arc::new(Self {
             root,
             library,
@@ -742,8 +751,11 @@ impl OfflineLibrary {
             });
         }
         // UX-004: saved articles whose title contains every word of the query.
-        let saved = wiki_store::saved_articles::list_saved_articles(&self.root)?;
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let mut saved = self.library.saved_titles_matching(&words, limit)?;
+        if self.library.old_saves_remain()? {
+            saved.extend(wiki_store::saved_articles::list_saved_articles(&self.root)?);
+        }
         for article in saved {
             if hits.len() >= limit {
                 break;
@@ -837,8 +849,13 @@ impl OfflineLibrary {
     /// One image of an installed pack, or else of a saved article (UX-004),
     /// by SHA-256, re-hashed on every read; `None` if none holds it.
     pub fn read_image(&self, sha256: String) -> Result<Option<PackImageFile>, LibraryError> {
+        // Volumes, then the saves' own store, by index (REM-008).
         if let Some((mime, bytes)) = self.library.image(&sha256)? {
             return Ok(Some(PackImageFile { mime, bytes }));
+        }
+        // Saves of earlier versions not moved in yet.
+        if !self.library.old_saves_remain()? {
+            return Ok(None);
         }
         for saved in wiki_store::saved_articles::list_saved_articles(&self.root)? {
             if let Some((mime, bytes)) =
@@ -916,10 +933,14 @@ impl OfflineLibrary {
         if let Some((article, license, _)) = self.find_pack_article(key)? {
             return Ok(Some((article, license)));
         }
-        Ok(
-            wiki_store::saved_articles::open_saved_article(&self.root, key)?
-                .map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()))),
-        )
+        let saved = match self.library.open_saved_article(key)? {
+            Some(article) => Some(article),
+            None if self.library.old_saves_remain()? => {
+                wiki_store::saved_articles::open_saved_article(&self.root, key)?
+            }
+            None => None,
+        };
+        Ok(saved.map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()))))
     }
 
     /// The winning installed copy of an article, with its pack's text

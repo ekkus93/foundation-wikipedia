@@ -181,16 +181,29 @@ fn nonce() -> u128 {
         .map_or(0, |duration| duration.as_nanos())
 }
 
-/// Save `article` with the images it lists, read from `image_dir/<sha256>`.
-/// An earlier save of the same page is replaced only once the new one is
-/// complete. `saved_at` is seconds since the Unix epoch.
-pub fn save_article(
-    root: &Path,
+/// A save written into a staging directory and checked, not yet stored:
+/// `<staged>/article.rec` and, when the article has images,
+/// `<staged>/media/<sha256>` and `<staged>/media/index.json`.
+pub(crate) struct StagedSave {
+    pub frame: Vec<u8>,
+    pub description: SavedArticle,
+    pub images: Vec<PackImage>,
+    /// Every staged object (the frame excluded), as the media checks saw it.
+    pub objects: Vec<Object>,
+}
+
+/// Write `article` and the images it lists (read from
+/// `image_dir/<sha256>`) into the empty directory `staged`, with the same
+/// checks a pack's images get: exact set, sanitised SVG, sniffed raster
+/// types and pixel caps (UX-004). Shared by the per-folder layout and the
+/// library's saved store (REM-008).
+pub(crate) fn stage_save(
+    staged: &Path,
     article: &Article,
     image_dir: &Path,
     saved_at: u64,
-) -> Result<SaveReport, SavedArticleError> {
-    let name = directory_name(&article.key)?;
+) -> Result<StagedSave, SavedArticleError> {
+    directory_name(&article.key)?;
     if article.revision.revision_id == 0 {
         return Err(SavedArticleError::InvalidArticle);
     }
@@ -204,7 +217,81 @@ pub fn save_article(
     let mut frame = Vec::new();
     append_record_frame(&mut frame, &record).map_err(|_| SavedArticleError::InvalidArticle)?;
     let (required, without_bytes) = required_images([article]).map_err(SavedArticleError::Media)?;
+    write_synced(&staged.join(RECORD_FILE), &frame)?;
+    let mut objects = Vec::new();
+    let mut images = Vec::new();
+    if !required.is_empty() {
+        create_private_dir(&staged.join(MEDIA_DIR))?;
+        for (sha256, mime) in &required {
+            let bytes =
+                read_bounded(&image_dir.join(sha256), MAX_PACK_IMAGE_BYTES).map_err(|_| {
+                    SavedArticleError::Media(PackMediaError::MissingImage(sha256.clone()))
+                })?;
+            if hex_sha256(&bytes) != *sha256 {
+                return Err(SavedArticleError::Media(PackMediaError::Corrupt));
+            }
+            let path = media_object_path(sha256);
+            write_synced(&staged.join(&path), &bytes)?;
+            objects.push(Object {
+                path,
+                sha256: sha256.clone(),
+                bytes: bytes.len() as u64,
+            });
+            images.push(PackImage {
+                sha256: sha256.clone(),
+                mime: mime.clone(),
+                bytes: bytes.len() as u64,
+            });
+        }
+        let index = encode_media_index(&images).map_err(SavedArticleError::Media)?;
+        write_synced(&staged.join(MEDIA_INDEX_OBJECT), &index)?;
+        objects.push(Object {
+            path: MEDIA_INDEX_OBJECT.into(),
+            sha256: hex_sha256(&index),
+            bytes: index.len() as u64,
+        });
+    }
+    check_pack_media(
+        staged,
+        &objects,
+        (!required.is_empty()).then_some(MEDIA_INDEX_OBJECT),
+        images.len() as u64,
+        &required,
+        &without_bytes,
+    )
+    .map_err(SavedArticleError::Media)?;
+    let description = SavedArticle {
+        schema: SCHEMA,
+        project: article.key.project.clone(),
+        page_id: article.key.page_id,
+        revision_id: article.revision.revision_id,
+        title: article.title.clone(),
+        saved_at,
+        record_sha256: hex_sha256(&frame),
+        record_bytes: frame.len() as u64,
+        images: images.len() as u64,
+        image_bytes: images.iter().map(|image| image.bytes).sum(),
+    };
+    Ok(StagedSave {
+        frame,
+        description,
+        images,
+        objects,
+    })
+}
 
+/// Save `article` in the per-folder layout earlier versions used (kept for
+/// the migration's tests and as the layout the migration reads; the apps
+/// save into the library's store, REM-008).
+/// An earlier save of the same page is replaced only once the new one is
+/// complete. `saved_at` is seconds since the Unix epoch.
+pub fn save_article(
+    root: &Path,
+    article: &Article,
+    image_dir: &Path,
+    saved_at: u64,
+) -> Result<SaveReport, SavedArticleError> {
+    let name = directory_name(&article.key)?;
     let saved = saved_root(root)?;
     let staging = root.join("staging");
     let staged = staging.join(format!(
@@ -215,63 +302,11 @@ pub fn save_article(
     ));
     create_private_dir(&staged)?;
     let result = (|| {
-        write_synced(&staged.join(RECORD_FILE), &frame)?;
-        let mut objects = Vec::new();
-        let mut images = Vec::new();
-        if !required.is_empty() {
-            create_private_dir(&staged.join(MEDIA_DIR))?;
-            for (sha256, mime) in &required {
-                let bytes =
-                    read_bounded(&image_dir.join(sha256), MAX_PACK_IMAGE_BYTES).map_err(|_| {
-                        SavedArticleError::Media(PackMediaError::MissingImage(sha256.clone()))
-                    })?;
-                if hex_sha256(&bytes) != *sha256 {
-                    return Err(SavedArticleError::Media(PackMediaError::Corrupt));
-                }
-                let path = media_object_path(sha256);
-                write_synced(&staged.join(&path), &bytes)?;
-                objects.push(Object {
-                    path,
-                    sha256: sha256.clone(),
-                    bytes: bytes.len() as u64,
-                });
-                images.push(PackImage {
-                    sha256: sha256.clone(),
-                    mime: mime.clone(),
-                    bytes: bytes.len() as u64,
-                });
-            }
-            let index = encode_media_index(&images).map_err(SavedArticleError::Media)?;
-            write_synced(&staged.join(MEDIA_INDEX_OBJECT), &index)?;
-            objects.push(Object {
-                path: MEDIA_INDEX_OBJECT.into(),
-                sha256: hex_sha256(&index),
-                bytes: index.len() as u64,
-            });
-        }
-        // The same checks a pack's images get: exact set, sanitised SVG,
-        // sniffed raster types and pixel caps.
-        check_pack_media(
-            &staged,
-            &objects,
-            (!required.is_empty()).then_some(MEDIA_INDEX_OBJECT),
-            images.len() as u64,
-            &required,
-            &without_bytes,
-        )
-        .map_err(SavedArticleError::Media)?;
-        let description = SavedArticle {
-            schema: SCHEMA,
-            project: article.key.project.clone(),
-            page_id: article.key.page_id,
-            revision_id: article.revision.revision_id,
-            title: article.title.clone(),
-            saved_at,
-            record_sha256: hex_sha256(&frame),
-            record_bytes: frame.len() as u64,
-            images: images.len() as u64,
-            image_bytes: images.iter().map(|image| image.bytes).sum(),
-        };
+        let StagedSave {
+            description,
+            objects,
+            ..
+        } = stage_save(&staged, article, image_dir, saved_at)?;
         let json = serde_json::to_vec_pretty(&description)
             .map_err(|_| SavedArticleError::InvalidArticle)?;
         write_synced(&staged.join(DESCRIPTION_FILE), &json)?;
@@ -431,6 +466,79 @@ pub fn remove_saved_article(root: &Path, key: &ArticleKey) -> Result<bool, Saved
     fs::remove_dir_all(&retired)?;
     collect_unlisted_media_leased(root, &lease)?;
     Ok(true)
+}
+
+/// Where an old-layout save's record frame is (it may not exist).
+pub(crate) fn saved_record_path(
+    root: &Path,
+    key: &ArticleKey,
+) -> Result<PathBuf, SavedArticleError> {
+    Ok(saved_article_dir(root, key)?.join(RECORD_FILE))
+}
+
+/// The images an old-layout save lists, from its index (empty if none).
+pub(crate) fn saved_image_index(
+    root: &Path,
+    key: &ArticleKey,
+) -> Result<Vec<PackImage>, SavedArticleError> {
+    let index = saved_article_dir(root, key)?.join(MEDIA_INDEX_OBJECT);
+    match read_bounded(&index, 16 * 1024 * 1024) {
+        Ok(bytes) => parse_media_index(&bytes).map_err(SavedArticleError::Media),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(_) => Err(SavedArticleError::Damaged),
+    }
+}
+
+/// Where an old-layout save's image `sha256` is stored: its own copy, or
+/// else the shared (or older flat) image directory. `None` for a name that
+/// is not a SHA-256.
+pub(crate) fn saved_image_path(
+    root: &Path,
+    key: &ArticleKey,
+    sha256: &str,
+) -> Result<Option<PathBuf>, SavedArticleError> {
+    let dir = saved_article_dir(root, key)?;
+    let own = dir.join(media_object_path(sha256));
+    if fs::symlink_metadata(&own).is_ok() {
+        return Ok(Some(own));
+    }
+    Ok(crate::shared_media::shared_image_path(&dir, sha256))
+}
+
+/// The old-layout save directories present, in name order, at most
+/// `limit` (the migration's batch); names that are not saves are skipped.
+pub(crate) fn old_saves(root: &Path, limit: usize) -> Result<Vec<ArticleKey>, SavedArticleError> {
+    let entries = match fs::read_dir(root.join(SAVED_DIR)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut keys = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        let Some((project, page)) = name.rsplit_once('.') else {
+            continue;
+        };
+        let Ok(page_id) = page.parse::<u64>() else {
+            continue;
+        };
+        let key = ArticleKey {
+            project: project.to_owned(),
+            page_id,
+        };
+        if key.validate().is_ok() && directory_name(&key).ok().as_deref() == Some(name.as_str()) {
+            keys.push(key);
+        }
+    }
+    keys.sort_by(|a, b| (&a.project, a.page_id).cmp(&(&b.project, b.page_id)));
+    keys.truncate(limit);
+    Ok(keys)
 }
 
 /// The images every saved article lists (for size accounting).

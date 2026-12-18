@@ -10,7 +10,6 @@
 //! saved unless all of it arrived and verified. Interactive maps stay
 //! online only (packs draw them at build time from OpenStreetMap extracts).
 
-use std::path::Path;
 use std::sync::Arc;
 
 use wiki_model::ArticleKey;
@@ -194,7 +193,7 @@ fn now() -> u64 {
 /// Fetch the current revision of `key` with its images and save it.
 /// `None` if the page does not exist.
 pub(crate) fn save_online_article(
-    root: &Path,
+    library: &OfflineLibrary,
     connector: Arc<dyn Connector>,
     key: &ArticleKey,
     cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -250,6 +249,7 @@ pub(crate) fn save_online_article(
         },
         aliases: Vec::new(),
     };
+    let root = library.root.as_path();
     // Downloads wait in staging (reclaimed after a crash, like an install).
     let staging = root.join("staging");
     std::fs::create_dir_all(&staging).map_err(|_| LibraryError::Storage)?;
@@ -275,7 +275,16 @@ pub(crate) fn save_online_article(
         if cancelled() {
             return Err(LibraryError::Cancelled);
         }
-        let report = saved_articles::save_article(root, &article, media.path(), saved_at)?;
+        // REM-008: into the library's saved store; an old-layout copy of
+        // the same page (an earlier version's) goes once this one is in.
+        let mut report = library
+            .library
+            .save_article(&article, media.path(), saved_at)?;
+        if report.replaced_revision.is_none() {
+            report.replaced_revision =
+                saved_articles::saved_article(root, key)?.map(|old| old.revision_id);
+        }
+        saved_articles::remove_saved_article(root, key)?;
         Ok(Some((report, transport.downloaded)))
     })();
     let _ = std::fs::remove_dir_all(&downloads);
@@ -300,7 +309,7 @@ impl OfflineLibrary {
             Err(LibraryError::NotInstalled) => None,
             Err(error) => return Err(error),
         };
-        let saved = saved_articles::saved_article(&self.root, &key)?.map(SavedArticleInfo::from);
+        let saved = self.saved_info(&key)?;
         let availability = if pack_revision.is_some() {
             OfflineAvailability::PackOwned
         } else if saved.is_some() {
@@ -344,15 +353,42 @@ impl OfflineLibrary {
     ) -> Result<bool, LibraryError> {
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
-        Ok(saved_articles::remove_saved_article(&self.root, &key)?)
+        let in_library = self.library.remove_saved_article(&key)?;
+        // An earlier version's copy not moved in yet.
+        let old = self.library.old_saves_remain()?
+            && saved_articles::remove_saved_article(&self.root, &key)?;
+        Ok(in_library || old)
     }
 
     /// Every saved article.
     pub fn list_saved_articles(&self) -> Result<Vec<SavedArticleInfo>, LibraryError> {
-        Ok(saved_articles::list_saved_articles(&self.root)?
-            .into_iter()
-            .map(SavedArticleInfo::from)
-            .collect())
+        let mut saved = self.library.saved_articles()?;
+        if self.library.old_saves_remain()? {
+            for old in saved_articles::list_saved_articles(&self.root)? {
+                if !saved
+                    .iter()
+                    .any(|s| s.project == old.project && s.page_id == old.page_id)
+                {
+                    saved.push(old);
+                }
+            }
+            saved.sort_by(|a, b| (&a.project, a.page_id).cmp(&(&b.project, b.page_id)));
+        }
+        Ok(saved.into_iter().map(SavedArticleInfo::from).collect())
+    }
+}
+
+impl OfflineLibrary {
+    /// The saved copy's description: the library's store, or else an
+    /// earlier version's folder not moved in yet (REM-008).
+    fn saved_info(&self, key: &ArticleKey) -> Result<Option<SavedArticleInfo>, LibraryError> {
+        if let Some(saved) = self.library.saved_article(key)? {
+            return Ok(Some(saved.into()));
+        }
+        if self.library.old_saves_remain()? {
+            return Ok(saved_articles::saved_article(&self.root, key)?.map(SavedArticleInfo::from));
+        }
+        Ok(None)
     }
 }
 
@@ -367,7 +403,7 @@ impl OfflineLibrary {
         let key = ArticleKey { project, page_id };
         let watcher = observer.clone();
         let outcome = save_online_article(
-            &self.root,
+            self,
             connector,
             &key,
             Arc::new(move || watcher.is_cancelled()),
@@ -387,6 +423,7 @@ impl OfflineLibrary {
 mod tests {
     use super::*;
     use crate::pack_download::tests::{fake_server, ok};
+    use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     const PARSE: &str =
@@ -563,12 +600,84 @@ mod tests {
         for sha256 in display.images.values() {
             assert_eq!(library.read_image(sha256.clone()).unwrap(), None);
         }
-        // Its shared images were collected (MOBPACK-002 fan-out).
-        let left: usize = std::fs::read_dir(dir.join("shared-images"))
+        // Its bytes were reclaimed from the library's saved store (REM-008).
+        let left: usize = std::fs::read_dir(dir.join("library").join("saved-objects"))
             .unwrap()
             .map(|prefix| std::fs::read_dir(prefix.unwrap().path()).unwrap().count())
             .sum();
         assert_eq!(left, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Make the Hypotenuse save in the per-folder layout earlier versions
+    /// wrote (`saved/<project>.<page_id>/`, images in `shared-images/`),
+    /// whatever layout the current save flow uses. Returns what the reader
+    /// listed for it and its images.
+    fn old_layout_save(
+        dir: &Path,
+        library: &OfflineLibrary,
+        saved_at: u64,
+    ) -> (SavedArticleInfo, Vec<(String, Vec<u8>)>) {
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let key = ArticleKey {
+            project: "enwiki".into(),
+            page_id: PAGE,
+        };
+        let (article, _) = library.open_article_with_license(&key).unwrap().unwrap();
+        let images = saved_images(library);
+        assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        let files = dir.join("old-layout-images");
+        std::fs::create_dir_all(&files).unwrap();
+        for (sha256, bytes) in &images {
+            std::fs::write(files.join(sha256), bytes).unwrap();
+        }
+        saved_articles::save_article(dir, &article, &files, saved_at).unwrap();
+        std::fs::remove_dir_all(files).unwrap();
+        let info = saved_articles::saved_article(dir, &key)
+            .unwrap()
+            .map(SavedArticleInfo::from)
+            .unwrap();
+        (info, images)
+    }
+
+    /// REM-008.2 (R-008): a save in the old per-folder layout moves into the
+    /// library's indexed store when the library opens. Its revision, save
+    /// time, title, sizes and image bytes are unchanged, its images are
+    /// found by the library's indexed lookup (no walk of saved folders), and
+    /// the old folder is gone.
+    #[test]
+    fn an_old_layout_save_moves_into_the_librarys_indexed_store() {
+        let (dir, library) = library("rem008-migrate");
+        let (before, images) = old_layout_save(&dir, &library, 1_700_000_000);
+        drop(library);
+
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert!(
+            !dir.join("saved").join(format!("enwiki.{PAGE}")).exists(),
+            "the old saved folder is still there after reopening"
+        );
+        for (sha256, bytes) in &images {
+            let found = library.library.image(sha256).unwrap();
+            assert_eq!(
+                found.map(|(_, found)| found).as_ref(),
+                Some(bytes),
+                "the library's indexed lookup does not find saved image {sha256}"
+            );
+        }
+        assert_eq!(library.list_saved_articles().unwrap(), vec![before.clone()]);
+        assert_eq!(saved_images(&library), images);
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert_eq!(page.revision_id, before.revision_id);
+        assert!(page.attribution_html.contains("CC BY-SA 4.0"));
+        assert_eq!(library.search("hypot".into(), 10).unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -665,15 +774,8 @@ mod tests {
     #[test]
     fn removing_old_packs_keeps_images_several_saved_articles_share() {
         let (dir, library) = library("legacy-several");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         save_a_copy(&dir, &library, 2);
         let before = saved_images(&library);
         assert_eq!(saved_images_of(&library, 2), before);
@@ -691,15 +793,8 @@ mod tests {
     #[test]
     fn removing_a_saved_article_while_old_packs_are_removed_keeps_the_others() {
         let (dir, library) = library("legacy-remove-race");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         save_a_copy(&dir, &library, 2);
         let before = saved_images(&library);
         old_pack_beside(&dir, &before[0].0);
@@ -726,15 +821,8 @@ mod tests {
         // are not old packs, and removing old packs must not take the
         // saved article's images with them.
         let (dir, library) = library("legacy-saved-only");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         let before = saved_images(&library);
         assert!(!library.has_legacy_packs());
         assert_eq!(
@@ -752,15 +840,8 @@ mod tests {
     #[test]
     fn removing_old_packs_frees_only_what_no_saved_article_uses() {
         let (dir, library) = library("legacy-mixed");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         let before = saved_images(&library);
         let credits = library
             .open_page("enwiki".into(), PAGE)
@@ -810,15 +891,8 @@ mod tests {
     #[test]
     fn unreadable_saved_ownership_stops_removal_until_it_is_readable() {
         let (dir, library) = library("legacy-unreadable");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         let before = saved_images(&library);
         let only = old_pack_beside(&dir, &before[0].0);
         let index = dir
@@ -851,15 +925,8 @@ mod tests {
     #[test]
     fn a_removal_stopped_partway_is_offered_again_and_finishes() {
         let (dir, library) = library("legacy-interrupted");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         let before = saved_images(&library);
         let only = old_pack_beside(&dir, &before[0].0);
         // As a removal killed after deleting the old store's entries and
@@ -883,15 +950,8 @@ mod tests {
     #[test]
     fn removing_old_packs_leaves_a_running_saves_staging_alone() {
         let (dir, library) = library("legacy-staging");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         let before = saved_images(&library);
         old_pack_beside(&dir, &before[0].0);
         let staging = dir.join("staging");
@@ -918,15 +978,8 @@ mod tests {
     #[test]
     fn a_save_while_old_packs_are_removed_keeps_its_images() {
         let (dir, library) = library("legacy-race");
-        library
-            .save_article_offline_with(
-                wikipedia(200),
-                "enwiki".into(),
-                PAGE,
-                Arc::new(Observer::default()),
-            )
-            .unwrap()
-            .unwrap();
+        // An earlier version's save, before it is moved in (REM-008).
+        old_layout_save(&dir, &library, 1);
         let before = saved_images(&library);
         // The old pack keeps the shared image on disk once the save is gone.
         old_pack_beside(&dir, &before[0].0);

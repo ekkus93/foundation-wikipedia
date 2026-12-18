@@ -1371,7 +1371,8 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    // Schema 5 adds the saved store (REM-008).
+    assert_eq!(version, 5);
 }
 
 /// REM-004 (F04): an unsigned custom pack claiming an official family's
@@ -2434,4 +2435,381 @@ fn a_rebuild_reports_a_pack_whose_articles_no_longer_read() {
         older
     );
     assert_eq!(search_titles(&library, "引力"), vec!["潮汐"]);
+}
+
+// ---------------------------------------------------------------------------
+// REM-008: saved articles in the library.
+
+fn saved_with(page_id: u64, title: &str, revision_id: u64, images: &[&[u8]]) -> Article {
+    let mut article = article(page_id, title, revision_id, &format!("{title} text."));
+    article.media = images
+        .iter()
+        .enumerate()
+        .map(|(n, bytes)| wiki_model::MediaAsset {
+            source_url: format!("https://upload.wikimedia.org/wikipedia/commons/a/ab/Img{n}.png"),
+            mime_type: "image/png".into(),
+            sha256: Some(sha(bytes)),
+            license: "CC0".into(),
+            creator: "Synthetic".into(),
+            attribution: "Synthetic, CC0".into(),
+            is_av_preview: false,
+            derivation: None,
+        })
+        .collect();
+    article
+}
+
+/// A directory holding `images` named by SHA-256, as the save flow's
+/// downloads are.
+fn image_dir(root: &Path, images: &[&[u8]]) -> PathBuf {
+    let dir = root.join(format!("downloads-{}", images.len()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for bytes in images {
+        std::fs::write(dir.join(sha(bytes)), bytes).unwrap();
+    }
+    dir
+}
+
+fn key(page_id: u64) -> ArticleKey {
+    ArticleKey {
+        project: "enwiki".into(),
+        page_id,
+    }
+}
+
+fn saved_files(root: &Path) -> Vec<String> {
+    let dir = root.join(super::SAVED_OBJECTS_DIR);
+    let mut names = Vec::new();
+    for prefix in std::fs::read_dir(&dir).unwrap() {
+        for file in std::fs::read_dir(prefix.unwrap().path()).unwrap() {
+            names.push(file.unwrap().file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort();
+    names
+}
+
+fn save(library: &Library, root: &Path, article: &Article, images: &[&[u8]], at: u64) {
+    let dir = image_dir(root, images);
+    library.save_article(article, &dir, at).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn saves_share_bytes_and_the_last_owner_reclaims_them() {
+    let root = temp_root("saved-share");
+    let library = open(&root);
+    let (shared, a_only, b_only) = (png(4, 1), png(5, 2), png(6, 3));
+    let a = saved_with(1, "Alpha", 10, &[&shared, &a_only]);
+    let b = saved_with(2, "Beta", 20, &[&shared, &b_only]);
+    let dir = image_dir(&root, &[&shared, &a_only, &b_only]);
+    let first = library.save_article(&a, &dir, 100).unwrap();
+    assert_eq!(first.shared_image_bytes, 0);
+    let second = library.save_article(&b, &dir, 200).unwrap();
+    assert_eq!(second.shared_image_bytes, shared.len() as u64);
+    std::fs::remove_dir_all(dir).unwrap();
+    // Two frames and three images, the shared one stored once.
+    assert_eq!(saved_files(&root).len(), 5);
+    let listed = library.saved_articles().unwrap();
+    assert_eq!(listed.len(), 2);
+    assert_eq!((listed[0].images, listed[0].saved_at), (2, 100));
+    assert_eq!(listed[1].image_bytes, (shared.len() + b_only.len()) as u64);
+    assert_eq!(library.open_saved_article(&key(2)).unwrap().unwrap(), b);
+
+    assert!(library.remove_saved_article(&key(1)).unwrap());
+    assert!(!library.remove_saved_article(&key(1)).unwrap());
+    assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+    assert_eq!(library.image(&sha(&a_only)).unwrap(), None);
+    assert_eq!(saved_files(&root).len(), 3);
+    assert!(library.remove_saved_article(&key(2)).unwrap());
+    assert!(saved_files(&root).is_empty());
+    assert_eq!(library.image(&sha(&shared)).unwrap(), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_save_owns_its_images_whatever_happens_to_the_packs_holding_them() {
+    let root = temp_root("saved-packs");
+    let library = open(&root);
+    let images = [("image/png", png(10, 1)), ("image/png", png(20, 2))];
+    let pack = install(&library, &biology().bytes()).unwrap();
+    let vol = install(&library, &volume("enwiki/images/biology/01", 1, &images)).unwrap();
+    let held = images[0].1.clone();
+    // Saved while a volume holds the image too: the save keeps its own copy.
+    save(
+        &library,
+        &root,
+        &saved_with(7, "Saved", 70, &[&held]),
+        &[&held],
+        1,
+    );
+    library.remove(&pack.digest).unwrap();
+    library.remove(&vol.digest).unwrap();
+    assert_eq!(library.image(&sha(&held)).unwrap().unwrap().1, held);
+
+    // The other order: removing the save leaves a volume's copy readable.
+    let vol = install(&library, &volume("enwiki/images/biology/01", 1, &images)).unwrap();
+    assert!(library.remove_saved_article(&key(7)).unwrap());
+    assert_eq!(library.image(&sha(&held)).unwrap().unwrap().1, held);
+    assert!(saved_files(&root).is_empty());
+    library.remove(&vol.digest).unwrap();
+    assert_eq!(library.image(&sha(&held)).unwrap(), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_newer_save_replaces_the_older_and_its_frame_is_reclaimed() {
+    let root = temp_root("saved-replace");
+    let library = open(&root);
+    let image = png(4, 9);
+    save(
+        &library,
+        &root,
+        &saved_with(3, "Gamma", 1, &[&image]),
+        &[&image],
+        1,
+    );
+    let dir = image_dir(&root, &[&image]);
+    let report = library
+        .save_article(&saved_with(3, "Gamma", 2, &[&image]), &dir, 2)
+        .unwrap();
+    assert_eq!(report.replaced_revision, Some(1));
+    assert_eq!(report.shared_image_bytes, image.len() as u64);
+    // One frame (the new one) and the image.
+    assert_eq!(saved_files(&root).len(), 2);
+    let article = library.open_saved_article(&key(3)).unwrap().unwrap();
+    assert_eq!(article.revision.revision_id, 2);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn files_a_crash_left_pending_or_released_are_settled_on_open() {
+    let root = temp_root("saved-settle");
+    let library = open(&root);
+    let kept = png(4, 1);
+    save(
+        &library,
+        &root,
+        &saved_with(1, "Kept", 1, &[&kept]),
+        &[&kept],
+        1,
+    );
+    drop(library);
+    // A save that wrote a file and crashed before listing it, and a
+    // release whose file was not yet deleted (but listed again since).
+    let orphan = png(9, 9);
+    let orphan_sha = sha(&orphan);
+    let orphan_path = root
+        .join(super::SAVED_OBJECTS_DIR)
+        .join(&orphan_sha[..2])
+        .join(&orphan_sha);
+    std::fs::create_dir_all(orphan_path.parent().unwrap()).unwrap();
+    std::fs::write(&orphan_path, &orphan).unwrap();
+    let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    let raw = |hex: &str| super::decode_sha(hex).unwrap().to_vec();
+    conn.execute(
+        "INSERT INTO saved_files (sha256, state) VALUES (?1, 'pending'), (?2, 'reclaim')",
+        rusqlite::params![raw(&orphan_sha), raw(&sha(&kept))],
+    )
+    .unwrap();
+    drop(conn);
+    let library = open(&root);
+    assert!(!orphan_path.exists());
+    assert_eq!(library.image(&sha(&kept)).unwrap().unwrap().1, kept);
+    let left: i64 = super::lock(&library.conn)
+        .query_row("SELECT COUNT(*) FROM saved_files", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A data directory with old-layout saves (earlier versions) and the
+/// library inside it, as the apps lay them out.
+fn old_saves(name: &str, saves: &[(&Article, &[&[u8]], u64)]) -> (PathBuf, PathBuf) {
+    let data = temp_root(name);
+    for (n, (article, images, at)) in saves.iter().enumerate() {
+        let dir = data.join(format!("old-downloads-{n}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        for bytes in *images {
+            std::fs::write(dir.join(sha(bytes)), bytes).unwrap();
+        }
+        crate::saved_articles::save_article(&data, article, &dir, *at).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    let library = data.join("library");
+    (data, library)
+}
+
+fn migrate(library: &Library) -> super::SavedMigration {
+    library.migrate_saved(&|| false, &mut |_| {}).unwrap()
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn old_saves_move_in_by_rename_keeping_every_detail_and_survive_a_move() {
+    let (shared, own) = (png(4, 1), png(5, 2));
+    let a = saved_with(1, "Alpha", 10, &[&shared, &own]);
+    let b = saved_with(2, "Beta", 20, &[&shared]);
+    let (data, root) = old_saves(
+        "saved-migrate",
+        &[(&a, &[&shared, &own], 111), (&b, &[&shared], 222)],
+    );
+    let before = crate::saved_articles::list_saved_articles(&data).unwrap();
+    let library = open(&root);
+    library.use_old_saves(&data);
+    assert!(library.old_saves_remain().unwrap());
+    let outcome = migrate(&library);
+    assert_eq!((outcome.migrated, outcome.remaining), (2, false));
+    assert!(outcome.damaged.is_empty());
+    assert!(!library.old_saves_remain().unwrap());
+    // Every detail as it was saved; the bytes moved, not copied.
+    let after = library.saved_articles().unwrap();
+    assert_eq!(after.len(), 2);
+    for (old, new) in before.iter().zip(&after) {
+        assert_eq!(
+            (
+                &old.project,
+                old.page_id,
+                old.revision_id,
+                &old.title,
+                old.saved_at
+            ),
+            (
+                &new.project,
+                new.page_id,
+                new.revision_id,
+                &new.title,
+                new.saved_at
+            )
+        );
+        assert_eq!(
+            (
+                &old.record_sha256,
+                old.record_bytes,
+                old.images,
+                old.image_bytes
+            ),
+            (
+                &new.record_sha256,
+                new.record_bytes,
+                new.images,
+                new.image_bytes
+            )
+        );
+    }
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), a);
+    assert_eq!(library.image(&sha(&own)).unwrap().unwrap().1, own);
+    assert_eq!(saved_files(&root).len(), 4);
+    assert!(!data.join("saved").join("enwiki.1").exists());
+    assert_eq!(
+        std::fs::read_dir(data.join("shared-images"))
+            .unwrap()
+            .map(|p| std::fs::read_dir(p.unwrap().path()).unwrap().count())
+            .sum::<usize>(),
+        0
+    );
+    drop(library);
+
+    // Moved elsewhere (the apps copy the whole data directory) and
+    // reopened offline: everything reads.
+    let moved = temp_root("saved-moved");
+    copy_tree(&data, &moved);
+    let library = open(&moved.join("library"));
+    library.use_old_saves(&moved);
+    assert_eq!(library.saved_articles().unwrap(), after);
+    assert_eq!(library.open_saved_article(&key(2)).unwrap().unwrap(), b);
+    assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&moved);
+}
+
+#[test]
+fn a_migration_a_crash_interrupted_still_reads_and_finishes() {
+    let image = png(4, 1);
+    let a = saved_with(1, "Alpha", 10, &[&image]);
+    let (data, root) = old_saves("saved-crash", &[(&a, &[&image], 5)]);
+    // The state a kill between the commit and the moves leaves: rows in,
+    // files and folder still at the old place.
+    let backup = temp_root("saved-crash-backup");
+    copy_tree(&data.join("saved"), &backup.join("saved"));
+    copy_tree(&data.join("shared-images"), &backup.join("shared-images"));
+    let library = open(&root);
+    library.use_old_saves(&data);
+    assert_eq!(migrate(&library).migrated, 1);
+    drop(library);
+    std::fs::remove_dir_all(root.join(super::SAVED_OBJECTS_DIR)).unwrap();
+    copy_tree(&backup, &data);
+
+    let library = open(&root);
+    library.use_old_saves(&data);
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), a);
+    assert_eq!(library.image(&sha(&image)).unwrap().unwrap().1, image);
+    let outcome = migrate(&library);
+    assert_eq!((outcome.migrated, outcome.damaged.len()), (1, 0));
+    assert_eq!(saved_files(&root).len(), 2);
+    assert!(!data.join("saved").join("enwiki.1").exists());
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), a);
+    assert_eq!(library.image(&sha(&image)).unwrap().unwrap().1, image);
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&backup);
+}
+
+#[test]
+fn an_old_save_that_does_not_verify_is_left_untouched_and_reported() {
+    let (good, bad_image) = (png(4, 1), png(5, 2));
+    let a = saved_with(1, "Alpha", 10, &[&good]);
+    let b = saved_with(2, "Beta", 20, &[&bad_image]);
+    let (data, root) = old_saves(
+        "saved-damaged",
+        &[(&a, &[&good], 1), (&b, &[&bad_image], 2)],
+    );
+    let frame = data.join("saved").join("enwiki.2").join("article.rec");
+    let mut bytes = std::fs::read(&frame).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(&frame, &bytes).unwrap();
+    let library = open(&root);
+    library.use_old_saves(&data);
+    let outcome = migrate(&library);
+    assert_eq!(outcome.migrated, 1);
+    assert_eq!(outcome.damaged, vec![key(2)]);
+    assert_eq!(std::fs::read(&frame).unwrap(), bytes);
+    assert!(library.old_saves_remain().unwrap());
+    assert_eq!(library.saved_articles().unwrap().len(), 1);
+    // Removable the old way.
+    assert!(crate::saved_articles::remove_saved_article(&data, &key(2)).unwrap());
+    assert!(!library.old_saves_remain().unwrap());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
+fn a_stopped_migration_changes_nothing_and_a_stale_old_copy_gives_way() {
+    let image = png(4, 1);
+    let old = saved_with(1, "Alpha", 10, &[&image]);
+    let (data, root) = old_saves("saved-stop", &[(&old, &[&image], 1)]);
+    let library = open(&root);
+    library.use_old_saves(&data);
+    let stopped = library.migrate_saved(&|| true, &mut |_| {}).unwrap();
+    assert_eq!((stopped.migrated, stopped.remaining), (0, true));
+    assert!(data.join("saved").join("enwiki.1").exists());
+    assert!(library.saved_articles().unwrap().is_empty());
+    // Saved again (a newer revision) before the old copy moved in.
+    let newer = saved_with(1, "Alpha", 11, &[&image]);
+    save(&library, &root, &newer, &[&image], 2);
+    assert_eq!(migrate(&library).migrated, 1);
+    assert!(!data.join("saved").join("enwiki.1").exists());
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), newer);
+    let _ = std::fs::remove_dir_all(&data);
 }
