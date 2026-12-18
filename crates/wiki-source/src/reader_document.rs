@@ -324,11 +324,11 @@ pub fn leave_out_image_html_noting(html: &str, name: &str, note: &str) -> String
     out
 }
 
-/// In sanitized pack HTML (images pointing at `base` + SHA-256), take the
-/// source off each image whose SHA-256 is a key of `notes` and put its note
-/// after it (REM-014): an image no installed volume holds says why, instead
-/// of loading nothing behind a broken image. Notes are plain text and are
-/// escaped.
+/// In sanitized pack HTML (images pointing at `base` + SHA-256), replace
+/// each image whose SHA-256 is a key of `notes` with its note (REM-014): an
+/// image no installed volume holds says why, instead of an empty frame. A
+/// link that held only that image goes too, so the note is plain text. Notes
+/// are plain text and are escaped.
 pub fn mark_unavailable_images(html: &str, base: &str, notes: &HashMap<String, String>) -> String {
     if notes.is_empty() {
         return html.to_owned();
@@ -352,10 +352,21 @@ pub fn mark_unavailable_images(html: &str, base: &str, notes: &HashMap<String, S
         let note = source
             .as_ref()
             .and_then(|(_, _, url)| url.strip_prefix(base).and_then(|digest| notes.get(digest)));
+        let mut after = end;
         match (source, note) {
-            (Some((from, to, _)), Some(note)) => {
-                out.push_str(&tag[..from]);
-                out.push_str(&tag[to..]);
+            (Some(_), Some(note)) => {
+                // A link wrapping only this image (`<a …><img …></a>`)
+                // would make the note a link to nothing useful: drop it.
+                let tail = &rest[end..];
+                let closing = tail.len() - tail.trim_start().len();
+                let opening = out
+                    .rfind("<a ")
+                    .filter(|&at| out[at..].trim_end().ends_with('>'))
+                    .filter(|&at| out[at..].matches('<').count() == 1);
+                if let (Some(at), true) = (opening, tail[closing..].starts_with("</a>")) {
+                    out.truncate(at);
+                    after = end + closing + "</a>".len();
+                }
                 out.push_str(&format!(
                     "<span class=\"foundation-image-note foundation-image-unavailable\">{}</span>",
                     escape(note)
@@ -363,7 +374,7 @@ pub fn mark_unavailable_images(html: &str, base: &str, notes: &HashMap<String, S
             }
             _ => out.push_str(tag),
         }
-        rest = &rest[end..];
+        rest = &rest[after..];
     }
     out.push_str(rest);
     out
@@ -1214,7 +1225,9 @@ mod tests {
         )]);
         let marked = mark_unavailable_images(&html, base, &notes);
         assert!(!marked.contains(&missing), "{marked}");
-        assert!(marked.contains("alt=\"Lorenz\""), "{marked}");
+        // No empty frame is left behind: the image itself is gone.
+        assert!(!marked.contains("alt=\"Lorenz\""), "{marked}");
+        assert!(marked.contains("<figcaption>Edward Lorenz</figcaption>"));
         assert!(
             marked.contains(&format!("src=\"{base}{present}\"")),
             "{marked}"
@@ -1226,6 +1239,26 @@ mod tests {
             "{marked}"
         );
         assert_eq!(mark_unavailable_images(&html, base, &HashMap::new()), html);
+
+        // A link that held only the missing image goes with it; a link
+        // around other content stays.
+        let linked = format!(
+            "<p><a href=\"./File:Lorenz.jpg\"> <img src=\"{base}{missing}\" alt=\"Lorenz\"> </a> <a href=\"./Chaos\">Chaos</a></p>"
+        );
+        let marked = mark_unavailable_images(&linked, base, &notes);
+        assert!(!marked.contains("File:Lorenz.jpg"), "{marked}");
+        assert!(marked.contains("<a href=\"./Chaos\">Chaos</a>"), "{marked}");
+        assert!(
+            marked.starts_with(
+                "<p><span class=\"foundation-image-note foundation-image-unavailable\">"
+            ),
+            "{marked}"
+        );
+        let shared =
+            format!("<p><a href=\"./X\">text <img src=\"{base}{missing}\" alt=\"L\"></a></p>");
+        let marked = mark_unavailable_images(&shared, base, &notes);
+        assert!(marked.contains("<a href=\"./X\">text <span"), "{marked}");
+        assert!(marked.ends_with("</span></a></p>"), "{marked}");
     }
 
     #[test]

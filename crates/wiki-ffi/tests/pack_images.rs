@@ -477,7 +477,9 @@ fn a_pack_without_its_volume_names_the_volume_and_notes_each_figure() {
     }
     let note = format!("Image not installed: it is in image volume {lineage}.");
     assert_eq!(page.html.matches(&note).count(), 2, "{}", page.html);
-    assert!(page.html.contains("alt=\"A red square\""));
+    // No empty frame and no link to nothing: the note stands alone.
+    assert!(!page.html.contains("alt=\"A red square\""), "{}", page.html);
+    assert!(!page.html.contains("File:Red_square"), "{}", page.html);
     assert!(page.omitted_images.is_empty());
     let reader = library
         .open_reader_page("enwiki".into(), 3, false)
