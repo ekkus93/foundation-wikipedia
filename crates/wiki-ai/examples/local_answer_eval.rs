@@ -13,9 +13,10 @@
 //! or, for the apps' on-device runtime (LOCAL-002/003) instead of a server:
 //!   --on-device-model Qwen3.5-0.8B-Q4_0.gguf (a catalog model; no --endpoint)
 //!
-//! or, to ask one question about one article of an installed pack snapshot
-//! (as the apps read it), instead of --corpus and --suite:
-//!   --pack <snapshots/ID> --article <title> --question <text>
+//! or, to ask one question about one article of an app library (as the
+//! apps read it: official keys, ready packs only), instead of --corpus and
+//! --suite; close the app first, as a library has one user at a time:
+//!   --library <library dir> --article <title> --question <text> [--project enwiki]
 //!
 //! It records outcomes (a cited answer, an abstention, or an answer the
 //! pipeline rejected) and whether a cited passage is one labelled relevant.
@@ -157,33 +158,28 @@ fn summarize(rows: &[(Case, Vec<String>, Outcome)]) -> Value {
 /// Articles by title.
 type Corpus = BTreeMap<String, wiki_model::Article>;
 
-/// One question about one article of an installed pack snapshot, read
-/// through the store's verified reader exactly as the apps read it.
-fn pack_case(
-    snapshot: &Path,
+/// One question about one article of an app library, read through
+/// `Library` with the official keys exactly as the apps read it.
+fn library_case(
+    root: &Path,
+    project: &str,
     title: &str,
     question: &str,
 ) -> Result<(Corpus, String, Vec<Case>), String> {
-    let inventory = wiki_store::pack_install::installed_shard_inventory(snapshot)
-        .map_err(|e| format!("{e:?}"))?;
-    let verified =
-        wiki_store::offline_reader::VerifiedOfflineCatalogReader::open_with_manifest_shards(
-            &snapshot.join(wiki_store::pack_install::CATALOG_OBJECT),
-            &snapshot.join(wiki_store::pack_install::SEARCH_OBJECT),
-            snapshot,
-            &inventory,
-        )
-        .map_err(|e| format!("{e:?}"))?;
-    let article = verified
-        .reader()
-        .search_articles(title, 10)
-        .map_err(|e| format!("{e:?}"))?
-        .into_iter()
-        .find(|article| article.title == title)
-        .ok_or(format!("{title} is not in the pack"))?;
+    let library =
+        wiki_store::library::Library::open(root, wiki_pack_format::signature::OFFICIAL_KEYS)
+            .map_err(|e| format!("{e}"))?;
+    let key = library
+        .lookup_title(project, title)
+        .map_err(|e| format!("{e}"))?
+        .ok_or(format!("{title} is not in the library"))?;
+    let article = library
+        .article(&key.project, key.page_id)
+        .map_err(|e| format!("{e}"))?
+        .ok_or(format!("{title} is not readable in the library"))?;
     let case = Case {
-        id: "pack-1".into(),
-        kind: "pack".into(),
+        id: "library-1".into(),
+        kind: "library".into(),
         article: title.into(),
         question: question.into(),
         selection: None,
@@ -191,7 +187,7 @@ fn pack_case(
     };
     Ok((
         BTreeMap::from([(title.to_owned(), article)]),
-        "pack".into(),
+        "library".into(),
         vec![case],
     ))
 }
@@ -202,8 +198,13 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 
 fn run(args: &[String]) -> Result<(), String> {
     let need = |name: &str| flag(args, name).ok_or(format!("missing {name}"));
-    let (corpus, suite_id, mut cases) = match flag(args, "--pack") {
-        Some(pack) => pack_case(Path::new(&pack), &need("--article")?, &need("--question")?)?,
+    let (corpus, suite_id, mut cases) = match flag(args, "--library") {
+        Some(root) => library_case(
+            Path::new(&root),
+            &flag(args, "--project").unwrap_or_else(|| "enwiki".into()),
+            &need("--article")?,
+            &need("--question")?,
+        )?,
         None => {
             let corpus = load_corpus(Path::new(&need("--corpus")?))?;
             let (suite_id, cases) =

@@ -2442,6 +2442,7 @@ dependencies = [
  "wiki-embed",
  "wiki-local-model",
  "wiki-model",
+ "wiki-pack-format",
  "wiki-search",
  "wiki-source",
  "wiki-store",
