@@ -57,4 +57,10 @@ Build card `scratch/rem-007-3/`: `demo-a.txt`, `demo-b.txt`, `demo-c.txt` (the v
 
 ## CI
 
-Code head `a72ccaee` plus the docs head that records it. Run IDs are recorded in the session report; both path-unfiltered workflows (Rust workspace, Platform shells) passed on the recorded head before this box was ticked.
+Exact-head CI for the pushed head `4ff07867fa0e29814fa87efda98ab151f47c45b4` (code head `a72ccaee0346e94215a101590458156810b805f8` plus this record). The push range included the code head, so all three workflows ran on that head; all passed. The run IDs were read from GitHub after the push and are recorded here so the committed evidence is self-contained:
+
+| Workflow | Run |
+| --- | --- |
+| Rust workspace | 50196114391 |
+| Android FFI bridge | 50196114472 |
+| Platform shells | 50196114533 |
