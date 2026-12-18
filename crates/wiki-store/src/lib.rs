@@ -1,7 +1,11 @@
-//! Immutable snapshots, catalogs and user-state boundaries.
+//! The on-device library: installs packs and stores, searches and reads articles.
 //!
-//! This crate currently only establishes a dependency boundary. It exposes no
-//! production API until its canonical TODO tasks are implemented.
+//! Holds the `library.sqlite` library store (`library`, `pack_install`,
+//! `search_index`), saved articles and revision lookup, mutable user state kept
+//! apart from pack content, the media object store (ownership, leases, install,
+//! inventory and garbage collection), the offline reader and online cache, the
+//! canonical record codec and shard I/O, and the earlier per-snapshot `catalog`,
+//! `activation` and `legacy_store` modules.
 
 pub mod activation;
 pub mod record_codec;

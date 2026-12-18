@@ -71,3 +71,29 @@ Merged to master and qualified on exact head `4579c996241399a85f3954739916bacad7
 | Android record codec probe | 50272823146 |
 | Android install smoke | 50272823117 |
 | Pack inputs on Windows and macOS | 50272823278 |
+
+## Follow-up pass (2026-12-18)
+
+Covers the items the first pass left open. Documentation and `//!` comment lines only; no code changed (the diff of `crates/` contains only `//!` lines).
+
+| File | Was | Now | Code that confirms it |
+| --- | --- | --- | --- |
+| `docs/adr/0004-enterprise-normalization.md` | no note on current role | amendment: the Enterprise route still exists but the pack builder uses the public dump; image join wording superseded for the dump route | `crates/wiki-source/src/enterprise*.rs`; `crates/wiki-source/Cargo.toml` (`ammonia`); `crates/wiki-pack-builder/src/public_dump_pack.rs:1-20` |
+| `docs/adr/0005-public-dump-fallback.md` | REST `with_html` described as the renderer | amendment: the builder uses the Action API (`action=parse&oldid=`); the REST script survives as a probe/comparison tool; Commons media acquisition now done for the dump builder | `public_dump_pack.rs:1-20`; `wiki-source/src/rendered_article.rs`; `scripts/render_public_dump_revision.py:54-57`; `.github/workflows/wikimedia-revision-html-probe.yml` |
+| `docs/adr/0005-public-dump-import.md` | "not an installable fallback yet" | amendment: Rust readers and `public_dump_pack.rs` build an installable pack | `crates/wiki-source/src/public_dump*.rs`; `public_dump_pack.rs` |
+| `docs/DEVELOPMENT.md` (Python staging sections) | no default for `--max-page-bytes`; `--max-dates`/`--months` ranges missing; other staging/import scripts not mentioned | defaults and ranges added; the six undocumented helper scripts listed. All other options, positional arguments, quotas (1,000,000 pages, 256 GiB, 4 TiB, 64 MiB), the 3-attempt/30 s retry rule and the `--local-directory`/`--mirror-base` exclusion were confirmed unchanged | `python3 scripts/<x>.py --help` for the nine scripts the guide names; `import_public_dump_xml.py:24-25,230,383-387`; `discover_public_dump.py:199`; `discover_current_content_export.py:124-125,156`; `stage_current_content_export.py:121-140,312` |
+| `crates/wiki-store/src/lib.rs` `//!` | "only establishes a dependency boundary" | describes the library, saved-article, user-state, media and reader modules | its `pub mod` list |
+| `crates/wiki-pack-builder/src/lib.rs` `//!` | same sentence | describes pack building, `convert_v2` and selection/series logic | its `pub mod` list |
+| `crates/wiki-pack-format/src/lib.rs` `//!` | omitted `v2` and `publisher_catalog` | names both | its `pub mod` list |
+| `crates/wiki-core/src/lib.rs` `//!` | same "dependency boundary" sentence | lists `evidence`, `offline_availability`, `soft_anchor` | its three modules' own `//!` lines |
+
+`verify-stdin`/`inspect-stdin`: `docs/DEVELOPMENT.md` and the current `wiki-pack --help` footer (`tools/wiki-pack/src/main.rs:100-101`) already say they read only `FWPACK01`; `main.rs` `inspect_stdin` confirms. The only other current-doc mentions are in dated evidence/TODO text, left as is.
+
+Checks: `cargo fmt --all -- --check` passed; `cargo clippy -p wiki-store -p wiki-pack-builder -p wiki-pack-format -p wiki-core --all-targets --locked -- -D warnings` passed. Full workspace tests were not run.
+
+### Could not verify
+
+- The Python staging scripts' behaviour beyond `--help`, defaults and the constants above; none was run against real or fixture data.
+- Whether the Rust dump readers close the "remaining work" list in ADR 0005 (import); whether the Rust builder's NDJSON/output writing is atomic and no-clobber as ADR 0005 (fallback) says of the Python importers.
+- ADR 0004: whether the Enterprise path is still intended as a pack input; the amendment records only what the code shows.
+- The qualification run IDs in ADRs 0004/0005 were not re-checked.

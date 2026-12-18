@@ -1,7 +1,9 @@
-//! Portable versioned .wpack format and verification.
+//! Portable pack formats, verification and publisher catalogs.
 //!
-//! Manifest, object-integrity, pack-trust and publisher-signature
-//! (`signature`, ADR 0008) primitives.
+//! `FWPACK01` (`.wpack`): manifest, container framing, objects, trust, export,
+//! staging and detached publisher signatures (`signature`, ADR 0008). `v2` is the
+//! current `FWPACK02` format, with embedded signatures. `publisher_catalog` reads
+//! and verifies publisher catalogs.
 
 pub mod container;
 pub mod export;

@@ -52,3 +52,11 @@ mixed project/generation identities, duplicate page IDs, cross-project/external
 links and revision-query URLs fail closed. Standalone normalization
 intentionally rejects unresolved links. Redirect graph validation, HTML link
 interception, verified media joins and real-snapshot fidelity remain pending.
+
+## Amendment (2026-12-18, REM-018.1)
+
+This ADR is a 2026-10 snapshot of a provisional path and is not rewritten. Current state, checked against the code:
+
+- **Still accurate:** the Enterprise joins, Ammonia sanitization and the `CanonicalEnterpriseArticle` wrapper exist in `crates/wiki-source/src/enterprise*.rs` (`enterprise_normalize_*.rs`, `enterprise_verified.rs`, `enterprise_pinned*.rs`); `crates/wiki-source/Cargo.toml` depends on `ammonia`. SRC-002 is still unchecked in the TODO.
+- **Not the path that builds packs today:** the pack builder does not use Enterprise data. `crates/wiki-pack-builder/src/public_dump_pack.rs` (SRC-003) builds installable packs from a pinned public dump, renders each exact revision with the public Action API, and reads the HTML into blocks in `crates/wiki-source/src/rendered_article.rs`. The Enterprise route is kept as a verified-input path, mainly through `curated_preview.rs` and `enterprise_graph.rs`. The `public_dump_pack.rs` header states "Paid Enterprise access is never used".
+- **Superseded wording:** "Wikimedia image/Commons metadata, hashes, licenses and required assets are not yet joined" no longer describes the dump route: it resolves images to Commons metadata and downloads and verifies the bytes (`wiki_source::media_download`, `public_dump_pack.rs`). The Enterprise route has no such join.

@@ -1,7 +1,8 @@
-//! Platform-neutral domain use cases and service contracts.
+//! Platform-neutral domain logic over `wiki_model` articles.
 //!
-//! This crate currently only establishes a dependency boundary. It exposes no
-//! production API until its canonical TODO tasks are implemented.
+//! Version-specific article evidence handles (`evidence`), offline availability
+//! policy (`offline_availability`) and relocatable reading positions
+//! (`soft_anchor`).
 
 pub mod evidence;
 pub mod offline_availability;

@@ -21,3 +21,7 @@ duplicate indexing for multi-million-page exports, bounded XML parser resource
 use, revision-scoped canonical normalization, and MediaWiki/Parsoid-compatible
 rendering of templates, Lua, math, citations, tables and required visuals.
 No HTML fidelity or offline-pack acceptance is claimed.
+
+## Amendment (2026-12-18, REM-018.1)
+
+This ADR is not rewritten. The Python importer it describes (`scripts/import_public_current_content.py` and the staging helpers) exists and is documented in `docs/DEVELOPMENT.md`. The "not yet installable" statement is superseded for the Rust route: `crates/wiki-source/src/public_dump*.rs` reads staged dump members, and `crates/wiki-pack-builder/src/public_dump_pack.rs` builds an installable pack from them (still unsigned until `convert-v2 --sign`). Rendering uses the Action API rather than local wikitext expansion; see the amendment in `0005-public-dump-fallback.md`. SRC-003 remains unchecked in the TODO. The Rust readers (`public_dump_xml_*.rs`, `public_dump_stream.rs`) exist; whether they close this ADR's remaining-work list (disk-backed duplicate indexing, bounded parser resources) was not verified in this pass.

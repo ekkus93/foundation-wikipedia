@@ -1,7 +1,10 @@
 //! Shared engine for GUI and CLI pack construction.
 //!
-//! This crate currently only establishes a dependency boundary. It exposes no
-//! production API until its canonical TODO tasks are implemented.
+//! Builds packs from a pinned public dump (`public_dump_pack`, `pack_build`,
+//! `build_job`, `build_output`), converts `FWPACK01` packs to `FWPACK02`
+//! (`convert_v2`, `v2_pack`), and holds the article selection, series, curated
+//! and related-article logic, the dump category, project and SQL readers, image
+//! and map processing, and preview and rebuild-comparison helpers.
 
 pub mod build_job;
 pub mod build_output;

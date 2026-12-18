@@ -191,7 +191,7 @@ python3 scripts/import_public_dump_xml.py source-manifest.json \
 The default 1,000,000-page import budget is deliberately conservative and
 would reject a full English-Wikipedia extraction. Pass `--max-pages 10000000`
 (or another justified positive limit) for a large qualified dump, and set
-`--max-page-bytes` up to 67108864 for unusually large individual pages.
+`--max-page-bytes` (default 8 MiB) up to 67108864 for unusually large individual pages.
 The streaming XML reader also limits **total decompressed bytes across every
 selected shard** to 256 GiB by default (`--max-decoded-bytes` adjusts this,
 with a hard maximum of 4 TiB). The decoded-byte budget catches large ignored
@@ -227,7 +227,7 @@ rendering and actual pack installation are still incomplete.
 
 Wikimedia's separate current-content XML export publishes an official
 `SHA256SUMS` inventory only when that monthly export is complete. Discover
-recent completed exports with:
+recent completed exports (`--months`, default 4, range 1–24) with:
 
 ```sh
 python3 scripts/discover_current_content_export.py enwiki --months 4 \
@@ -284,6 +284,12 @@ is transport provenance, not an independent signed publisher identity.
 It is not a snapshot importer or installed article reader; no publisher
 signature or device acceptance has been established.
 
+The repository also holds other current-content helpers that this guide does not
+walk through (`discover_public_current_export.py`, `stage_public_current_shards.py`,
+`stage_public_dump_export.py`, `stage_public_current_content.py`,
+`import_public_current_content_cli.py`, `import_public_current_release.py`); run each
+with `--help`. They stage or import raw XML only and make the same no-publisher-signature claim.
+
 This separate read-only discovery adapter does not activate content;
 member sizes and installed-snapshot integrity still require independent staged
 byte verification. The HTTPS checksum inventory is not a signed publisher
@@ -298,7 +304,7 @@ project index and select the newest fully terminal generation whose
 `articlesmultistreamdump` job completed. This reads official HTTPS
 `dumpstatus.json` metadata, rejects redirects, incomplete jobs, unsafe paths,
 and malformed sizes/checksums, and prints the exact file URLs and reported
-SHA-1/MD5 checksums. `--max-dates` bounds index scanning; no content is
+SHA-1/MD5 checksums. `--max-dates` (default 8, range 1–24) bounds index scanning; no content is
 downloaded. Run offline negative tests with
 `python3 -m unittest discover -s scripts -p 'test_discover_public_dump.py'`.
 
