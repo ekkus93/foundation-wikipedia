@@ -60,3 +60,15 @@ same test after the fix.
    fails.
 3. Omissions appear in the build report notices; whether job receipts need a separate durable
    record is for REM-013.4 to compare.
+
+## CI (exact head `c3654b47`)
+
+All six workflows passed on `c3654b47`, which contains this work:
+- Rust workspace `50288582772`;
+- Pack inputs on Windows and macOS `50288582830`;
+- Platform shells `50288582690`;
+- Android Rust ABI qualification `50288582750`;
+- Android record codec probe `50288582876`;
+- Android FFI bridge `50288582793`, attempt 2.
+
+The bridge's first attempt failed two `PackImagesUiTest` cases ("the red PNG figure not drawn", 30 s timeout, with the screen mostly flat `#606060`). Since the previous green head, nothing on the Android side changed apart from seven search lines in `android.rs`. The re-run of the same commit passed all 84 tests.

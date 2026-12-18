@@ -75,3 +75,39 @@ Any of these changes which results come back. The owner should choose before imp
 ## Not covered here
 
 The rest of REM-017.3 is not covered: GC and migration timing, library moves, update and build time, memory and disk, scrolling, inference and thermal behaviour, and the journal/storage comparison ADR 0012 leaves open. All need the A54 or the full library.
+
+## Implemented: owner decision 1 (`c3654b47`)
+
+`Library::search_bounded`, used by `OfflineLibrary::search` in both apps:
+- **All-words search, titles first.** The ranked search runs over the title column; when title matches fill the limit, the body is not searched. Otherwise the body search follows unchanged, and hits are not repeated.
+- **Any-word fallback, very common words left out.** A word is left out when it matches more than 2,000 articles and more than 10 times as many as the query's rarest matching word. Counts stop early (`LIMIT`), so a common word is never counted in full.
+
+This departs from the decision's wording, based on measurement. Leaving out common words in the all-words search gained nothing, because requiring every word already limits ranking to the articles holding the rarest. Counting the words there cost about as much as ranking; one case went from 10 to 40 ms. So words are left out only in the any-word fallback.
+
+Measured on the same synthetic 40,000-article FTS5 table, comparing the old query with the bounded one (median of 7):
+
+| Query | Before | After |
+| --- | --- | --- |
+| One common word | 135 ms | 23 ms |
+| Two common words, all required | 101 ms | 9 ms |
+| Common + rare word, any word | 145 ms | 2 ms |
+| Common + rare word, all required | 6 ms | 12 ms (the extra title query) |
+| One rare word | 0.25 ms | 0.36 ms |
+
+Tests:
+- `bounded_search_answers_from_titles_first_and_still_finds_redirects`
+- `bounded_search_leaves_out_far_more_common_words_but_keeps_the_rarest`
+
+The A54 before/after measurement is still open (REM-017.2).
+
+## CI (exact head `c3654b47`)
+
+All six workflows passed on `c3654b47`, which contains this work:
+- Rust workspace `50288582772`;
+- Pack inputs on Windows and macOS `50288582830`;
+- Platform shells `50288582690`;
+- Android Rust ABI qualification `50288582750`;
+- Android record codec probe `50288582876`;
+- Android FFI bridge `50288582793`, attempt 2.
+
+The bridge's first attempt failed two `PackImagesUiTest` cases ("the red PNG figure not drawn", 30 s timeout, with the screen mostly flat `#606060`). Since the previous green head, nothing on the Android side changed apart from seven search lines in `android.rs`. The re-run of the same commit passed all 84 tests.

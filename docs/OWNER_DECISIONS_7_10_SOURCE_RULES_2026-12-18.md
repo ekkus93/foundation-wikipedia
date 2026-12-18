@@ -114,3 +114,15 @@ is quoted. This is offline evidence, not exact-head CI qualification.
   behaviour (`a_page_renamed_after_the_dump_is_packed_under_its_dump_title`), and I read decision
   10 as not overriding it. If a rename should also fail, `renamed_ok` in
   `check_rendered_revision` is the switch.
+
+## CI (exact head `c3654b47`)
+
+All six workflows passed on `c3654b47`, which contains this work:
+- Rust workspace `50288582772`;
+- Pack inputs on Windows and macOS `50288582830`;
+- Platform shells `50288582690`;
+- Android Rust ABI qualification `50288582750`;
+- Android record codec probe `50288582876`;
+- Android FFI bridge `50288582793`, attempt 2.
+
+The bridge's first attempt failed two `PackImagesUiTest` cases ("the red PNG figure not drawn", 30 s timeout, with the screen mostly flat `#606060`). Since the previous green head, nothing on the Android side changed apart from seven search lines in `android.rs`. The re-run of the same commit passed all 84 tests.

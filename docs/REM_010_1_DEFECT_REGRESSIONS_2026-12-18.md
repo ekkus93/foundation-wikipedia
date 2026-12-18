@@ -33,3 +33,15 @@ None. No regression was missing or partial.
 - F02 is proven at `wiki_store::library::Library` (the library both apps wrap), not through the desktop Tauri commands or the Android folder import on a device (REM_002 gaps). Multi-article-pack sets from a build job are untested (REM_002). Both belong to REM-002.5 and REM-010.2.
 - Device and instrumented-UI exercise of F03 (failed-pack wording), F05 (condition messages, folder import) and F06 (rebuild controls) is still open. This is recorded in REM_003, REM_005 and REM_006 and belongs to REM-003.3, REM-005.3 and REM-010.5.
 - Exact-head CI for this documentation commit has not been checked. The CI receipts cited are those in each REM evidence doc.
+
+## CI (exact head `c3654b47`)
+
+All six workflows passed on `c3654b47`, which contains this work:
+- Rust workspace `50288582772`;
+- Pack inputs on Windows and macOS `50288582830`;
+- Platform shells `50288582690`;
+- Android Rust ABI qualification `50288582750`;
+- Android record codec probe `50288582876`;
+- Android FFI bridge `50288582793`, attempt 2.
+
+The bridge's first attempt failed two `PackImagesUiTest` cases ("the red PNG figure not drawn", 30 s timeout, with the screen mostly flat `#606060`). Since the previous green head, nothing on the Android side changed apart from seven search lines in `android.rs`. The re-run of the same commit passed all 84 tests.

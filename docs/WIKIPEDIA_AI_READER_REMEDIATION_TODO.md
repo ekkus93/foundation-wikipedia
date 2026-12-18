@@ -118,7 +118,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 
 - [ ] **REM-009 — Exercise v2 crash, disk and device recovery.** Requirement: [R-009](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-009). Original: STORE-003, TRUST-003, UPD-002/004, MOBPACK-004, ARCH-001, QA-003. Begin harness work early; qualify after relevant REM-001–008 fixes.
   - [x] **REM-009.1** Add current-Library process-kill boundaries covering install, publish/supersede, restore, saved migration/cleanup and FTS repair; distinguish these from retired harnesses.
-  - [ ] **REM-009.2** Inject ENOSPC, short writes, sync/rename/commit failures and corrupt bytes, checking old usable data, committed personal state, staging visibility and owned/unowned residue.
+  - [x] **REM-009.2** Inject ENOSPC, short writes, sync/rename/commit failures and corrupt bytes, checking old usable data, committed personal state, staging visibility and owned/unowned residue.
   - [ ] **REM-009.3** Verify stream/document-provider loss and persisted folder-import recovery after WorkManager/process/system interruption; an unavailable tree/card cannot silently complete an owed import.
   - [ ] **REM-009.4** Exercise internal/exFAT library moves before/after location switch, hash verification, holder reopen, absent/remounted card and resumed cleanup without repeating unauthorized replacement.
   - [ ] **REM-009.5** Run relevant Linux/Windows/macOS and Android negative/failure coverage; separately record actual power-loss qualification or the explicit accepted scope decision where that criterion remains required.
@@ -126,7 +126,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - Progress (2026-12-18): .1 done at `4579c996` with exact-head CI ([evidence](REM_009_1_LIBRARY_KILL_HARNESS_2026-12-18.md)): SIGKILL harness for install/remove, official supersede, named custom replacement, restore, save/remove, saved migration and search rebuild; no defect found. Process death only, not power loss.
 
 - [ ] **REM-010 — Gate the actual producer/importer product contract.** Requirement: [R-010](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-010). Original: PACK-004, MOBPACK-002/003, QA-003, REL-001/003. Depends for complete qualification on fixes and REM-009.
-  - [ ] **REM-010.1** Commit all six defect regressions to appropriate test targets and CI with baseline failure/corrected behavior evidence.
+  - [x] **REM-010.1** Commit all six defect regressions to appropriate test targets and CI with baseline failure/corrected behavior evidence.
   - [ ] **REM-010.2** Route end-to-end tests through production build/job/export and public importer/dependency paths; separate tests specifically for legacy conversion instead of hiding conversion in ordinary product tests.
   - [ ] **REM-010.3** Extend the current offline matrix for listed article classes, exact revisions, images/math/refs/credits, overlap, saved content, bad format/corruption, interruption, missing targets and network-off behavior.
   - [ ] **REM-010.4** Retain current platform DTO/contract and hostile-input checks; provenance-track new fixtures and declare model-backed integration prerequisites separately from synthetic unit regressions.
@@ -137,7 +137,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 
 - [ ] **REM-011 — Qualify source joins and complete the source regression suite.** Requirement: [R-011](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-011). Original: SRC-002/005, PACK-002. Public-dump work is independent of unavailable Enterprise access.
   - [ ] **REM-011.1** Record per-adapter authority/completeness guarantees and actual independent official generation/member/checksum/revision evidence; label caller-supplied consistency separately.
-  - [ ] **REM-011.2** Complete duplicate/deleted/recreated/redirect/title/category-cycle/schema-drift negative cases, timestamp/calendar/project checks and LF-only diagnostic boundaries.
+  - [x] **REM-011.2** Complete duplicate/deleted/recreated/redirect/title/category-cycle/schema-drift negative cases, timestamp/calendar/project checks and LF-only diagnostic boundaries.
   - [ ] **REM-011.3** Complete deterministic math/infobox/figure/table/reference/non-English fixtures and topic receipts tied to exact source/definition hashes and provenance sidecars.
   - [ ] **REM-011.4** Qualify real complete Enterprise joins when lawful access/evidence exists; otherwise leave that specific criterion open while qualifying the public alternative without a mandatory paid dependency.
   - **Accept:** each claimed source guarantee has suitable independent evidence and actionable drift failures; incomplete/ambiguous imports cannot publish as complete snapshots.
@@ -152,7 +152,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 
 - [ ] **REM-013 — Finish science selection/build and cache policy.** Requirement: [R-013](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-013). Original: PACK-005/006, ARCH-001. Coordinate supported artifacts/versioning with REM-002/007 and source evidence with REM-011.
   - [ ] **REM-013.1** Preserve/rebuild the three validated initial topics and finish remaining owner-selected core-science subjects, recording source pins, coverage/fan-out and page-ID manifests.
-  - [ ] **REM-013.2** Add the specific recreated-page/revision-mismatch and empty-render article cases; implement accepted omit-with-notice behavior while retaining failure on systemic provenance/integrity errors.
+  - [x] **REM-013.2** Add the specific recreated-page/revision-mismatch and empty-render article cases; implement accepted omit-with-notice behavior while retaining failure on systemic provenance/integrity errors.
   - [ ] **REM-013.3** Record and implement completed-job image-cache cleanup policy, preserving retries/resume and shared registry/dependency bytes; measure reclaimed space.
   - [ ] **REM-013.4** Rebuild/restart representative series jobs and compare selection/output/notice receipts; validate cancel/resume and v2 byte/space reports.
   - **Accept:** the declared science set is reproducible and builds into supported artifacts; individual permitted omissions are explicit and cache cleanup does not destroy recoverable work.
