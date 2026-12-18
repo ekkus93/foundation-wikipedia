@@ -2928,3 +2928,133 @@ fn saved_titles_match_every_word_unicode_aware_up_to_the_limit() {
     assert!(library.saved_titles_matching(&[], 10).unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Leave the library's database no room to grow: SQLite then returns
+/// SQLITE_FULL, as on a full disk, without filling the host filesystem.
+/// The quota lasts as long as this connection (until the library reopens).
+fn fill_database(library: &Library) {
+    let conn = super::lock(&library.conn);
+    conn.execute_batch("VACUUM").unwrap();
+    let pages: u32 = conn
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .unwrap();
+    conn.pragma_update(None, "max_page_count", pages).unwrap();
+}
+
+fn is_disk_full(error: &LibraryError) -> bool {
+    matches!(
+        error,
+        LibraryError::Sql(rusqlite::Error::SqliteFailure(error, _))
+            if error.code == rusqlite::ErrorCode::DiskFull
+    )
+}
+
+/// Every file under `dir`, relative, with its bytes.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(base, &path, out);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                out.push((path.strip_prefix(base).unwrap().to_path_buf(), bytes));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// REM-008.4: a save that runs out of room after its files are in place
+/// fails as a whole. The earlier save of the page still reads, and no file
+/// the failed save wrote is left behind. With room again it succeeds.
+#[test]
+fn a_save_the_full_disk_stops_keeps_the_earlier_save_and_leaves_no_files() {
+    let root = temp_root("saved-disk-full");
+    let (first, second) = (png(4, 1), png(5, 2));
+    let library = open(&root);
+    let earlier = saved_with(1, "Alpha", 10, &[&first]);
+    save(&library, &root, &earlier, &[&first], 1);
+    let files = saved_files(&root);
+    assert_eq!(files.len(), 2);
+
+    // A newer revision with a new image, and a title near the 4,096-byte
+    // cap: its row needs an overflow page, which a full database lacks.
+    let long_title = format!("Alpha {}", "x".repeat(4_084));
+    let newer = saved_with(1, &long_title, 11, &[&second]);
+    fill_database(&library);
+    let dir = image_dir(&root, &[&second]);
+    let error = library.save_article(&newer, &dir, 2).unwrap_err();
+    assert!(is_disk_full(&error), "{error:?}");
+
+    assert_eq!(saved_files(&root), files);
+    assert_eq!(
+        library.open_saved_article(&key(1)).unwrap().unwrap(),
+        earlier
+    );
+    assert_eq!(library.image(&sha(&first)).unwrap().unwrap().1, first);
+    assert!(library.image(&sha(&second)).unwrap().is_none());
+    let incoming: Vec<_> = std::fs::read_dir(root.join("incoming"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(incoming.is_empty(), "{incoming:?}");
+    drop(library);
+
+    let library = open(&root);
+    assert_eq!(
+        library.open_saved_article(&key(1)).unwrap().unwrap(),
+        earlier
+    );
+    let report = library.save_article(&newer, &dir, 2).unwrap();
+    assert_eq!(report.replaced_revision, Some(10));
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), newer);
+    // The earlier frame and image are reclaimed; the newer ones are stored.
+    assert_eq!(saved_files(&root).len(), 2);
+    assert!(library.image(&sha(&first)).unwrap().is_none());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// REM-008.4: a migration batch that runs out of room changes nothing.
+/// Every old save stays byte-for-byte where it was, and the next open with
+/// room moves them all.
+#[test]
+fn a_migration_the_full_disk_stops_leaves_every_old_save_as_it_was() {
+    let (first, second) = (png(4, 1), png(5, 2));
+    // A title near the 4,096-byte cap needs an overflow page.
+    let long_title = format!("Beta {}", "x".repeat(4_085));
+    let a = saved_with(1, "Alpha", 10, &[&first]);
+    let b = saved_with(2, &long_title, 20, &[&second, &first]);
+    let (data, root) = old_saves(
+        "saved-migrate-disk-full",
+        &[(&a, &[&first], 1), (&b, &[&second, &first], 2)],
+    );
+    let before = tree(&data.join("saved"));
+    let images = tree(&data.join("shared-images"));
+
+    let library = open(&root);
+    library.use_old_saves(&data);
+    fill_database(&library);
+    let error = library.migrate_saved(&|| false, &mut |_| {}).unwrap_err();
+    assert!(is_disk_full(&error), "{error:?}");
+    assert_eq!(tree(&data.join("saved")), before);
+    assert_eq!(tree(&data.join("shared-images")), images);
+    assert!(saved_files(&root).is_empty());
+    assert!(library.saved_articles().unwrap().is_empty());
+    assert!(library.old_saves_remain().unwrap());
+    drop(library);
+
+    let library = open(&root);
+    library.use_old_saves(&data);
+    let outcome = migrate(&library);
+    assert_eq!((outcome.migrated, outcome.damaged.len()), (2, 0));
+    assert!(!outcome.remaining);
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), a);
+    assert_eq!(library.open_saved_article(&key(2)).unwrap().unwrap(), b);
+    assert_eq!(library.image(&sha(&second)).unwrap().unwrap().1, second);
+    assert!(!library.old_saves_remain().unwrap());
+    let _ = std::fs::remove_dir_all(&data);
+}
