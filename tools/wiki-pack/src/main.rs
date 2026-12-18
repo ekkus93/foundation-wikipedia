@@ -96,11 +96,12 @@ fn usage() {
     println!("       wiki-pack sign-catalog <secret-key-file> <catalog.json>");
     println!("       wiki-pack verify-catalog <catalog.json> <catalog.json.sig> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
     println!("       wiki-pack --help");
-    println!(
-        "verify/inspect check every object; export-custom creates an unsigned custom envelope."
-    );
-    println!("None of these operations installs a pack.");
-    println!("Publisher signatures and offline media completeness are NOT verified.");
+    println!("verify/inspect check every object of a pack file; for a current-format (FWPACK02)");
+    println!("file they also verify its embedded publisher signatures against the pinned keys.");
+    println!("verify-stdin, inspect-stdin, sign-pack and verify-pack-signature read only older");
+    println!("FWPACK01 packs; export-custom creates an unsigned custom envelope.");
+    println!("Only library-install installs a pack. Whether the image volumes a pack lists are");
+    println!("present is NOT checked.");
 }
 
 /// SHA-256 of the canonical manifest identity transcript, not an authenticated

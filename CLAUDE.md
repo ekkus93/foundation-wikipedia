@@ -37,5 +37,5 @@ python3 -m unittest discover -s scripts && python3 scripts/verify_fixture_proven
 - Public-dump revisions with timestamps after the pinned dump date or publication day are rejected, in both the XML guard and diagnostic JSONL. The generation date must be a valid calendar date.
 - Diagnostic revision JSONL is LF-only; a CR in a record is rejected. `audit_public_dump_revision_jsonl.py` enforces size caps and does NOT authenticate Wikimedia publication.
 - Dump siteinfo project/database identity must agree (fail-closed). The deletion decoder rejects duplicate page IDs.
-- The curl transport never follows redirects, never disables cert verification, and accepts only canonical read-only Action API URLs. It needs curl 7.63+ and is used only by live smoke workflows; Android has no curl.
+- The curl transport never follows redirects, never disables cert verification, and accepts only canonical read-only Action API URLs. It needs curl 7.63+ and is used by the desktop app's online reader and search and by the live smoke workflows; Android has no curl.
 - Cached HTML is temporary and keyed by revision; it is not an offline-ready article.
