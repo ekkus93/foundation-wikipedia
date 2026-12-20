@@ -784,6 +784,71 @@ mod tests {
         assert!(!is_clean_svg(HYPOTENUSE.as_bytes()));
     }
 
+    /// Each text label of a drawing, in document order: its wording and
+    /// every attribute that places or styles it (and those of its
+    /// enclosing text elements).
+    fn labels(svg: &[u8]) -> Vec<(String, Vec<(String, String)>)> {
+        let svg = std::str::from_utf8(svg).unwrap();
+        let options = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        };
+        let document = roxmltree::Document::parse_with_options(svg, options).unwrap();
+        document
+            .descendants()
+            .filter(|node| node.is_text() && !node.text().unwrap().trim().is_empty())
+            .filter_map(|node| {
+                let parent = node.parent_element()?;
+                if !matches!(parent.tag_name().name(), "text" | "tspan" | "textPath") {
+                    return None;
+                }
+                let mut placed = Vec::new();
+                for element in node.ancestors().filter(|n| {
+                    n.is_element() && matches!(n.tag_name().name(), "text" | "tspan" | "textPath")
+                }) {
+                    for attribute in element.attributes() {
+                        // Editor attributes (Inkscape, Sodipodi) are
+                        // namespaced and never drawn; ids are not shown.
+                        if attribute.namespace().is_some() || attribute.name() == "id" {
+                            continue;
+                        }
+                        placed.push((
+                            format!("{}@{}", element.tag_name().name(), attribute.name()),
+                            attribute.value().to_owned(),
+                        ));
+                    }
+                }
+                placed.sort();
+                Some((node.text().unwrap().to_owned(), placed))
+            })
+            .collect()
+    }
+
+    /// REM-014.3 (R-014): diagram labels stay readable when zoomed because
+    /// a kept SVG keeps every label as text: the real Commons diagrams of
+    /// the Hypotenuse fixture keep each label's wording, position,
+    /// transform and font style through sanitising.
+    #[test]
+    fn real_diagrams_keep_every_label_its_place_and_its_style() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/wikimedia/commonswiki");
+        let mut checked = 0;
+        for name in ["Hypotenuse.svg", "Pythagorean.svg", "Trigono_sine_en2.svg"] {
+            let source = std::fs::read(root.join(name)).unwrap();
+            let cleaned = sanitize_svg(&source).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+            let before = labels(&source);
+            assert_eq!(labels(&cleaned), before, "{name}: a label changed");
+            checked += before.len();
+        }
+        // Hypotenuse.svg: "hypotenuse" and "9"; Pythagorean.svg: a, b, c.
+        assert!(checked >= 5, "only {checked} labels checked");
+        let hypotenuse = labels(&std::fs::read(root.join("Hypotenuse.svg")).unwrap());
+        assert!(hypotenuse.iter().any(|(text, placed)| text == "hypotenuse"
+            && placed
+                .iter()
+                .any(|(key, value)| key == "text@style" && value.contains("font-size"))));
+    }
+
     fn rejected(body: &str) -> SvgRejected {
         let svg = format!("<svg xmlns=\"{SVG_NS}\" xmlns:xlink=\"{XLINK_NS}\">{body}</svg>");
         sanitize_svg(svg.as_bytes()).expect_err(body)
