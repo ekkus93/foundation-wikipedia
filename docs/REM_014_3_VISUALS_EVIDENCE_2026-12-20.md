@@ -33,3 +33,13 @@ One finding: a small raster opened smaller than the article drew it. It is fixed
 - **The PNG inside an SVG beyond build:** credited at build time only. Not followed through conversion, save or migration.
 - **Real fixtures:** *Hypotenuse* is the only real article with image files. There is no real photo, GIF, map or reference-heavy maths article with its images in the fixtures.
 - **Android zoom on the A54:** it can't run there now. Since the phone's Android 17 update, Espresso's input injection fails (`NoSuchMethodException: InputManager.getInstance`). It runs on CI's API 35 emulator.
+
+## Update (2026-12-20): layout MathML fix
+
+`f3571ace` (CI on that head: Rust workspace, Android FFI bridge, Platform shells, 3/3 passed):
+
+- Both the pack and online reader cleanups dropped standard layout MathML: `width`, `height`, `depth`, `voffset`, `columnspan` and `rowspan`, plus the `mprescripts` and `none` elements. *Hypotenuse* lost a 2em `mspace` gap, and an isotope written with prescripts (¹⁴₆C) collapsed into the wrong scripts. These are now allowed. None of them can carry a URL or script.
+- The pack build wrote a self-closed math element (`<none/>`) without closing it, so it could take in the siblings after it. It is now closed.
+- Tests: `reader_document::tests::layout_mathml_survives_both_reader_cleanups` and `rendered_article::tests::layout_mathml_and_empty_elements_survive_the_pack_build`. Both failed before the fix.
+
+Math fonts are still not checked: formulas render with the platform's MathML support and system math fonts.
