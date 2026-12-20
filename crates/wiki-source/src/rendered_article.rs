@@ -579,6 +579,11 @@ impl Walker {
                 }
             }
             mathml.push('>');
+            if tag.self_closing {
+                // An empty element (`<none/>`, `<mprescripts/>`) is closed
+                // here so it cannot take in the siblings that follow it.
+                mathml.push_str(&format!("</{name}>"));
+            }
         }
         if !tag.self_closing {
             self.math_frames.push(MathFrame {
@@ -1155,6 +1160,31 @@ mod tests {
             assemble_article(&pinned(), "en", extracted, rendered.html, swapped),
             Err(RenderedArticleError::MediaNotForFile(0))
         );
+    }
+
+    #[test]
+    fn layout_mathml_and_empty_elements_survive_the_pack_build() {
+        let html = concat!(
+            "<div class=\"mw-parser-output\"><dl><dd><math display=\"block\"><mrow>",
+            "<mspace width=\"2em\"></mspace><mi>cos</mi>",
+            "<mmultiscripts><mi>C</mi><none/><mn>2</mn><mprescripts/><mn>6</mn><mn>14</mn></mmultiscripts>",
+            "<mtable><mtr><mtd columnspan=\"2\"><mi>a</mi></mtd></mtr></mtable>",
+            "</mrow></math></dd></dl></div>"
+        );
+        let extracted = extract_rendered_article(html).unwrap();
+        let BlockContent::Math { html, .. } = &extracted.lead[0].content else {
+            panic!("expected display math, got {:?}", extracted.lead[0].content);
+        };
+        assert!(
+            html.contains("<mspace width=\"2em\"></mspace><mi>cos</mi>"),
+            "{html}"
+        );
+        // Self-closed elements are closed, so they cannot swallow siblings.
+        assert!(
+            html.contains("<mmultiscripts><mi>C</mi><none></none><mn>2</mn><mprescripts></mprescripts><mn>6</mn><mn>14</mn></mmultiscripts>"),
+            "{html}"
+        );
+        assert!(html.contains("<mtd columnspan=\"2\">"), "{html}");
     }
 
     #[test]

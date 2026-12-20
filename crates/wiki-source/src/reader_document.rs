@@ -460,7 +460,7 @@ const ONLINE_IMAGE_PREFIXES: [&str; 3] = [
 
 /// Presentation MathML elements an online article may use (no scripting,
 /// links or external resources exist in this set).
-pub(crate) const MATHML_TAGS: [&str; 26] = [
+pub(crate) const MATHML_TAGS: [&str; 28] = [
     "math",
     "semantics",
     "mrow",
@@ -487,10 +487,14 @@ pub(crate) const MATHML_TAGS: [&str; 26] = [
     "mtr",
     "mtd",
     "mmultiscripts",
+    // Multiscript markers: an isotope's prescripts, an empty script slot.
+    "mprescripts",
+    "none",
 ];
 
-/// Layout-only MathML attributes (none take URLs or script).
-pub(crate) const MATHML_ATTRIBUTES: [&str; 22] = [
+/// Layout-only MathML attributes (none take URLs or script). Lengths
+/// (`width`, `height`, `depth`, `voffset`) and spans are plain values.
+pub(crate) const MATHML_ATTRIBUTES: [&str; 28] = [
     "display",
     "displaystyle",
     "scriptlevel",
@@ -513,6 +517,12 @@ pub(crate) const MATHML_ATTRIBUTES: [&str; 22] = [
     "movablelimits",
     "symmetric",
     "largeop",
+    "width",
+    "height",
+    "depth",
+    "voffset",
+    "columnspan",
+    "rowspan",
 ];
 
 /// Shown where an article has an interactive (Kartographer) map that the
@@ -1839,6 +1849,43 @@ mod tests {
         );
         for fine in [deep, flat, "&amp;".repeat(1_000)] {
             assert_ne!(sanitize_article_html(&fine), notice);
+        }
+    }
+
+    /// REM-014.3: layout MathML (spacing, padding, prescripts and table
+    /// spans) survives both the pack and the online reader cleanup, so
+    /// `cos x` keeps its gap and an isotope like 14-6 C keeps its prescripts.
+    #[test]
+    fn layout_mathml_survives_both_reader_cleanups() {
+        let html = concat!(
+            "<p><math display=\"block\"><mrow><mspace width=\"2em\"></mspace><mi>cos</mi>",
+            "<mpadded width=\"+1em\" height=\"1em\" depth=\"0.2em\" voffset=\"-0.1em\"><mi>x</mi></mpadded>",
+            "<mmultiscripts><mi>C</mi><none/><mn>2</mn><mprescripts/><mn>6</mn><mn>14</mn></mmultiscripts>",
+            "<mtable><mtr><mtd columnspan=\"2\" rowspan=\"1\"><mi>a</mi></mtd></mtr></mtable>",
+            "</mrow></math></p>"
+        );
+        for clean in [
+            sanitize_article_html(html),
+            sanitize_online_article_html(html),
+        ] {
+            for kept in [
+                "<mspace width=\"2em\">",
+                "width=\"+1em\"",
+                "height=\"1em\"",
+                "depth=\"0.2em\"",
+                "voffset=\"-0.1em\"",
+                "<none>",
+                "<mprescripts>",
+                "columnspan=\"2\"",
+                "rowspan=\"1\"",
+            ] {
+                assert!(clean.contains(kept), "{kept} missing from {clean}");
+            }
+            // The prescripts stay inside the multiscript, before its scripts.
+            assert!(
+                clean.contains("<mprescripts></mprescripts><mn>6</mn><mn>14</mn></mmultiscripts>"),
+                "{clean}"
+            );
         }
     }
 
