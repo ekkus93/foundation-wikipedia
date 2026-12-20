@@ -85,3 +85,15 @@ REM-003.1, .2 and .4 are qualified by this evidence. REM-003.3 is done through t
 - **Device and UI.** The failed-pack wording and the storage-move rule were compiled and type-checked, not exercised in an instrumented test or on the A54.
 - **Restoring a failed or missing pack.** Reinstalling the same digest is still refused as already installed. Same-digest verified restoration is REM-005.
 - **Replacement authority.** A verified newer version of the same lineage still supersedes, and so deletes, an older failed version. That is the accepted same-family update. Family identity across publishers and custom definitions is REM-004.
+
+## Update (2026-12-20): REM-003.3 device coverage
+
+`e5d3284b` (exact-head CI 4/4: Rust workspace, Android FFI bridge with `OK (88 tests)`, Android install smoke, Platform shells):
+
+- `FailedPackUiTest` (instrumented, `android/app/src/androidTest`):
+  - `aPackThatFailedVerificationIsShownAsFailedWithWhatToDo`: a pack the library reports as `VERIFICATION_FAILED` / `FAILED_VERIFICATION` shows the failed-trust badge with its shared label and the "failed verification with this app's publisher keys… remove it, or install a verified copy" note, and no verified-publisher badge.
+  - `aReadyOfficialPackHasNoConditionNote`.
+  - `aPackThatAlreadyFailedDoesNotStopALibraryMove`: the storage-move rule (`packsStillRead`). A move goes on when a pack had already failed, and stops when a pack read before the copy is not read after it.
+- The library's own mapping, a re-signed installed official pack becoming `Untrusted` → `FailedVerification`, is covered by the REM-003.2 Rust tests. The UI test feeds the screen that report directly, because a real failed official pack on the phone would need a pack signed with the production publisher key.
+- To make this testable, the pack card's name, badge and note became the composable `InstalledPackStatus`, and the move check became the function `packsStillRead`. Behaviour is unchanged.
+- **A54 (Android 17, `.remtest` build):** the new class together with `StorageSectionUiTest` and `PackLibraryTrustUiTest` passed 3 runs out of 3. The very first run after installing failed once, the known first-run-after-install effect. The test now waits for the first frame.
