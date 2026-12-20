@@ -18,7 +18,8 @@ const sources = Object.fromEntries(srcFiles.map((f) => [f, stripComments(read(`s
 
 // Which source files call each native command that can reach the network.
 function callers(command) {
-  const call = new RegExp(`invoke(<[^(]*>)?\\(\\s*"${command}"`);
+  // invokeChanging (libraryChanges.ts) wraps invoke for library-changing commands.
+  const call = new RegExp(`\\binvoke(Changing)?(<[^(]*>)?\\(\\s*"${command}"`);
   return srcFiles.filter((f) => call.test(sources[f])).sort();
 }
 

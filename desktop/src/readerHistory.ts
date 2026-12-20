@@ -90,3 +90,13 @@ export function mountedReaderFrames<T extends { frameId: number }>(state: Reader
     return true;
   });
 }
+
+/** Replace the current article with a fresh copy of the same page (REM-014.4:
+ * reopened after the library changed), only if it is still the one shown:
+ * history is unchanged, and a page opened meanwhile is never overwritten. */
+export function refreshCurrentReaderArticle<T extends { frameId: number }>(
+  state: ReaderNavigation<T>, shownFrameId: number, fresh: T,
+): ReaderNavigation<T> {
+  if (!state.current || state.current.frameId !== shownFrameId) return state;
+  return { ...state, current: fresh };
+}

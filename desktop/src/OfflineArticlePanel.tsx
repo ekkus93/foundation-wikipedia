@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { invokeChanging } from "./libraryChanges";
 import { listen } from "@tauri-apps/api/event";
 import type { ReaderArticleContext } from "./OnlineReader";
 import type { ReaderOfflineMode } from "./readerOfflineMode";
@@ -72,7 +73,7 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
       if (typeof event.payload === "number") setDownloaded(event.payload);
     });
     try {
-      const outcome = parseSaveOutcome(await invoke("save_offline_article", {
+      const outcome = parseSaveOutcome(await invokeChanging("save_offline_article", {
         project: article.project,
         pageId: article.pageId,
       }));
@@ -91,7 +92,7 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
     setError(null);
     setResult(null);
     try {
-      const removed = await invoke<boolean>("remove_saved_offline_article", {
+      const removed = await invokeChanging<boolean>("remove_saved_offline_article", {
         project: article.project,
         pageId: article.pageId,
       });

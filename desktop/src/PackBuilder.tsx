@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { WorkOfflineContext, workOfflineHint } from "./readerOfflineMode";
+import { invokeChanging } from "./libraryChanges";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import OfflinePacksSettings from "./OfflinePacksSettings";
@@ -186,7 +187,7 @@ function OfficialPacks() {
     try {
       // With any image volumes it needs; an update replaces the installed
       // version once the new one is in place.
-      await invoke<string>("builder_install_official", { packId: pack.packId });
+      await invokeChanging<string>("builder_install_official", { packId: pack.packId });
       setStatus(officialInstallText(pack));
     } catch (problem) {
       setStatus(problemText(problem, "The pack was not installed."));

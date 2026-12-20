@@ -6,11 +6,12 @@ import { revisionSourceUrl } from "./articleProvenance";
 import { RequestEpoch } from "./requestEpoch";
 import { EDITIONS, isEdition, loadDefaultEdition } from "./defaultEdition";
 import { ReaderOfflineMode } from "./readerOfflineMode";
-import { backReaderArticle, emptyReaderNavigation, forwardReaderArticle, mountedReaderFrames, openBookmarkedReaderArticle, openReaderArticle, type ReaderNavigation } from "./readerHistory";
+import { backReaderArticle, emptyReaderNavigation, forwardReaderArticle, mountedReaderFrames, openBookmarkedReaderArticle, openReaderArticle, type ReaderNavigation, refreshCurrentReaderArticle } from "./readerHistory";
 import { AvPlayer } from "./AvPlayer";
 import { AV_STREAM_DISCLOSURE, loadDisclosureAccepted, parseAvStreamInfo, saveDisclosureAccepted, type AvStreamInfo } from "./avStream";
 import { classifyReaderLink, extractWikiArticleLinks, isCommonsAudioOrVideo, outsideLinkBlocked, type WikiArticleLink } from "./articleLinks";
 import PackImagesBanner from "./PackImagesBanner";
+import { libraryChanges } from "./libraryChanges";
 import ImageViewer from "./ImageViewer";
 import { parseClickedImage, type ClickedImage } from "./imageZoom";
 import { omittedLine, parsePackArticle, type OmittedImage, type RepairAction, type UnavailableImage } from "./packAvailability";
@@ -90,6 +91,25 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
   const [navigation, setNavigation] = useState<ReaderNavigation<ArticlePreview>>(() => emptyReaderNavigation());
   const article = navigation.current;
   const mountedFrames = mountedReaderFrames(navigation);
+
+  // REM-014.4: when packs, image volumes or saved articles change, reopen the
+  // offline article shown here in place, so figures whose volume arrived
+  // appear (and ones whose volume went are noted). Online pages are untouched.
+  const libraryRevision = useSyncExternalStore(libraryChanges.subscribe, libraryChanges.getSnapshot, libraryChanges.getSnapshot);
+  const seenLibraryRevision = useRef(libraryRevision);
+  useEffect(() => {
+    if (seenLibraryRevision.current === libraryRevision) return;
+    seenLibraryRevision.current = libraryRevision;
+    const shown = navigation.current;
+    if (!shown || shown.source !== "pack") return;
+    void invoke<unknown>("open_offline_page", { project: shown.project, pageId: shown.pageId }).then((result) => {
+      if (result === null) return; // Removed: the open copy stays until the reader leaves it.
+      const { article: [pageId, revisionId, title, html], unavailable, omitted } = parsePackArticle(result, shown.pageId);
+      setNavigation((state) => refreshCurrentReaderArticle(state, shown.frameId, {
+        ...shown, frameId: nextFrameId.current++, pageId, revisionId, title, html, unavailable, omitted,
+      }));
+    }).catch(() => {});
+  }, [libraryRevision]);
 
   // Record user-visible article navigation only. The native SQLite API remains
   // authoritative: history is disabled by default and never writes until opted in.

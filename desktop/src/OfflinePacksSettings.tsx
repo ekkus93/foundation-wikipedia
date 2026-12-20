@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { WorkOfflineContext, workOfflineHint } from "./readerOfflineMode";
+import { invokeChanging } from "./libraryChanges";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
@@ -278,7 +279,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
       if (typeof packId !== "string" || packId.length === 0 || packId.length > 256) {
         return `The official catalog does not list the image volume ${lineage}. Import its file instead.`;
       }
-      await invoke<string>("builder_install_official", { packId });
+      await invokeChanging<string>("builder_install_official", { packId });
       await refresh();
       return `Installed the image volume ${lineage}. Its images now show in the articles that use them.`;
     } finally {
@@ -328,7 +329,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
 
   const install = (pending: SetReview) => run(async () => {
     setReview(null);
-    const installed = await invoke<unknown>("install_offline_packs");
+    const installed = await invokeChanging<unknown>("install_offline_packs");
     if (!Array.isArray(installed)) throw new Error("Invalid offline pack data");
     installed.forEach(digest);
     await refresh();
@@ -344,7 +345,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
   const remove = (pack: InstalledPack) => run(async () => {
     setConfirmRemove(null);
     setNoticesFor((open) => (open === pack.digest ? null : open));
-    await invoke("remove_offline_pack", { digest: pack.digest });
+    await invokeChanging("remove_offline_pack", { digest: pack.digest });
     await refresh();
     return `Removed ${pack.packId}.`;
   });
@@ -396,7 +397,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
 
   const removeLegacy = () => run(async () => {
     setConfirmLegacy(false);
-    await invoke("remove_legacy_offline_packs");
+    await invokeChanging("remove_legacy_offline_packs");
     await refresh();
     return "Removed the packs in the old format.";
   });
@@ -548,7 +549,7 @@ function SavedArticlesList() {
   async function remove(article: SavedOfflineArticle) {
     setBusy(true);
     try {
-      await invoke("remove_saved_offline_article", { project: article.project, pageId: article.pageId });
+      await invokeChanging("remove_saved_offline_article", { project: article.project, pageId: article.pageId });
     } catch (problem) {
       setError(typeof problem === "string" ? problem : "The saved article could not be removed.");
     } finally {
