@@ -52,7 +52,7 @@ Checked on 2026-12-20 in the desktop app, run on a hidden display with scratch d
 
 ## Desktop image zoom seen working
 
-In the same run, clicking a figure opened the viewer with its caption. "+" zoomed to 195% and enabled Fit, and Esc closed it back to the article. One finding: a small image opens at 100% of its natural size, which is smaller than it appears in the article (a 64-pixel test image shown at 220 pixels). Opening at "fit" for small images would read better. Not changed yet.
+In the same run, clicking a figure opened the viewer with its caption. "+" zoomed to 195% and enabled Fit, and Esc closed it back to the article. One finding: a small image opens at 100% of its natural size, which is smaller than it appears in the article (a 64-pixel test image shown at 220 pixels). - **Fixed (2026-12-20):** the article frame now also reports the size it draws the image at, and the viewer never opens a raster smaller than that (it is still capped by the window). The 2× limit on enlarging small rasters still applies when the article drew them smaller. The frame script's pinned CSP hash is updated in `readerLayout.ts` and `tauri.conf.json`. Tests: `the viewer never opens a raster smaller than the article drew it`, plus the message and frame-script checks in `desktop/scripts/imageZoom.test.mjs`. I have not seen it in the running app; the tests check the size calculation and the message.
 
 ## Other findings
 
