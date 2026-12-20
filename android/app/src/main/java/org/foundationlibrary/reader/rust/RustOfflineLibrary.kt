@@ -6,6 +6,10 @@ import java.io.InputStream
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -48,6 +52,16 @@ class RustOfflineLibrary private constructor(
     /** The directory this library owns. */
     val dataDir: File,
 ) : AutoCloseable {
+
+    private val changes = MutableStateFlow(0L)
+
+    /**
+     * REM-014.4: counts calls that may have changed what articles show
+     * (pack, image volume or saved-article installs and removals), finished
+     * or failed. A page on screen reloads when it changes, so figures whose
+     * image volume arrives later appear without leaving the article.
+     */
+    val contentChanges: StateFlow<Long> = changes.asStateFlow()
 
     companion object {
         /** Spool limit for one imported pack (8 GiB, the Rust maximum). */
@@ -99,7 +113,7 @@ class RustOfflineLibrary private constructor(
         val reviewer = object : InstallReviewer {
             override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
         }
-        return call { it.installPackStream(source, reviewer, maxBytes.toULong()) }
+        return changing { it.installPackStream(source, reviewer, maxBytes.toULong()) }
     }
 
     /**
@@ -131,7 +145,7 @@ class RustOfflineLibrary private constructor(
         val reviewer = object : InstallReviewer {
             override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
         }
-        return call { it.installPackFile(file.absolutePath, reviewer, maxBytes.toULong()) }
+        return changing { it.installPackFile(file.absolutePath, reviewer, maxBytes.toULong()) }
     }
 
     private fun streamSource(input: InputStream): PackSource = object : PackSource {
@@ -155,7 +169,7 @@ class RustOfflineLibrary private constructor(
     suspend fun hasLegacyPacks(): Boolean = call { it.hasLegacyPacks() }
 
     /** Delete the packs from before the single library (not read). */
-    suspend fun removeLegacyPacks() = call { it.removeLegacyPacks() }
+    suspend fun removeLegacyPacks() = changing { it.removeLegacyPacks() }
 
     /**
      * SEC-002: the text licence an installed pack declares and a page of its
@@ -207,7 +221,7 @@ class RustOfflineLibrary private constructor(
         val reviewer = object : InstallReviewer {
             override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
         }
-        return call {
+        return changing {
             RustTls.init(app)
             it.downloadOfficialPack(packId, observer, reviewer)
         }
@@ -230,7 +244,7 @@ class RustOfflineLibrary private constructor(
         onProgress: (done: Long) -> Unit,
     ): SaveOutcome? {
         val observer = observer(currentCoroutineContext()) { done, _ -> onProgress(done) }
-        return call {
+        return changing {
             RustTls.init(app)
             it.saveArticleOffline(project, pageId.toULong(), observer)
         }
@@ -238,7 +252,7 @@ class RustOfflineLibrary private constructor(
 
     /** UX-004: remove a saved article; images a pack uses are kept. */
     suspend fun removeSavedArticle(project: String, pageId: Long): Boolean =
-        call { it.removeSavedArticle(project, pageId.toULong()) }
+        changing { it.removeSavedArticle(project, pageId.toULong()) }
 
     suspend fun savedArticles(): List<SavedArticleInfo> = call { it.listSavedArticles() }
 
@@ -257,7 +271,7 @@ class RustOfflineLibrary private constructor(
      * Remove an installed pack by digest. An image volume still used by
      * installed article packs is refused.
      */
-    suspend fun removePack(digest: String) = call { it.removePack(digest) }
+    suspend fun removePack(digest: String) = changing { it.removePack(digest) }
 
     /**
      * ADR 0010: load the bundled embedding model from [model] (an app-private
@@ -366,6 +380,14 @@ class RustOfflineLibrary private constructor(
         requireOffMainThread()
         block(library)
     }
+
+    /** [call] for work that may change what articles show; see [contentChanges]. */
+    private suspend fun <T> changing(block: (OfflineLibrary) -> T): T =
+        try {
+            call(block)
+        } finally {
+            changes.update { it + 1 }
+        }
 }
 
 /** Blocking Rust work must never run on the UI thread. */

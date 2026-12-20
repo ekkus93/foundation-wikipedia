@@ -332,8 +332,17 @@ fun ArticleReader(
         }
     }
 
-    // Load (or reload, e.g. on theme change or after restore) the current entry.
-    LaunchedEffect(library, navigation.current, dark, highlight) {
+    // REM-014.4: an offline page reloads when packs, image volumes or saved
+    // articles change, so figures whose volume arrives later appear in it.
+    // (An online page is not refetched for that.)
+    val contentChanges by remember(library) {
+        library?.contentChanges ?: kotlinx.coroutines.flow.MutableStateFlow(0L)
+    }.collectAsState()
+    val offlineContent = if (navigation.current?.online == true) 0L else contentChanges
+
+    // Load (or reload, e.g. on theme change, after restore, or when the
+    // library's content changes) the current entry.
+    LaunchedEffect(library, navigation.current, dark, highlight, offlineContent) {
         val entry = navigation.current
         if (entry == null) {
             content = ReaderContent.Welcome
