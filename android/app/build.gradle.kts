@@ -137,8 +137,12 @@ dependencies {
     // cleartext only to CA revocation-list hosts.
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
     testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    // Espresso 3.7 / runner 1.7: injects input on Android 16+ (the A54's
+    // Android 17 removed InputManager.getInstance, which 3.5 called).
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // MOB-003: long-press real WebView text and use its selection menu.
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
