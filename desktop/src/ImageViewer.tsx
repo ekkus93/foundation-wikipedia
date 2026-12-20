@@ -21,7 +21,7 @@ export default function ImageViewer({ image, onClose }: { image: ClickedImage; o
   const drag = useRef<{ id: number; x: number; y: number; pan: Offset } | null>(null);
   const label = viewerLabel(image);
   const vector = /\.svg(?:[?#/]|$)/i.test(image.src) || natural.width === 0;
-  const fitted = fittedSize(natural, viewport, vector);
+  const fitted = fittedSize(natural, viewport, vector, 2, { width: image.shownWidth, height: image.shownHeight });
 
   // Focus moves into the dialog and returns to what opened it (the article
   // frame) on close.

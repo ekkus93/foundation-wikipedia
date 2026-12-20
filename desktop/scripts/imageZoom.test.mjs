@@ -74,6 +74,18 @@ test("fit size keeps proportions; rasters are not blown up, vectors fill the vie
   assert.deepEqual(fittedSize({ width: 10, height: 10 }, { width: 0, height: 0 }, true), { width: 0, height: 0 });
 });
 
+test("the viewer never opens a raster smaller than the article drew it", () => {
+  const view = { width: 1000, height: 500 };
+  // A 32-pixel image drawn at 220 in the article opens at 220, not at 2x (64).
+  assert.deepEqual(fittedSize({ width: 32, height: 32 }, view, false, 2, { width: 220, height: 220 }), { width: 220, height: 220 });
+  // Still capped by the viewport.
+  assert.deepEqual(fittedSize({ width: 32, height: 32 }, view, false, 2, { width: 900, height: 900 }), { width: 500, height: 500 });
+  // Drawn smaller than 2x: the usual 2x limit still applies.
+  assert.deepEqual(fittedSize({ width: 100, height: 100 }, view, false, 2, { width: 50, height: 50 }), { width: 200, height: 200 });
+  // No drawn size: unchanged.
+  assert.deepEqual(fittedSize({ width: 32, height: 32 }, view, false, 2, { width: 0, height: 0 }), { width: 64, height: 64 });
+});
+
 test("keys: + - 0 Escape and arrows map to actions; others and modified keys do not", () => {
   assert.deepEqual(viewerKeyAction("+"), { kind: "zoom-in" });
   assert.deepEqual(viewerKeyAction("="), { kind: "zoom-in" });
@@ -105,13 +117,15 @@ test("the viewer shows only pack or Wikimedia image URLs, never anything else", 
 test("a clicked-image message is validated and trimmed; caption and alt are not invented", () => {
   const src = "https://upload.wikimedia.org/wikipedia/commons/a/a1/Triangle.svg";
   assert.deepEqual(parseClickedImage({ src, alt: " A  right\ntriangle ", caption: "", width: 300.4, height: 200 }),
-    { src, alt: "A right triangle", caption: "", width: 300, height: 200 });
+    { src, alt: "A right triangle", caption: "", width: 300, height: 200, shownWidth: 0, shownHeight: 0 });
+  assert.deepEqual(parseClickedImage({ src, width: 32, height: 32, shownWidth: 220.2, shownHeight: -3 }),
+    { src, alt: "", caption: "", width: 32, height: 32, shownWidth: 220, shownHeight: 0 });
   const long = parseClickedImage({ src, alt: "x".repeat(900), caption: "y".repeat(5000), width: -1, height: "wide" });
   assert.equal(long.alt.length, 500);
   assert.equal(long.caption.length, 1000);
   assert.equal(long.width, 0);
   assert.equal(long.height, 0);
-  assert.deepEqual(parseClickedImage({ src }), { src, alt: "", caption: "", width: 0, height: 0 });
+  assert.deepEqual(parseClickedImage({ src }), { src, alt: "", caption: "", width: 0, height: 0, shownWidth: 0, shownHeight: 0 });
   for (const bad of [null, "x", 3, [], {}, { src: 5 }, { src: "https://example.com/x.png" }]) assert.equal(parseClickedImage(bad), null);
 });
 
@@ -129,6 +143,8 @@ test("the article frame script sends image clicks to the viewer and never follow
   assert.match(image, /closest\("img"\)/);
   assert.match(image, /e\.preventDefault\(\)/);
   assert.match(image, /figcaption/);
+  // It reports the size the article draws the image at.
+  assert.match(image, /shownWidth:im\.clientWidth\|\|0,shownHeight:im\.clientHeight\|\|0/);
   assert.match(image, /return;\}\}$/);
   // A link around an image with no text (keyboard activation) is an image click too.
   assert.match(image, /a\.querySelector\("img"\)/);

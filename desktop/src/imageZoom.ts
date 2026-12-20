@@ -55,13 +55,18 @@ export function anchoredPan(pan: Offset, from: number, to: number, anchor: Offse
 }
 
 /** Size of the image at zoom 1: as large as fits the viewport, keeping its
- * proportions. A raster is never enlarged past `maxUpscale` (blurry);
- * a vector (`natural` unknown or `vector`) fills the viewport. */
-export function fittedSize(natural: Size, viewport: Size, vector: boolean, maxUpscale = 2): Size {
+ * proportions. A raster is never enlarged past `maxUpscale` (blurry), unless
+ * the article already drew it larger (`shown`): the viewer never opens it
+ * smaller than the page showed it. A vector (`natural` unknown or `vector`)
+ * fills the viewport. */
+export function fittedSize(natural: Size, viewport: Size, vector: boolean, maxUpscale = 2,
+  shown: Size = { width: 0, height: 0 }): Size {
   if (!(viewport.width > 0 && viewport.height > 0)) return { width: 0, height: 0 };
   if (!(natural.width > 0 && natural.height > 0)) return { width: viewport.width, height: viewport.height };
   const fit = Math.min(viewport.width / natural.width, viewport.height / natural.height);
-  const scale = vector ? fit : Math.min(fit, maxUpscale);
+  const drawn = shown.width > 0 && shown.height > 0
+    ? Math.min(shown.width / natural.width, shown.height / natural.height) : 0;
+  const scale = vector ? fit : Math.min(fit, Math.max(maxUpscale, drawn));
   return { width: natural.width * scale, height: natural.height * scale };
 }
 
@@ -99,6 +104,9 @@ export interface ClickedImage {
   /** Natural size when known; 0 otherwise. */
   width: number;
   height: number;
+  /** Size the article draws it at; 0 when unknown. */
+  shownWidth: number;
+  shownHeight: number;
 }
 
 const MAX_SRC = 4096;
@@ -124,7 +132,10 @@ export function parseClickedImage(value: unknown): ClickedImage | null {
   if (typeof r.src !== "string" || !viewerImageAllowed(r.src)) return null;
   const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
   const dim = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v < 100_000 ? Math.round(v) : 0);
-  return { src: r.src, alt: text(r.alt, MAX_ALT), caption: text(r.caption, MAX_CAPTION), width: dim(r.width), height: dim(r.height) };
+  return {
+    src: r.src, alt: text(r.alt, MAX_ALT), caption: text(r.caption, MAX_CAPTION), width: dim(r.width), height: dim(r.height),
+    shownWidth: dim(r.shownWidth), shownHeight: dim(r.shownHeight),
+  };
 }
 
 /** Accessible name for the dialog: caption, else alt text, else a fallback. */
