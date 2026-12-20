@@ -41,6 +41,8 @@ internal val ANDROID_NETWORK_DISCLOSURES = listOf(
         "is not offline); a hosted provider (Anthropic or OpenAI) receives them over the " +
         "internet. There is no fallback to another model.",
     "API keys are kept in Android's secure Keystore, never shown again and not backed up.",
+    "Nothing the app keeps (library, saved articles, bookmarks, history, chats, settings) " +
+        "is included in Android backups or in transfers to a new phone.",
     "The app sends no analytics or usage data.",
 )
 
