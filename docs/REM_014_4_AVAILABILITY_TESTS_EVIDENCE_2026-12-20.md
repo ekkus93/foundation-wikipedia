@@ -1,6 +1,6 @@
 # REM-014.4 availability tests: evidence so far (2026-12-20)
 
-Status: **evidence complete pending exact-head CI on `041ad82f`.** The owner ticks the parent.
+Status: **evidence complete.** Exact-head CI on `041ad82f` passed 3/3 (Rust workspace, Android FFI bridge, Platform shells). The owner ticks the parent.
 
 | Part | Evidence | Exact-head CI |
 | --- | --- | --- |

@@ -168,7 +168,8 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - [x] **REM-014.2** Record accepted image-omission categories/reasons and reconcile literal PACK-003/spec wording without silently broadening exceptions to any missing asset.
     - Done 2026-12-18: five closed categories recorded per image in the article, shown in both apps apart from missing images; spec and PACK-003 reconciled. Exact-head CI `c25fe03f` (9/9) and `d0327dba` (5/5). [Evidence](REM_014_2_OMISSION_RECORDING_2026-12-18.md).
   - [ ] **REM-014.3** Verify representative current science/math visuals, SVG/MathML/resources, diagram zoom/labels, captions/references and source/creator/licence/derivative credits through build/conversion/export/save/migration.
-  - [ ] **REM-014.4** Test missing volumes arriving later, explicitly omitted assets, shared-save cleanup and network-off resource handling; A/V keeps local previews and follows explicit connected playback policy.
+  - [x] **REM-014.4** Test missing volumes arriving later, explicitly omitted assets, shared-save cleanup and network-off resource handling; A/V keeps local previews and follows explicit connected playback policy.
+      - Done 2026-12-20: `docs/REM_014_4_AVAILABILITY_TESTS_EVIDENCE_2026-12-20.md`. Fixes `b6722f31` and `041ad82f` (A54 figure-note check); desktop A/V policy decided by the owner (D-AV). Exact-head CI: `041ad82f` 3/3, `b6722f31` 5/5, `e70c9545` 5/5, `d1a1da8e` 5/5.
   - **Accept:** offline claims match actual available resources and accepted exceptions; current artifact sets remain legible/attributed offline without hidden requests.
 
 - [ ] **REM-015 — Finish reviewed AI quality and live failure/privacy evidence.** Requirement: [R-015](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-015). Original: RAG-003, AI-003, LOCAL-003; preserve AI-004/005 and SEC-003.
