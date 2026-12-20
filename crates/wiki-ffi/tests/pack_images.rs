@@ -588,3 +588,98 @@ fn the_install_review_names_the_image_volume_an_article_pack_needs() {
     );
     assert!(!notice.contains("No images"), "{notice}");
 }
+
+/// REM-014.4 (MOBPACK-003): a video in a pack article reaches the reader as
+/// its still, drawn from the installed volume, with a note linking to the
+/// file on Commons. No player, stream or remote poster survives build,
+/// install or reading, and the still is credited like any other image.
+#[test]
+fn a_packed_video_reads_back_as_its_local_still_with_a_play_online_link() {
+    let dir = test_dir("av-preview");
+    let library = library(&dir.0);
+    let digest = red_png_sha256();
+    let online = concat!(
+        "<p>Films are moving pictures.</p>",
+        "<figure typeof=\"mw:File/Thumb\"><span><video poster=\"//thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Film.webm/250px-Film.webm.jpg\" ",
+        "controls=\"\" autoplay data-durationhint=\"95\" data-mwtitle=\"Film.webm\">",
+        "<source src=\"//upload.wikimedia.org/wikipedia/commons/transcoded/a/ab/Film.webm/Film.webm.240p.vp9.webm\"></video></span>",
+        "<figcaption>A film</figcaption></figure>",
+        "<audio data-durationhint=\"88\" data-mwtitle=\"Speech.ogg\"><source src=\"//upload.wikimedia.org/a.mp3\"></audio>",
+    );
+    let mut page = support::article(5, "Film", "Films are moving pictures.");
+    page.rendered_html = wiki_source::reader_document::sanitize_online_article_html(online);
+    page.media = vec![wiki_model::MediaAsset {
+        source_url: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Film.webm".into(),
+        mime_type: "image/png".into(),
+        sha256: Some(digest.clone()),
+        license: "CC BY 3.0".into(),
+        creator: "Example filmmaker".into(),
+        attribution: "Example filmmaker, CC BY 3.0".into(),
+        is_av_preview: true,
+        derivation: None,
+    }];
+    let lineage = "enwiki/images/av-preview".to_owned();
+    let pack = wiki_pack_builder::v2_pack::article_pack(
+        &support::label("av-preview", 1),
+        vec![(page, vec![])],
+        vec![lineage.clone()],
+    )
+    .unwrap();
+    let pack_path = dir.0.join("av-preview.wpack");
+    fs::write(&pack_path, pack.bytes(None).unwrap()).unwrap();
+    let mut volume_label = support::label("av-preview-images", 1);
+    volume_label.lineage = lineage;
+    let volume = wiki_pack_builder::v2_pack::image_volume(
+        &volume_label,
+        vec![("image/png".into(), RED_PNG.to_vec())],
+    )
+    .unwrap();
+    let volume_path = image_volume_path(&dir.0, "av-preview");
+    fs::write(&volume_path, volume.bytes(None).unwrap()).unwrap();
+    install(&library, &volume_path).unwrap();
+    let installed = install(&library, &pack_path).unwrap();
+    assert!(installed.missing_volumes.is_empty());
+
+    let opened = library.open_page("enwiki".into(), 5).unwrap().unwrap();
+    assert_eq!(opened.images.get("Film.webm"), Some(&digest));
+    assert!(opened.unavailable_images.is_empty() && opened.omitted_images.is_empty());
+    assert!(
+        opened.attribution_html.contains("Example filmmaker")
+            && opened.attribution_html.contains("CC BY 3.0"),
+        "the still is not credited: {}",
+        opened.attribution_html
+    );
+    assert_eq!(
+        library.read_image(digest.clone()).unwrap().unwrap().bytes,
+        RED_PNG
+    );
+
+    let reader = library
+        .open_reader_page("enwiki".into(), 5, false)
+        .unwrap()
+        .unwrap();
+    let document = &reader.document;
+    assert!(
+        document.contains(&format!(
+            "<img src=\"https://foundation.invalid/media/{digest}\" alt=\"Video still\">"
+        )),
+        "{document}"
+    );
+    assert!(document
+        .contains("Video · 1:35 · <a href=\"https://commons.wikimedia.org/wiki/File:Film.webm\""));
+    assert!(document
+        .contains("Audio · 1:28 · <a href=\"https://commons.wikimedia.org/wiki/File:Speech.ogg\""));
+    assert!(document.contains("<figcaption>A film</figcaption>"));
+    for banned in [
+        "<video",
+        "<audio",
+        "<source",
+        "autoplay",
+        "transcoded",
+        ".mp3",
+        "thumb.wikimedia.org",
+        "upload.wikimedia.org",
+    ] {
+        assert!(!document.contains(banned), "{banned} survived: {document}");
+    }
+}
