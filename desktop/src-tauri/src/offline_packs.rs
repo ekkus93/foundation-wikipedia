@@ -825,6 +825,9 @@ pub fn pack_image_response(
     if request.method() != tauri::http::Method::GET {
         return not_found();
     }
+    if request.uri().path() == MATH_FONT_PATH {
+        return math_font_response();
+    }
     let digest = request.uri().path().trim_start_matches('/');
     let Ok(library) = library(app) else {
         return not_found();
@@ -833,6 +836,28 @@ pub fn pack_image_response(
         Ok(Some(image)) => image_response(image),
         _ => not_found(),
     }
+}
+
+/// Where the article frame's stylesheet asks for the bundled math font
+/// (REM-014.3).
+pub const MATH_FONT_PATH: &str = "/fonts/stix_two_math.otf";
+
+/// STIX Two Math 2.13 b171 (SIL Open Font License 1.1; the licence text
+/// ships with the app). The same file the Android app bundles.
+const MATH_FONT: &[u8] = include_bytes!("../../../android/app/src/main/res/font/stix_two_math.otf");
+
+/// The bundled math font. The article frame is sandboxed (an opaque
+/// origin), so a font load from it is a CORS request: the font, which
+/// is public, allows any origin.
+fn math_font_response() -> tauri::http::Response<Vec<u8>> {
+    tauri::http::Response::builder()
+        .status(200)
+        .header("Content-Type", "font/otf")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Access-Control-Allow-Origin", "*")
+        .header("Cache-Control", "max-age=86400")
+        .body(MATH_FONT.to_vec())
+        .expect("static response")
 }
 
 /// A verified pack image as served to the reader: exactly its recorded

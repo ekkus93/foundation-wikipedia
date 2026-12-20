@@ -65,6 +65,7 @@ object ReaderLinks {
         "literata_bold_italic.ttf",
         "inter_regular.ttf",
         "inter_semibold.ttf",
+        "stix_two_math.otf",
     )
 
     /**

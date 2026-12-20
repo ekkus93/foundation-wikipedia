@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { isolatedReaderDocument } from "../src/readerLayout.ts";
+import { isolatedReaderDocument, mathFontStyle } from "../src/readerLayout.ts";
 import { offlineActions } from "../src/offlineArticle.ts";
 import { outsideLinkBlocked } from "../src/articleLinks.ts";
 
@@ -47,11 +47,15 @@ test("the app window cannot make script network requests (connect-src 'self'); f
   const csp = JSON.parse(read("src-tauri/tauri.conf.json")).app.security.csp;
   assert.match(csp, /(^|; )connect-src 'self'(;|$)/);
   assert.match(csp, /(^|; )default-src 'self'(;|$)/);
+  assert.match(csp, /(^|; )font-src 'self' packimage: http:\/\/packimage\.localhost(;|$)/);
   for (const options of [{}, { images: true, links: true }, { images: "pack", links: true }, { images: false }]) {
     const doc = isolatedReaderDocument("<p>x</p>", "standard", "standard", "light", options);
-    for (const directive of ["connect-src 'none'", "media-src 'none'", "frame-src 'none'", "font-src 'none'", "form-action 'none'", "default-src 'none'"]) {
+    for (const directive of ["connect-src 'none'", "media-src 'none'", "frame-src 'none'", "form-action 'none'", "default-src 'none'"]) {
       assert.ok(doc.includes(directive), `${directive} for ${JSON.stringify(options)}`);
     }
+    // Fonts only from the app's own scheme (the bundled math font), never the network.
+    assert.ok(doc.includes("font-src packimage: http://packimage.localhost;"), `font-src for ${JSON.stringify(options)}`);
+    assert.doesNotMatch(doc, /font-src[^;]*https?:\/\/(?!packimage\.localhost)/);
     assert.match(doc, /name="referrer" content="no-referrer"/);
   }
 });
@@ -210,4 +214,13 @@ test("the chat wording promises only what the code keeps: question and text wait
   }
   // The review step's only request to a model server is its model list.
   assert.match(sources["SettingsPages.tsx"], /only asks that server which models it has/);
+});
+
+test("the math font loads from the app's own scheme at the platform's address only (REM-014.3)", () => {
+  assert.equal(
+    mathFontStyle(false),
+    '@font-face{font-family:"STIX Two Math";src:url(packimage://localhost/fonts/stix_two_math.otf)}math{font-family:"STIX Two Math",math}',
+  );
+  assert.match(mathFontStyle(true), /src:url\(http:\/\/packimage\.localhost\/fonts\/stix_two_math\.otf\)\}/);
+  assert.doesNotMatch(mathFontStyle(false), /http/);
 });

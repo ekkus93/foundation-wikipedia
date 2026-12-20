@@ -44,5 +44,6 @@ const val ON_DEVICE_SEARCH_CREDITS =
 
 /** The bundled fonts; their licence texts ship in the app (res/raw). */
 const val FONT_CREDITS =
-    "Fonts: Literata (copyright the Literata Project Authors) and Inter (copyright the " +
-        "Inter Project Authors), both under the SIL Open Font License 1.1."
+    "Fonts: Literata (copyright the Literata Project Authors), Inter (copyright the " +
+        "Inter Project Authors) and STIX Two Math (copyright the STIX Fonts Project " +
+        "Authors), all under the SIL Open Font License 1.1."

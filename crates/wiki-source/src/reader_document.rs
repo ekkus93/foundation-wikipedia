@@ -774,6 +774,7 @@ const STYLE: &str = "\
 @font-face{font-family:Literata;font-weight:700;font-style:italic;src:url(https://foundation.invalid/fonts/literata_bold_italic.ttf)}\
 @font-face{font-family:Inter;src:url(https://foundation.invalid/fonts/inter_regular.ttf)}\
 @font-face{font-family:Inter;font-weight:600;src:url(https://foundation.invalid/fonts/inter_semibold.ttf)}\
+@font-face{font-family:\"STIX Two Math\";src:url(https://foundation.invalid/fonts/stix_two_math.otf)}\
 :root{--bg:#fbf8f1;--fg:#1f2430;--muted:#5a5f69;--rule:#d5cfc3;--link:#2f5a8a;--box:#f1ece1;--cite:#f6ead0;--accent:#a07a2c}\
 :root.dark{--bg:#1b1d21;--fg:#e8e4da;--muted:#a9a59c;--rule:#45474c;--link:#9dbbe0;--box:#24272c;--cite:#3d3220;--accent:#d6b26a}\
 html{background:var(--bg);color:var(--fg)}\
@@ -789,6 +790,7 @@ td,th{border:1px solid var(--rule);padding:.2em .4em}\
 img{max-width:100%;height:auto}\
 blockquote,pre{background:var(--box);padding:.5em .8em;overflow-x:auto}\
 sup{line-height:1}\
+math{font-family:\"STIX Two Math\",math}\
 .foundation-cited{background:var(--cite);border-left:4px solid var(--accent);padding:.05em .7em;margin:0 -.7em;scroll-margin-top:16px}\
 .foundation-cited-note{color:var(--muted);font-size:.8em;margin:0}\
 .foundation-still-note{display:block;color:var(--muted);font-size:.8em}\
@@ -1614,7 +1616,7 @@ mod tests {
         assert!(reader_document(&odd, ReaderTheme::Light).contains("<html lang=\"en\">"));
     }
 
-    /// Fonts load only from the reader's own origin, and only the six
+    /// Fonts load only from the reader's own origin, and only the seven
     /// bundled files the Android app serves; nothing else may be named.
     #[test]
     fn fonts_come_only_from_the_bundled_files_at_the_reader_origin() {
@@ -1625,6 +1627,7 @@ mod tests {
             "literata_bold_italic.ttf",
             "inter_regular.ttf",
             "inter_semibold.ttf",
+            "stix_two_math.otf",
         ];
         let prefix = format!("{READER_ORIGIN}{FONT_PATH}");
         let urls: Vec<&str> = STYLE
@@ -1639,6 +1642,9 @@ mod tests {
         }
         let offline = reader_document(&article("<p>Body</p>"), ReaderTheme::Light);
         assert!(offline.contains(&format!("; font-src {READER_ORIGIN}\"")));
+        // REM-014.3: formulas use the bundled math font, falling back to
+        // the platform's math font.
+        assert!(STYLE.contains("math{font-family:\"STIX Two Math\",math}"));
     }
 
     fn cited_article(html: &str) -> Article {

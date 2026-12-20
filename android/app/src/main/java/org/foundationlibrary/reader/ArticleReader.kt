@@ -158,6 +158,7 @@ private val FONT_FILES = mapOf(
     "literata_bold_italic.ttf" to R.font.literata_bold_italic,
     "inter_regular.ttf" to R.font.inter_regular,
     "inter_semibold.ttf" to R.font.inter_semibold,
+    "stix_two_math.otf" to R.font.stix_two_math,
 )
 
 /** One of the app's bundled fonts, or a refusal. */
@@ -168,7 +169,8 @@ internal fun fontResponse(context: android.content.Context?, name: String): WebR
     } catch (_: android.content.res.Resources.NotFoundException) {
         null
     } ?: return refuseResource()
-    return WebResourceResponse("font/ttf", null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), stream)
+    val type = if (name.endsWith(".otf")) "font/otf" else "font/ttf"
+    return WebResourceResponse(type, null, 200, "OK", mapOf("Cache-Control" to "max-age=86400"), stream)
 }
 
 internal fun documentResponse(html: String): WebResourceResponse = WebResourceResponse(

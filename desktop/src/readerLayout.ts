@@ -39,6 +39,19 @@ export const IMAGE_SOURCES = "https://upload.wikimedia.org https://thumb.wikimed
  * scheme (`http://packimage.localhost` on Windows); also in the window CSP. */
 export const PACK_IMAGE_SOURCES = "packimage: http://packimage.localhost";
 
+/** The bundled math font (STIX Two Math), served by the app's
+ * `packimage` scheme at the address this platform uses for it (as the
+ * Rust `PACK_IMAGE_BASE` does for images); fonts load from nowhere else. */
+export function mathFontStyle(windows: boolean): string {
+  const base = windows ? "http://packimage.localhost" : "packimage://localhost";
+  return `@font-face{font-family:"STIX Two Math";src:url(${base}/fonts/stix_two_math.otf)}` +
+    "math{font-family:\"STIX Two Math\",math}";
+}
+
+const MATH_FONT_STYLE = mathFontStyle(
+  typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent),
+);
+
 /** Message a clicked link sends from the article frame to the reader. */
 /**
  * SEC-001: the article frame's sandbox. Scripts run only so the app's own
@@ -150,7 +163,7 @@ export function isolatedReaderDocument(
   const csp = [
     "default-src 'none'",
     `img-src ${images ? imageSources : "'none'"}`,
-    "font-src 'none'", "connect-src 'none'", "media-src 'none'", "frame-src 'none'",
+    `font-src ${PACK_IMAGE_SOURCES}`, "connect-src 'none'", "media-src 'none'", "frame-src 'none'",
     "form-action 'none'", "base-uri 'none'", "style-src 'unsafe-inline'",
     `script-src ${links ? LINK_SCRIPT_HASH : "'none'"}`,
   ].join("; ");
@@ -160,7 +173,7 @@ export function isolatedReaderDocument(
     "<!doctype html><html><head>",
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
     "<meta name=\"referrer\" content=\"no-referrer\">",
-    `<style>html{background:${background}}body{box-sizing:border-box;font:${fontSize}px/1.6 sans-serif;padding:1rem;margin:0 auto;max-width:${lineWidth}ch;color:${foreground};overflow-wrap:break-word}table{max-width:100%}${imageStyle}${linkStyle}pre{white-space:pre-wrap;overflow-x:auto}${wikipediaStyle(dark)}${systemDark}</style>`,
+    `<style>html{background:${background}}body{box-sizing:border-box;font:${fontSize}px/1.6 sans-serif;padding:1rem;margin:0 auto;max-width:${lineWidth}ch;color:${foreground};overflow-wrap:break-word}table{max-width:100%}${imageStyle}${linkStyle}pre{white-space:pre-wrap;overflow-x:auto}${MATH_FONT_STYLE}${wikipediaStyle(dark)}${systemDark}</style>`,
     links ? `<script>${LINK_SCRIPT}</script>` : "",
     "</head><body>", html, "</body></html>",
   ].join("");

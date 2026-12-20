@@ -239,7 +239,7 @@ class ReaderLinksTest {
         for (name in ReaderLinks.FONTS) {
             assertEquals(name, ReaderLinks.fontName("https://foundation.invalid/fonts/$name", false))
         }
-        assertEquals(6, ReaderLinks.FONTS.size)
+        assertEquals(7, ReaderLinks.FONTS.size)
         for (other in listOf(
             "https://foundation.invalid/fonts/inter_medium.ttf",
             "https://foundation.invalid/fonts/../media/x",
