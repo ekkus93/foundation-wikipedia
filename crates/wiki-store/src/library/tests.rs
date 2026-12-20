@@ -2664,6 +2664,123 @@ fn old_saves(name: &str, saves: &[(&Article, &[&[u8]], u64)]) -> (PathBuf, PathB
     (data, library)
 }
 
+/// The other removal order of [`saves_share_bytes_and_the_last_owner_reclaims_them`]
+/// (REM-008.4): the later save goes first, and the earlier one keeps the
+/// shared bytes until it goes too.
+#[test]
+fn saves_sharing_bytes_give_them_up_only_with_the_last_owner_in_either_order() {
+    let root = temp_root("saved-share-reverse");
+    let library = open(&root);
+    let (shared, a_only, b_only) = (png(4, 1), png(5, 2), png(6, 3));
+    let a = saved_with(1, "Alpha", 10, &[&shared, &a_only]);
+    let b = saved_with(2, "Beta", 20, &[&shared, &b_only]);
+    save(&library, &root, &a, &[&shared, &a_only], 100);
+    save(&library, &root, &b, &[&shared, &b_only], 200);
+    assert!(library.remove_saved_article(&key(2)).unwrap());
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), a);
+    assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+    assert_eq!(library.image(&sha(&b_only)).unwrap(), None);
+    assert_eq!(saved_files(&root).len(), 3);
+    assert!(library.remove_saved_article(&key(1)).unwrap());
+    assert!(saved_files(&root).is_empty());
+    assert_eq!(library.image(&sha(&shared)).unwrap(), None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// REM-008.4: a library holding an old save not yet moved in and a new
+/// save that shares one of its images. In every order of removing one of
+/// them and migrating, the survivor reads exactly as saved, its images
+/// included, and the last owner's removal leaves nothing behind.
+#[test]
+fn mixed_old_and_new_saves_sharing_an_image_survive_removals_in_either_order() {
+    let (shared, a_only, b_only) = (png(4, 1), png(5, 2), png(6, 3));
+    let a = saved_with(1, "Alpha", 10, &[&shared, &a_only]);
+    let b = saved_with(2, "Beta", 20, &[&shared, &b_only]);
+    let old_files = |data: &Path| -> usize {
+        let images: usize = std::fs::read_dir(data.join("shared-images"))
+            .map(|dirs| {
+                dirs.map(|d| std::fs::read_dir(d.unwrap().path()).unwrap().count())
+                    .sum()
+            })
+            .unwrap_or(0);
+        let saves = std::fs::read_dir(data.join("saved"))
+            .map(|dirs| dirs.count())
+            .unwrap_or(0);
+        images + saves
+    };
+    // An old save (Alpha, not yet migrated) and a new one (Beta).
+    let mixed = |name: &str| {
+        let (data, root) = old_saves(name, &[(&a, &[&shared, &a_only], 100)]);
+        let library = open(&root);
+        library.use_old_saves(&data);
+        save(&library, &root, &b, &[&shared, &b_only], 200);
+        assert!(library.old_saves_remain().unwrap());
+        assert_eq!(
+            crate::saved_articles::open_saved_article(&data, &key(1)).unwrap(),
+            Some(a.clone())
+        );
+        assert_eq!(library.open_saved_article(&key(2)).unwrap().unwrap(), b);
+        (data, root, library)
+    };
+
+    // 1. The new save goes first, then the old one moves in: it reads
+    //    whole, and only its own objects remain.
+    let (data, root, library) = mixed("saved-mixed-new-first");
+    assert!(library.remove_saved_article(&key(2)).unwrap());
+    assert_eq!(library.image(&sha(&b_only)).unwrap(), None);
+    assert_eq!(
+        crate::saved_articles::open_saved_article(&data, &key(1)).unwrap(),
+        Some(a.clone())
+    );
+    let outcome = migrate(&library);
+    assert_eq!((outcome.migrated, outcome.remaining), (1, false));
+    assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), a);
+    assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+    assert_eq!(library.image(&sha(&a_only)).unwrap().unwrap().1, a_only);
+    assert_eq!(saved_files(&root).len(), 3);
+    assert!(library.remove_saved_article(&key(1)).unwrap());
+    assert!(saved_files(&root).is_empty());
+    assert_eq!(old_files(&data), 0);
+    drop(library);
+    let _ = std::fs::remove_dir_all(&data);
+
+    // 2. The old save moves in beside the new one (the shared image stored
+    //    once), then goes first: the new save keeps the shared image.
+    let (data, root, library) = mixed("saved-mixed-old-first");
+    let outcome = migrate(&library);
+    assert_eq!((outcome.migrated, outcome.remaining), (1, false));
+    assert_eq!(saved_files(&root).len(), 5);
+    assert_eq!(old_files(&data), 0);
+    assert!(library.remove_saved_article(&key(1)).unwrap());
+    assert_eq!(library.open_saved_article(&key(2)).unwrap().unwrap(), b);
+    assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+    assert_eq!(library.image(&sha(&a_only)).unwrap(), None);
+    assert_eq!(saved_files(&root).len(), 3);
+    // Reopened, as after the app restarts: the same.
+    drop(library);
+    let library = open(&root);
+    library.use_old_saves(&data);
+    assert_eq!(library.open_saved_article(&key(2)).unwrap().unwrap(), b);
+    assert!(library.remove_saved_article(&key(2)).unwrap());
+    assert!(saved_files(&root).is_empty());
+    drop(library);
+    let _ = std::fs::remove_dir_all(&data);
+
+    // 3. The old save is removed before it moves in (the apps' old-save
+    //    path): the new save is untouched and nothing is left to migrate.
+    let (data, root, library) = mixed("saved-mixed-old-removed");
+    assert!(crate::saved_articles::remove_saved_article(&data, &key(1)).unwrap());
+    assert_eq!(library.open_saved_article(&key(2)).unwrap().unwrap(), b);
+    assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+    let outcome = migrate(&library);
+    assert_eq!(outcome.migrated, 0);
+    assert!(!library.old_saves_remain().unwrap());
+    assert_eq!(library.saved_articles().unwrap().len(), 1);
+    assert_eq!(saved_files(&root).len(), 3);
+    drop(library);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 fn migrate(library: &Library) -> super::SavedMigration {
     library.migrate_saved(&|| false, &mut |_| {}).unwrap()
 }
