@@ -94,3 +94,28 @@ REM-004.1–.4 are qualified by this evidence. REM-004.5 stays open for one gap:
 - **No UI for a custom replacement yet.** Explicit replacement is a library API with tests, and no app screen offers it. The apps install custom packs side by side, which is never destructive. REM-002 already gives each build its own lineage.
 - **Reading precedence.** When an official and a custom pack hold the same article, the copy with the newer revision is read, whatever its authority. Its pack is listed with its own trust label. Authority-aware reading precedence is not part of R-004.
 - **Interrupted official update on device.** This was exercised only with library-level crash simulation, not on a device.
+
+## Update (2026-12-20): folder import on a device (REM-004.5)
+
+The gap above was that the folder import was exercised only through `install_pack_file`, never through the Android folder import itself. Commit `27f46162` closes it, with exact-head CI 6/6:
+- Rust workspace
+- Platform shells
+- Android FFI bridge (CI requires exactly `OK (89 tests)`)
+- Android Rust ABI qualification
+- Android install smoke
+- Pack inputs on Windows and macOS
+
+**Fixture.** `fixtures/synthetic/wpack/android-sample-v2.wpack` is version 2 of the custom Android sample: the same lineage `enwiki/android-sample`, with revisions 8001 and 8002. It is pinned by `committed_android_v2_fixture_matches_the_builder` (deterministic, differs from version 1) and has a provenance sidecar.
+
+**Device test.** `PackFolderImportLibraryTest.twoCustomBuildsOfOneLineageInstallSideBySideFromAFolder` runs `importPackFolder`, the code `FolderImportWorker` runs, on a folder of version 1, a damaged copy of version 2, and version 2. It shows:
+- Both custom builds install side by side, `CUSTOM_INTEGRITY_VERIFIED`, and the newer revision (8001) is read.
+- The damaged copy is refused.
+- Running the folder again reports both builds `AlreadyInstalled` and changes nothing.
+- After reopening the library, the state is the same. Removing version 2 falls back to version 1 (revision 7001).
+- No holding copy remains.
+
+Run on the A54 (`.remtest` build): `PackFolderImportLibraryTest` passed 6 out of 6 tests, 3 runs out of 3.
+
+**Limit.** The official direction is not exercised on the device: the app trusts only the pinned publisher key, and test packs are not signed with it. Official-versus-custom authority is decided in `Library` and is covered by the library and FFI tests above, which go through `install_pack_file`, the same call the folder import makes.
+
+This qualifies REM-004.5.
