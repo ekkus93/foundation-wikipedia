@@ -66,6 +66,24 @@ No new fixtures were added for REM-010; the matrix reuses committed, provenance-
 - `fa673bc0`: 5/5 (Rust workspace, Android FFI bridge, Android Rust ABI qualification, Platform shells, Pack inputs on Windows and macOS).
 - `fec167ea`: 5/5.
 
-## Not covered here
+## REM-010.3: the matrix covers every listed case
 
-- **REM-010.3** stays open for the matrix's interruption cases. A cut download is covered; process kills are covered by the REM-009.1 harness, outside the matrix.
+`crates/wiki-ffi/tests/offline_matrix.rs` has two tests:
+- `real_articles_of_every_kind_read_offline_and_failures_are_contained`
+- `real_articles_keep_exact_revisions_footnotes_credits_and_volume_dependencies`
+
+| Case | Where | Commit (exact-head CI) |
+| --- | --- | --- |
+| Short, long, science, maths, tables, redirect, disambiguation, Russian, Japanese | first test | earlier QA-003 work; rerun on `fa673bc0` 5/5 |
+| Exact pinned revisions, every footnote, image credits | second test | `fec167ea` 5/5 |
+| Two packs holding one article (newer copy read; removal falls back) | second test | `fec167ea` 5/5 |
+| Image volume missing, then installed | second test | `fec167ea` 5/5 |
+| Interrupted: a cut volume download, then the library reopened as after a kill; nothing half-installed, notes unchanged | second test | `32457ee4` 5/5 |
+| Interrupted: a cut article-pack download | first test | `fa673bc0` 5/5 |
+| Damaged, newer-format and retired-format packs | first test | `fa673bc0` 5/5 |
+| Packs built through the production path | both (`build_output::complete`) | `fa673bc0` 5/5 |
+| No network | both: no transport is constructed | — |
+
+**Covered outside the matrix:**
+- **Saved articles** on real Hypotenuse: `crates/wiki-ffi/tests/saved_offline.rs` and `saved_offline.rs` unit tests, including `a_saved_articles_stored_page_loads_nothing_remote_when_read`, `d1a1da8e` 5/5.
+- **Process kills at each write step:** the REM-009.1 kill harness.

@@ -43,3 +43,22 @@ One finding: a small raster opened smaller than the article drew it. It is fixed
 - Tests: `reader_document::tests::layout_mathml_survives_both_reader_cleanups` and `rendered_article::tests::layout_mathml_and_empty_elements_survive_the_pack_build`. Both failed before the fix.
 
 Math fonts are still not checked: formulas render with the platform's MathML support and system math fonts.
+
+## Update (2026-12-20): formulas looked at on the A54
+
+**Setup.** Galaxy A54 (R5CW31AX4FL), side-by-side `.remtest` debug build of `041ad82f` or later. Article "Quadratic formula", revision 1387897432, opened live from Wikipedia in the app's reader. The online view uses the same sanitiser path for MathML and the same reader stylesheet as pack articles. No pack article was used, so this is a styling observation, not offline evidence.
+
+**What renders well:**
+- The aligned derivation (`mtable`) keeps its two columns, with the equals signs lined up.
+- Fractions draw with a bar.
+- The square root draws its radical with an overline across the radicand.
+- Plus-minus, minus and italic variables are all present.
+- Inline formulas in running text (`y = ax² + bx + c`) sit on the text line.
+
+**Weaknesses seen:**
+- **Mixed fonts:** variables are italic serif, but digits and operators fall back to the sans interface font, for example "4ac", "= 0" and "2a".
+- **Superscripts:** exponents sit high and slightly detached ("4a²x²"). The radical sign is small next to its radicand.
+
+All of this is legible and correct, but not typeset like Wikipedia's own math rendering. The app ships no math font, so Android's WebView falls back to system fonts.
+
+**Status.** This records what the formulas look like; it does not close the gap. Whether to bundle an open math font (for example STIX Two Math or Latin Modern Math, both under the SIL Open Font License) is an owner decision. Until then, REM-014.3 stays open on formula fonts and on drawn maps in saved copies.
