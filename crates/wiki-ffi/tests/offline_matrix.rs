@@ -20,7 +20,8 @@
 //! installed while offline.
 //!
 //! REM-010.3: exact pinned revisions, every footnote and image credit, an
-//! article pack installed before its image volume, and a newer copy of an
+//! article pack installed before its image volume (whose download is first
+//! cut off, with the library reopened as after a kill), and a newer copy of an
 //! article in a second pack (read while installed, fallen back from when
 //! removed).
 
@@ -690,7 +691,33 @@ fn real_articles_keep_exact_revisions_footnotes_credits_and_volume_dependencies(
         "the text is there"
     );
 
-    // The volume arrives: every figure is drawn from it.
+    // Interrupted: the volume's download is cut halfway. Nothing is
+    // installed, the article still reads with its notes, and reopening the
+    // library (as after the app is killed) finds the same state and no
+    // half-installed volume.
+    let before = library.list_packs().unwrap();
+    let volume_bytes = std::fs::read(volumes[0]).unwrap();
+    let cut = library.install_pack_stream(
+        Arc::new(Breaking {
+            bytes: Mutex::new(volume_bytes[..volume_bytes.len() / 2].to_vec()),
+        }),
+        Arc::new(Approve),
+        1 << 30,
+    );
+    assert!(cut.is_err(), "a cut volume download installs nothing");
+    assert_eq!(library.list_packs().unwrap(), before);
+    drop(library);
+    let library =
+        OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()).unwrap();
+    assert_eq!(library.list_packs().unwrap(), before);
+    let reopened = open(&library, "enwiki", "Hypotenuse");
+    assert_eq!(
+        reopened.unavailable_images.len(),
+        waiting.unavailable_images.len()
+    );
+    assert_eq!(reopened.html, waiting.html);
+
+    // The volume arrives in full: every figure is drawn from it.
     support::install(&library, volumes[0]).unwrap();
     let hypotenuse = open(&library, "enwiki", "Hypotenuse");
     assert!(hypotenuse.unavailable_images.is_empty());
