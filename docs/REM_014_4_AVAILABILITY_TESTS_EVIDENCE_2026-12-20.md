@@ -1,6 +1,6 @@
 # REM-014.4 availability tests: evidence so far (2026-12-20)
 
-Status: **not ready to tick.** An on-device look at the new note styling and an owner decision on desktop A/V policy remain.
+Status: **not ready to tick.** An on-device look at the new note styling remains.
 
 | Part | Evidence | Exact-head CI |
 | --- | --- | --- |
@@ -14,4 +14,4 @@ Status: **not ready to tick.** An on-device look at the new note styling and an 
 ## Remaining
 
 1. See the new note styling on the A54 (`.remtest` build).
-2. **Owner decision:** whether desktop needs a metered-connection rule for A/V, or whether the one-time disclosure is enough.
+2. ~~Owner decision on desktop A/V~~ **Decided 2026-12-20:** the metered-connection rule is Android only. On desktop the one-time disclosure is the policy, which existing tests cover (`avStream.test.mjs`, `privacyClaims.test.mjs`). See `OWNER_DECISIONS_2026-12-18.md` D-AV.

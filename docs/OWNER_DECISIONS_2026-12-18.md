@@ -38,3 +38,9 @@ The owner accepted every recommendation in the [omission categories proposal](RE
 | D6 | Reconciling the spec and PACK-003 wording | Add "required unless recorded as omitted under a closed category" to the spec's offline-ready paragraph, and a dated note under PACK-003, **without unticking it**. |
 | D7 | The reader's wording | **One table keyed by category**, keeping today's note text. |
 | D8 | Packs built before omissions were recorded | **Leave them as they are**: their notes still show, and their omission list is empty. Omissions are recorded from rebuilds on. |
+
+## Follow-up (2026-12-20)
+
+| # | Item | Question | Decision |
+| --- | --- | --- | --- |
+| D-AV | REM-014.4 connected playback | Does desktop need a metered-connection rule for audio/video streaming, like Android's Wi-Fi-only setting? | **No.** The metered-connection warning is Android only. On desktop the one-time stream disclosure is the whole policy. |
