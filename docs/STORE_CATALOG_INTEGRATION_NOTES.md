@@ -2,6 +2,8 @@
 
 Status: **partial implementation**, not yet production-qualified (2026-10-10).
 
+**Current state (2026-12-20, REM-018.1).** This note records the 2026-10 per-snapshot design and is kept as written. Neither app reads through it any more. Both use the single `library.sqlite` of [ADR 0012](adr/0012-library-store-and-pack-format-v2.md) (`crates/wiki-store/src/library.rs`), with one FTS5 index, `FWPACK02` article packs and image volumes, and saved articles stored in the library. `SnapshotCatalog` remains for the legacy `OfflineReader` (`offline_reader.rs`) and the retrieval-suite example. The `media_*` modules are retained for legacy conversion and are retired under REM-008.5.
+
 The Rust `wiki-store::catalog::SnapshotCatalog` indexes immutable `FWREC001`
 length-prefixed, individually zstd-compressed MessagePack records. The catalog
 maps project/page ID, canonical title and aliases, revision ID, optional

@@ -1,6 +1,6 @@
 # ADR 0012 — One library database, image volumes and pack format v2
 
-**Status:** Accepted (owner, 2026-12-11), including the four open decisions as recommended: v1 support is dropped rather than converted on the device; article packs hold about 5,000 articles (one per subject when smaller); superseded versions are removed automatically once the new one is ready; the rebuilt series is signed as official with the pinned publisher key and stays local until the owner approves a release. Not yet implemented.  
+**Status:** Accepted (owner, 2026-12-11), including the four open decisions as recommended: v1 support is dropped rather than converted on the device; article packs hold about 5,000 articles (one per subject when smaller); superseded versions are removed automatically once the new one is ready; the rebuilt series is signed as official with the pinned publisher key and stays local until the owner approves a release. Not yet implemented at acceptance; built since (see *Implementation status* below).  
 **Date:** 2026-12-11  
 **Requirements:** ARCH-001 (scale review), PACK-001, PACK-005, TRUST-001, TRUST-003, MOBPACK-002, MOBPACK-004, STORE-002, STORE-003, UPD-001  
 **Replaces when accepted:** the on-device parts of ADR 0006 (one FTS index per pack) and ADR 0007's `FWPACK01` framing for new packs; ADR 0008's detached signature file.
@@ -133,7 +133,7 @@ Saved articles move into the user-state database, with their images in a small u
 
 - **No re-downloading.** A converter (`wiki-pack convert-v2`) reads the existing v1 series packs, whose articles and images are hash-checked, and writes the v2 article packs and image volumes: stable partition, shared-image registry, record tables. Chemistry and earth and space keep building in v1 meanwhile and convert the same way.
 - **One bad article no longer fails a pack:** the builder leaves out an article it cannot render, with a notice in the build report, as it does for deleted articles.
-- **Signing:** the builder signs v2 packs into the embedded block with `wiki-pack sign-pack`. Publishing a catalog or a GitHub release still needs the owner's say-so.
+- **Signing:** the builder signs v2 packs into the embedded block with `wiki-pack sign-pack`. *(As built: `sign-pack` refuses `FWPACK02`; v2 packs are signed during conversion with `wiki-pack convert-v2 --sign`. See Implementation status.)* Publishing a catalog or a GitHub release still needs the owner's say-so.
 
 ### 6. Removed when this lands
 
