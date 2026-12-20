@@ -33,7 +33,28 @@ With the desktop check of 2026-12-18 (`REM_014_1_AVAILABILITY_STATES_2026-12-18.
   - CI's API 35 emulator runs it.
   - Updating Espresso for Android 17 is a follow-up and needs a dependency download.
 
+## The same defect on desktop, and its fix
+
+Checked on 2026-12-20 in the desktop app, run on a hidden display with scratch data folders (the real app folder was not touched), Work offline on, using the same demo packs.
+
+- **Before the fix:** "Right triangle" was opened with its volume missing, and the volume was imported from the banner. Back in the article (Settings › Return to article), it still showed the notes and the banner. The reader stays mounted while Settings is shown, and nothing told it the library had changed.
+- **Fix:**
+  - `desktop/src/libraryChanges.ts` holds one app-wide change count.
+  - `invokeChanging` runs each library-changing command and then bumps the count, even when the command fails. Those commands are pack installs, official downloads, pack and legacy removals, and saved-article saves and removals.
+  - Each reader tab reopens its current *pack* article in place when the count changes (`refreshCurrentReaderArticle`): history is kept, and a page opened in the meantime is never overwritten. Online pages are not refetched.
+- **After the fix**, with the same steps: back in the article, both figures were drawn and the banner was gone, with no reopening.
+- **Regression tests:** `desktop/scripts/libraryChanges.test.mjs` checks that:
+  - a failed call still signals a change;
+  - every library-changing command goes through `invokeChanging`, never plain `invoke`;
+  - the reader reopens its shown pack article;
+  - a refresh replaces only the article still shown.
+- The privacy audit test now counts `invokeChanging` calls as well, so routing commands through it cannot hide a network call from the audit.
+
+## Desktop image zoom seen working
+
+In the same run, clicking a figure opened the viewer with its caption. "+" zoomed to 195% and enabled Fit, and Esc closed it back to the article. One finding: a small image opens at 100% of its natural size, which is smaller than it appears in the article (a 64-pixel test image shown at 220 pixels). Opening at "fit" for small images would read better. Not changed yet.
+
 ## Other findings
 
-- **The install review says "No images."** for an article pack whose figures are in a separate image volume ("Article text: CC BY-SA 4.0. No images."). That is true of the file but misleading. It should say which image volume the figures need. Not fixed yet.
+- **The install review says "No images."** for an article pack whose figures are in a separate image volume ("Article text: CC BY-SA 4.0. No images."), on both the A54 and desktop. That is true of the file but misleading. It should say which image volume the figures need. Not fixed yet.
 - **The phone's Android update broke on-device instrumented runs** (see above). The full suite passed there on 2026-11-26 under Android 16.
