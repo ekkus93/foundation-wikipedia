@@ -77,7 +77,22 @@ pub fn build_pack(dir: &Path, pack_id: &str) -> PathBuf {
 /// Like `build_pack`, with each article's revision ID `base + page_id`
 /// (a newer snapshot of the same pages).
 pub fn build_pack_at(dir: &Path, pack_id: &str, revision_base: u64) -> PathBuf {
-    let articles = [
+    build_pack_of(dir, pack_id, sample_articles(revision_base))
+}
+
+/// Like `build_pack_at`, as `version` of its lineage (REM-004.5).
+pub fn build_pack_version_at(
+    dir: &Path,
+    pack_id: &str,
+    version: u64,
+    revision_base: u64,
+) -> PathBuf {
+    build_pack_version(dir, pack_id, version, sample_articles(revision_base))
+}
+
+/// The sample's Moon and Tide, each at revision `revision_base + page_id`.
+fn sample_articles(revision_base: u64) -> Vec<Article> {
+    [
         {
             // A long page for reader scroll restoration (MOB-004); its text
             // block, used by search and chat, is unchanged.
@@ -111,8 +126,7 @@ pub fn build_pack_at(dir: &Path, pack_id: &str, revision_base: u64) -> PathBuf {
         article.revision.revision_id = revision_base + article.key.page_id;
         article
     })
-    .collect::<Vec<_>>();
-    build_pack_of(dir, pack_id, articles)
+    .collect()
 }
 
 /// The label of a custom test pack: lineage `enwiki/<pack_id>`.

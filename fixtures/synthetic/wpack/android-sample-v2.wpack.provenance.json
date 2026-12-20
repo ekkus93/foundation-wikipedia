@@ -1,0 +1,6 @@
+{
+  "source": "synthetic",
+  "description": "Version 2 of the two-article FWPACK02 custom article pack android-sample.wpack (manifest v3, ADR 0012, same lineage enwiki/android-sample), with the same synthetic Moon and Tide articles at newer revision IDs (8001, 8002); used by the Android folder-import test that two custom builds of one lineage install side by side (REM-004.5); pinned to the wiki-ffi test builder, regenerate with WPACK_WRITE_FIXTURE=1 cargo test -p wiki-ffi --test android_library committed_android_v2_fixture",
+  "license": "CC0-1.0",
+  "sha256": "22139ca8b3b66ca396c9807ea554db311ba19e61b259d5f15e1999e14bc32217"
+}

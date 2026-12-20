@@ -102,6 +102,53 @@ class PackFolderImportLibraryTest {
     }
 
     /**
+     * REM-004.5 through the folder import itself: two custom builds of one
+     * lineage (versions 1 and 2) install side by side, since a custom build
+     * never replaces another; the newer revision is read; a damaged copy is
+     * refused and changes nothing; running the folder again installs
+     * nothing; and the state survives reopening the library. Removing the
+     * newer build falls back to the earlier one.
+     */
+    @Test
+    fun twoCustomBuildsOfOneLineageInstallSideBySideFromAFolder(): Unit = runBlocking {
+        val damaged = assets.open("android-sample-v2.wpack").use { it.readBytes() }
+        damaged[damaged.size / 2] = (damaged[damaged.size / 2].toInt() xor 0x55).toByte()
+        val files = listOf(
+            asset("android-sample.wpack"),
+            FolderPackFile("damaged-v2.wpack") { ByteArrayInputStream(damaged) },
+            asset("android-sample-v2.wpack"),
+        )
+        val fail = { error: Throwable -> throw AssertionError("unexpected error", error) }
+        RustOfflineLibrary.open(dataDir).use { library ->
+            val outcomes = importPackFolder(library, files, holding = holding, report = fail)
+                .map { it.second }
+            assertEquals(FolderImportOutcome.Installed("android-sample"), outcomes[0])
+            assertTrue(outcomes[1].toString(), outcomes[1] is FolderImportOutcome.Failed)
+            assertEquals(FolderImportOutcome.Installed("android-sample"), outcomes[2])
+            val packs = library.listPacks()
+            assertEquals(listOf(1uL, 2uL), packs.map { it.version }.sorted())
+            assertEquals(setOf("enwiki/android-sample"), packs.map { it.lineage }.toSet())
+            assertTrue(packs.all { it.trust == uniffi.wiki_ffi.PackTrust.CUSTOM_INTEGRITY_VERIFIED })
+            assertEquals(8001uL, library.openPage("enwiki", 1)!!.revisionId)
+
+            val again = importPackFolder(library, files, holding = holding, report = fail)
+                .map { it.second }
+            assertEquals(FolderImportOutcome.AlreadyInstalled, again[0])
+            assertEquals(FolderImportOutcome.AlreadyInstalled, again[2])
+            assertEquals(packs.map { it.digest }.toSet(), library.listPacks().map { it.digest }.toSet())
+        }
+        RustOfflineLibrary.open(dataDir).use { library ->
+            val packs = library.listPacks()
+            assertEquals(listOf(1uL, 2uL), packs.map { it.version }.sorted())
+            assertEquals(8001uL, library.openPage("enwiki", 1)!!.revisionId)
+            library.removePack(packs.single { it.version == 2uL }.digest)
+            assertEquals(listOf(1uL), library.listPacks().map { it.version })
+            assertEquals(7001uL, library.openPage("enwiki", 1)!!.revisionId)
+        }
+        assertTrue(!holding.exists())
+    }
+
+    /**
      * The run belongs to the process, not the screen, and is handed to
      * WorkManager: it goes on when the user switches apps, and once it has
      * finished nothing is owed any more.

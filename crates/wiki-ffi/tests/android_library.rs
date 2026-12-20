@@ -178,6 +178,32 @@ fn committed_android_fixture_matches_the_builder() {
     assert_eq!(fs::read(android_fixture_path()).unwrap(), bytes);
 }
 
+fn android_fixture_v2_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/synthetic/wpack/android-sample-v2.wpack")
+}
+
+/// REM-004.5: a second custom build of the Android sample (same lineage,
+/// version 2, newer revisions), for the folder-import test that both
+/// custom builds install side by side. Regenerate like the first fixture.
+#[test]
+fn committed_android_v2_fixture_matches_the_builder() {
+    let build = |name: &str| {
+        let dir = test_dir(name);
+        let path = build_pack_version_at(&dir.0, "android-sample", 2, 8000);
+        (fs::read(path).unwrap(), dir)
+    };
+    let (bytes, _first) = build("fixture-v2-a");
+    let (again, _second) = build("fixture-v2-b");
+    assert_eq!(bytes, again, "the pack builder must be deterministic");
+    if std::env::var_os("WPACK_WRITE_FIXTURE").is_some() {
+        fs::write(android_fixture_v2_path(), &bytes).unwrap();
+    }
+    assert_eq!(fs::read(android_fixture_v2_path()).unwrap(), bytes);
+    // It is a different pack of the same lineage as the first fixture.
+    assert_ne!(bytes, fs::read(android_fixture_path()).unwrap());
+}
+
 mod streamed {
     use super::*;
     use std::sync::{Arc, Mutex};
