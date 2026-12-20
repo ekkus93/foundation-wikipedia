@@ -1,6 +1,6 @@
 # REM-014.4 availability tests: evidence so far (2026-12-20)
 
-Status: **not ready to tick.** An on-device look at the new note styling remains.
+Status: **evidence complete pending exact-head CI on `041ad82f`.** The owner ticks the parent.
 
 | Part | Evidence | Exact-head CI |
 | --- | --- | --- |
@@ -13,5 +13,8 @@ Status: **not ready to tick.** An on-device look at the new note styling remains
 
 ## Remaining
 
-1. See the new note styling on the A54 (`.remtest` build).
+1. ~~See the new note styling on the A54~~ **Done 2026-12-20** in the side-by-side `.remtest` build (A54, Android 17), with a one-article demo pack holding one figure left out (too large) and one in an image volume not installed:
+   - The left-out figure showed a quiet box, and the uninstalled one a dashed, tinted box, with the repair banner ("1 image in this article is not available offline … Manage image volumes") below. The install review named the volume the images need.
+   - **Found on the phone:** a broken-image icon with its alt text sat above the left-out note. Building a pack removed a left-out image's `src` but kept its `<img>` tag. Fixed in `041ad82f`: the build now removes the whole image, and any link that held only it, as the reader already did for uninstalled figures. The reader also drops that empty frame from packs built earlier, so they read correctly without a rebuild. Tests: `a_left_out_figure_leaves_no_empty_frame_or_dead_link` and `a_left_out_figures_empty_frame_from_an_earlier_pack_is_dropped_when_read`, both failing before the fix. After installing the fixed build, the same (pre-fix) demo pack showed both notes with no empty frame.
+   - The demo pack was deleted from the phone afterwards; the real app was not touched.
 2. ~~Owner decision on desktop A/V~~ **Decided 2026-12-20:** the metered-connection rule is Android only. On desktop the one-time disclosure is the policy, which existing tests cover (`avStream.test.mjs`, `privacyClaims.test.mjs`). See `OWNER_DECISIONS_2026-12-18.md` D-AV.
