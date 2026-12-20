@@ -468,21 +468,7 @@ fun OfflinePacksSection(
     }
     for (pack in packs) {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Text(
-                "${pack.packId} · version ${pack.version}",
-                style = MaterialTheme.typography.titleSmall,
-            )
-            if (pack.condition != PackCondition.MISSING) PackTrustBadge(pack.trust)
-            Text(
-                "${pack.project} · ${packContents(pack.kind, pack.articles, pack.images)} · " +
-                    formatBytes(pack.bytes),
-            )
-            conditionNote(pack.condition)?.let { note ->
-                Text(
-                    note,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            InstalledPackStatus(pack)
             if (pack.kind == PackKind.ARTICLES) {
                 ImageAvailabilityText.summary(pack.textInstalled, pack.imagesComplete)?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium)
@@ -755,6 +741,30 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
             TextButton(onClick = { onDecision(false) }) { Text("Cancel") }
         },
     )
+}
+
+/**
+ * An installed pack's name, trust, contents and, when it is not read, why
+ * and what to do (REM-003: a pack that failed verification shows its failed
+ * trust and is never labelled as from a verified publisher).
+ */
+@Composable
+internal fun InstalledPackStatus(pack: LibraryPack) {
+    Text(
+        "${pack.packId} · version ${pack.version}",
+        style = MaterialTheme.typography.titleSmall,
+    )
+    if (pack.condition != PackCondition.MISSING) PackTrustBadge(pack.trust)
+    Text(
+        "${pack.project} · ${packContents(pack.kind, pack.articles, pack.images)} · " +
+            formatBytes(pack.bytes),
+    )
+    conditionNote(pack.condition)?.let { note ->
+        Text(
+            note,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
 }
 
 /** What to do about an installed pack that is not read (REM-003, REM-005). */

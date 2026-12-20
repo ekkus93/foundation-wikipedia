@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
+import uniffi.wiki_ffi.LibraryPack
 
 /** MOBPACK-004: the words the Storage screen uses, kept apart for unit tests. */
 object StorageText {
@@ -108,12 +109,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
                                 // The copy must open and list every pack undamaged.
                                 kotlinx.coroutines.runBlocking {
                                     RustOfflineLibrary.open(dir).use { library ->
-                                        val packs = library.listPacks()
-                                        val copied = packs.filter { it.available }.map { it.digest }
-                                        check(
-                                            readable?.let { copied.containsAll(it) }
-                                                ?: packs.all { it.available },
-                                        ) {
+                                        check(packsStillRead(readable, library.listPacks())) {
                                             "A pack was missing after copying; nothing was moved."
                                         }
                                         library.savedArticles()
@@ -216,4 +212,15 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
     }
+}
+
+/**
+ * REM-003: a library move keeps every pack that was read before it. A pack
+ * that already failed verification (or was otherwise not read) stays that
+ * way and does not stop the move. With no list from before the move
+ * (`readBefore == null`), every copied pack must be read.
+ */
+internal fun packsStillRead(readBefore: Set<String>?, copied: List<LibraryPack>): Boolean {
+    val read = copied.filter { it.available }.map { it.digest }.toSet()
+    return readBefore?.let { read.containsAll(it) } ?: copied.all { it.available }
 }
