@@ -757,6 +757,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// REM-014.4: a saved article's stored page reaches nothing when read.
+    /// Whatever its stored HTML names (remote images, stylesheets, scripts,
+    /// frames, `srcset`, CSS `url()`), the reader document keeps no remote
+    /// address and draws its figures only from the library.
+    #[test]
+    fn a_saved_articles_stored_page_loads_nothing_remote_when_read() {
+        let (dir, library) = library("rem014-4-remote");
+        library
+            .save_article_offline_with(
+                wikipedia(200),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let key = ArticleKey {
+            project: "enwiki".into(),
+            page_id: PAGE,
+        };
+        let mut article = library.library.open_saved_article(&key).unwrap().unwrap();
+        article.rendered_html.push_str(concat!(
+            "<p><img src=\"https://upload.wikimedia.org/wikipedia/commons/x/xy/Remote.png\" ",
+            "srcset=\"https://evil.example/2x.png 2x\" alt=\"remote\"></p>",
+            "<link rel=\"stylesheet\" href=\"https://evil.example/s.css\">",
+            "<style>p{background:url(https://evil.example/bg.png)}</style>",
+            "<p style=\"background:url(https://evil.example/inline.png)\">styled</p>",
+            "<script src=\"https://evil.example/x.js\"></script>",
+            "<iframe src=\"https://evil.example/frame\"></iframe>",
+            "<object data=\"https://evil.example/o.swf\"></object>",
+            "<video src=\"https://evil.example/v.webm\" poster=\"https://evil.example/p.jpg\"></video>",
+        ));
+        let images = dir.join("rem014-4-images");
+        std::fs::create_dir_all(&images).unwrap();
+        for (sha256, bytes) in saved_images(&library) {
+            std::fs::write(images.join(sha256), bytes).unwrap();
+        }
+        library.library.save_article(&article, &images, 2).unwrap();
+        std::fs::remove_dir_all(&images).unwrap();
+
+        let reader = library
+            .open_reader_page("enwiki".into(), PAGE, false)
+            .unwrap()
+            .unwrap();
+        let document = &reader.document;
+        assert!(document.contains("styled"), "the saved text is missing");
+        assert!(
+            document.contains("src=\"https://foundation.invalid/media/"),
+            "the saved figures are not drawn from the library"
+        );
+        for remote in [
+            "evil.example",
+            "upload.wikimedia.org",
+            "thumb.wikimedia.org",
+            "srcset",
+            "<script src",
+            "<iframe",
+            "<object",
+            "<video",
+            "<link",
+        ] {
+            assert!(
+                !document.contains(remote),
+                "{remote} survived in the saved page"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// REM-014.3 (R-014): moving an old-layout save into the library changes
     /// nothing in the article: formulas, captions, references and every
     /// image credit (creator, licence, source, derivation) are identical.
