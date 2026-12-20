@@ -161,24 +161,27 @@ class StreamedDraftUiTest {
         compose.onNode(hasSetTextAction() and hasTextLabel("Question")).performTextInput("What do tides follow?")
     }
 
-    private fun askAboutTide(fake: FakeOllama) {
-        openChatAndType(fake)
-        // On the slow CI emulator a tap made while the keyboard is still
-        // opening can miss, and building the review can take a while: tap
-        // again if nothing happened, and allow more time.
-        val sendShown = {
-            compose.onAllNodesWithText("Send").fetchSemanticsNodes().isNotEmpty()
-        }
+    /**
+     * Tap "Review request" until [done]. On the slow CI emulator a tap made
+     * while the keyboard is still opening can miss, and building the review
+     * can take a while: tap again if nothing happened, and allow more time.
+     */
+    private fun reviewRequestUntil(done: () -> Boolean) {
         compose.waitForIdle()
         compose.onNodeWithText("Review request").performClick()
         try {
-            compose.waitUntil(timeoutMillis = 15_000) { sendShown() }
+            compose.waitUntil(timeoutMillis = 15_000) { done() }
         } catch (_: androidx.compose.ui.test.ComposeTimeoutException) {
             if (compose.onAllNodesWithText("Review request").fetchSemanticsNodes().isNotEmpty()) {
                 compose.onNodeWithText("Review request").performClick()
             }
-            compose.waitUntil(timeoutMillis = 30_000) { sendShown() }
+            compose.waitUntil(timeoutMillis = 30_000) { done() }
         }
+    }
+
+    private fun askAboutTide(fake: FakeOllama) {
+        openChatAndType(fake)
+        reviewRequestUntil { compose.onAllNodesWithText("Send").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Send").performClick()
     }
 
@@ -264,10 +267,8 @@ class StreamedDraftUiTest {
         val fake = FakeOllama("unused", "unused")
         openChatAndType(fake)
         fake.close() // the server goes away after the model was chosen
-        compose.waitForIdle()
-        compose.onNodeWithText("Review request").performClick()
         val error = "Nothing answered at that address. Is the server running?"
-        compose.waitUntil(timeoutMillis = 30_000) { shown(error, substring = false) }
+        reviewRequestUntil { shown(error, substring = false) }
         val question = compose.onNode(hasSetTextAction() and hasTextLabel("Question"))
             .fetchSemanticsNode().boundsInRoot
         val shownError = compose.onNodeWithText(error).fetchSemanticsNode().boundsInRoot
