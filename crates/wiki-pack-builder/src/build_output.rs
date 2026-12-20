@@ -91,6 +91,23 @@ pub fn complete(
     built: &Path,
     destination: &Path,
 ) -> Result<Vec<BuildOutput>, String> {
+    complete_with(
+        definition,
+        built,
+        destination,
+        crate::convert_v2::DEFAULT_ARTICLES_PER_PACK,
+    )
+}
+
+/// [`complete`] with the number of articles after which the set gets
+/// another article pack. Production always takes the default; a smaller
+/// value lets a test make a multi-pack set from a few articles.
+pub fn complete_with(
+    definition: &PackDefinition,
+    built: &Path,
+    destination: &Path,
+    articles_per_pack: usize,
+) -> Result<Vec<BuildOutput>, String> {
     let name = destination
         .file_name()
         .and_then(|name| name.to_str())
@@ -100,7 +117,7 @@ pub fn complete(
     }
     let partial = destination.with_file_name(format!(".{name}.part"));
     remove_dir(&partial).map_err(|e| e.to_string())?;
-    let result = convert_into(definition, built, &partial).and_then(|outputs| {
+    let result = convert_into(definition, built, &partial, articles_per_pack).and_then(|outputs| {
         fs::rename(&partial, destination).map_err(|e| e.to_string())?;
         if let Some(parent) = destination.parent() {
             if let Ok(dir) = File::open(parent) {
@@ -119,6 +136,7 @@ fn convert_into(
     definition: &PackDefinition,
     built: &Path,
     partial: &Path,
+    articles_per_pack: usize,
 ) -> Result<Vec<BuildOutput>, String> {
     let failed = |why: String| format!("converting the pack: {why}");
     let report = convert(
@@ -129,6 +147,7 @@ fn convert_into(
         partial,
         &ConvertOptions {
             names: Some(output_names(definition)),
+            articles_per_pack,
             ..ConvertOptions::default()
         },
     )
