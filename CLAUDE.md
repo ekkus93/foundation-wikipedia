@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layout
 
-Cargo workspace (`crates/*`, `tools/wiki-pack`), toolchain pinned to 1.85.1 by `rust-toolchain.toml`, `unsafe_code = "forbid"`. `desktop/` (Tauri 2 + React/Vite, Rust 1.90) and `android/` (Kotlin/Compose) are bootstrap previews outside the workspace. The eleven library crates must not import Tauri or Android APIs. `wiki-embed` runs the bundled embedding model through llama.cpp (ADR 0010), built from the patched `third_party/llama-cpp-sys-2`; `wiki-local-model` holds the downloadable on-device chat models (catalog, verified store, llama.cpp runtime; ADR 0011) and shares that llama.cpp backend. Most active work is in `crates/wiki-source`.
+Cargo workspace (`crates/*`, `tools/wiki-pack`, `tools/uniffi-bindgen`), toolchain pinned to 1.85.1 by `rust-toolchain.toml`, `unsafe_code = "forbid"`. `desktop/` (Tauri 2 + React/Vite, Rust 1.90) and `android/` (Kotlin/Compose) are bootstrap previews outside the workspace. The eleven library crates must not import Tauri or Android APIs. `wiki-embed` runs the bundled embedding model through llama.cpp (ADR 0010), built from the patched `third_party/llama-cpp-sys-2`; `wiki-local-model` holds the downloadable on-device chat models (catalog, verified store, llama.cpp runtime; ADR 0011) and shares that llama.cpp backend. Most active work is in `crates/wiki-store` (the v2 library), `crates/wiki-ffi` (the API both apps use) and `crates/wiki-pack-builder`.
 
 ## Verify before committing
 
@@ -16,7 +16,8 @@ python3 scripts/fetch_test_chat_model.py   # once: models/test-stories260K.gguf,
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-python3 -m unittest discover -s scripts && python3 scripts/verify_fixture_provenance.py
+python3 -m venv .rag003-venv && .rag003-venv/bin/python -m pip install -r scripts/requirements-rag003.txt   # once: jsonschema, needed by the script tests
+.rag003-venv/bin/python -m unittest discover -s scripts && .rag003-venv/bin/python scripts/verify_fixture_provenance.py
 ```
 
 - Run `cargo fmt --all` before committing. Formatting failures have broken CI before (`docs/CI_FORMAT_FIX_2026-10-09.md`).

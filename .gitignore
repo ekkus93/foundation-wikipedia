@@ -28,3 +28,6 @@ android/app/src/main/jniLibs/
 
 # ADR 0010: bundled embedding model, fetched by scripts/fetch_embedding_model.py
 /models/
+
+# Python venv for the script tests (CLAUDE.md, docs/DEVELOPMENT.md)
+.rag003-venv/
