@@ -17,6 +17,11 @@
 //! Failures: a damaged installed pack, an interrupted pack install, packs
 //! of a newer and of a retired format, and links to articles that are not
 //! installed while offline.
+//!
+//! REM-010.3: exact pinned revisions, every footnote and image credit, an
+//! article pack installed before its image volume, and a newer copy of an
+//! article in a second pack (read while installed, fallen back from when
+//! removed).
 
 mod support;
 
@@ -584,4 +589,158 @@ impl InstallReviewer for Approve {
     fn approve(&self, _review: PackReview) -> bool {
         true
     }
+}
+
+/// The footnote IDs (`cite_note-…`) an HTML page carries.
+fn footnotes(html: &str) -> std::collections::BTreeSet<String> {
+    html.split("cite_note-")
+        .skip(1)
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                .collect()
+        })
+        .collect()
+}
+
+/// The rendered HTML a recorded `action=parse` reply carries.
+fn parse_text(reply: &str) -> String {
+    let reply: Value = serde_json::from_str(reply).unwrap();
+    reply["parse"]["text"].as_str().unwrap().to_owned()
+}
+
+/// REM-010.3: the same real revisions, read offline, are the exact pinned
+/// revisions with every footnote and every image credit. An article pack
+/// installed before its image volume still opens and names the volume;
+/// the volume arriving later fills it in. A newer copy of an article in a
+/// second pack is read while installed, and removing it falls back to the
+/// first pack's copy. No transport exists anywhere in this test.
+#[test]
+fn real_articles_keep_exact_revisions_footnotes_credits_and_volume_dependencies() {
+    let dir = test_dir("rem010-3-matrix");
+    let library =
+        OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()).unwrap();
+    let packs = library_packs(&dir.0, &english_pack(&dir.0), "rem010-en");
+    let (volumes, articles): (Vec<_>, Vec<_>) = packs.iter().partition(|path| {
+        read_header(&mut std::fs::File::open(path).unwrap(), u64::MAX)
+            .unwrap()
+            .manifest
+            .kind
+            == PackKind::Images
+    });
+    assert_eq!((volumes.len(), articles.len()), (1, 1), "{packs:?}");
+
+    // The article pack first: text opens, the figures name their volume.
+    support::install(&library, articles[0]).unwrap();
+    let waiting = open(&library, "enwiki", "Hypotenuse");
+    assert_offline_document(&waiting);
+    assert!(!waiting.unavailable_images.is_empty());
+    let lineage = waiting.unavailable_images[0]
+        .volume
+        .as_ref()
+        .expect("the volume is named")
+        .lineage
+        .clone();
+    assert!(lineage.starts_with("enwiki/images/"), "{lineage}");
+    assert!(waiting.unavailable_images.iter().all(|image| image
+        .volume
+        .as_ref()
+        .map(|v| &v.lineage)
+        == Some(&lineage)));
+    assert!(waiting.html.contains("foundation-image-unavailable"));
+    assert!(
+        waiting
+            .html
+            .contains("It is always the longest side of the triangle."),
+        "the text is there"
+    );
+
+    // The volume arrives: every figure is drawn from it.
+    support::install(&library, volumes[0]).unwrap();
+    let hypotenuse = open(&library, "enwiki", "Hypotenuse");
+    assert!(hypotenuse.unavailable_images.is_empty());
+    assert!(!hypotenuse.html.contains("foundation-image-unavailable"));
+    assert_eq!(hypotenuse.images.len(), 3, "{:?}", hypotenuse.images);
+
+    // Exact revisions, every footnote, every credit.
+    assert_eq!(hypotenuse.revision_id, 1383416967);
+    let source = footnotes(&parse_text(HYPOTENUSE_PARSE));
+    assert!(!source.is_empty());
+    assert_eq!(footnotes(&hypotenuse.html), source, "Hypotenuse footnotes");
+    for credit in [
+        "CC BY-SA 3.0",
+        "Dmcq",
+        "Wapcaplet",
+        "Hypotenuse.svg",
+        "Pythagorean.svg",
+    ] {
+        assert!(
+            hypotenuse.attribution_html.contains(credit),
+            "the credits do not show {credit}: {}",
+            hypotenuse.attribution_html
+        );
+    }
+    for (title, fixture) in [
+        (
+            "Fourier transform",
+            fixture!("enwiki/rag003/fourier-transform-1387638169.parse.json.zst"),
+        ),
+        (
+            "Electron",
+            fixture!("enwiki/rag003/electron-1388526137.parse.json.zst"),
+        ),
+        (
+            "Euler's identity",
+            fixture!("enwiki/rag003/euler-s-identity-1388094100.parse.json.zst"),
+        ),
+        (
+            "Mercury",
+            fixture!("enwiki/qa003/mercury-1387325808.parse.json.zst"),
+        ),
+    ] {
+        let (revision, body) = pinned(&fixture);
+        let page = open(&library, "enwiki", title);
+        assert_eq!(page.revision_id, revision.revision_id, "{title} revision");
+        let expected = footnotes(&parse_text(&body));
+        assert!(
+            title == "Mercury" || !expected.is_empty(),
+            "{title} has no footnotes to compare"
+        );
+        assert_eq!(footnotes(&page.html), expected, "{title} footnotes");
+        assert!(
+            page.attribution_html.contains("CC BY-SA 4.0")
+                && page
+                    .attribution_html
+                    .contains(&revision.revision_id.to_string()),
+            "{title} credits: {}",
+            page.attribution_html
+        );
+    }
+
+    // Overlap: a second pack holds a newer copy of Electron. The revision
+    // ID is patched (synthetic newer revision of the real text).
+    let electron = fixture!("enwiki/rag003/electron-1388526137.parse.json.zst");
+    let mut newer = text_article(&electron, "en", &[]);
+    newer.revision.revision_id += 1;
+    newer.revision.content_sha256 = "0".repeat(64);
+    newer.revision.content_sha256 =
+        wiki_source::enterprise_verified::enterprise_normalize::digest_article(&newer).unwrap();
+    let media = DumpMediaStore::create(&dir.0.join("overlap-media")).unwrap();
+    let overlap = write_pack(&dir.0, "rem010-overlap", "enwiki", &[newer], &media);
+    let overlap = install(&library, &dir.0, &overlap, "rem010-overlap");
+    assert_eq!(
+        open(&library, "enwiki", "Electron").revision_id,
+        1388526137 + 1,
+        "the newer copy is read"
+    );
+    library.remove_pack(overlap).unwrap();
+    assert_eq!(
+        open(&library, "enwiki", "Electron").revision_id,
+        1388526137,
+        "removing the newer copy falls back to the first pack's"
+    );
+    assert_eq!(
+        library.search("Electron".into(), 10).unwrap()[0].title,
+        "Electron"
+    );
 }
