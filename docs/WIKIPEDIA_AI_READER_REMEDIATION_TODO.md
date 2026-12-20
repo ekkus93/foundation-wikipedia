@@ -222,7 +222,8 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - **Accept:** current artifacts and their platform/device evidence satisfy the declared release scope; published distribution acceptance remains open until the authorized real publication is independently verified. Local package readiness does not imply publication.
 
 - [ ] **REM-020 — Requalify and reconcile complete remediation.** Requirement: [R-020](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-020). Original: REL-003 and all affected canonical items. Final gate after the applicable REM-001–019 criteria.
-  - [ ] **REM-020.1** Verify every coverage-register row and converter follow-up has its exact implementation/evidence disposition; all six reproduced defects have passing committed regressions.
+  - [x] **REM-020.1** Verify every coverage-register row and converter follow-up has its exact implementation/evidence disposition; all six reproduced defects have passing committed regressions.
+      - Done 2026-12-20: the six defect regressions were rechecked at `32457ee4`, and every coverage-register row has a disposition (`67074dbb`, exact-head CI 2/2). [Evidence](REM_020_1_COVERAGE_DISPOSITIONS_2026-12-20.md).
   - [ ] **REM-020.2** Run the normal desktop source → definition/rebuild → build/review/export → desktop/Android install → offline read/search/assets/citations/model journey, with separate official trust/revocation/update acceptance.
   - [ ] **REM-020.3** Exercise saved preservation, cleanup, missing restoration, FTS repair, library move, failed update, explicit A/V connectivity and Settings return in the same candidate workflow.
   - [ ] **REM-020.4** Run required exact-head repository/platform checks, re-read actual CI outcomes, and commit a current qualification/spec reconciliation report with artifacts/devices/limits and any remaining owner gates.
