@@ -80,3 +80,14 @@ TODO column: IDs not traced are marked **unmapped**. Evidence column is "none fo
 5. **Desktop trust surfaces:** the TRUST-002 accept line is evidenced for Android and a Settings label only. Detail and confirmation screens are deferred to PUI-001.
 6. **SPEC wording drift:** "activates" (SPEC:163), A/V "online on demand" (SPEC:185) and "LAN is not offline" (desktop copy omits it) differ from current behaviour or copy.
 7. **Coverage:** this register traced only the four named items, the Settings copy and the spec's explicit MUST lines. Remaining TODO items (about 100) still need row-by-row mapping under REM-018.3.
+
+## Update (2026-12-20)
+
+Rechecked at `354ffd98`. This update adds only facts checked against the code.
+
+- **STORE-004** has its Done note at TODO:291 (2026-11-16, the network-off search of a real pack). The earlier entry at TODO:287 names code SHA `8d7e2d65` and its Rust workspace and Android FFI bridge runs. Section 1 above stands.
+- **Settings copy, Android.** `PrivacySettingsUiTest` checks that each line of `ANDROID_NETWORK_DISCLOSURES` is shown, and that desktop-only controls are absent. It does not check the behaviour behind each line, which needs its own test where one exists.
+- **"API keys … not backed up"** is true as built. `HostedAiKeyStore` keeps the Keystore-encrypted keys under `noBackupFilesDir/hosted-ai-keys`, which Android excludes from backup.
+- **Other app data and Android backup.** `AndroidManifest.xml` sets neither `android:allowBackup` nor `dataExtractionRules` (target SDK 35). Android's default automatic backup and device-to-device transfer therefore apply to the app's private storage outside `noBackupFilesDir`: the library, user state, bookmarks and chat history in app-private storage. No settings line promises otherwise. Whether these should be excluded is an **owner decision**, recorded here as an open item and not as a defect against current copy.
+- **Settings copy, desktop.** The privacy tests in `desktop/scripts/privacyClaims.test.mjs` check the frontend's request gates and frame policies. The 2026-12-20 math-font change narrowed the frame's `font-src` from `'none'` to the app's own `packimage` scheme, and the tests pin that it still never names the network. They do not exercise the Rust transport itself.
+- **About credits.** Both apps now credit STIX Two Math (SIL Open Font License 1.1) and ship its licence text (`7e22db9d`; [REM-014.3 evidence](REM_014_3_VISUALS_EVIDENCE_2026-12-20.md)).
