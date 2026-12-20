@@ -289,10 +289,12 @@ pub fn leave_out_image_html(html: &str, name: &str) -> String {
 }
 
 /// [`leave_out_image_html`] with another note, such as
-/// [`IMAGE_UNVERIFIED_NOTE`]. `note` is plain text and is escaped.
+/// [`IMAGE_UNVERIFIED_NOTE`]. `note` is plain text and is escaped. The note
+/// is marked `foundation-image-omitted`, apart from an image a volume not
+/// installed holds (`foundation-image-unavailable`, REM-014).
 pub fn leave_out_image_html_noting(html: &str, name: &str, note: &str) -> String {
     let note = format!(
-        "<span class=\"foundation-image-note\">{}</span>",
+        "<span class=\"foundation-image-note foundation-image-omitted\">{}</span>",
         note.replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;")
@@ -762,6 +764,8 @@ sup{line-height:1}\
 .foundation-still-note{display:block;color:var(--muted);font-size:.8em}\
 .foundation-map-note{display:block;border:1px solid var(--rule);background:var(--box);padding:.6em .8em;color:var(--muted);font-size:.9em}\
 .foundation-map-credit{display:block;color:var(--muted);font-size:.75em}\
+.foundation-image-note{display:block;border:1px solid var(--rule);background:var(--box);padding:.4em .7em;color:var(--muted);font-family:Inter,sans-serif;font-size:.9em}\
+.foundation-image-note.foundation-image-unavailable{border:2px dashed var(--accent);background:var(--cite);color:var(--fg)}\
 .foundation-too-complex{border:1px solid var(--rule);background:var(--box);padding:.6em .8em;color:var(--muted)}\
 .foundation-attribution{font-family:Inter,sans-serif;border-top:1px solid var(--rule);margin-top:2em;font-size:.85em;color:var(--muted)}\
 .foundation-attribution h2{font-size:1.1em}.foundation-attribution h3{font-size:1em}\
@@ -1280,7 +1284,9 @@ mod tests {
             "<p><img alt=\"logo\"></p>",
         ));
         let html = leave_out_image_html(&stored, "EdwardLorenz.jpg");
-        let note = format!("<span class=\"foundation-image-note\">{IMAGE_LEFT_OUT_NOTE}</span>");
+        let note = format!(
+            "<span class=\"foundation-image-note foundation-image-omitted\">{IMAGE_LEFT_OUT_NOTE}</span>"
+        );
         assert_eq!(html.matches(&note).count(), 1, "{html}");
         assert!(!html.contains("EdwardLorenz"), "{html}");
         assert!(html.contains("Cycle.png"), "{html}");
@@ -1294,7 +1300,7 @@ mod tests {
         );
         assert!(
             leave_out_image_html_noting(&stored, "EdwardLorenz.jpg", "a <b> & c")
-                .contains("<span class=\"foundation-image-note\">a &lt;b&gt; &amp; c</span>")
+                .contains("<span class=\"foundation-image-note foundation-image-omitted\">a &lt;b&gt; &amp; c</span>")
         );
         // In a pack, the note shows, the other image loads, nothing else.
         let images = PackImageSources {
@@ -1849,6 +1855,49 @@ mod tests {
         );
         for fine in [deep, flat, "&amp;".repeat(1_000)] {
             assert_ne!(sanitize_article_html(&fine), notice);
+        }
+    }
+
+    /// REM-014.4: one article with a figure left out of its pack and one in
+    /// an image volume not installed shows two different notes, each with
+    /// its own class, and the app's reader stylesheet draws both: a quiet box
+    /// for what was left out, a dashed one a repair can fix.
+    #[test]
+    fn a_left_out_figure_and_an_uninstalled_one_are_told_apart_in_one_article() {
+        let stored = sanitize_online_article_html(concat!(
+            "<figure><img src=\"//upload.wikimedia.org/wikipedia/commons/1/11/Omitted.png\" alt=\"o\"><figcaption>Left out</figcaption></figure>",
+            "<figure><img src=\"//upload.wikimedia.org/wikipedia/commons/2/22/Elsewhere.png\" alt=\"e\"><figcaption>In a volume</figcaption></figure>",
+        ));
+        let built = leave_out_image_html_noting(&stored, "Omitted.png", IMAGE_TOO_LARGE_NOTE);
+        let elsewhere = "ee".repeat(32);
+        let images = PackImageSources {
+            base: READER_IMAGE_BASE.into(),
+            by_file: HashMap::from([("Elsewhere.png".to_owned(), elsewhere.clone())]),
+            stills: HashSet::new(),
+        };
+        let pack = sanitize_pack_article_html(&built, &images);
+        let notes = HashMap::from([(
+            elsewhere,
+            "Image not installed: it is in image volume enwiki/images/02.".to_owned(),
+        )]);
+        let page = mark_unavailable_images(&pack, READER_IMAGE_BASE, &notes);
+        assert!(
+            page.contains(&format!(
+                "<span class=\"foundation-image-note foundation-image-omitted\">{IMAGE_TOO_LARGE_NOTE}</span>"
+            )),
+            "{page}"
+        );
+        assert!(
+            page.contains("<span class=\"foundation-image-note foundation-image-unavailable\">Image not installed"),
+            "{page}"
+        );
+        assert_eq!(page.matches("foundation-image-omitted").count(), 1);
+        assert_eq!(page.matches("foundation-image-unavailable").count(), 1);
+        for rule in [
+            ".foundation-image-note{",
+            ".foundation-image-note.foundation-image-unavailable{",
+        ] {
+            assert!(STYLE.contains(rule), "the reader stylesheet has no {rule}");
         }
     }
 

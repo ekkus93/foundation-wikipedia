@@ -519,7 +519,7 @@ fn an_accepted_omission_is_listed_with_its_reason_and_never_as_missing() {
     let mut article = support::article(5, "Starry Night", "A painting.");
     article.rendered_html = format!(
         "<article><p>A painting.</p><img alt=\"The painting\">\
-         <span class=\"foundation-image-note\">{IMAGE_TOO_LARGE_NOTE}</span>\
+         <span class=\"foundation-image-note foundation-image-omitted\">{IMAGE_TOO_LARGE_NOTE}</span>\
          <span class=\"foundation-map-note\">{MAP_NOTE}</span></article>"
     );
     article.omitted_media = vec![
