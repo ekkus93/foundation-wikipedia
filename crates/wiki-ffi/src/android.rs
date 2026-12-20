@@ -577,6 +577,7 @@ pub(crate) fn pack_review(summary: &PackSummary) -> PackReview {
         license_notice: wiki_source::attribution::pack_license_notice(
             &summary.text_license,
             summary.images,
+            &summary.image_volumes,
         ),
     }
 }

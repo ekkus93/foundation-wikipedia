@@ -241,6 +241,9 @@ pub struct PackSummary {
     /// It is installed but missing, untrusted or damaged: installing it
     /// restores that pack (REM-005).
     pub restores: bool,
+    /// Article packs: the lineages of the image volumes their figures
+    /// are in, as the manifest names them (REM-014). Usually empty.
+    pub image_volumes: Vec<String>,
 }
 
 /// An installed pack, as listed.
@@ -1366,6 +1369,7 @@ impl Library {
             bytes: header.file_bytes(),
             replaces: replaces.clone(),
             restores: restoring.is_some(),
+            image_volumes: manifest.image_volumes.clone(),
         };
         if !approve(&summary) {
             return Err(LibraryError::Declined);

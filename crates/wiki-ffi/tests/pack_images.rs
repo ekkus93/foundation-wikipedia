@@ -562,3 +562,29 @@ fn an_accepted_omission_is_listed_with_its_reason_and_never_as_missing() {
     assert!(reader.unavailable_images.is_empty());
     assert!(reader.document.contains(IMAGE_TOO_LARGE_NOTE));
 }
+
+#[test]
+fn the_install_review_names_the_image_volume_an_article_pack_needs() {
+    let dir = test_dir("review-names-volume");
+    let library = library(&dir.0);
+    let pack = build_image_pack(&dir.0, "review-volume");
+    let reviewer = std::sync::Arc::new(support::Reviewer {
+        decline: true,
+        ..support::Reviewer::default()
+    });
+    let declined = library.install_pack_stream(
+        support::source(&pack),
+        reviewer.clone(),
+        std::fs::metadata(&pack).unwrap().len(),
+    );
+    assert!(declined.is_err(), "the reviewer declined");
+    let seen = reviewer.seen.lock().unwrap();
+    let notice = &seen.first().expect("the review was shown").license_notice;
+    assert!(
+        notice.contains(
+            "Its images are in image volume enwiki/images/review-volume, installed separately."
+        ),
+        "{notice}"
+    );
+    assert!(!notice.contains("No images"), "{notice}");
+}

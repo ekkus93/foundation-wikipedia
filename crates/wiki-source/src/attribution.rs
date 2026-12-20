@@ -60,10 +60,16 @@ pub fn text_license_name(spdx: &str) -> Option<&'static str> {
 /// format already refuses longer ones.
 const MAX_NOTICE_SPDX: usize = 64;
 
+/// Longest image-volume name shown in a plain-text notice.
+const MAX_NOTICE_VOLUME: usize = 128;
+/// Image volumes named before the rest are summarised as "and N more".
+const NOTICE_VOLUMES_LISTED: usize = 3;
+
 /// The pack-level licence notice for an install review, as plain text
-/// (the UI escapes it): the text licence the manifest states and how many
-/// images the pack credits. Shown before anything is installed.
-pub fn pack_license_notice(text_spdx: &str, media: u64) -> String {
+/// (the UI escapes it): the text licence the manifest states, how many
+/// images the pack credits, and which image volumes hold the rest of its
+/// figures (REM-014). Shown before anything is installed.
+pub fn pack_license_notice(text_spdx: &str, media: u64, image_volumes: &[String]) -> String {
     let spdx = text_spdx.trim();
     let text = match text_license_name(spdx) {
         Some(name) => format!("Article text: {name}."),
@@ -78,11 +84,51 @@ pub fn pack_license_notice(text_spdx: &str, media: u64) -> String {
         }
     };
     let images = match media {
+        0 if !image_volumes.is_empty() => String::new(),
         0 => " No images.".to_owned(),
         1 => " 1 image, credited with its creator and licence.".to_owned(),
         n => format!(" {n} images, each credited with its creator and licence."),
     };
-    format!("{text}{images} Credits are shown at the end of every article.")
+    let volumes = volumes_sentence(image_volumes, media > 0);
+    format!("{text}{images}{volumes} Credits are shown at the end of every article.")
+}
+
+/// " Its images are in image volume X, installed separately." for the
+/// image volumes an article pack needs; empty when it needs none.
+fn volumes_sentence(image_volumes: &[String], has_own_images: bool) -> String {
+    let which = if has_own_images {
+        "Its other images"
+    } else {
+        "Its images"
+    };
+    let shown = |volume: &String| -> String {
+        volume
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_NOTICE_VOLUME)
+            .collect()
+    };
+    match image_volumes {
+        [] => String::new(),
+        [one] => format!(
+            " {which} are in image volume {}, installed separately.",
+            shown(one)
+        ),
+        all => {
+            let listed: Vec<String> = all.iter().take(NOTICE_VOLUMES_LISTED).map(shown).collect();
+            let rest = all.len() - listed.len();
+            let names = if rest == 0 {
+                let (last, first) = listed.split_last().expect("two or more volumes");
+                format!("{} and {last}", first.join(", "))
+            } else {
+                format!("{} and {rest} more", listed.join(", "))
+            };
+            format!(
+                " {which} are in {} image volumes, installed separately: {names}.",
+                all.len()
+            )
+        }
+    }
 }
 
 /// The licence sentence fragment for an SPDX identifier: a linked name for
@@ -435,18 +481,55 @@ mod tests {
     #[test]
     fn the_install_review_notice_names_the_licence_and_image_credits() {
         assert_eq!(
-            pack_license_notice("CC-BY-SA-4.0", 12),
+            pack_license_notice("CC-BY-SA-4.0", 12, &[]),
             "Article text: CC BY-SA 4.0. 12 images, each credited with its creator and \
 licence. Credits are shown at the end of every article."
         );
-        assert!(pack_license_notice("cc-by-sa-3.0", 1)
+        assert!(pack_license_notice("cc-by-sa-3.0", 1, &[])
             .starts_with("Article text: CC BY-SA 3.0. 1 image, credited"));
-        assert!(pack_license_notice("MIT", 0)
+        assert!(pack_license_notice("MIT", 0, &[])
             .starts_with("Article text: licence named MIT by this pack. No images."));
-        assert!(pack_license_notice("", 0).contains("no licence stated"));
-        let odd = pack_license_notice(&format!("a\u{7}b{}", "c".repeat(100)), 0);
+        assert!(pack_license_notice("", 0, &[]).contains("no licence stated"));
+        let odd = pack_license_notice(&format!("a\u{7}b{}", "c".repeat(100)), 0, &[]);
         assert!(!odd.contains('\u{7}'));
         assert!(!odd.contains(&"c".repeat(64)));
+    }
+
+    #[test]
+    fn an_article_pack_names_the_image_volumes_its_figures_need() {
+        let one = pack_license_notice("CC-BY-SA-4.0", 0, &["enwiki/images/biology/02".to_owned()]);
+        assert_eq!(
+            one,
+            "Article text: CC BY-SA 4.0. Its images are in image volume \
+enwiki/images/biology/02, installed separately. Credits are shown at the end of every article."
+        );
+        assert!(!one.contains("No images"));
+
+        let two: Vec<String> = ["enwiki/images/a/01", "enwiki/images/a/02"]
+            .map(str::to_owned)
+            .to_vec();
+        assert!(pack_license_notice("CC-BY-SA-4.0", 0, &two).contains(
+            "Its images are in 2 image volumes, installed separately: \
+enwiki/images/a/01 and enwiki/images/a/02."
+        ));
+
+        let many: Vec<String> = (1..=7).map(|n| format!("enwiki/images/a/{n:02}")).collect();
+        let listed = pack_license_notice("CC-BY-SA-4.0", 0, &many);
+        assert!(listed.contains(
+            "Its images are in 7 image volumes, installed separately: \
+enwiki/images/a/01, enwiki/images/a/02, enwiki/images/a/03 and 4 more."
+        ));
+
+        // A pack with images of its own still credits them first.
+        assert!(pack_license_notice("CC-BY-SA-4.0", 3, &two).starts_with(
+            "Article text: CC BY-SA 4.0. 3 images, each credited with its creator \
+and licence. Its other images are in 2 image volumes"
+        ));
+
+        // Control characters in a volume name are dropped; long names are cut.
+        let odd = pack_license_notice("CC-BY-SA-4.0", 0, &[format!("a\u{7}b{}", "c".repeat(300))]);
+        assert!(!odd.contains('\u{7}'));
+        assert!(!odd.contains(&"c".repeat(129)));
     }
 
     #[test]
