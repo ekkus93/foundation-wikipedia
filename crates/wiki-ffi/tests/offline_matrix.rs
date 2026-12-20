@@ -10,9 +10,10 @@
 //! disambiguation page (Mercury), and non-English Unicode (Russian
 //! Гипотенуза, Japanese 潮汐).
 //!
-//! The builder still writes `FWPACK01`; each pack is converted to the
-//! library's article packs and image volumes (ADR 0012) as the real series
-//! is, then installed.
+//! The builder's verified pack is finished as every build is finished
+//! (`build_output::complete`, used by build jobs and the CLI build): the
+//! installable article pack and image volumes (ADR 0012), then installed
+//! through the library's public API. No test-only conversion is used.
 //!
 //! Failures: a damaged installed pack, an interrupted pack install, packs
 //! of a newer and of a retired format, and links to articles that are not
@@ -36,7 +37,8 @@ use wiki_ffi::android::{
     ArticlePage, InstallReviewer, LibraryError, OfflineLibrary, PackReview, PackSource,
 };
 use wiki_model::{Article, ArticleKey, BlockContent, Section};
-use wiki_pack_builder::convert_v2::{convert, ConvertOptions, SubjectInput};
+use wiki_pack_builder::build_output::complete;
+use wiki_pack_builder::pack_build::{DumpSource, PackDefinition, DEFINITION_SCHEMA};
 use wiki_pack_builder::public_dump_pack::{
     render_dump_article, write_dump_pack, DumpMediaStore, DumpPackIdentity, DumpSelection,
 };
@@ -310,21 +312,50 @@ fn one_article_pack(
     write_pack(dir, pack_id, &project, &[article], &media)
 }
 
-/// Convert the builder's `FWPACK01` pack into library packs, image
-/// volumes first.
-fn library_packs(dir: &Path, v1: &Path, subject: &str) -> Vec<PathBuf> {
-    let report = convert(
-        &[SubjectInput {
-            subject: subject.into(),
-            packs: vec![v1.to_owned()],
-        }],
-        &dir.join(format!("{subject}-library")),
-        &ConvertOptions::default(),
-    )
-    .unwrap();
-    let mut packs = report.packs;
-    packs.sort_by_key(|pack| pack.kind != PackKind::Images);
-    packs.into_iter().map(|pack| pack.path).collect()
+/// The definition a build of `pack_id` stands for (its identity only: the
+/// articles are chosen by the test, not resolved from a dump).
+fn definition(pack_id: &str) -> PackDefinition {
+    PackDefinition {
+        schema: DEFINITION_SCHEMA,
+        definition_id: pack_id.replace('-', "_"),
+        pack_id: pack_id.into(),
+        name: pack_id.into(),
+        project: if pack_id.ends_with("-ru") {
+            "ruwiki"
+        } else if pack_id.ends_with("-ja") {
+            "jawiki"
+        } else {
+            "enwiki"
+        }
+        .into(),
+        language: "en".into(),
+        source: DumpSource {
+            generation: "2026-11-01".into(),
+            inventory_sha256: "ab".repeat(32),
+            member: "enwiki-20261101-pages-articles.xml.bz2".into(),
+            member_sha256: "ef".repeat(32),
+        },
+        include: Vec::new(),
+        exclude: Vec::new(),
+        categories: None,
+        image_width: None,
+    }
+}
+
+/// Finish the builder's verified pack as every build does (REM-010.2):
+/// `build_output::complete`, the step build jobs and the CLI's direct
+/// build end with, writes the installable set (article pack and the image
+/// volumes it needs, verified, custom). Returns it, image volumes first.
+fn library_packs(dir: &Path, built: &Path, subject: &str) -> Vec<PathBuf> {
+    let folder = dir.join(format!("{subject}-library"));
+    let outputs = complete(&definition(subject), built, &folder).unwrap();
+    assert!(outputs
+        .iter()
+        .all(|output| output.lineage.contains("/custom/")));
+    outputs
+        .into_iter()
+        .map(|output| folder.join(output.file))
+        .collect()
 }
 
 /// Install `v1`'s library packs; returns the article pack's digest.
@@ -641,7 +672,11 @@ fn real_articles_keep_exact_revisions_footnotes_credits_and_volume_dependencies(
         .expect("the volume is named")
         .lineage
         .clone();
-    assert!(lineage.starts_with("enwiki/images/"), "{lineage}");
+    let built_volume = read_header(&mut std::fs::File::open(volumes[0]).unwrap(), u64::MAX)
+        .unwrap()
+        .manifest
+        .lineage;
+    assert_eq!(lineage, built_volume, "the figures name the built volume");
     assert!(waiting.unavailable_images.iter().all(|image| image
         .volume
         .as_ref()
