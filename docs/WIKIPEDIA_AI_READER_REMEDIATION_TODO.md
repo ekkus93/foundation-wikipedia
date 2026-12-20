@@ -128,10 +128,14 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 
 - [ ] **REM-010 — Gate the actual producer/importer product contract.** Requirement: [R-010](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-010). Original: PACK-004, MOBPACK-002/003, QA-003, REL-001/003. Depends for complete qualification on fixes and REM-009.
   - [x] **REM-010.1** Commit all six defect regressions to appropriate test targets and CI with baseline failure/corrected behavior evidence.
-  - [ ] **REM-010.2** Route end-to-end tests through production build/job/export and public importer/dependency paths; separate tests specifically for legacy conversion instead of hiding conversion in ordinary product tests.
+  - [x] **REM-010.2** Route end-to-end tests through production build/job/export and public importer/dependency paths; separate tests specifically for legacy conversion instead of hiding conversion in ordinary product tests.
+      - Done 2026-12-20: the offline matrix finishes its packs with the production `build_output::complete` (`fa673bc0`, exact-head CI 5/5); the remaining direct conversions test conversion itself or are the official series path. [Evidence](REM_010_TEST_PATHS_AND_GATE_2026-12-20.md).
   - [ ] **REM-010.3** Extend the current offline matrix for listed article classes, exact revisions, images/math/refs/credits, overlap, saved content, bad format/corruption, interruption, missing targets and network-off behavior.
-  - [ ] **REM-010.4** Retain current platform DTO/contract and hostile-input checks; provenance-track new fixtures and declare model-backed integration prerequisites separately from synthetic unit regressions.
-  - [ ] **REM-010.5** Demonstrate a deliberate current-path failure is detected by the gate, then record corrected exact-head Rust/platform/Android CI and artifact receipts.
+      - Progress 2026-12-20: exact revisions, footnotes, image credits, an image volume arriving after its article pack, and two packs holding one article are in the matrix (`fec167ea`, exact-head CI 5/5). Open for the interruption cases inside the matrix.
+  - [x] **REM-010.4** Retain current platform DTO/contract and hostile-input checks; provenance-track new fixtures and declare model-backed integration prerequisites separately from synthetic unit regressions.
+      - Done 2026-12-20: retained binding, contract, hostile-input and provenance checks, and the model-backed tests with their prerequisites, are listed with where CI runs them. [Evidence](REM_010_TEST_PATHS_AND_GATE_2026-12-20.md#rem-0104-retained-checks-and-declared-prerequisites).
+  - [x] **REM-010.5** Demonstrate a deliberate current-path failure is detected by the gate, then record corrected exact-head Rust/platform/Android CI and artifact receipts.
+      - Done 2026-12-20: a deliberate build-output break (probe branch `d5dacec0`, since deleted) failed 7 tests locally and the Rust workspace CI run 50684027661; the corrected current-path head `fa673bc0` passed 5/5. [Evidence](REM_010_TEST_PATHS_AND_GATE_2026-12-20.md#rem-0105-a-deliberate-current-path-failure-is-caught).
   - **Accept:** tests fail if real supported output cannot be installed/read/maintained through the apps; no test-only step substitutes for production integration.
 
 **Source, content and experience gaps**
