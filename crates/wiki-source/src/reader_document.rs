@@ -239,6 +239,10 @@ fn sanitize_with_images(html: &str, images: Option<&PackImageSources>) -> String
             ))
             .to_string(),
     );
+    let clean = match &label {
+        Some(_) => without_left_out_frames(clean),
+        None => clean,
+    };
     match &label {
         Some(images) if !images.stills.is_empty() => label_stills(clean, images),
         _ => clean,
@@ -310,15 +314,52 @@ pub fn leave_out_image_html_noting(html: &str, name: &str, note: &str) -> String
             let close = value + tag[value..].find('"')?;
             Some((at, close + 1, tag[value..close].replace("&amp;", "&")))
         });
+        let mut after = end;
         match source {
-            Some((from, to, url))
+            Some((_, _, url))
                 if crate::media_download::media_file_name(&url).as_deref() == Some(name) =>
             {
-                out.push_str(&tag[..from]);
-                out.push_str(&tag[to..]);
-                out.push_str(&note);
+                after = replace_image(&mut out, rest, end, &note);
             }
             _ => out.push_str(tag),
+        }
+        rest = &rest[after..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Put `note` where the image ending at `end` in `rest` was (its tag is not
+/// yet in `out`). A link wrapping only that image (`<a …><img …></a>`)
+/// would make the note a link to nothing useful, so it goes too. Returns
+/// where in `rest` to carry on.
+fn replace_image(out: &mut String, rest: &str, end: usize, note: &str) -> usize {
+    let mut after = end;
+    let tail = &rest[end..];
+    let closing = tail.len() - tail.trim_start().len();
+    let opening = out
+        .rfind("<a ")
+        .filter(|&at| out[at..].trim_end().ends_with('>'))
+        .filter(|&at| out[at..].matches('<').count() == 1);
+    if let (Some(at), true) = (opening, tail[closing..].starts_with("</a>")) {
+        out.truncate(at);
+        after = end + closing + "</a>".len();
+    }
+    out.push_str(note);
+    after
+}
+
+/// Packs built before left-out images lost their whole tag kept it, with no
+/// source, just before the note. Drop that empty frame when reading.
+fn without_left_out_frames(html: String) -> String {
+    const NOTE: &str = "<span class=\"foundation-image-note";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html.as_str();
+    while let Some((start, end)) = next_img_tag(rest) {
+        let tag = &rest[start..end];
+        out.push_str(&rest[..start]);
+        if tag.contains(" src=\"") || !rest[end..].starts_with(NOTE) {
+            out.push_str(tag);
         }
         rest = &rest[end..];
     }
@@ -357,22 +398,11 @@ pub fn mark_unavailable_images(html: &str, base: &str, notes: &HashMap<String, S
         let mut after = end;
         match (source, note) {
             (Some(_), Some(note)) => {
-                // A link wrapping only this image (`<a …><img …></a>`)
-                // would make the note a link to nothing useful: drop it.
-                let tail = &rest[end..];
-                let closing = tail.len() - tail.trim_start().len();
-                let opening = out
-                    .rfind("<a ")
-                    .filter(|&at| out[at..].trim_end().ends_with('>'))
-                    .filter(|&at| out[at..].matches('<').count() == 1);
-                if let (Some(at), true) = (opening, tail[closing..].starts_with("</a>")) {
-                    out.truncate(at);
-                    after = end + closing + "</a>".len();
-                }
-                out.push_str(&format!(
+                let note = format!(
                     "<span class=\"foundation-image-note foundation-image-unavailable\">{}</span>",
                     escape(note)
-                ));
+                );
+                after = replace_image(&mut out, rest, end, &note);
             }
             _ => out.push_str(tag),
         }
@@ -1310,7 +1340,7 @@ mod tests {
         };
         let page = sanitize_pack_article_html(&html, &images);
         assert!(
-            page.contains(&format!("<img alt=\"Lorenz\">{note}<figcaption>")),
+            page.contains(&format!("<figure>{note}<figcaption>")),
             "{page}"
         );
         assert_eq!(page.matches(READER_IMAGE_BASE).count(), 1, "{page}");
@@ -1856,6 +1886,68 @@ mod tests {
         for fine in [deep, flat, "&amp;".repeat(1_000)] {
             assert_ne!(sanitize_article_html(&fine), notice);
         }
+    }
+
+    /// REM-014.4 (seen on the A54): a figure left out of a pack is its note
+    /// alone. No empty image frame (a broken-image icon and its alt text)
+    /// and no link to nothing is left where it was.
+    #[test]
+    fn a_left_out_figure_leaves_no_empty_frame_or_dead_link() {
+        let stored = sanitize_online_article_html(concat!(
+            "<figure><a href=\"./File:Omitted.png\" class=\"mw-file-description\">",
+            "<img src=\"//upload.wikimedia.org/wikipedia/commons/1/11/Omitted.png\" alt=\"o\"></a>",
+            "<figcaption>Left out</figcaption></figure>",
+            "<p><img src=\"//upload.wikimedia.org/wikipedia/commons/2/22/Kept.png\" alt=\"k\"></p>",
+        ));
+        let built = leave_out_image_html_noting(&stored, "Omitted.png", IMAGE_TOO_LARGE_NOTE);
+        let note = format!(
+            "<span class=\"foundation-image-note foundation-image-omitted\">{IMAGE_TOO_LARGE_NOTE}</span>"
+        );
+        assert!(
+            built.contains(&format!("<figure>{note}<figcaption>Left out</figcaption>")),
+            "{built}"
+        );
+        assert!(
+            !built.contains("alt=\"o\"") && !built.contains("File:Omitted"),
+            "{built}"
+        );
+        assert!(built.contains("Kept.png"), "{built}");
+        let page = sanitize_pack_article_html(
+            &built,
+            &PackImageSources {
+                base: READER_IMAGE_BASE.into(),
+                by_file: HashMap::from([("Kept.png".to_owned(), "cc".repeat(32))]),
+                stills: HashSet::new(),
+            },
+        );
+        assert_eq!(page.matches("<img").count(), 1, "{page}");
+    }
+
+    /// Packs built before that fix kept the image tag, without its source,
+    /// just before the note. The reader drops that empty frame, so those
+    /// packs read the same without a rebuild; other images are untouched.
+    #[test]
+    fn a_left_out_figures_empty_frame_from_an_earlier_pack_is_dropped_when_read() {
+        let old = concat!(
+            "<figure><img alt=\"o\"><span class=\"foundation-image-note\">Image not included: its file is too large.</span>",
+            "<figcaption>Left out</figcaption></figure>",
+            "<p><img alt=\"logo\"></p>",
+        );
+        let page = sanitize_pack_article_html(
+            old,
+            &PackImageSources {
+                base: READER_IMAGE_BASE.into(),
+                by_file: HashMap::new(),
+                stills: HashSet::new(),
+            },
+        );
+        assert!(
+            page.contains("<figure><span class=\"foundation-image-note\">Image not included"),
+            "{page}"
+        );
+        assert!(!page.contains("alt=\"o\""), "{page}");
+        // An image without a note is not this case and stays as it was.
+        assert!(page.contains("<img alt=\"logo\">"), "{page}");
     }
 
     /// REM-014.4: one article with a figure left out of its pack and one in
