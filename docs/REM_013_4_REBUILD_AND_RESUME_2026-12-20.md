@@ -71,7 +71,7 @@ A second job (`enwiki-chemistry-71-resume`) was made from the same definition an
 **earthspace-159 difference:**
 - Both packs were installed into scratch libraries with `wiki-pack library-install` and compared row by row.
 - 452 of 453 articles have identical frames. 1,493 of 1,494 images are identical.
-- The exception is "2026 Tibet earthquake" (revision 1382606803 in both). Its record differs only in the SHA-256 of one image, `China edcp relief location map.jpg`, and so in the article's `content_sha256`.
+- The exception is "2026 Tibet earthquake" (revision 1382607059 in both). Its record differs only in the SHA-256 of one image, `China edcp relief location map.jpg`, and so in the article's `content_sha256`.
 - Wikimedia's thumbnail server returned 75,640 bytes for that image in the clean build and 65,950 bytes in the resumed one, 25 minutes later.
 - As with OxyChem above, this is outside variation, not something the build controls.
 
