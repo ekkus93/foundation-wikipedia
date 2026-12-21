@@ -47,3 +47,11 @@ test("low-contrast theme text and unguarded animation are found", () => {
   assert.ok(problems.some((p) => p.startsWith(".pop: animation")), problems.join("\n"));
   assert.ok(check(BASE.replace(/@media \(prefers-reduced-motion[^\n]*\n/, "")).some((p) => p.includes("reduced-motion")));
 });
+
+test("a field border too faint to see and an uncoloured transparent button are found", () => {
+  const css = BASE + ".form input, .form textarea { border: 1px solid var(--reader-border); }"
+    + ".notice button { border: 0; background: transparent; }";
+  const problems = check(css);
+  assert.ok(problems.some((p) => p.startsWith("light: field border")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith(".notice button: transparent button")), problems.join("\n"));
+});

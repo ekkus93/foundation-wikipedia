@@ -173,6 +173,31 @@ export function check(css) {
     else if (twin.body !== rule.body) problems.push(`${target}: Dark and System-dark rules differ`);
   }
 
+  // Text fields: their edge is what shows where to type (1.4.11, 3:1).
+  for (const rule of rules) {
+    if (!/\b(input|textarea|select)\b/.test(rule.selector) || rule.selector.includes(":")) continue;
+    const decl = declarations(rule.body);
+    const edge = decl["border-color"] ?? decl.border;
+    const color = edge?.split(/\s+(?![^(]*\))/).find((part) => resolve(part, light));
+    if (!color) continue;
+    for (const [themeName, theme] of [["light", light], ["dark", dark]]) {
+      const ratio = contrast(resolve(color, theme), theme["--reader-bg"]);
+      if (ratio < 3) problems.push(`${themeName}: field border of ${rule.selector} is ${ratio.toFixed(2)}:1, under 3:1`);
+    }
+  }
+
+  // A button without its own background sits on whatever holds it, which may
+  // not follow the theme: it has to say what colour its label is.
+  const selectors = (rule) => rule.selector.split(",").map((part) => part.trim());
+  for (const rule of rules) {
+    if (!/^(transparent|none)$/.test(declarations(rule.body).background ?? "")) continue;
+    for (const selector of selectors(rule)) {
+      if (!/(button|-back)\b[^ ]*$/.test(selector)) continue;
+      const coloured = rules.some((other) => selectors(other).includes(selector) && declarations(other.body).color);
+      if (!coloured) problems.push(`${selector}: transparent button without a text colour`);
+    }
+  }
+
   // Motion.
   for (const rule of rules) {
     const decl = declarations(rule.body);
