@@ -280,10 +280,16 @@ fn library_free_bytes(app: &tauri::AppHandle) -> Option<u64> {
 pub async fn builder_official_catalog(
     app: tauri::AppHandle,
     refresh: bool,
+    gate: tauri::State<'_, crate::network_gate::NetworkGate>,
 ) -> Result<Option<OfficialCatalogDto>, String> {
     let cancel = app.state::<OfficialDownloadState>().cancel.clone();
+    // Only a refresh uses the network; Work offline stops it like Cancel.
+    let request = if refresh { Some(begin_download(&gate, &cancel)?) } else { None };
     cancel.store(false, Ordering::SeqCst);
-    blocking(move || {
+    if request.as_ref().is_some_and(|r| r.cancelled()) {
+        cancel.store(true, Ordering::SeqCst);
+    }
+    let result = blocking(move || {
         let library = library(&app)?;
         let free = library_free_bytes(&app);
         if refresh {
@@ -300,7 +306,21 @@ pub async fn builder_official_catalog(
             .official_catalog()
             .map(|catalog| catalog_dto(catalog, free)))
     })
-    .await
+    .await;
+    match request {
+        Some(request) => request.deliver(result),
+        None => result,
+    }
+}
+
+/// A catalog or pack download registered with Work offline: the switch
+/// sets the same flag the Cancel button does.
+fn begin_download(
+    gate: &crate::network_gate::NetworkGate,
+    cancel: &Arc<AtomicBool>,
+) -> Result<crate::network_gate::Request, String> {
+    let stop = cancel.clone();
+    gate.begin(move || stop.store(true, Ordering::SeqCst))
 }
 
 /// Download (resuming) and install an official pack from the verified
@@ -313,10 +333,15 @@ pub async fn builder_official_catalog(
 pub async fn builder_install_official(
     app: tauri::AppHandle,
     pack_id: String,
+    gate: tauri::State<'_, crate::network_gate::NetworkGate>,
 ) -> Result<String, String> {
     let cancel = app.state::<OfficialDownloadState>().cancel.clone();
+    let request = begin_download(&gate, &cancel)?;
     cancel.store(false, Ordering::SeqCst);
-    blocking(move || {
+    if request.cancelled() {
+        cancel.store(true, Ordering::SeqCst);
+    }
+    let result = blocking(move || {
         struct Approve;
         impl wiki_ffi::android::InstallReviewer for Approve {
             // The user chose this pack from the verified catalog; the
@@ -338,7 +363,8 @@ pub async fn builder_install_official(
             .map(|pack| pack.digest)
             .ok_or_else(|| "The official pack request failed.".to_owned())
     })
-    .await
+    .await;
+    request.deliver(result)
 }
 
 #[tauri::command]
@@ -679,6 +705,19 @@ fn spawn_run(app: tauri::AppHandle, job_id: String, takeover: bool) -> Result<()
     use wiki_pack_builder::build_job::Takeover;
     use wiki_pack_builder::pack_build::{BuildProgress, MapSources};
     let job = workspace(&app)?.job(&job_id).map_err(|e| e.to_string())?;
+    // Work offline stops a running build the way Cancel does and abandons
+    // the request it is making.
+    let request = {
+        let stop_app = app.clone();
+        let stop_id = job_id.clone();
+        app.state::<crate::network_gate::NetworkGate>().begin(move || {
+            if let Ok(workspace) = workspace(&stop_app) {
+                if let Ok(job) = workspace.job(&stop_id) {
+                    let _ = job.cancel();
+                }
+            }
+        })?
+    };
     {
         let runner = app.state::<BuildRunner>();
         let mut running = runner
@@ -697,7 +736,7 @@ fn spawn_run(app: tauri::AppHandle, job_id: String, takeover: bool) -> Result<()
             let app = thread_app;
             let emit_id = job_id.clone();
             let emitter = app.clone();
-            let mut transport = wiki_source::online_curl::CurlTransport::new();
+            let mut transport = request.transport();
             let result = job.run(
                 &mut transport,
                 &MapSources::default(),
@@ -758,6 +797,7 @@ fn spawn_run(app: tauri::AppHandle, job_id: String, takeover: bool) -> Result<()
             if let Ok(mut running) = app.state::<BuildRunner>().running.lock() {
                 running.remove(&job_id);
             }
+            drop(request);
             let _ = app.emit(
                 "builder-job-finished",
                 JobFinishedEvent {

@@ -203,19 +203,29 @@ pub struct HostedCheck {
 pub async fn check_hosted_ai_connection(
     provider: String,
     model: String,
+    gate: tauri::State<'_, crate::network_gate::NetworkGate>,
 ) -> Result<HostedCheck, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    // Work offline stops the check in flight through the same token Cancel uses.
+    let token = CancellationToken::default();
+    let stopping = token.clone();
+    let request = gate.begin(move || stopping.cancel())?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let provider = parse_provider(&provider)?;
         let key = load_key(&OsKeychain, provider)?;
         let hosted = HostedChatProvider::new(provider, key)
             .map_err(|_| "Hosted models are not supported on this platform yet".to_owned())?;
-        run_check(&hosted, &model)
+        run_check(&hosted, &model, &token)
     })
     .await
-    .map_err(|_| "Hosted AI check worker stopped".to_owned())?
+    .map_err(|_| "Hosted AI check worker stopped".to_owned())?;
+    request.deliver(result)
 }
 
-fn run_check(provider: &dyn wiki_ai::LlmProvider, model: &str) -> Result<HostedCheck, String> {
+fn run_check(
+    provider: &dyn wiki_ai::LlmProvider,
+    model: &str,
+    cancellation: &CancellationToken,
+) -> Result<HostedCheck, String> {
     let request = GenerateRequest {
         model: model.to_owned(),
         messages: vec![Message {
@@ -229,7 +239,7 @@ fn run_check(provider: &dyn wiki_ai::LlmProvider, model: &str) -> Result<HostedC
     stream_selected(
         provider,
         &request,
-        &CancellationToken::default(),
+        cancellation,
         OutboundPolicy::AllowCloud,
         &mut |event| {
             match event {

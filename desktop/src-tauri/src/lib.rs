@@ -5,6 +5,7 @@ mod data_migration;
 mod hosted_ai_keys;
 mod local_ai;
 mod local_ai_profiles;
+mod network_gate;
 mod offline_packs;
 mod pack_builder;
 mod pack_chat;
@@ -17,7 +18,7 @@ use tauri::Manager;
 use wiki_model::ArticleKey;
 use wiki_store::user_state::{UserState, UserStateError, MAX_LIVE_TITLE_BYTES};
 use wiki_source::online_cache::OnlineRevisionCache;
-use wiki_source::online_curl::CurlTransport;
+use network_gate::NetworkGate;
 use wiki_source::online_fetch::{
     fetch_page_id, fetch_page_id_with_cache, fetch_title, fetch_title_with_cache, FetchFailure,
     FetchOutcome, MediaWikiTransport,
@@ -191,9 +192,18 @@ fn reconcile_preview_cache_generation(
 
 /// Search results are navigation identities only, never AI evidence.
 #[tauri::command]
-async fn search_wikipedia(query: String, project: String, offline: bool) -> Result<Vec<(u64, String)>, String> {
+async fn search_wikipedia(
+    query: String,
+    project: String,
+    offline: bool,
+    gate: tauri::State<'_, NetworkGate>,
+) -> Result<Vec<(u64, String)>, String> {
+    // A request that can reach the network is registered with the gate, so
+    // switching Work offline on stops it (and drops its late result).
+    let request = if offline { None } else { Some(gate.begin_plain()?) };
     tauri::async_runtime::spawn_blocking(move || {
-        let mut client = CurlTransport::new();
+        let mut client = gated_transport(request.as_ref());
+        let result = (|| {
         let network = if offline { NetworkState::Offline } else { NetworkState::Online };
         let outcome = fetch_search(&mut client, &project, &query, 10, network)
             .map_err(|error| format!("Wikipedia search failed: {error:?}"))?;
@@ -211,9 +221,24 @@ async fn search_wikipedia(query: String, project: String, offline: bool) -> Resu
                 Err("Offline search integration is not yet available".to_owned())
             }
         }
+        })();
+        deliver(request.as_ref(), result)
     })
     .await
     .map_err(|_| "Wikipedia search worker stopped".to_owned())?
+}
+
+/// The transport for a request: it stops when the request is cancelled.
+fn gated_transport(request: Option<&network_gate::Request>) -> wiki_source::online_curl::CurlTransport {
+    request.map_or_else(wiki_source::online_curl::CurlTransport::new, network_gate::Request::transport)
+}
+
+/// A result only reaches the reader if Work offline stayed off meanwhile.
+fn deliver<T>(request: Option<&network_gate::Request>, result: Result<T, String>) -> Result<T, String> {
+    match request {
+        Some(request) => request.deliver(result),
+        None => result,
+    }
 }
 
 /// Return sanitized HTML tied to the exact Wikimedia page and revision.
@@ -224,15 +249,18 @@ async fn open_wikipedia_title(
     project: String,
     offline: bool,
     cache: tauri::State<'_, DesktopOnlineCache>,
+    gate: tauri::State<'_, NetworkGate>,
 ) -> Result<(u64, u64, String, String, bool), String> {
+    let request = if offline { None } else { Some(gate.begin_plain()?) };
     let generation = cache.1.load(Ordering::Acquire);
     let cache = (*cache).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut client = CurlTransport::new();
+        let mut client = gated_transport(request.as_ref());
         let network = if offline { NetworkState::Offline } else { NetworkState::Online };
-        let outcome = fetch_title_preview(&mut client, &project, &title, network, &cache, generation)
-            .map_err(|error| format!("Wikipedia article fetch failed: {error:?}"))?;
-        preview_response(outcome)
+        let result = fetch_title_preview(&mut client, &project, &title, network, &cache, generation)
+            .map_err(|error| format!("Wikipedia article fetch failed: {error:?}"))
+            .and_then(preview_response);
+        deliver(request.as_ref(), result)
     })
     .await
     .map_err(|_| "Wikipedia article worker stopped".to_owned())?
@@ -267,15 +295,18 @@ async fn open_wikipedia_page(
     project: String,
     offline: bool,
     cache: tauri::State<'_, DesktopOnlineCache>,
+    gate: tauri::State<'_, NetworkGate>,
 ) -> Result<(u64, u64, String, String, bool), String> {
+    let request = if offline { None } else { Some(gate.begin_plain()?) };
     let generation = cache.1.load(Ordering::Acquire);
     let cache = (*cache).clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut client = CurlTransport::new();
+        let mut client = gated_transport(request.as_ref());
         let network = if offline { NetworkState::Offline } else { NetworkState::Online };
-        let outcome = fetch_page_preview(&mut client, &project, page_id, network, &cache, generation)
-            .map_err(|error| format!("Wikipedia article fetch failed: {error:?}"))?;
-        preview_response(outcome)
+        let result = fetch_page_preview(&mut client, &project, page_id, network, &cache, generation)
+            .map_err(|error| format!("Wikipedia article fetch failed: {error:?}"))
+            .and_then(preview_response);
+        deliver(request.as_ref(), result)
     })
     .await
     .map_err(|_| "Wikipedia article worker stopped".to_owned())?
@@ -1787,6 +1818,7 @@ pub fn run() {
         .manage(offline_packs::SearchRebuildState::default())
         .manage(offline_packs::ReviewedPacks::default())
         .manage(saved_offline::OfflineSaveState::default())
+        .manage(NetworkGate::default())
         .manage(pack_builder::OfficialDownloadState::default())
         .manage(pack_builder::BuildRunner::default())
         .manage(pack_chat::PackChatState::default())
@@ -1819,6 +1851,7 @@ pub fn run() {
             saved_offline::offline_article_status,
             saved_offline::save_offline_article,
             saved_offline::cancel_offline_save,
+            network_gate::set_work_offline,
             saved_offline::remove_saved_offline_article,
             saved_offline::list_saved_offline_articles,
             pack_builder::builder_overview,

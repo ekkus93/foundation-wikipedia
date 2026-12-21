@@ -17,7 +17,7 @@ import { READER_ACTIONS, type ReaderAction } from "./readerActions";
 import { SETTINGS_SECTIONS, type SettingsSection } from "./settingsSections";
 import { THEMES, isTheme, type Theme } from "./theme";
 import { TEXT_SIZE_OPTIONS, WIDTH_OPTIONS, parseReaderLayout, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
-import { ReaderOfflineMode, WorkOfflineContext } from "./readerOfflineMode";
+import { ReaderOfflineMode, WorkOfflineContext, syncNativeWorkOffline } from "./readerOfflineMode";
 import { ReaderPersonalDataSession } from "./readerPersonalDataSession";
 import { ReaderLatestPreferenceWriter } from "./readerLatestPreferenceWriter";
 import { ReaderBookmarkInFlight } from "./readerBookmarkInFlight";
@@ -46,6 +46,8 @@ export default function App() {
     }
   });
   const workOffline = useSyncExternalStore(offlineMode.subscribe, offlineMode.getSnapshot, offlineMode.getSnapshot);
+  // The native network gate stops requests already in flight when this turns on.
+  useEffect(() => syncNativeWorkOffline(offlineMode, (offline) => invoke<void>("set_work_offline", { offline })), [offlineMode]);
   const [message, setMessage] = useState<string | null>(null);
   const [savedBookmarks, setSavedBookmarks] = useState<ReaderBookmark[]>([]);
   const [recentVisits, setRecentVisits] = useState<ReaderVisit[]>([]);

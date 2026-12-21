@@ -103,6 +103,11 @@ pub enum AnswerDto {
     InsufficientEvidence,
 }
 
+/// Whether a chat to this destination is a network request.
+fn needs_network(locality: ChatLocality) -> bool {
+    matches!(locality, ChatLocality::LocalNetwork | ChatLocality::Cloud)
+}
+
 fn locality(locality: ChatLocality) -> &'static str {
     match locality {
         ChatLocality::ThisDevice => "this device",
@@ -376,7 +381,11 @@ impl ChatProgress for EmitProgress {
 
 /// Send a prepared question after the user reviewed and confirmed it.
 #[tauri::command]
-pub async fn send_pack_chat(app: tauri::AppHandle, id: u64) -> Result<ChatReplyDto, String> {
+pub async fn send_pack_chat(
+    app: tauri::AppHandle,
+    id: u64,
+    gate: tauri::State<'_, crate::network_gate::NetworkGate>,
+) -> Result<ChatReplyDto, String> {
     let chat = app
         .state::<PackChatState>()
         .chats
@@ -389,9 +398,23 @@ pub async fn send_pack_chat(app: tauri::AppHandle, id: u64) -> Result<ChatReplyD
         app: app.clone(),
         id,
     });
+    // A model on this computer works offline; one on the local network or
+    // the internet is a network request that Work offline stops.
+    let request = if needs_network(chat.locality()) {
+        let stopping = chat.clone();
+        Some(gate.begin(move || stopping.cancel())?)
+    } else {
+        None
+    };
     let result = tauri::async_runtime::spawn_blocking(move || chat.send(true, Some(progress)))
         .await
         .map_err(|_| "Chat worker stopped".to_owned())?;
+    if request.as_ref().is_some_and(|request| request.cancelled()) {
+        if let Ok(mut chats) = app.state::<PackChatState>().chats.lock() {
+            chats.remove(&id);
+        }
+        return Err(crate::network_gate::STOPPED.to_owned());
+    }
     if let Ok(mut chats) = app.state::<PackChatState>().chats.lock() {
         chats.remove(&id);
     }

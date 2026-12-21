@@ -172,13 +172,21 @@ pub async fn save_offline_article(
     app: tauri::AppHandle,
     project: String,
     page_id: u64,
+    gate: tauri::State<'_, crate::network_gate::NetworkGate>,
 ) -> Result<SaveOutcomeDto, String> {
     let state = app.state::<OfflineSaveState>();
+    let cancel = state.cancel.clone();
+    // Work offline stops a save in progress: it sets the same flag Cancel does.
+    let stop = cancel.clone();
+    let request = gate.begin(move || stop.store(true, Ordering::SeqCst))?;
     if state.busy.swap(true, Ordering::SeqCst) {
         return Err("Another article is being saved.".into());
     }
-    state.cancel.store(false, Ordering::SeqCst);
-    let cancel = state.cancel.clone();
+    cancel.store(false, Ordering::SeqCst);
+    // Work offline may have been switched on between begin and here.
+    if request.cancelled() {
+        cancel.store(true, Ordering::SeqCst);
+    }
     let worker = app.clone();
     let result = blocking(move || {
         let observer = Arc::new(Progress {
@@ -195,7 +203,7 @@ pub async fn save_offline_article(
     app.state::<OfflineSaveState>()
         .busy
         .store(false, Ordering::SeqCst);
-    result
+    request.deliver(result)
 }
 
 #[tauri::command]

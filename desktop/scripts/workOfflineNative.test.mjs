@@ -31,7 +31,7 @@ test("a failed report to native never breaks the switch", () => {
 
 test("App reports the switch to the native command set_work_offline", () => {
   const app = read("src/App.tsx");
-  assert.match(app, /syncNativeWorkOffline\(offlineMode,[^)]*"set_work_offline"/s);
+  assert.match(app, /syncNativeWorkOffline\(offlineMode,[\s\S]{0,120}"set_work_offline"/);
 });
 
 test("every Rust command that can reach the network takes a network gate request", () => {

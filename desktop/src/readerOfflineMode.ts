@@ -2,8 +2,9 @@ import { createContext } from "react";
 import { classifyAiLocalEndpoint } from "./aiLocalModels.ts";
 
 /** Shared synchronous offline switch for all desktop article tabs.
- * This is a UI request gate, not an OS-level cancellation of HTTP already
- * in progress. Native transport must still enforce offline requests itself.
+ * Here it is a UI request gate. Stopping HTTP already in progress is done
+ * natively: `syncNativeWorkOffline` reports every change to the Rust
+ * network gate, which cancels each in-flight request (REM-018.2).
  */
 /** Where the switch is remembered, so a restart never quietly goes back online. */
 export const WORK_OFFLINE_KEY = "foundation-library.workOffline";
@@ -48,6 +49,27 @@ export class ReaderOfflineMode {
     }
     for (const listener of this.listeners) listener();
   }
+}
+
+/**
+ * Tell the native network gate the switch's value now and after every
+ * change, so turning Work offline on stops requests already in flight.
+ * A failed report never breaks the switch. Returns the unsubscribe.
+ */
+export function syncNativeWorkOffline(
+  mode: ReaderOfflineMode,
+  report: (offline: boolean) => unknown,
+): () => void {
+  const send = () => {
+    try {
+      const result = report(mode.getSnapshot());
+      if (result instanceof Promise) result.catch(() => {});
+    } catch {
+      // The front end still refuses new requests.
+    }
+  };
+  send();
+  return mode.subscribe(send);
 }
 
 /**

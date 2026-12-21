@@ -6,7 +6,7 @@
 //! authenticates the TLS peer, NOT offline media completeness or pack trust.
 
 use std::io::Read;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use url::Url;
 
@@ -51,7 +51,35 @@ pub enum CurlTransportError {
     /// because it keeps failing: a 429 that throttles the file, not the
     /// client. Asking again soon gets the same answer, so it is a refusal.
     FailingImage,
+    /// The caller's cancel check turned true (for example Work offline was
+    /// switched on): the request was stopped or its late result dropped.
+    Cancelled,
 }
+
+/// Answers "should this request stop now?". Checked before the request,
+/// while it runs and after it ends; a true answer kills the curl process
+/// and discards any body already read.
+#[derive(Clone)]
+pub struct CancelCheck(std::sync::Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl CancelCheck {
+    pub fn new(check: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(check))
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        (self.0)()
+    }
+}
+
+impl std::fmt::Debug for CancelCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CancelCheck")
+    }
+}
+
+/// How often a running request looks at its cancel check.
+const CANCEL_POLL: std::time::Duration = std::time::Duration::from_millis(25);
 
 /// Thumbor's whole reply body when it throttles one failing file.
 const FAILING_IMAGE_REPLY: &[u8] = b"Too many thumbnail requests for failing image";
@@ -66,6 +94,7 @@ pub struct CurlTransport {
     /// entry (PACK-004). A rendering that keeps failing is then throttled
     /// by the thumbnailer, which is a refusal (`FailingImage`).
     retry_delays: Vec<std::time::Duration>,
+    cancel: Option<CancelCheck>,
 }
 
 /// Back off politely when Wikimedia asks a bulk build to slow down.
@@ -85,7 +114,19 @@ impl CurlTransport {
                 .iter()
                 .map(|s| std::time::Duration::from_secs(*s))
                 .collect(),
+            cancel: None,
         }
+    }
+
+    /// Stop every request of this transport (and its retry waits) as soon
+    /// as `cancel` turns true.
+    pub fn with_cancel(mut self, cancel: CancelCheck) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(CancelCheck::is_cancelled)
     }
 
     fn checked_url(url: &str) -> Result<(), CurlTransportError> {
@@ -182,7 +223,14 @@ impl CurlTransport {
                     CurlTransportError::HttpStatus(429 | 500 | 502 | 503 | 504)
                     | CurlTransportError::Unreachable,
                 ) if delays.len() > 0 => {
-                    std::thread::sleep(*delays.next().expect("checked"));
+                    let wait = *delays.next().expect("checked");
+                    let until = std::time::Instant::now() + wait;
+                    while std::time::Instant::now() < until {
+                        if self.cancelled() {
+                            return Err(CurlTransportError::Cancelled);
+                        }
+                        std::thread::sleep(CANCEL_POLL.min(wait));
+                    }
                 }
                 other => return other,
             }
@@ -198,6 +246,9 @@ impl CurlTransport {
     ) -> Result<Vec<u8>, CurlTransportError> {
         if max_bytes == 0 || max_bytes > ceiling {
             return Err(CurlTransportError::InvalidLimit);
+        }
+        if self.cancelled() {
+            return Err(CurlTransportError::Cancelled);
         }
 
         // -q must be the first curl option to disable user .curlrc settings.
@@ -250,6 +301,32 @@ impl CurlTransport {
         // oversized diagnostic stream is rejected rather than retaining its
         // tail: otherwise an earlier conflicting HTTP marker could disappear.
         let mut stderr = child.stderr.take().ok_or(CurlTransportError::IoFailure)?;
+        let mut stdout = child.stdout.take().ok_or(CurlTransportError::IoFailure)?;
+        // A watcher kills curl the moment the cancel check turns true, so a
+        // blocked read ends at once instead of after curl's own deadline.
+        let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let watcher = self.cancel.clone().map(|cancel| {
+            let child = child.clone();
+            let finished = finished.clone();
+            std::thread::spawn(move || {
+                while !finished.load(std::sync::atomic::Ordering::SeqCst) {
+                    if cancel.is_cancelled() {
+                        if let Ok(mut child) = child.lock() {
+                            let _ = child.kill();
+                        }
+                        return;
+                    }
+                    std::thread::sleep(CANCEL_POLL);
+                }
+            })
+        });
+        let stop = |child: &std::sync::Mutex<Child>| {
+            if let Ok(mut child) = child.lock() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        };
         let stderr_reader = std::thread::spawn(move || -> std::io::Result<(Vec<u8>, bool)> {
             let mut diagnostics = Vec::new();
             let mut oversized = false;
@@ -270,33 +347,56 @@ impl CurlTransport {
             Ok((diagnostics, oversized))
         });
 
-        let mut stdout = child.stdout.take().ok_or(CurlTransportError::IoFailure)?;
         let mut body = Vec::new();
         let mut buffer = [0u8; 8192];
         loop {
             let count = match stdout.read(&mut buffer) {
                 Ok(count) => count,
                 Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    stop(&child);
+                    finished.store(true, std::sync::atomic::Ordering::SeqCst);
                     let _ = stderr_reader.join();
-                    return Err(CurlTransportError::IoFailure);
+                    if let Some(watcher) = watcher {
+                        let _ = watcher.join();
+                    }
+                    return Err(if self.cancelled() {
+                        CurlTransportError::Cancelled
+                    } else {
+                        CurlTransportError::IoFailure
+                    });
                 }
             };
             if count == 0 {
                 break;
             }
             if count > max_bytes.saturating_sub(body.len()) {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&child);
+                finished.store(true, std::sync::atomic::Ordering::SeqCst);
                 let _ = stderr_reader.join();
+                if let Some(watcher) = watcher {
+                    let _ = watcher.join();
+                }
                 return Err(CurlTransportError::ResponseTooLarge);
             }
             body.extend_from_slice(&buffer[..count]);
         }
         drop(stdout);
 
-        let status = child.wait().map_err(|_| CurlTransportError::IoFailure)?;
+        let waited = child
+            .lock()
+            .map_err(|_| CurlTransportError::IoFailure)
+            .and_then(|mut child| child.wait().map_err(|_| CurlTransportError::IoFailure));
+        finished.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(watcher) = watcher {
+            let _ = watcher.join();
+        }
+        let status = waited?;
+        // A request cancelled meanwhile (even one that just finished) shows
+        // and stores nothing.
+        if self.cancelled() {
+            let _ = stderr_reader.join();
+            return Err(CurlTransportError::Cancelled);
+        }
         let (stderr_bytes, oversized) = stderr_reader
             .join()
             .map_err(|_| CurlTransportError::IoFailure)?
@@ -368,6 +468,7 @@ mod tests {
             CurlTransport {
                 executable: path.clone(),
                 retry_delays: vec![std::time::Duration::ZERO; 2],
+                cancel: None,
             },
             path,
         )
@@ -764,6 +865,7 @@ done
         let mut client = CurlTransport {
             executable: "/".into(),
             retry_delays: Vec::new(),
+            cancel: None,
         };
         assert_eq!(client.get(&url, 128), Err(CurlTransportError::SpawnFailed));
     }
@@ -779,6 +881,94 @@ done
             client.get(&url, 8),
             Err(CurlTransportError::ResponseTooLarge)
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn flag_check(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> CancelCheck {
+        let flag = flag.clone();
+        CancelCheck::new(move || flag.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn a_request_started_after_cancellation_never_spawns_curl() {
+        let marker = std::env::temp_dir().join(format!(
+            "foundation-wiki-curl-never-{}-{}",
+            std::process::id(),
+            TEST_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let (client, path) = fake_curl(&format!("echo ran > '{}'", marker.display()));
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let mut client = client.with_cancel(flag_check(&flag));
+        let url = WikipediaRequests::new("enwiki")
+            .unwrap()
+            .current_revision(42)
+            .unwrap();
+        assert_eq!(client.get(&url, 128), Err(CurlTransportError::Cancelled));
+        assert!(!marker.exists(), "curl must not be started once cancelled");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cancelling_stops_a_request_in_flight_and_drops_its_result() {
+        // curl that would answer only after ten seconds (exec: one process, as real curl).
+        let (client, path) = fake_curl("exec sleep 10");
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut client = client.with_cancel(flag_check(&flag));
+        let url = WikipediaRequests::new("enwiki")
+            .unwrap()
+            .current_revision(42)
+            .unwrap();
+        let switch = flag.clone();
+        let flipper = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            switch.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        assert_eq!(client.get(&url, 128), Err(CurlTransportError::Cancelled));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "the request was abandoned, not waited out"
+        );
+        flipper.join().unwrap();
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_reply_that_finishes_after_cancellation_is_not_returned() {
+        let (client, path) = fake_curl("printf 'ok'; printf 'FW_HTTP_CODE:200\\n' >&2");
+        let seen = std::sync::Arc::new(AtomicUsize::new(0));
+        let counter = seen.clone();
+        // Not cancelled before the request starts, cancelled once it ran.
+        let mut client = client.with_cancel(CancelCheck::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst) >= 1
+        }));
+        let url = WikipediaRequests::new("enwiki")
+            .unwrap()
+            .current_revision(42)
+            .unwrap();
+        assert_eq!(client.get(&url, 128), Err(CurlTransportError::Cancelled));
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cancelling_ends_the_wait_before_a_retry() {
+        let (mut client, path) = fake_curl("printf 'FW_HTTP_CODE:503\\n' >&2");
+        client.retry_delays = vec![std::time::Duration::from_secs(60)];
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut client = client.with_cancel(flag_check(&flag));
+        let switch = flag.clone();
+        let flipper = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            switch.store(true, Ordering::SeqCst);
+        });
+        let url = WikipediaRequests::new("enwiki")
+            .unwrap()
+            .current_revision(42)
+            .unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(client.get(&url, 128), Err(CurlTransportError::Cancelled));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        flipper.join().unwrap();
         fs::remove_file(path).unwrap();
     }
 }
