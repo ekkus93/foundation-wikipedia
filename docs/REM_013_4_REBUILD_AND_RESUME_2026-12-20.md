@@ -49,7 +49,41 @@ A second job (`enwiki-chemistry-71-resume`) was made from the same definition an
 - **Free space:** the build reported "4219.3 MB free on that disk", and `df` gave 4,219.3 MB at the same moment.
 - **Image cache:** each job's cache holds 11.8 MB (`<job>/images/`).
 
+## Killed builds, two more series (2026-12-21)
+
+**Setup:**
+- **Jobs:** `enwiki-cs-24` (128 articles) and `enwiki-earthspace-159` (454 selected), from their committed definitions. Each has a twin job (`…-kill`).
+- **Prepare:** the same pinned member as above, read once for all four jobs (`job prepare`, 16 min 38 s).
+- **CLI:** `wiki-pack` built in release mode from `9c16eacf`.
+- **Disk:** work folders on the host's main disk. The member was read from the build card.
+- **Kill:** each twin was killed with SIGKILL (`kill -9`, not `job cancel`) once its status reached a set article.
+
+| | cs-24 | earthspace-159 |
+| --- | --- | --- |
+| Clean build | 144 s | 986 s |
+| Killed at | article 53 of 128 | article 200 of 454 |
+| Status after the kill | "running", "No packs yet: nothing here is installable." | the same |
+| Immediate `job run` | refused: "the job is running (last progress 0 s ago); use --takeover if its process is gone" | the same |
+| Resumed with | `job run --takeover` straight away | plain `job run` after the 15-minute heartbeat window (`STALE_AFTER`). Status then read "interrupted (run it again to resume)" |
+| Resume time | 39 s (downloaded 9.0 MB, against 18.9 MB clean) | 255 s (165.2 MB, against 329.3 MB clean) |
+| Output against the clean build | both files byte-identical | same counts (453 articles, 1,494 images), 1 article and 1 image differ |
+
+**earthspace-159 difference:**
+- Both packs were installed into scratch libraries with `wiki-pack library-install` and compared row by row.
+- 452 of 453 articles have identical frames. 1,493 of 1,494 images are identical.
+- The exception is "2026 Tibet earthquake" (revision 1382606803 in both). Its record differs only in the SHA-256 of one image, `China edcp relief location map.jpg`, and so in the article's `content_sha256`.
+- Wikimedia's thumbnail server returned 75,640 bytes for that image in the clean build and 65,950 bytes in the resumed one, 25 minutes later.
+- As with OxyChem above, this is outside variation, not something the build controls.
+
+**Defect found: notices from before the interruption are lost.**
+- The resumed earthspace report lists 19 notices. The clean build lists 31.
+- The 12 missing are all about articles finished before the kill: two "renamed since the dump" notices and ten "kept as its 500 px rendering, not as a vector".
+- The packs are complete. Only the report that the owner reads is short.
+- The selection notices ("article left out: …") survive, because `resume/selection.json` keeps them. The per-article media notices are not saved with each finished article under `resume/articles/`.
+- cs-24 did not show it: both its notices are about articles after the kill.
+- **Next:** a failing test, then the fix.
+
 ## Still open for REM-013.4
 
-- One representative job was rebuilt and restarted. The other series, and a kill (rather than `job cancel`) during a run, have not been repeated on the real dump. The kill path is covered by the REM-009 harness tests, not by this run.
+- Kill and resume on the real dump: done for cs-24 and earthspace-159 (above). Restoring the notices of articles finished before an interruption is still open.
 - Recording a notice receipt for every series member is still REM-013.1's work.

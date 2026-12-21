@@ -25,7 +25,18 @@ The Tauri commands take a Wry `AppHandle`, which a test cannot build, so their b
 
 The tests keep their folders under `TMPDIR` and remove them.
 
+## Android folder import of a build set (A54, 2026-12-21)
+
+The cs-24 build set from REM-013.4 was used: `enwiki-cs-24-01.wpack` (1,830,609 bytes, SHA-256 `b77044b3…`) and `enwiki-cs-24-images-01.wpack` (5,719,554 bytes, `61213c7e…`). It was copied to `Download/fl-build-cs24` on the phone's SD card and imported into the `.remtest` debug app (built from `8df30645`) with Settings › Wikipedia & Offline Data › **Import a folder of packs**.
+
+- **Picker:** on this phone the system folder picker lists nothing under internal storage (even its top level shows "No items"), so the set went on the SD card, as the earlier series imports did (MOBPACK-002).
+- **Install:** after the picker's ALLOW, the app asked "Install 2 packs?" once and then reported "Installed 2 packs. Their articles are now in offline search."
+- **After a restart** (`force-stop`, relaunch), with Work offline on:
+  - search for "KeePassDX" listed it "In enwiki-cs-24-01";
+  - the article opened at revision 1359376000 ("offline copy");
+  - "AI data center" showed its "Private investment in generative AI" chart from the image volume.
+- **Defect seen:** the infobox's "Edit this at Wikidata" link renders as a broken image on a white box. Editing links have no use offline; to be fixed separately.
+
 ## Still open
 
-- Android device-level folder import of a build set (needs the phone).
 - A set with several article packs still cannot come from one build job; that waits on any future change to the 500-article build limit.
