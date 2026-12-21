@@ -37,6 +37,14 @@ test("no analytics, telemetry or crash-reporting dependency, and no JS-side HTTP
   assert.deepEqual(crates.filter((n) => banned.test(n)), []);
 });
 
+test("no analytics or telemetry crate is anywhere in the desktop's resolved Rust dependency tree", () => {
+  // Cargo.lock lists every transitive crate, so this covers more than Cargo.toml.
+  const banned = /sentry|telemetry|analytics|posthog|mixpanel|amplitude|datadog|bugsnag|rollbar|crashlytics|plausible|matomo|fullstory|hotjar|newrelic|opentelemetry|tauri-plugin-(http|updater|websocket|opener|shell|log)/i;
+  const names = [...read("src-tauri/Cargo.lock").matchAll(/^name = "([^"]+)"/gm)].map((m) => m[1]);
+  assert.ok(names.length > 100 && names.includes("tauri"), "parsed the desktop Cargo.lock");
+  assert.deepEqual(names.filter((n) => banned.test(n)), []);
+});
+
 test("front-end code has no direct network API and index.html loads nothing remote", () => {
   const direct = /\b(fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|new Image\s*\()/;
   for (const [file, text] of Object.entries(sources)) assert.doesNotMatch(text, direct, file);

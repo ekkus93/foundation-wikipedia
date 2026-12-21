@@ -1039,6 +1039,17 @@ mod online_preview_cache_tests {
     }
 
     #[test]
+    fn online_search_makes_no_request_while_work_offline_is_on() {
+        // A response is queued so a request would be answered, not refused.
+        let mut transport = FakeTransport::default();
+        transport.responses.push_back(br#"{"query":{"search":[]}}"#.to_vec());
+        let outcome = fetch_search(&mut transport, "enwiki", "physics", 10, NetworkState::Offline);
+        assert!(matches!(outcome, Ok(SearchOutcome::OfflineNeedsLocalIndex)));
+        assert_eq!(transport.calls, 0);
+        assert_eq!(transport.responses.len(), 1);
+    }
+
+    #[test]
     fn desktop_page_and_title_share_revision_pinned_html_but_not_metadata() {
         let cache = DesktopOnlineCache::default();
         let another_command = cache.clone();
