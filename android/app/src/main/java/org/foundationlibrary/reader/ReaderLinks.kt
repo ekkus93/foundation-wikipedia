@@ -215,10 +215,6 @@ img{display:block;width:100%;height:auto;background:#fff}
     }
 }
 
-/**
- * One opened article in the reader's back stack: from the active pack, or
- * [online] from live Wikipedia (MOB-002).
- */
 /** One search result: the article, and where it comes from if offline. */
 data class SearchResult(val entry: ReaderEntry, val source: String?)
 
@@ -226,6 +222,10 @@ data class SearchResult(val entry: ReaderEntry, val source: String?)
 fun offlineResultSource(packName: String): String =
     if (packName.isEmpty()) "Saved article" else "In $packName"
 
+/**
+ * One opened article in the reader's back stack: from an installed pack or a
+ * saved copy, or [online] from live Wikipedia (MOB-002).
+ */
 data class ReaderEntry(
     val project: String,
     val pageId: Long,
@@ -234,8 +234,8 @@ data class ReaderEntry(
 )
 
 /**
- * The page the reader shows, for bookmarks and history (MOB-004): from the
- * active pack, or [online] from live Wikipedia, whose [title] is then kept
+ * The page the reader shows, for bookmarks and history (MOB-004): from an
+ * installed pack or a saved copy, or [online] from live Wikipedia, whose [title] is then kept
  * with the bookmark or visit because no pack can name it later.
  */
 data class ShownPage(
@@ -250,8 +250,8 @@ data class ShownPage(
 }
 
 /**
- * Where a saved bookmark or visit opens: from the active pack when it has the
- * page ([packTitle]), else live from Wikipedia when it was saved while read
+ * Where a saved bookmark or visit opens: from an installed pack or saved copy
+ * when one has the page ([packTitle]), else live from Wikipedia when it was saved while read
  * live ([liveTitle]), else nowhere.
  */
 fun savedPageEntry(project: String, pageId: Long, packTitle: String?, liveTitle: String?): ReaderEntry? = when {

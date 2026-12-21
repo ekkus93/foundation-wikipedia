@@ -105,12 +105,13 @@ internal const val ONLINE_NEEDS_NETWORK =
  * Every request other than the current document is refused: the document has
  * no scripts or styles to fetch, and the reserved origin never reaches the
  * network. The only other answered request is a pack image (PACK-003):
- * [imageResponse] serves it from the active pack, re-hashed in Rust.
+ * [imageResponse] serves it from an installed pack or a saved article,
+ * re-hashed in Rust.
  */
 internal fun refuseResource(): WebResourceResponse =
     WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
-/** One verified image of the active pack, or a refusal if it holds none. */
+/** One verified image of an installed pack or saved article, or a refusal if none holds it. */
 internal fun imageResponse(library: RustOfflineLibrary?, digest: String): WebResourceResponse {
     val reading = android.os.SystemClock.elapsedRealtime()
     val image = try {
