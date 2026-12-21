@@ -1,0 +1,59 @@
+# REM-017.3 — Merging the full-text index after installs (2026-12-21)
+
+**Remediation ID / requirement:** REM-017.3 (partial, host side) / [R-017](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md). Follows [REM_017_3_FIRST_SEARCH_PROFILE_2026-12-21.md](REM_017_3_FIRST_SEARCH_PROFILE_2026-12-21.md), whose "Options for the owner" listed this. Owner decision 2026-12-21: merge the index after installs. Host measurements only; no A54 run.
+
+## Design
+
+`Library::merge_search_index(cancelled)` (`crates/wiki-store/src/library/search_merge.rs`), exposed as `OfflineLibrary::merge_search_index(observer)` (`SearchMergeResult`: segments before/after, steps, settled).
+
+- **A separate call, not part of install.** An install only adds a segment. The apps call the merge after the last install or removal of a batch, and once after opening. One merge serves a batch of installs, and no install or UI call waits for it. (Merging inside `install` would cost per pack and hold the install call.)
+- **FTS5's own `merge` command in steps** of 500 pages (about 45 ms on the host's 560 MB index), after setting `usermerge=2` once (kept in the index, so a settled library's call writes nothing). Each step is its own transaction, committed under WAL and `synchronous=FULL`. Between steps no lock is held and the thread sleeps 4 ms. Without that pause a search starved for the whole merge: a mutex does not hand over to a waiter that is not running yet. The first measured run had one search wait 16.8 s; the pause fixed it.
+- **Crash safety.** A step in flight rolls back, earlier steps stay, and FTS5 records a half-done merge in its structure record. The merge never touches `articles`, `packs` or the pack files, so an install is never at risk: it is committed before the merge starts, and the merge needs the writer lock per step only. Opening does not depend on the merge.
+- **Bounded cost and write volume.** The merge is log-structured: segments of a level merge into the next level, so a pack added to a settled library merges with segments of its own size and not the whole index. Hence 0.17 s after a 9.9 s install (below), not a rewrite of the library. The settled state is a few segments (1 to 4), not exactly one; `optimize` (everything into one, 22 s every time) is not used.
+- **No result changes.** Tests compare every hit, order and bm25 rank (to the bit) before and after.
+- **Removal.** `remove` deletes the pack's rows from the index, which FTS5 records as delete markers in a new segment; the next merge folds them in. After removing a 4.8k-article pack from a merged library, the merge found nothing to do (0 steps), so removals need no more than the same call.
+
+### Who calls it
+
+- **Android** (`RustOfflineLibrary.kt`): every library change (`changing`, which all installs, downloads, removals and saves go through) restarts a 5 s timer; when it fires a coroutine runs the merge on the library's I/O dispatcher, and the next change cancels a merge still running (it carries on later). `open` also schedules one. Failures are swallowed (the index stays whole). A settled library costs a no-op step and writes nothing. The Kotlin change is limited to that one file, plus the regenerated `uniffi/wiki_ffi/wiki_ffi.kt`.
+- **Desktop** (`offline_packs.rs`, `pack_builder.rs`): `merge_search_soon` starts one thread (single-flight, waits 3 s) after the library is first opened, after `install_offline_packs` (once per batch, also after a failure part way), after `remove_offline_pack` and after an official download.
+- **Existing libraries** (the A54's 75 packs) are merged by the same open-time call: no migration or version bump, the index just ends up with fewer segments. The open itself does not wait for it.
+
+## Measurements (host)
+
+Same library as the profile doc: 23 real packs (7 chemistry, 16 earth-and-space), 109,613 articles, 564 MB `library.sqlite`, 20 FTS5 segments. Release build, Ryzen 7 5825U, NVMe. Examples: `crates/wiki-ffi/examples/merge_probe.rs`, `install_merge_probe.rs`; cold cache by `posix_fadvise(DONTNEED)` as before.
+
+**The merge of an existing library.** 20 segments to 2 (the second holds 39 of 40,027 leaf entries, so it is one in effect) in **21.0 s**, 346 steps; `library.sqlite` 564 to 572 MB. With 2,000-page steps it took 16.8 s in 92 steps. Searches run on a second thread during the merge (456 of them, the four queries below, warm cache): median 42 ms, p99 155 ms, worst 282 ms. Without the merge the same queries are 2 to 38 ms warm, so the merge makes a concurrent search slower by tens of milliseconds while it runs and never blocks it.
+
+**Cold first search, 7 interleaved runs each, medians (ms):**
+
+| Query | 20 segments | merged | change |
+| --- | --- | --- | --- |
+| photosynthesis | 38.9 | 32.5 | -16 % |
+| speed of light | 105.2 | 120.4 | +14 % |
+| mitochondria | 9.6 | 7.0 | -27 % |
+| prime number | 19.8 | 16.9 | -15 % |
+
+Warm repeats: 2.8 / 38 / 1.6 / 8.3 ms before and 2.5 / 36 / 1.3 / 7.6 after. 4 KB `pread64` calls in one cold run (strace): 459 / 8,576 / 260 / 1,160 before and 419 / 8,006 / 221 / 1,015 after (−5 to −15 %).
+
+**This is a much smaller gain than the profile doc's.** That doc measured `optimize` taking the new ranking from 60 / 136 / 15 / 27 ms to 30 / 117 / 6.5 / 16 ms. On the rebuilt library the 20 segments cost only 39 / 105 / 10 / 20 ms to begin with, and merging takes off 15 to 27 % for three queries and nothing for "speed of light" (the difference there, 15 ms, is within what I saw between runs). I could not reproduce the earlier gap and do not know why. A first baseline taken just after installing, before I copied the file, read 56 / 156 / 16 / 24 ms for the same bytes, so cold numbers on this host move by 30 % with how the file reached the disk. The comparison above is the careful one (interleaved, same copy of the bytes, synced), but it says that **on this library the merge saves tens of ms per cold search and 5 to 15 % of the page reads, not half**. Reading the structure shows why: one segment already held 28k of the 50k leaf entries, and a search reads postings (the bulk of the reads for a multi-word query) whatever the segment count.
+
+**What one more install costs on a merged library.** Remove, merge, reinstall `enwiki-earthspace-16` (4,880 articles): removal 0.76 s and nothing to merge; install 9.91 s; merge after it **0.17 s** (17 segments to 4, 3 steps). One install writes 16 segments (FTS5 flushes several per large transaction), so segments pile up quickly without a merge. The merge adds under 2 % to an install, far below the 20 s the owner was willing to accept.
+
+## Tests (`library/tests/merge.rs`, `wiki-ffi` `official_pack_tests`)
+
+All fast (about 1 s together). `cargo test -p wiki-store --locked`: 398 lib tests pass; `-p wiki-ffi`: 58 pass; desktop `cargo +1.90.0 test --locked --lib`: 71 pass; fmt and clippy clean.
+
+- segments left by 12 installs are counted (the structure parse equals `count(DISTINCT segid)` over `article_fts_idx`), a merge reduces them to 2 or fewer, and every hit, order and rank is identical, `check_search(true)` is `Ready` before and after reopening;
+- a pack added to a merged library joins segments of its own size (the old segment survives);
+- a stopped merge (`cancelled` true) changes nothing and a later call finishes;
+- an interrupted merge (a committed one-page step plus an uncommitted step dropped with the connection) leaves a library that opens, searches identically, passes the deep index check and merges on;
+- searches run while a merge runs on another thread, an install after it is searchable at once;
+- a merge after a removal keeps the rest searchable and identical;
+- a settled library's merge call writes nothing to the index.
+
+## What remains
+
+- **A54.** Measure on the device: (1) the one-time catch-up merge on 75 packs / 233k articles (expect two to four times the host's 21 s of background I/O; check heat, battery and that scrolling and typing in search stay smooth during it), (2) the cold first search before and after, which the host only moved by 5 to 27 %. The earlier 4.2 s per launch is not explained by segment count alone; if the A54 gain is also small, the call can be limited to after installs (drop the open-time call) or removed, with no format consequence.
+- The merge schedule on Android is untested on a device; the Kotlin compiles (`gradle :app:compileDebugKotlin`).
+- REM-017.3's other open items (see the profile doc) are unchanged.
