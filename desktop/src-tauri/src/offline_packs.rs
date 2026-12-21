@@ -17,8 +17,8 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
-    pack_trust_description, DownloadObserver, InstallReviewer, LibraryError, OfflineLibrary, PackCondition, PackKind,
-    PackReview, PackSource, RepairKind, SearchIndexState, VolumeDependency, VolumeStatus,
+    pack_trust_description, pack_trust_label, DownloadObserver, InstallReviewer, LibraryError, LibraryPack, OfflineLibrary,
+    PackCondition, PackKind, PackReview, PackSource, RepairKind, SearchIndexState, VolumeDependency, VolumeStatus,
 };
 
 /// Packs larger than this are refused by the import dialog (the shared
@@ -303,8 +303,11 @@ pub struct SetReviewDto {
     already_installed: Vec<String>,
 }
 
+/// TRUST-002: both texts follow the trust status itself, never a label
+/// that came with it, so a pack can only ever show its own status.
 fn review_dto(review: PackReview) -> PackReviewDto {
     PackReviewDto {
+        trust_label: pack_trust_label(review.trust),
         trust_description: pack_trust_description(review.trust),
         digest: review.digest,
         pack_id: review.pack_id,
@@ -312,7 +315,6 @@ fn review_dto(review: PackReview) -> PackReviewDto {
         project: review.project,
         lineage: review.lineage,
         version: review.version,
-        trust_label: review.trust_label,
         articles: review.articles,
         images: review.images,
         declared_bytes: review.declared_bytes,
@@ -566,6 +568,40 @@ fn repair_action_dto(action: wiki_ffi::android::RepairAction) -> RepairActionDto
     }
 }
 
+/// One installed pack as Settings lists it; both trust texts follow its
+/// trust status (TRUST-002), as in [`review_dto`].
+fn installed_pack_dto(pack: LibraryPack) -> InstalledPackDto {
+    InstalledPackDto {
+        trust_label: pack_trust_label(pack.trust),
+        trust_description: pack_trust_description(pack.trust),
+        condition: match pack.condition {
+            PackCondition::Ready => "ready",
+            PackCondition::Missing => "missing",
+            PackCondition::FailedVerification => "failed-verification",
+            PackCondition::Damaged => "damaged",
+        },
+        digest: pack.digest,
+        pack_id: pack.pack_id,
+        kind: kind_name(pack.kind),
+        project: pack.project,
+        lineage: pack.lineage,
+        version: pack.version,
+        articles: pack.articles,
+        images: pack.images,
+        bytes: pack.bytes,
+        missing_volumes: pack.missing_volumes,
+        volumes: pack.volumes.into_iter().map(volume_dto).collect(),
+        text_installed: pack.text_installed,
+        images_complete: pack.images_complete,
+        repair_actions: pack
+            .repair_actions
+            .into_iter()
+            .map(repair_action_dto)
+            .collect(),
+        available: pack.available,
+    }
+}
+
 #[tauri::command]
 pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPackDto>, String> {
     blocking(move || {
@@ -573,35 +609,7 @@ pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPa
             .list_packs()
             .map_err(message)?
             .into_iter()
-            .map(|pack| InstalledPackDto {
-                trust_description: pack_trust_description(pack.trust),
-                condition: match pack.condition {
-                    PackCondition::Ready => "ready",
-                    PackCondition::Missing => "missing",
-                    PackCondition::FailedVerification => "failed-verification",
-                    PackCondition::Damaged => "damaged",
-                },
-                digest: pack.digest,
-                pack_id: pack.pack_id,
-                kind: kind_name(pack.kind),
-                project: pack.project,
-                lineage: pack.lineage,
-                version: pack.version,
-                trust_label: pack.trust_label,
-                articles: pack.articles,
-                images: pack.images,
-                bytes: pack.bytes,
-                missing_volumes: pack.missing_volumes,
-                volumes: pack.volumes.into_iter().map(volume_dto).collect(),
-                text_installed: pack.text_installed,
-                images_complete: pack.images_complete,
-                repair_actions: pack
-                    .repair_actions
-                    .into_iter()
-                    .map(repair_action_dto)
-                    .collect(),
-                available: pack.available,
-            })
+            .map(installed_pack_dto)
             .collect())
     })
     .await
