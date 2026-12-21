@@ -2782,6 +2782,15 @@ mod tests {
 
     #[test]
     fn a_resumed_build_keeps_the_notices_of_articles_finished_before_the_stop() {
+        resume_after_a_stop_with_sidecars(false);
+    }
+
+    #[test]
+    fn a_resumed_build_renders_again_an_article_whose_notices_file_is_missing() {
+        resume_after_a_stop_with_sidecars(true);
+    }
+
+    fn resume_after_a_stop_with_sidecars(lose_sidecars: bool) {
         use crate::pack_build::{
             build_pack_with, BuildControl, DumpSource, MapSources, PackDefinition,
         };
@@ -2891,6 +2900,14 @@ mod tests {
         assert!(matches!(stopped, Err(DumpPackError::Cancelled)));
         assert!(resume.join("articles/302-9002.json").exists());
         assert!(!resume.join("articles/303-9003.json").exists());
+        if lose_sidecars {
+            // Records from before notices were saved, or a lost file: the
+            // article record stays, its notices are unknown.
+            for name in ["301-9001", "302-9002"] {
+                fs::remove_file(resume.join(format!("articles/{name}.notices.json"))).unwrap();
+                assert!(resume.join(format!("articles/{name}.json")).exists());
+            }
+        }
         let resumed = build_pack_with(
             &definition,
             &member_path,
