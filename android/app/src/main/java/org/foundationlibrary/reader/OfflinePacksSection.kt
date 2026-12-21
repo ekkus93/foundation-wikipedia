@@ -235,7 +235,12 @@ fun OfflinePacksSection(
     var decision by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
     suspend fun refresh(lib: RustOfflineLibrary) {
+        val listing = android.os.SystemClock.elapsedRealtime()
         packs = lib.listPacks()
+        Log.i(
+            "FoundationLibrary",
+            "Listed ${packs.size} packs in ${android.os.SystemClock.elapsedRealtime() - listing} ms",
+        )
         legacy = lib.hasLegacyPacks()
         searchState = lib.searchState()
         packsListed = true

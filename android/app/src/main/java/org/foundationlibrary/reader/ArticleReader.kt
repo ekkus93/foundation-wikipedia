@@ -112,11 +112,17 @@ internal fun refuseResource(): WebResourceResponse =
 
 /** One verified image of the active pack, or a refusal if it holds none. */
 internal fun imageResponse(library: RustOfflineLibrary?, digest: String): WebResourceResponse {
+    val reading = android.os.SystemClock.elapsedRealtime()
     val image = try {
         library?.readImageBlocking(digest)
     } catch (_: Exception) {
         null
     } ?: return refuseResource()
+    // REM-017: measured on the device from this line.
+    Log.i(
+        "FoundationLibrary",
+        "Read an image (${image.bytes.size} bytes) in ${android.os.SystemClock.elapsedRealtime() - reading} ms",
+    )
     return WebResourceResponse(
         image.mime,
         null,
@@ -254,6 +260,8 @@ fun ArticleReader(
     // True from loading a document until its saved position is restored, so
     // the reset to the top while loading is not recorded as the position.
     val loading = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    // When the current document started loading, for the REM-017 timing log.
+    val loadStarted = remember { java.util.concurrent.atomic.AtomicLong(0) }
     var query by rememberSaveable { mutableStateOf("") }
     // The results list shown and the history position it belongs to, read
     // when leaving it so Back returns to the same place in the list.
@@ -401,7 +409,15 @@ fun ArticleReader(
             return@LaunchedEffect
         }
         content = try {
+            val opening = android.os.SystemClock.elapsedRealtime()
             lib.openReaderPage(entry.project, entry.pageId, dark)
+                ?.also { page ->
+                    Log.i(
+                        "FoundationLibrary",
+                        "Opened an article (${page.document.length} chars) in " +
+                            "${android.os.SystemClock.elapsedRealtime() - opening} ms",
+                    )
+                }
                 ?.also { page -> restoreStoredPosition(page.project, page.pageId.toLong(), page.revisionId.toLong()) }
                 ?.let { ReaderContent.Article(it) }
                 ?: run {
@@ -791,6 +807,12 @@ fun ArticleReader(
                             // Only the document being loaded now: an earlier
                             // page finishing late must not end the guard.
                             if (url?.substringBefore('#') != served.get()?.first) return
+                            loadStarted.getAndSet(0).takeIf { it > 0 }?.let { started ->
+                                Log.i(
+                                    "FoundationLibrary",
+                                    "Showed the page in ${android.os.SystemClock.elapsedRealtime() - started} ms",
+                                )
+                            }
                             // The new document is loaded: now go to its cited
                             // passage, an in-page jump.
                             pendingFragment.getAndSet(null)?.let { fragment ->
@@ -919,6 +941,7 @@ fun ArticleReader(
                         served.set(url to html)
                         shownContent.set(shown)
                         loading.set(true)
+                        loadStarted.set(android.os.SystemClock.elapsedRealtime())
                         // Loading the page already shown with a fragment added
                         // is only an in-page jump: the WebView would keep the
                         // old document, without the highlight. Load the page
