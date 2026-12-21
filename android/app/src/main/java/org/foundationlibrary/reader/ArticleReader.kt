@@ -234,6 +234,8 @@ fun ArticleReader(
     onOpenConsumed: () -> Unit = {},
     onManagePacks: () -> Unit = {},
     controls: ReaderControls = remember { ReaderControls() },
+    /** The chat sheet, actions menu or Settings is open above the reader: Back belongs to it. */
+    overlayOpen: Boolean = false,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -635,7 +637,7 @@ fun ArticleReader(
 
     // Back steps through the history; from the first article it leaves the
     // app as before.
-    BackHandler(enabled = !hidden && navigation.canGoBack) {
+    BackHandler(enabled = readerOwnsBack(hidden, navigation.canGoBack, overlayOpen)) {
         go { it.back() }
     }
 
@@ -775,6 +777,8 @@ fun ArticleReader(
                 factory = { viewContext ->
                     SelectionWebView(viewContext).apply {
                         ReaderWebViewPolicy.lockDown(settings)
+                        // No white flash before the first page draws.
+                        setBackgroundColor(ReaderBackground.argb(dark))
                         // The reader's own "Ask about this" button follows the selection.
                         onSelectionChanged = { controls.selecting = it }
                         controls.askAboutSelection = { askAboutSelection() }
@@ -976,6 +980,7 @@ fun ArticleReader(
                         pendingFragment.set(fragment?.takeIf { sameUrl })
                         view.loadUrl(if (fragment != null && !sameUrl) "$url#$fragment" else url)
                     }
+                    view.setBackgroundColor(ReaderBackground.argb(dark))
                     view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
                     view.importantForAccessibility = if (hidden || hideFromAccessibility) {
                         View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

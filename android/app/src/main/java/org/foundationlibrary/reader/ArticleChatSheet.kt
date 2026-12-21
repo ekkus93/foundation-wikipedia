@@ -442,11 +442,12 @@ fun ArticleChatSheet(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The title wraps in its own cell; Close keeps its width beside it.
+        Row(verticalAlignment = Alignment.Top) {
             Text(
                 if (target != null) "Ask about “${target.title}”" else "Article chat",
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(top = 8.dp),
             )
             TextButton(onClick = onClose) { Text("Close") }
         }
@@ -501,6 +502,10 @@ fun ArticleChatSheet(
             }
         }
 
+        // The chat stays open (and is shown again) behind Settings. Its own
+        // line under the title, never beside or over it.
+        LinkButton(enabled = !busy, onClick = onOpenAiSettings) { Text("AI settings") }
+
         // Everything between the title and the question scrolls, so the
         // question and buttons stay reachable at half height; it follows new content.
         val chat = preview
@@ -510,7 +515,7 @@ fun ArticleChatSheet(
             scroll.animateScrollTo(scroll.maxValue)
         }
         Column(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll)
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 96.dp).verticalScroll(scroll)
                 .semantics { contentDescription = "Conversation" },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -551,8 +556,6 @@ fun ArticleChatSheet(
                 )
                 null -> {}
             }
-            // The chat stays open (and is shown again) behind Settings.
-            LinkButton(enabled = !busy, onClick = onOpenAiSettings) { Text("AI settings") }
             val exchanges = conversation?.takeIf { it.target == target }?.exchanges.orEmpty()
             if (exchanges.isEmpty()) {
                 Text(

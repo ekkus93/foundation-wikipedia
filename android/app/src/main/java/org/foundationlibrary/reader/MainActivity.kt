@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +110,8 @@ private fun FoundationApp() {
     // status and navigation bars take the app's colours; only their icons
     // follow the theme. No grey scrim behind three-button navigation.
     val activity = context as? ComponentActivity
+    // The window itself matches the theme, so nothing white shows behind a page that has not drawn yet.
+    SideEffect { activity?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ReaderBackground.argb(isDark))) }
     LaunchedEffect(activity, isDark) {
         val bars = if (isDark) {
             SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -350,6 +353,7 @@ private fun FoundationApp() {
                 ArticleReader(
                     dark = isDark,
                     hidden = shell.settingsOpen,
+                    overlayOpen = shell.chatOpen || shell.actionsOpen || shell.settingsOpen,
                     workingOffline = shell.offline,
                     hideFromAccessibility = shell.readerCovered,
                     citation = citation,

@@ -2,5 +2,6 @@
 <resources>
     <style name="Theme.FoundationLibrary" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/reader_background</item>
     </style>
 </resources>
