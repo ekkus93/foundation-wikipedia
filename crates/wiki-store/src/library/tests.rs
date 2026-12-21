@@ -392,6 +392,44 @@ fn the_library_survives_being_reopened() {
     assert_eq!(search_titles(&library, "unit"), vec!["Cell"]);
 }
 
+/// REM-019.1: an app update meets a library in the previous format (5,
+/// before the image-volume map): it is upgraded in place and every
+/// installed pack stays installed, readable and searchable.
+#[test]
+fn a_library_in_the_previous_format_upgrades_keeping_its_packs() {
+    let root = temp_root("previous-format");
+    {
+        let library = open(&root);
+        install(&library, &biology().bytes()).unwrap();
+    }
+    {
+        let conn = rusqlite::Connection::open(root.join(DATABASE)).unwrap();
+        conn.execute_batch(
+            "DROP TABLE image_volume_of; DELETE FROM search_meta WHERE key='verified';",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION - 1)
+            .unwrap();
+    }
+    let library = open(&root);
+    assert_eq!(library.packs().unwrap().len(), 1);
+    assert_eq!(search_titles(&library, "unit"), vec!["Cell"]);
+    drop(library);
+    let conn = rusqlite::Connection::open(root.join(DATABASE)).unwrap();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION);
+    let has_map: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='image_volume_of')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(has_map, "the upgrade adds the image-volume map");
+}
+
 #[test]
 fn the_same_pack_is_not_installed_twice() {
     let root = temp_root("twice");

@@ -56,8 +56,45 @@ The owner approved installing the candidate APK over their everyday app on the G
   - Image viewer: dark page around the image, with the image on its white backing (`86a944e4`).
 - **Not covered:** the owner has no saves or bookmarks, so preserving those was not exercised on this device. The remediation tests cover it on the host, and on the `.remtest` app in REM-008.4 and REM-009.3.
 
+## Windows and macOS packages (CI)
+
+- **Built by** the `Desktop Windows and macOS` workflow, run 50755755865 (manually started, `workflow_dispatch`) on `7a8e20eb`. All four jobs succeeded.
+- **Downloaded** from the run's artifacts. Each artifact's `SHA256SUMS` checks out with `sha256sum -c`.
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `Foundation Library_0.1.0_x64-setup.exe` (NSIS) | 48,697,910 B | `8a0b569e34899d913ffd7cfeae8eaac4590525a5b20d8d3c5661643a5c37842a` |
+| `Foundation Library_0.1.0_aarch64.dmg` | 54,359,366 B | `0cb62cd0fb6358a69589cb7cf6d8144a6776a2e899b96866cf0a51caefe0f275` |
+
+**Contents** (unpacked with 7-Zip)
+- **Windows:** `foundation-library-desktop.exe` (PE32+ x86-64 GUI, 30.1 MB), `models/all-minilm.gguf` and `licenses/OFL-STIX-Two-Math.txt`.
+- **macOS:** `Foundation Library.app`, which holds:
+  - an arm64 Mach-O binary of 34.7 MB;
+  - `Info.plist` with bundle id `org.foundationlibrary.reader`, version 0.1.0, minimum macOS 11.0;
+  - `Resources/models/all-minilm.gguf` and `Resources/licenses/OFL-STIX-Two-Math.txt`.
+- **Search model:** both copies are byte-identical to the repository model (`797b70c4edf85907…`).
+
+**Signing**
+- The Windows executable has no Authenticode signature: its certificate table is empty.
+- The macOS app is not notarized and has no Developer ID signature.
+- On first launch, Windows SmartScreen and macOS Gatekeeper will warn. Whether to buy code-signing certificates, or to ship unsigned and document the first-launch steps, is the owner's decision under REM-019.4 and REM-019.5.
+
+**Launch checks:** the workflow's `desktop` jobs launch the app on Windows Server 2022 and macOS 15 and pass. They launch a development build, not these installers, and nothing here ran the installers themselves.
+
+## Library format diagnostics and upgrade
+
+- **Newer format (`a5857fc5`).** A library database written by a later app version (`user_version` above 6) was reported as `Corrupt`. The app API turned that into `VerificationFailed`, so both apps would have said the library "failed verification", and desktop's fallback would have said "request was not valid".
+  - It is now `NewerLibrary { version }` in the store and `LibraryNeedsNewerApp` in the app API. Both apps say: "Your offline library was saved by a newer version of Foundation Library. Update the app to open it. Nothing was changed."
+  - Tests:
+    - `a_library_from_a_newer_app_is_named_and_left_untouched`: the database bytes are unchanged after the refused open;
+    - the app API mapping test;
+    - desktop `message` tests;
+    - Android `PackErrorMessageTest`, which checks the message is named and not reported as an unexpected error.
+- **Previous format.** `a_library_in_the_previous_format_upgrades_keeping_its_packs` opens a library left at format 5 (no image-volume map) with an installed pack. It upgrades to 6 in place; the pack stays installed and searchable, and the map table is added. The test passed on its first run, so this is a regression guard, not a fix.
+
 ## Still open for REM-019.1
 
-- **Windows and macOS packages** (NSIS, .dmg) from the same candidate. The CI desktop workflows build them; their artifacts need the same checks.
-- **Desktop update preservation:** run the candidate package over an existing desktop test library.
-- **Stable paths and format diagnostics:** a candidate opening a library from an older or newer format should report the difference clearly, not fail without saying why.
+- **Run the installers:** install the NSIS and .dmg packages on real Windows and macOS machines and start them. Nothing here has executed them.
+- **Desktop update on a real library:** run the next candidate package over an existing desktop library that has packs. The format upgrade itself is covered by the host test above.
+- **Code signing for Windows and macOS:** an owner decision (see Signing).
+- **Rebuild the candidates** from a head that includes `a5857fc5` before release: the Linux packages and the APK above were built before the newer-library message existed.
