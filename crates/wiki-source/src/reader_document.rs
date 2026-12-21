@@ -2134,6 +2134,36 @@ mod tests {
     /// spans) survives both the pack and the online reader cleanup, so
     /// `cos x` keeps its gap and an isotope like 14-6 C keeps its prescripts.
     #[test]
+    fn editing_affordances_and_their_icons_are_removed_by_every_sanitiser() {
+        let html = concat!(
+            "<table class=\"infobox\"><tr><th>Stable release</th><td>1.2.3",
+            "<span class=\"penicon autoconfirmed-show\">&nbsp;<span typeof=\"mw:File\">",
+            "<a href=\"https://www.wikidata.org/wiki/Q1#P348\" title=\"Edit this at Wikidata\">",
+            "<img alt=\"Edit this at Wikidata\" src=\"https://upload.wikimedia.org/wikipedia/en/thumb/8/8a/OOjs_UI_icon_edit-ltr-progressive.svg/10px-OOjs_UI_icon_edit-ltr-progressive.svg.png\">",
+            "</a></span></span></td></tr></table>",
+            "<h2>History<span class=\"mw-editsection\"><a href=\"/w/index.php?action=edit\">edit</a></span></h2>",
+            "<p>Kept text</p>"
+        );
+        let images = PackImageSources {
+            base: "https://pack.invalid/".into(),
+            by_file: HashMap::new(),
+            stills: HashSet::new(),
+        };
+        for (label, clean) in [
+            ("online", sanitize_online_article_html(html)),
+            ("plain", sanitize_article_html(html)),
+            ("pack", sanitize_pack_article_html(html, &images)),
+        ] {
+            for gone in ["Wikidata", "OOjs", "penicon", "mw-editsection", ">edit<"] {
+                assert!(!clean.contains(gone), "{label}: {gone} in {clean}");
+            }
+            assert!(clean.contains("<td>1.2.3</td>"), "{label}: {clean}");
+            assert!(clean.contains("<h2>History</h2>"), "{label}: {clean}");
+            assert!(clean.contains("Kept text"), "{label}: {clean}");
+        }
+    }
+
+    #[test]
     fn layout_mathml_survives_both_reader_cleanups() {
         let html = concat!(
             "<p><math display=\"block\"><mrow><mspace width=\"2em\"></mspace><mi>cos</mi>",
