@@ -226,6 +226,8 @@ fn chat_history(app: &tauri::AppHandle) -> Result<Option<Arc<ChatHistory>>, Stri
 
 /// Prepare a question without sending it. A hosted key is read natively
 /// from `store` and kept only in the prepared request's memory.
+// Each argument is a distinct piece of the request; a wrapper struct would only rename them.
+#[allow(clippy::too_many_arguments)]
 fn prepare(
     app: &tauri::AppHandle,
     store: &dyn SecretStore,
@@ -294,6 +296,8 @@ fn prepare(
 
 /// Prepare (no request is sent; a local provider's model list is read) a
 /// question about an article of an installed pack.
+// The parameters are the named arguments of the IPC command the frontend calls.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn prepare_pack_chat(
     app: tauri::AppHandle,

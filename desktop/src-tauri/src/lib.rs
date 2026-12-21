@@ -1431,7 +1431,7 @@ mod bookmark_tests {
     #[test]
     fn clearing_history_fences_queued_visits_without_affecting_bookmarks() {
         let gate = DesktopPersonalDataGate::default();
-        let mut state = UserState::in_memory().unwrap();
+        let state = UserState::in_memory().unwrap();
         let key = ArticleKey {
             project: "enwiki".to_owned(),
             page_id: 42,
@@ -1704,7 +1704,7 @@ mod bookmark_tests {
             project: "enwiki".to_owned(),
             page_id: 42,
         };
-        assert_eq!(toggle_saved_bookmark(&state, &article, 333, state.personal_generation().unwrap(), None).unwrap(), true);
+        assert!(toggle_saved_bookmark(&state, &article, 333, state.personal_generation().unwrap(), None).unwrap());
         assert_eq!(state.bookmark(&article).unwrap(), Some((333, String::new())));
         let rows = saved_bookmark_rows(&state).unwrap();
         assert_eq!(rows.len(), 1);
@@ -1712,7 +1712,7 @@ mod bookmark_tests {
         assert_eq!((rows[0].1, rows[0].2), (42, 333));
         // New bookmarks carry the time they were saved.
         assert!(rows[0].3.is_some_and(|time| time > 1_700_000_000));
-        assert_eq!(toggle_saved_bookmark(&state, &article, 334, state.personal_generation().unwrap(), None).unwrap(), false);
+        assert!(!toggle_saved_bookmark(&state, &article, 334, state.personal_generation().unwrap(), None).unwrap());
         assert!(saved_bookmark_rows(&state).unwrap().is_empty());
         assert_eq!(state.bookmark(&article).unwrap(), None);
         assert!(toggle_saved_bookmark(&state, &article, 0, state.personal_generation().unwrap(), None).is_err());
