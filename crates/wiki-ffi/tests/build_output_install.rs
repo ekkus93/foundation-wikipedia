@@ -615,3 +615,91 @@ fn the_build_job_and_the_cli_build_byte_identical_sets_that_install_the_same() {
     }
     assert_eq!(seen[0], seen[1], "the same packs, titles and page");
 }
+
+/// REM-002.5: a real build job's pack becomes a set with several article
+/// packs, which installs, restarts and reads offline from every pack.
+///
+/// A build job and `wiki-pack build` finish a build at the converter's
+/// default of 5,000 articles to a pack, and one build holds at most 500
+/// articles, so their own sets have exactly one article pack (asserted in
+/// the test above). The converter's pack size is a public knob, though
+/// (`wiki-pack convert-v2 --per-pack`, `ConvertOptions::articles_per_pack`),
+/// and a series-input job exists to hand its verified built pack to that
+/// conversion. This test runs the job for real (`BuildJob::run` over the
+/// parity dump), converts the pack it keeps with two articles to a pack and
+/// the build's own names, and installs the whole set through
+/// `OfflineLibrary`.
+#[test]
+fn a_build_jobs_pack_converted_into_several_article_packs_installs_and_reads_offline() {
+    use wiki_pack_builder::build_job::{BuildJob, Takeover};
+    use wiki_pack_builder::build_output::output_names;
+    use wiki_pack_builder::convert_v2::{convert, ConvertOptions, SubjectInput};
+    use wiki_pack_builder::pack_build::MapSources;
+
+    let dir = test_dir("rem002-5-job-multi");
+    let dump = parity_dump();
+    let definition = parity_definition(&sha256_hex(&dump));
+    let member = dir.0.join(MEMBER);
+    std::fs::write(&member, &dump).unwrap();
+
+    let job =
+        BuildJob::create_series_input(&dir.0.join("jobs"), "multi", &definition, &member).unwrap();
+    let report = job
+        .run(
+            &mut ParityReplay,
+            &MapSources::default(),
+            Takeover::IfStale,
+            &mut |_| {},
+        )
+        .unwrap();
+    assert_eq!(report.articles, 1 + TEXT_ARTICLES.len());
+    let built = job.series_input_pack().unwrap().expect("the job's pack");
+
+    let folder = dir.0.join("set");
+    let converted = convert(
+        &[SubjectInput {
+            subject: definition.definition_id.replace('_', "-"),
+            packs: vec![built],
+        }],
+        &folder,
+        &ConvertOptions {
+            names: Some(output_names(&definition)),
+            articles_per_pack: 2,
+            ..ConvertOptions::default()
+        },
+    )
+    .unwrap();
+    let mut packs: Vec<_> = converted.packs.iter().collect();
+    packs.sort_by_key(|pack| {
+        (
+            pack.kind != wiki_pack_format::v2::manifest::PackKind::Images,
+            pack.path.clone(),
+        )
+    });
+    let article_packs = packs
+        .iter()
+        .filter(|pack| pack.kind == wiki_pack_format::v2::manifest::PackKind::Articles)
+        .count();
+    assert!(article_packs >= 2, "{packs:?}");
+    assert_eq!(
+        packs.iter().map(|pack| pack.articles).sum::<u64>(),
+        1 + TEXT_ARTICLES.len() as u64
+    );
+
+    let library = support::library(&dir.0);
+    for pack in &packs {
+        let installed = support::install(&library, &pack.path).unwrap();
+        assert_eq!(installed.digest, pack.digest);
+    }
+    assert_every_article_reads(&library);
+    assert_eq!(open_titled(&library, "Hypotenuse").images.len(), 3);
+
+    // Restart, then read every article again, offline.
+    drop(library);
+    let library = support::library(&dir.0);
+    assert_eq!(library.list_packs().unwrap().len(), packs.len());
+    assert_every_article_reads(&library);
+    let page = open_titled(&library, "Hypotenuse");
+    assert_eq!(page.images.len(), 3);
+    assert!(page.unavailable_images.is_empty());
+}

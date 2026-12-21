@@ -293,6 +293,43 @@ fn review_dto(review: PackReview) -> PackReviewDto {
     }
 }
 
+/// What [`review_offline_packs`] does for a library: verify the headers of
+/// `paths` and return each reviewed pack (image volumes first) with the
+/// names of files that are already installed.
+fn review_set(
+    library: &OfflineLibrary,
+    paths: &[String],
+) -> Result<(Vec<(PathBuf, PackReview)>, Vec<String>), String> {
+    let mut reviewed = Vec::new();
+    let mut already_installed = Vec::new();
+    for path in paths {
+        let path = pack_path(path)?;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file =
+            std::fs::File::open(&path).map_err(|_| format!("{name} could not be read."))?;
+        let reviewer = Arc::new(ReviewOnly(Mutex::new(None)));
+        let result = library.install_pack_stream(
+            Arc::new(FileSource(Mutex::new(file))),
+            reviewer.clone(),
+            MAX_PACK_BYTES,
+        );
+        let review = reviewer.0.lock().ok().and_then(|mut slot| slot.take());
+        match (result, review) {
+            (Err(LibraryError::ConfirmationRequired), Some(review)) => {
+                reviewed.push((path, review));
+            }
+            (Err(LibraryError::AlreadyInstalled), _) => already_installed.push(name),
+            (Err(error), _) => return Err(format!("{name}: {}", message(error))),
+            (Ok(_), _) => return Err("A pack was installed without review.".to_owned()),
+        }
+    }
+    reviewed.sort_by_key(|(path, review)| (review.kind != PackKind::Images, path.clone()));
+    Ok((reviewed, already_installed))
+}
+
 /// Verify the headers of `paths` (one file, a folder's files or a built
 /// set) and describe them for the user's confirmation, without installing
 /// anything (content is verified on install). Image volumes come first, so
@@ -306,34 +343,7 @@ pub async fn review_offline_packs(
         if paths.is_empty() || paths.len() > MAX_REVIEW_FILES {
             return Err("Choose one or more .wpack files.".to_owned());
         }
-        let library = library(&app)?;
-        let mut reviewed = Vec::new();
-        let mut already_installed = Vec::new();
-        for path in &paths {
-            let path = pack_path(path)?;
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let file =
-                std::fs::File::open(&path).map_err(|_| format!("{name} could not be read."))?;
-            let reviewer = Arc::new(ReviewOnly(Mutex::new(None)));
-            let result = library.install_pack_stream(
-                Arc::new(FileSource(Mutex::new(file))),
-                reviewer.clone(),
-                MAX_PACK_BYTES,
-            );
-            let review = reviewer.0.lock().ok().and_then(|mut slot| slot.take());
-            match (result, review) {
-                (Err(LibraryError::ConfirmationRequired), Some(review)) => {
-                    reviewed.push((path, review));
-                }
-                (Err(LibraryError::AlreadyInstalled), _) => already_installed.push(name),
-                (Err(error), _) => return Err(format!("{name}: {}", message(error))),
-                (Ok(_), _) => return Err("A pack was installed without review.".to_owned()),
-            }
-        }
-        reviewed.sort_by_key(|(path, review)| (review.kind != PackKind::Images, path.clone()));
+        let (reviewed, already_installed) = review_set(&*library(&app)?, &paths)?;
         // Remember exactly which packs the user is shown, so install can
         // refuse a different file at the same path.
         if let Ok(mut slot) = app.state::<ReviewedPacks>().0.lock() {
@@ -355,6 +365,43 @@ pub async fn review_offline_packs(
     .await
 }
 
+/// What [`install_offline_packs`] does for a library: install the reviewed
+/// `(path, identity)` packs in order and return their digests.
+fn install_reviewed(
+    library: &OfflineLibrary,
+    reviewed: Vec<(PathBuf, String)>,
+) -> Result<Vec<String>, String> {
+    let mut installed = Vec::new();
+    for (path, identity) in reviewed {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let done = installed.len();
+        let file = std::fs::File::open(&path)
+            .map_err(|_| format!("{name} could not be read; {done} packs were installed."))?;
+        let pack = library
+            .install_pack_stream(
+                Arc::new(FileSource(Mutex::new(file))),
+                Arc::new(SamePack(identity)),
+                MAX_PACK_BYTES,
+            )
+            .map_err(|error| {
+                let why = match error {
+                    LibraryError::ConfirmationRequired => {
+                        "it changed after it was reviewed; review it again".to_owned()
+                    }
+                    other => message(other),
+                };
+                format!(
+                    "{name} was not installed: {why}. {done} packs before it were installed."
+                )
+            })?;
+        installed.push(pack.digest);
+    }
+    Ok(installed)
+}
+
 /// Install the packs the user just reviewed and confirmed, in order (each
 /// verified in full; a newer version replaces the installed one of its
 /// lineage). Returns their digests. The files are read, never moved. On a
@@ -372,36 +419,7 @@ pub async fn install_offline_packs(app: tauri::AppHandle) -> Result<Vec<String>,
         let Some(reviewed) = reviewed.filter(|packs| !packs.is_empty()) else {
             return Err("Review the packs before installing them.".to_owned());
         };
-        let library = library(&app)?;
-        let mut installed = Vec::new();
-        for (path, identity) in reviewed {
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let done = installed.len();
-            let file = std::fs::File::open(&path)
-                .map_err(|_| format!("{name} could not be read; {done} packs were installed."))?;
-            let pack = library
-                .install_pack_stream(
-                    Arc::new(FileSource(Mutex::new(file))),
-                    Arc::new(SamePack(identity)),
-                    MAX_PACK_BYTES,
-                )
-                .map_err(|error| {
-                    let why = match error {
-                        LibraryError::ConfirmationRequired => {
-                            "it changed after it was reviewed; review it again".to_owned()
-                        }
-                        other => message(other),
-                    };
-                    format!(
-                        "{name} was not installed: {why}. {done} packs before it were installed."
-                    )
-                })?;
-            installed.push(pack.digest);
-        }
-        Ok(installed)
+        install_reviewed(&*library(&app)?, reviewed)
     })
     .await
 }
@@ -753,15 +771,20 @@ pub async fn search_offline_packs(
     app: tauri::AppHandle,
     query: String,
 ) -> Result<Vec<(String, u64, String)>, String> {
-    blocking(move || {
-        Ok(library(&app)?
-            .search(query, 20)
-            .map_err(message)?
-            .into_iter()
-            .map(|hit| (hit.project, hit.page_id, hit.title))
-            .collect())
-    })
-    .await
+    blocking(move || search_installed(&*library(&app)?, query)).await
+}
+
+/// What [`search_offline_packs`] does for a library.
+fn search_installed(
+    library: &OfflineLibrary,
+    query: String,
+) -> Result<Vec<(String, u64, String)>, String> {
+    Ok(library
+        .search(query, 20)
+        .map_err(message)?
+        .into_iter()
+        .map(|hit| (hit.project, hit.page_id, hit.title))
+        .collect())
 }
 
 /// `(page ID, revision ID, title, sanitized body HTML)` of an installed
@@ -896,6 +919,19 @@ pub async fn official_volume_pack_id(
     blocking(move || Ok(library(&app)?.official_volume_pack_id(lineage))).await
 }
 
+/// What [`open_offline_page`] does for a library: the article as the reader
+/// shows it, with its images addressed through the app's image scheme.
+fn display_page(
+    library: &OfflineLibrary,
+    project: String,
+    page_id: u64,
+) -> Result<OfflineArticle, String> {
+    Ok(library
+        .open_page_for_display(project, page_id, PACK_IMAGE_BASE)
+        .map_err(message)?
+        .map(sanitized))
+}
+
 #[tauri::command]
 pub async fn open_offline_page(
     app: tauri::AppHandle,
@@ -903,10 +939,7 @@ pub async fn open_offline_page(
     page_id: u64,
 ) -> Result<OfflineArticle, String> {
     blocking(move || {
-        let page = library(&app)?
-            .open_page_for_display(project.clone(), page_id, PACK_IMAGE_BASE)
-            .map_err(message)?
-            .map(sanitized);
+        let page = display_page(&*library(&app)?, project.clone(), page_id)?;
         if page.is_some() {
             prepare_vectors_in_background(&app, project, page_id);
         }
@@ -945,6 +978,222 @@ pub async fn open_offline_title(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REM-002.5: a build's output set (an article-pack folder as `wiki-pack`
+    /// and the Pack Builder make it), driven through the functions the
+    /// review, install, search and open commands call.
+    mod build_output_set {
+        use super::*;
+        use std::path::Path;
+        use wiki_model::{
+            Article, ArticleKey, Block, BlockContent, Revision, ARTICLE_SCHEMA_VERSION,
+        };
+        use wiki_pack_builder::build_output::{complete_with, BuildOutput};
+        use wiki_pack_builder::pack_build::{DumpSource, PackDefinition, DEFINITION_SCHEMA};
+        use wiki_pack_builder::public_dump_pack::{
+            write_dump_pack, DumpMediaStore, DumpPackIdentity,
+        };
+
+        const ARTICLES: [(u64, &str, &str); 5] = [
+            (11, "Aardvark", "termites"),
+            (12, "Bobbin", "spindle"),
+            (13, "Cormorant", "fishing"),
+            (14, "Dulcimer", "hammered"),
+            (15, "Egret", "plumage"),
+        ];
+
+        fn article(page_id: u64, title: &str, word: &str) -> Article {
+            Article {
+                schema_version: ARTICLE_SCHEMA_VERSION,
+                key: ArticleKey {
+                    project: "enwiki".into(),
+                    page_id,
+                },
+                revision: Revision {
+                    revision_id: 7000 + page_id,
+                    timestamp: "2026-11-01T00:00:00Z".into(),
+                    content_sha256: "a".repeat(64),
+                },
+                title: title.into(),
+                display_title: title.into(),
+                language: "en".into(),
+                namespace: 0,
+                aliases: vec![],
+                wikidata_id: None,
+                lead: vec![Block {
+                    ordinal: 0,
+                    content: BlockContent::Paragraph(format!("{title} is the word {word}.")),
+                }],
+                sections: vec![],
+                references: vec![],
+                links: vec![],
+                media: vec![],
+                rendered_html: format!("<article><h1>{title}</h1><p>{title} is the word {word}.</p></article>"),
+                is_disambiguation: false,
+                omitted_media: Vec::new(),
+            }
+        }
+
+        fn definition() -> PackDefinition {
+            PackDefinition {
+                schema: DEFINITION_SCHEMA,
+                definition_id: "desktop_set".into(),
+                pack_id: "desktop-set".into(),
+                name: "desktop-set".into(),
+                project: "enwiki".into(),
+                language: "en".into(),
+                source: DumpSource {
+                    generation: "2026-11-01".into(),
+                    inventory_sha256: "ab".repeat(32),
+                    member: "enwiki-20261101-pages-articles.xml.bz2".into(),
+                    member_sha256: "ef".repeat(32),
+                },
+                include: Vec::new(),
+                exclude: Vec::new(),
+                categories: None,
+                image_width: None,
+            }
+        }
+
+        /// A set of several article packs (two articles to a pack) in
+        /// `dir/set`, made by the build's own finishing step.
+        fn build_set(dir: &Path) -> (PathBuf, Vec<BuildOutput>) {
+            let media = DumpMediaStore::create(&dir.join("media")).unwrap();
+            let articles: Vec<Article> = ARTICLES
+                .iter()
+                .map(|(page_id, title, word)| article(*page_id, title, word))
+                .collect();
+            let built = dir.join("built.wpack");
+            write_dump_pack(
+                &articles,
+                &media,
+                &DumpPackIdentity {
+                    pack_id: "desktop-set",
+                    project: "enwiki",
+                    generation: "2026-11-01",
+                    inventory_sha256: &"ab".repeat(32),
+                    definition_sha256: &"cd".repeat(32),
+                    definition_id: "desktop_set",
+                },
+                &dir.join("tree"),
+                &mut std::fs::File::create(&built).unwrap(),
+            )
+            .unwrap();
+            let folder = dir.join("set");
+            let outputs = complete_with(&definition(), &built, &folder, 2).unwrap();
+            (folder, outputs)
+        }
+
+        fn scratch(label: &str) -> PathBuf {
+            let dir = std::env::temp_dir().join(format!("desktop-{label}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+
+        fn open_library(dir: &Path) -> Arc<OfflineLibrary> {
+            OfflineLibrary::new(dir.join("offline-library").to_string_lossy().into_owned())
+                .unwrap()
+        }
+
+        fn every_article_reads(library: &OfflineLibrary) {
+            for (page_id, title, word) in ARTICLES {
+                let hits = search_installed(library, title.to_owned()).unwrap();
+                assert!(
+                    hits.contains(&("enwiki".to_owned(), page_id, title.to_owned())),
+                    "{title}: {hits:?}"
+                );
+                let by_body = search_installed(library, word.to_owned()).unwrap();
+                assert!(by_body.iter().any(|hit| hit.1 == page_id), "{word}");
+                let page = display_page(library, "enwiki".to_owned(), page_id)
+                    .unwrap()
+                    .unwrap_or_else(|| panic!("{title} did not open"));
+                assert_eq!(page.2, title);
+                assert!(page.3.contains(word), "{}", page.3);
+            }
+        }
+
+        #[test]
+        fn a_multi_pack_build_set_reviews_installs_restarts_and_reads() {
+            let dir = scratch("set");
+            let (folder, outputs) = build_set(&dir);
+            let article_packs = outputs.iter().filter(|o| o.kind == "articles").count();
+            assert!(article_packs >= 2, "{outputs:?}");
+            let paths: Vec<String> = outputs
+                .iter()
+                .rev()
+                .map(|o| folder.join(&o.file).to_string_lossy().into_owned())
+                .collect();
+
+            let library = open_library(&dir);
+            // Review, as the commands do, then install exactly what was shown.
+            let (reviewed, already) = review_set(&library, &paths).unwrap();
+            assert!(already.is_empty());
+            assert_eq!(reviewed.len(), outputs.len());
+            assert!(library.list_packs().unwrap().is_empty(), "review installs nothing");
+            let identities: Vec<(PathBuf, String)> = reviewed
+                .iter()
+                .map(|(path, review)| (path.clone(), review.digest.clone()))
+                .collect();
+            let digests = install_reviewed(&library, identities).unwrap();
+            assert_eq!(digests.len(), outputs.len());
+            for output in &outputs {
+                assert!(digests.contains(&output.digest), "{}", output.file);
+            }
+            every_article_reads(&library);
+
+            // The set is now installed: reviewing it again finds every pack
+            // already there.
+            let (again, already) = review_set(&library, &paths).unwrap();
+            assert!(again.is_empty());
+            assert_eq!(already.len(), outputs.len());
+
+            // Restart: a new library on the same folder reads the same set.
+            drop(library);
+            let library = open_library(&dir);
+            assert_eq!(library.list_packs().unwrap().len(), outputs.len());
+            every_article_reads(&library);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        #[test]
+        fn a_damaged_pack_in_the_set_stops_the_install_and_names_it() {
+            let dir = scratch("damaged");
+            let (folder, outputs) = build_set(&dir);
+            let paths: Vec<String> = outputs
+                .iter()
+                .map(|o| folder.join(&o.file).to_string_lossy().into_owned())
+                .collect();
+            let library = open_library(&dir);
+            let (reviewed, _) = review_set(&library, &paths).unwrap();
+            let identities: Vec<(PathBuf, String)> = reviewed
+                .iter()
+                .map(|(path, review)| (path.clone(), review.digest.clone()))
+                .collect();
+            // Flip a byte near the end of the last pack after the review.
+            let (last, _) = identities.last().unwrap().clone();
+            let mut bytes = std::fs::read(&last).unwrap();
+            let at = bytes.len() - 100;
+            bytes[at] ^= 0xff;
+            std::fs::write(&last, &bytes).unwrap();
+            let name = last.file_name().unwrap().to_string_lossy().into_owned();
+            let error = install_reviewed(&library, identities).unwrap_err();
+            assert!(error.contains(&name), "{error}");
+            assert!(error.contains("packs before it were installed"), "{error}");
+            // The damaged pack is not offered; the earlier ones stay.
+            assert_eq!(library.list_packs().unwrap().len(), outputs.len() - 1);
+            // A pack file that is not a pack is refused at review.
+            let garbage = dir.join("garbage.wpack");
+            std::fs::write(&garbage, b"not a pack").unwrap();
+            assert!(review_set(&library, &[garbage.to_string_lossy().into_owned()]).is_err());
+            // A relative path is refused.
+            assert_eq!(
+                review_set(&library, &["set/a.wpack".to_owned()]).unwrap_err(),
+                "Choose a .wpack file."
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 
     #[test]
     fn a_pack_image_is_served_with_its_type_unsniffed_and_sandboxed() {
