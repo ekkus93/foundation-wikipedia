@@ -26,6 +26,9 @@ thread_local! {
     /// pass before it fires, and the OS error it fails with.
     static ARMED: std::cell::Cell<Option<(Op, u32, i32)>> = const { std::cell::Cell::new(None) };
     static FIRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Storage gone: how many operations of any kind still pass, then every
+    /// one fails with the OS error until disarmed (a removed card).
+    static GONE: std::cell::Cell<Option<(u32, i32)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Fail the `nth` (from 0) next `op` on this thread with OS error `errno`.
@@ -35,10 +38,20 @@ pub(crate) fn arm(op: Op, nth: u32, errno: i32) {
     FIRED.with(|fired| fired.set(false));
 }
 
+/// Let the next `nth` operations of any kind pass, then fail every later
+/// one on this thread with OS error `errno` until [`disarm`]: the storage
+/// went away mid-operation, as when a card is removed (REM-008.4).
+#[cfg(test)]
+pub(crate) fn arm_storage_gone(nth: u32, errno: i32) {
+    GONE.with(|gone| gone.set(Some((nth, errno))));
+    FIRED.with(|fired| fired.set(false));
+}
+
 /// Disarm, and say whether the armed fault fired.
 #[cfg(test)]
 pub(crate) fn disarm() -> bool {
     ARMED.with(|armed| armed.set(None));
+    GONE.with(|gone| gone.set(None));
     FIRED.with(|fired| fired.replace(false))
 }
 
@@ -47,6 +60,18 @@ pub(crate) fn disarm() -> bool {
 pub(crate) fn hit(op: Op) -> io::Result<()> {
     #[cfg(test)]
     {
+        let gone = GONE.with(|gone| match gone.get() {
+            Some((0, errno)) => Some(errno),
+            Some((n, errno)) => {
+                gone.set(Some((n - 1, errno)));
+                None
+            }
+            None => None,
+        });
+        if let Some(errno) = gone {
+            FIRED.with(|fired| fired.set(true));
+            return Err(io::Error::from_raw_os_error(errno));
+        }
         let due = ARMED.with(|armed| match armed.get() {
             Some((armed_op, 0, errno)) if armed_op == op => {
                 armed.set(None);

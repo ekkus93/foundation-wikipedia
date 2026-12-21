@@ -322,6 +322,80 @@ fn a_failed_migration_keeps_every_save_readable() {
     assert!(points >= 1, "no failure points");
 }
 
+/// REM-008.4: the storage goes away partway through a migration (a removed
+/// card): after the first `nth` operations, every write, sync, rename,
+/// commit and removal fails with EIO for the rest of the batch. When the
+/// storage is back and the library reopens, every save reads, from the
+/// library or still from the old layout, nothing is left unsettled, and
+/// the migration then finishes. Swept over the points the migration reaches.
+#[test]
+fn a_migration_whose_storage_goes_away_keeps_every_save_and_finishes_later() {
+    // Two batches (MIGRATION_BATCH is 64), so a loss in the second leaves
+    // the first committed: a partly migrated library.
+    const SAVES: u64 = 66;
+    // Every 11th point by default (about 30, across both batches); every
+    // point with WIKI_STORAGE_GONE_FULL=1 (330 points, about 4 minutes).
+    let stride = if std::env::var_os("WIKI_STORAGE_GONE_FULL").is_some() {
+        1
+    } else {
+        11
+    };
+    let (mut points, mut partial) = (0, 0);
+    for nth in (0..).step_by(stride) {
+        let base = temp_root("fault-storage-gone");
+        let dir = downloads(&base);
+        for page in 1..=SAVES {
+            crate::saved_articles::save_article(&base, &old_page(page), &dir, page).unwrap();
+        }
+        let library = open(&root(&base));
+        library.use_old_saves(&base);
+        fault::arm_storage_gone(nth, EIO);
+        let result = library.migrate_saved(&|| false, &mut |_| {});
+        let fired = fault::disarm();
+        let at = format!("storage gone after {nth} operations");
+        if !fired {
+            result.unwrap_or_else(|error| panic!("{at}: failed without a fault: {error}"));
+            break;
+        }
+        assert!(result.is_err(), "{at}: reported success");
+        points += 1;
+        // The storage is back: the app reopens the library.
+        drop(library);
+        let library = reopen(&base);
+        assert_settled(&library, &root(&base));
+        let mut moved = 0;
+        for page in 1..=SAVES {
+            let read = if library.saved_article(&key(page)).unwrap().is_some() {
+                moved += 1;
+                library.open_saved_article(&key(page)).unwrap()
+            } else {
+                crate::saved_articles::open_saved_article(&base, &key(page)).unwrap()
+            };
+            assert_eq!(read, Some(old_page(page)), "{at}: page {page}");
+        }
+        if 0 < moved && moved < SAVES {
+            partial += 1;
+        }
+        library
+            .migrate_saved(&|| false, &mut |_| {})
+            .unwrap_or_else(|error| panic!("{at}: retry failed: {error}"));
+        assert!(!library.old_saves_remain().unwrap(), "{at}");
+        assert_settled(&library, &root(&base));
+        for page in 1..=SAVES {
+            assert_eq!(
+                library.open_saved_article(&key(page)).unwrap(),
+                Some(old_page(page)),
+                "{at}: page {page} after the retry"
+            );
+        }
+        drop(library);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+    eprintln!("storage gone: {points} points, {partial} left the library partly migrated");
+    assert!(points >= 3, "only {points} points exercised");
+    assert!(partial > 0, "no loss left the library partly migrated");
+}
+
 #[test]
 fn a_failed_search_rebuild_keeps_the_published_index() {
     let expected = answers(&mixed_library(&temp_root("fault-rebuild-expected")));
