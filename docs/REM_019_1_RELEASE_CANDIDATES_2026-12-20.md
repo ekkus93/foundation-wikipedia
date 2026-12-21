@@ -43,8 +43,21 @@ This records the first v0.1 release-candidate builds: the Linux desktop packages
 - **Assets:** `assets/all-minilm.gguf` is byte-identical to the repository model.
 - **Fonts:** Literata (regular, bold, italic, bold italic), Inter (regular, medium, semibold) and STIX Two Math, with the licences `raw/ofl_literata`, `raw/ofl_inter` and `raw/ofl_stix_two`.
 
+## Update preservation on the A54 (owner-approved)
+
+The owner approved installing the candidate APK over their everyday app on the Galaxy A54 (Android 15). Data was kept with `adb install -r`, with the same package and the same release key.
+
+- **Before:** the app (0.1.0, from an earlier build that day) listed 75 installed packs, 49 article packs and 26 image volumes, all "Text and images installed". Library on the SD card: 30 GB of offline data. No bookmarks or saved history (history recording off).
+- **Install:** "Success" at 23:22:47; `firstInstallTime` is unchanged (2026-12-04), so it was an update, not a fresh install.
+- **After:**
+  - Pack list: the same 75 pack names and versions; the before and after lists match exactly. None shows missing, unavailable or damaged.
+  - Cold starts (`am start -W` after `force-stop`): 934, 649 and 557 ms.
+  - Offline read: in Packs mode, "Photosynthesis" returned results from four packs. The article opened at revision 1379238357 ("offline copy") with its figure, in dark mode.
+  - Image viewer: dark page around the image, with the image on its white backing (`86a944e4`).
+- **Not covered:** the owner has no saves or bookmarks, so preserving those was not exercised on this device. The remediation tests cover it on the host, and on the `.remtest` app in REM-008.4 and REM-009.3.
+
 ## Still open for REM-019.1
 
 - **Windows and macOS packages** (NSIS, .dmg) from the same candidate. The CI desktop workflows build them; their artifacts need the same checks.
-- **Update preservation:** install this APK over the current release on the A54, then confirm the installed packs, saves, bookmarks and settings survive, and that the app starts and reads offline. This replaces the owner's everyday app (same key, data kept), so it waits for the owner's approval. Also run a desktop package over an existing test library.
+- **Desktop update preservation:** run the candidate package over an existing desktop test library.
 - **Stable paths and format diagnostics:** a candidate opening a library from an older or newer format should report the difference clearly, not fail without saying why.
