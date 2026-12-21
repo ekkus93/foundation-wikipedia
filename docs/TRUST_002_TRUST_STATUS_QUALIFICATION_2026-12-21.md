@@ -29,4 +29,11 @@ Local: `cargo +1.90.0 test --locked` in `desktop/src-tauri`, 74 passed. Desktop 
 
 ## CI
 
-Recorded after the push.
+Exact head `6ec943e6e4ff26bb7ef6c429ddef9e7c983f9d92` (tests `727c7698`, fix `6103d5d8`, this doc), all succeeded:
+
+| Workflow | Run |
+|---|---|
+| Rust workspace | [50896117199](https://github.com/ekkus93/foundation-wikipedia/actions/runs/50896117199) |
+| Desktop launch smoke | [50896117332](https://github.com/ekkus93/foundation-wikipedia/actions/runs/50896117332) |
+| Desktop Windows and macOS | [50896117274](https://github.com/ekkus93/foundation-wikipedia/actions/runs/50896117274) |
+| Platform shells | [50896117253](https://github.com/ekkus93/foundation-wikipedia/actions/runs/50896117253) |
