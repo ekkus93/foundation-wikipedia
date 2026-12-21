@@ -117,3 +117,29 @@ test("SEC-001: article frames are sandboxed with scripts only, never same-origin
   const reader = sources.find(([name]) => name === "OnlineReader.tsx")[1];
   assert.match(reader, /sandbox=\{ARTICLE_FRAME_SANDBOX\}/);
 });
+
+test("the floating reader-actions button never covers the page content", () => {
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  const rule = (selector) => {
+    const match = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`));
+    assert.ok(match, `${selector} rule`);
+    return match[1];
+  };
+  const px = (declarations, property) => {
+    const match = declarations.match(new RegExp(`(?:^|[;\\s])${property}:\\s*(\\d+)px`));
+    assert.ok(match, `${property} in ${declarations}`);
+    return Number(match[1]);
+  };
+  const hub = rule(".hub");
+  const fab = rule(".fab");
+  // The hub is fixed to the viewport's right edge, so the page must keep that
+  // strip clear at every window width (min 700), whichever text size is set.
+  const needed = px(hub, "right") + px(fab, "width");
+  const columns = rule(".columns");
+  assert.match(columns, /padding:\s*32px 40px 125px/);
+  const gutter = columns.match(/padding-right:\s*(\d+)px/);
+  assert.ok(gutter && Number(gutter[1]) > needed, "the article columns reserve room for the button");
+  const narrow = css.match(/@media \(max-width: 800px\) \{[^\n]*\}/)?.[0] ?? "";
+  const narrowPadding = narrow.match(/\.columns \{[^}]*padding:\s*\d+px (\d+)px/)?.[1];
+  assert.ok(Number(narrowPadding) > needed, "the narrow layout keeps the gutter too");
+});
