@@ -92,9 +92,26 @@ The owner approved installing the candidate APK over their everyday app on the G
     - Android `PackErrorMessageTest`, which checks the message is named and not reported as an unexpected error.
 - **Previous format.** `a_library_in_the_previous_format_upgrades_keeping_its_packs` opens a library left at format 5 (no image-volume map) with an installed pack. It upgrades to 6 in place; the pack stays installed and searchable, and the map table is added. The test passed on its first run, so this is a regression guard, not a fix.
 
+## Candidates rebuilt from `272b856d` (2026-12-21)
+
+Built from a clean worktree at `272b856d` (detached; `git status` showed no tracked changes), so no uncommitted work could enter them. This head includes `a5857fc5` (the newer-library message) and `65af1471`. CI on `272b856d`: Rust workspace, Platform shells, Android FFI bridge and Android install smoke all passed (runs 50758118124, 50758118086, 50758118253, 50758118205).
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `app-release.apk` | 92,904,915 B | `bb14216fa8b1fb91b7ee17468c02e863345241a1182997cc660cc7a77e68650b` |
+| `Foundation Library_0.1.0_amd64.AppImage` | 148,273,656 B | `5ae780ad6c6fb08fac8775057487b46db06a0da731df3f19f022b2c8add30a2f` |
+| `Foundation Library_0.1.0_amd64.deb` | 55,448,004 B | `fcbf3d64160d78e1d024a7f70508a6f7b68db61d53b1b42e55163f9cbdddcada` |
+
+**Checks**
+- APK: v2 signature verified, one signer, certificate SHA-256 `4b4687ed9f1766dddffaf167b8380512589f29beeaf0cd462098808382ec8889` (the release key). Package `org.foundationlibrary.reader` 0.1.0 (code 1), minSdk 26, targetSdk 35, `arm64-v8a` only.
+- APK contents: `assets/all-minilm.gguf` is byte-identical to `models/all-minilm.gguf` (`797b70c4edf85907…`). The eight fonts (Literata ×4, Inter ×3, STIX Two Math) and `raw/ofl_literata`, `raw/ofl_inter`, `raw/ofl_stix_two` are present (checked with `aapt2 dump resources`, since release resource file names are shortened).
+- .deb: package `foundation-library` 0.1.0 amd64, depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`, installed size 81,665 KiB. The bundled model is byte-identical, `licenses/OFL-STIX-Two-Math.txt` is present, and `ldd` reports no missing libraries.
+- Start-up from this AppImage is in `REM_017_4_STARTUP_MEASUREMENTS_2026-12-21.md`.
+- Not installed on the A54: the phone still runs the `86a944e4` APK. Installing this one needs the owner's approval.
+
 ## Still open for REM-019.1
 
 - **Run the installers:** install the NSIS and .dmg packages on real Windows and macOS machines and start them. Nothing here has executed them.
 - **Desktop update on a real library:** run the next candidate package over an existing desktop library that has packs. The format upgrade itself is covered by the host test above.
 - **Code signing for Windows and macOS:** an owner decision (see Signing).
-- **Rebuild the candidates** from a head that includes `a5857fc5` before release: the Linux packages and the APK above were built before the newer-library message existed.
+- **Rebuild again from the final release head.** The `272b856d` candidates include `a5857fc5`. Later commits (for example `98f7c3a6`, which moved desktop install code into helper functions) are not in them.

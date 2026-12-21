@@ -63,7 +63,23 @@ Palette variables `--reader-*` for the light default, explicit dark and system-d
 
 ## Still needs a human on a device
 
-- Look at the A54 with the OS "Remove animations" setting on: chat sheet, chat scroll, image viewer, and a cited-passage jump should all be instant. Not done; the phone was not used for this item.
-- Look at Android in both themes with bold text / high-contrast text and font scaling; static ratios do not cover Android's own tinting of disabled states, ripples or the scrim.
+- Android with bold text, the light theme, a cited-passage jump with Remove animations on, and the chat scroll. Not checked yet (see the A54 check below).
 - Check Windows/macOS/Linux desktop with the OS reduce-motion setting on a real window; the CSS media query is tested by reading, not in a browser.
 - Disabled-control colours (Material 3 uses 38% alpha, exempt from WCAG) and images/diagrams inside articles are not measured.
+
+## A54 check with Remove animations and high-contrast text (2026-12-21, owner-approved)
+
+- **Device:** SM-A546E, Android 17, font scale 1.1 (the owner's setting), dark theme. The real app ran the release APK from `86a944e4`.
+- **Settings:** the window, transition and animator scales were set to 0, which is what "Remove animations" does, and `high_text_contrast_enabled` was set to 1. Afterwards all three scales were put back to 1.0 and the contrast setting was removed, which matches the values read before the test.
+- **Steps:** home, offline search "Photosynthesis", open the article, open and close the image viewer, the ⋮ actions menu, and open the chat sheet.
+
+**Worked**
+- Every screen drew straight away with no stuck or half-finished transitions.
+- System high-contrast text outlined the Compose labels: the search field, "Packs", the menu items and the chat sheet text.
+- The article text inside the WebView is not outlined, because Android applies high-contrast text only to native text. The reader page's own measured contrast still holds.
+- The image viewer opened on the dark background, with the diagram on its white backing.
+
+**Found**
+- **The first frame after launch was white** across the page area, under the dark toolbar, before the dark theme drew. It was seen once, on the first screenshot. This was with animations off; whether it happens with normal settings is not checked.
+- **Back with the chat sheet open went back a page underneath it.** It left the article for the search results and kept the sheet open, which then said "Open an article from your offline pack first". Back should close the sheet first. This also happens with normal animation and contrast settings.
+- **The chat sheet header clips its own text** at font scale 1.1. A two-line title ("Ask about "Aquatic photosynthesis"") covers the "AI settings" link under it, and the intro text is cut off mid-line above the Question field. This also happens with normal settings.
