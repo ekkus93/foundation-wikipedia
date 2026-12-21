@@ -1291,7 +1291,7 @@ impl From<wiki_ai::ProviderError> for HostedAiError {
         match error {
             E::InvalidRequest | E::DestinationNotAllowed => Self::InvalidRequest,
             E::Unsupported => Self::NotReady,
-            E::Rejected => Self::Rejected,
+            E::Rejected | E::OutputLimit => Self::Rejected,
             E::Timeout | E::Cancelled => Self::Timeout,
             E::Transport => Self::Network,
             E::InvalidResponse => Self::InvalidResponse,
@@ -1445,6 +1445,10 @@ pub enum ChatError {
     /// even with no earlier exchanges: ask a shorter question or select
     /// less text. Nothing was sent.
     ConversationTooLong,
+    /// The reply was cut off at the output limit, for example because the
+    /// model spent it all thinking, so there is no complete answer. Not a
+    /// refusal; a shorter question or a model that thinks less may work.
+    OutputLimit,
 }
 
 /// Why the on-device model cannot answer now.
@@ -1500,6 +1504,7 @@ impl From<wiki_ai::ProviderError> for ChatError {
         match error {
             E::Cancelled => Self::Cancelled,
             E::InvalidRequest | E::DestinationNotAllowed => Self::InvalidInput,
+            E::OutputLimit => Self::OutputLimit,
             other => match HostedAiError::from(other) {
                 HostedAiError::NotReady => Self::NotReady,
                 HostedAiError::Rejected => Self::Rejected,
@@ -1609,7 +1614,7 @@ impl From<wiki_ai::local_selection::SelectionError> for LocalAiError {
             S::Provider(P::InvalidRequest | P::DestinationNotAllowed | P::Unsupported) => {
                 Self::InvalidEndpoint
             }
-            S::Provider(P::Rejected | P::InvalidResponse) => Self::InvalidResponse,
+            S::Provider(P::Rejected | P::OutputLimit | P::InvalidResponse) => Self::InvalidResponse,
         }
     }
 }

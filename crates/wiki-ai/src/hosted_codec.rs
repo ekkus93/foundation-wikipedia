@@ -266,7 +266,8 @@ impl AnthropicStreamDecoder {
                     .and_then(Value::as_str)
                 {
                     Some("end_turn" | "stop_sequence") => {}
-                    // max_tokens truncation, tool_use, refusal, pause_turn…
+                    Some("max_tokens") => return Err(ProviderError::OutputLimit),
+                    // tool_use, refusal, pause_turn…
                     Some(_) => return Err(ProviderError::Rejected),
                     None => return Err(ProviderError::InvalidResponse),
                 }
@@ -475,7 +476,7 @@ data: {data}
             (
                 "truncated by max_tokens",
                 anthropic_ok("max_tokens"),
-                ProviderError::Rejected,
+                ProviderError::OutputLimit,
             ),
             (
                 "tool use stop",

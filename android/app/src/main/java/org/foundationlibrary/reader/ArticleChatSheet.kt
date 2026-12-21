@@ -147,7 +147,7 @@ fun chatErrorMessage(error: Throwable, onDevice: Boolean = false): String = when
     is ChatException.Cancelled -> "Stopped. No answer was shown."
     is ChatException.NotReady -> "Secure connections are not available on this device yet."
     is ChatException.Rejected ->
-        "The model refused the request or stopped before finishing an answer. " +
+        "The model refused the request or the server rejected it. " +
             "Check the model name (and the API key for a hosted provider), or try again."
     is ChatException.Timeout ->
         if (onDevice) {
@@ -169,6 +169,10 @@ fun chatErrorMessage(error: Throwable, onDevice: Boolean = false): String = when
         "The question and the article passages it needs fill this model's memory for a " +
             "conversation, so nothing was sent. Ask a shorter question, select less text, " +
             "or use a model with a larger context."
+    is ChatException.OutputLimit ->
+        "The model ran out of room before it finished an answer, so nothing is shown. This " +
+            "often happens when a model spends its whole limit thinking. Try a shorter " +
+            "question or a model that thinks less."
     is ChatException.SelectionNotFound ->
         "The selected text was not found within one paragraph of this article. " +
             "Select text inside a single paragraph."

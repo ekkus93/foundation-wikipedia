@@ -133,3 +133,21 @@ fn provider_failures_map_to_typed_errors_without_detail() {
         assert!(!format!("{error} {error:?}").contains(SECRET));
     }
 }
+
+#[test]
+fn a_reply_cut_off_at_the_output_limit_is_its_own_chat_error_not_a_refusal() {
+    use wiki_ffi::android::ChatError;
+    assert_eq!(
+        ChatError::from(ProviderError::OutputLimit),
+        ChatError::OutputLimit
+    );
+    assert_eq!(
+        ChatError::from(ProviderError::Rejected),
+        ChatError::Rejected
+    );
+    // The connection check has no answer to cut off; it reports a rejection.
+    assert_eq!(
+        HostedAiError::from(ProviderError::OutputLimit),
+        HostedAiError::Rejected
+    );
+}

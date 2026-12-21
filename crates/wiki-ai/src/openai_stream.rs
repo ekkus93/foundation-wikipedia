@@ -126,6 +126,9 @@ impl OpenAiStreamDecoder {
         match choice.get("finish_reason").filter(|v| !v.is_null()) {
             None => {}
             Some(Value::String(s)) if s == "stop" => self.saw_stop = true,
+            // Cut off by the output limit (for example a model that spent
+            // its whole budget thinking): not a refusal.
+            Some(Value::String(s)) if s == "length" => return Err(ProviderError::OutputLimit),
             Some(Value::String(_)) => return Err(ProviderError::Rejected),
             _ => return Err(ProviderError::InvalidResponse),
         }
@@ -210,7 +213,6 @@ mod tests {
             "event: error\ndata: {\"error\":{\"message\":\"denied\"}}\n\n",
             "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[]}}]}\n\n",
             "data: {\"choices\":[{\"index\":0,\"delta\":{\"refusal\":\"no\"}}]}\n\n",
-            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
         ] {
             assert_eq!(
                 OpenAiStreamDecoder::new().push(body.as_bytes()),
@@ -218,6 +220,32 @@ mod tests {
                 "{body}"
             );
         }
+    }
+
+    #[test]
+    fn a_reply_cut_off_at_the_output_limit_is_not_a_refusal() {
+        // A model that spends its whole budget thinking sends no answer text
+        // and finishes with `length`.
+        for body in [
+            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+            concat!(
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Hmm\"},\"finish_reason\":null}]}\n\n",
+                "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Pi is\"},\"finish_reason\":\"length\"}]}\n\n",
+            ),
+        ] {
+            assert_eq!(
+                OpenAiStreamDecoder::new().push(body.as_bytes()),
+                Err(ProviderError::OutputLimit),
+                "{body}"
+            );
+        }
+        // Other unexpected finish reasons stay refusals.
+        assert_eq!(
+            OpenAiStreamDecoder::new().push(
+                b"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\n"
+            ),
+            Err(ProviderError::Rejected)
+        );
     }
 
     #[test]

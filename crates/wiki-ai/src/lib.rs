@@ -126,6 +126,10 @@ pub enum ProviderError {
     Transport,
     InvalidResponse,
     Rejected,
+    /// The reply stopped because it reached the output limit (finish reason
+    /// `length`, stop reason `max_tokens`), not because the model finished
+    /// or refused. No part of it is used as an answer.
+    OutputLimit,
 }
 
 /// Cooperative cancellation shared across UI and adapter threads.

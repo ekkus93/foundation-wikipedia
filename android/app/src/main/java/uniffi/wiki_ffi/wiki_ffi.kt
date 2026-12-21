@@ -9617,6 +9617,17 @@ sealed class ChatException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * The reply was cut off at the output limit, for example because the
+     * model spent it all thinking, so there is no complete answer. Not a
+     * refusal; a shorter question or a model that thinks less may work.
+     */
+    class OutputLimit(
+        ) : ChatException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -9658,6 +9669,7 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 )
             19 -> ChatException.OnDeviceFailed()
             20 -> ChatException.ConversationTooLong()
+            21 -> ChatException.OutputLimit()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -9745,6 +9757,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is ChatException.OutputLimit -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -9829,6 +9845,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
             }
             is ChatException.ConversationTooLong -> {
                 buf.putInt(20)
+                Unit
+            }
+            is ChatException.OutputLimit -> {
+                buf.putInt(21)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

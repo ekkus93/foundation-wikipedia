@@ -127,7 +127,10 @@ fn chat_message(error: ChatError) -> String {
         ChatError::Cancelled => "Stopped. No answer was shown.",
         ChatError::Timeout => "The model did not respond in time.",
         ChatError::Network => "Could not reach the model server. Is it running?",
-        ChatError::Rejected => "The model refused the request or stopped before finishing an answer.",
+        ChatError::Rejected => "The model refused the request or the server rejected it.",
+        ChatError::OutputLimit => {
+            "The model ran out of room before it finished an answer, so nothing is shown. This often happens when a model spends its whole limit thinking. Try a shorter question or turn the model's thinking off."
+        }
         ChatError::InvalidResponse => "The model sent an unexpected response.",
         ChatError::Unverifiable => {
             "The answer's citations did not match this article, so it is not shown."
@@ -475,6 +478,16 @@ fn article_body(document: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_off_answer_is_not_called_a_refusal() {
+        let cut_off = chat_message(ChatError::OutputLimit);
+        assert!(cut_off.contains("ran out of room"), "{cut_off}");
+        assert!(!cut_off.contains("refused"), "{cut_off}");
+        let refused = chat_message(ChatError::Rejected);
+        assert!(refused.contains("refused"));
+        assert!(!refused.contains("before finishing"), "{refused}");
+    }
 
     #[test]
     fn the_article_body_is_taken_from_the_reader_document() {
