@@ -53,7 +53,7 @@ The notices file is generated, deduplicated by wording and covers every platform
 
 ## Fixes made
 
-Tests first (`68596930`, `test(rem-019)`), then the fix:
+Tests first (`734e5464`, `test(rem-019)`), then the fix:
 
 - `scripts/generate_third_party_notices.py` writes `android/app/src/main/assets/third_party_notices.txt`. It fails on a component with no usable licence text or an unreviewed Android group.
 - Both apps show the file in Settings › About › Open-source licences; the desktop bundle also carries it as `licenses/third_party_notices.txt`.
