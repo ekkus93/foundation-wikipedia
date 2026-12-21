@@ -124,3 +124,31 @@ Tests added at `5c529bbf`. They use a SQLite page quota, as REM-006's rebuild te
 - storage removed mid-batch;
 - a real process kill at each step;
 - a device run.
+
+## Follow-up: mixed libraries and removal order (2026-12-20)
+
+Commit `354ffd98`, exact-head CI 6/6:
+- Rust workspace
+- Platform shells
+- Android FFI bridge
+- Android Rust ABI qualification
+- Android record codec probe
+- Pack inputs on Windows and macOS
+
+| Test (`crates/wiki-store/src/library/tests.rs`) | Shows |
+| --- | --- |
+| `mixed_old_and_new_saves_sharing_an_image_survive_removals_in_either_order` | An old save not yet moved in and a new save share an image. (1) The new save goes first, then migration: the old save reads whole, with only its own objects left. (2) Migration first (the shared image stored once), then the old save goes: the new save keeps the shared image, also after a reopen. (3) The old save is removed through the old-layout path before it moves in: the new save is untouched, and nothing is left to migrate. In each case the last owner's removal leaves no file in `saved-objects/` and nothing in the old layout. |
+| `saves_sharing_bytes_give_them_up_only_with_the_last_owner_in_either_order` | The reverse removal order of `saves_share_bytes_and_the_last_owner_reclaims_them`. |
+
+Both passed on first run. No product code changed: the behaviour was already correct, and these tests pin it.
+
+**Already covered elsewhere:**
+- A save and a pack sharing an image, removed in both orders: `a_save_owns_its_images_whatever_happens_to_the_packs_holding_them`.
+- Migrated saves surviving a library move and an offline reopen: `old_saves_move_in_by_rename_keeping_every_detail_and_survive_a_move`.
+- A real SIGKILL at staggered points during migration, with every save read at each reopen, mid-migration mixed states included: `a_killed_migration_keeps_every_save_readable_and_finishes_later` (REM-009.1).
+- A full database during migration and during a save (follow-up above).
+
+**Still open for REM-008.4:**
+- ENOSPC while the files themselves are written;
+- storage removed mid-batch;
+- a device run (the owner's A54 has no old saves to migrate).
