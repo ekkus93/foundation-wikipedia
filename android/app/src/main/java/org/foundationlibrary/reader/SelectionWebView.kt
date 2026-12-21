@@ -93,14 +93,70 @@ object SelectionMenu {
         } == true
     }
 
+    /** What to do about "Ask about this" in a menu (see [planAsk]). */
+    sealed interface AskPlan {
+        /** Leave the menu as the WebView made it. */
+        data object None : AskPlan
+
+        /** The WebView's own item is shown: promote it, and drop a stale stand-in. */
+        data class Promote(val removeStandIn: Boolean) : AskPlan
+
+        /** Add the stand-in at [order]. */
+        data class Add(val order: Int) : AskPlan
+    }
+
     /**
-     * Add "Ask about this", once, when the phone left out the reader's own
-     * action but offers its list to switch actions on. Otherwise the menu is
-     * left as the WebView made it.
+     * The order that puts "Ask about this" straight after Copy, so it is
+     * among the first items of the floating toolbar and not past the ⋮: the
+     * order of Copy (a later item added with the same order sorts after it),
+     * else the first item's, else 0.
+     */
+    fun primaryOrder(copyOrder: Int?, firstOrder: Int?): Int = copyOrder ?: firstOrder ?: 0
+
+    /**
+     * The decision, kept free of the Android menu: [webViewItem] is the
+     * WebView's own item, [standIn] ours from an earlier prepare, [manageApps]
+     * the phone's list for switching actions on.
+     */
+    fun planAsk(webViewItem: Boolean, standIn: Boolean, manageApps: Boolean, copyOrder: Int?, firstOrder: Int?): AskPlan =
+        when {
+            webViewItem -> AskPlan.Promote(removeStandIn = standIn)
+            standIn || !manageApps -> AskPlan.None
+            else -> AskPlan.Add(primaryOrder(copyOrder, firstOrder))
+        }
+
+    // On the primary floating toolbar where the platform allows it; the
+    // toolbar keeps the rest in its ⋮ when it runs out of room.
+    private const val PRIMARY = MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT
+
+    /**
+     * Make "Ask about this" show on the primary toolbar, once. Where the
+     * phone shows the WebView's own item, that item is promoted (and no second
+     * one is added). Where the phone left out the reader's own action but
+     * offers its list to switch actions on, an item that opens that list is
+     * added, right after Copy. Otherwise the menu is left as the WebView made it.
      */
     fun offerAsk(menu: Menu, ownPackage: String, title: CharSequence) {
-        if (askItem(menu, ownPackage) != null || menu.findItem(ASK_ITEM_ID) != null) return
-        val manage = manageAppsItem(menu) ?: return
-        menu.add(manage.groupId, ASK_ITEM_ID, manage.order - 1, title)
+        val all = items(menu)
+        val own = all.firstOrNull { isAskItem(it, ownPackage) }
+        val copy = all.firstOrNull { it.itemId == android.R.id.copy }
+        val plan = planAsk(
+            webViewItem = own != null,
+            standIn = menu.findItem(ASK_ITEM_ID) != null,
+            manageApps = manageAppsItem(menu) != null,
+            copyOrder = copy?.order,
+            firstOrder = all.minOfOrNull { it.order },
+        )
+        when (plan) {
+            AskPlan.None -> Unit
+            is AskPlan.Promote -> {
+                own?.setShowAsAction(PRIMARY)
+                if (plan.removeStandIn) menu.removeItem(ASK_ITEM_ID)
+            }
+            is AskPlan.Add -> {
+                val manage = manageAppsItem(menu) ?: return
+                menu.add(manage.groupId, ASK_ITEM_ID, plan.order, title).setShowAsAction(PRIMARY)
+            }
+        }
     }
 }

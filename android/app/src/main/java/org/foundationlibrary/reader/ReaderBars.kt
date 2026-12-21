@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
 /*
@@ -42,6 +43,28 @@ import androidx.compose.ui.unit.dp
  * the menu, where a thumb reaches them. Replaces the floating "Actions"
  * button. The bar's colour reaches under the phone's navigation bar.
  */
+
+/**
+ * Sizes of the reader's chrome (search bar and bottom bar). On a short window
+ * (a phone in landscape) both shrink so the article keeps most of the height;
+ * touch targets never go under [MIN_TARGET_DP]. Portrait is unchanged.
+ */
+object ReaderChrome {
+    /** Windows shorter than this are compact (a phone held sideways). */
+    const val COMPACT_HEIGHT_DP = 480
+    const val MIN_TARGET_DP = 48
+
+    fun isCompact(windowHeightDp: Int): Boolean = windowHeightDp < COMPACT_HEIGHT_DP
+
+    fun bottomBarMinHeightDp(compact: Boolean): Int = if (compact) MIN_TARGET_DP else 56
+
+    /** The search field's fixed height, or null for the field's own (56 dp). */
+    fun searchFieldHeightDp(compact: Boolean): Int? = if (compact) MIN_TARGET_DP else null
+
+    fun searchTopPaddingDp(compact: Boolean): Int = if (compact) 4 else 8
+
+    fun searchBottomPaddingDp(compact: Boolean): Int = if (compact) 4 else 6
+}
 
 @Composable
 fun ReaderBottomBar(
@@ -51,13 +74,14 @@ fun ReaderBottomBar(
     onBookmark: () -> Unit,
     onActions: () -> Unit,
 ) {
+    val compact = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = ReaderChrome.bottomBarMinHeightDp(compact).dp)
                     .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,

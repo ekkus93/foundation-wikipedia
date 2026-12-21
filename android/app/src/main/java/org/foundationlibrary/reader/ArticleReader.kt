@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -672,8 +674,15 @@ fun ArticleReader(
         // Shown or hidden at once: an animated size change here left the
         // bar undrawn beside the WebView (emulator, 2026-12-09).
         if (!hidden && (barShown || navigation.results != null)) {
+            // Compact in landscape (a short window): see ReaderChrome.
+            val compact = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = ReaderChrome.searchTopPaddingDp(compact).dp,
+                    bottom = ReaderChrome.searchBottomPaddingDp(compact).dp,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val ready = online || library != null
@@ -756,7 +765,12 @@ fun ArticleReader(
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
-                    modifier = Modifier.weight(1f).fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
+                    modifier = Modifier.weight(1f)
+                        .then(
+                            ReaderChrome.searchFieldHeightDp(compact)
+                                ?.let { Modifier.height(it.dp) } ?: Modifier,
+                        )
+                        .fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
                 )
             }
         }
