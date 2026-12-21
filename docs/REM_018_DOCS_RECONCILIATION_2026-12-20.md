@@ -1,0 +1,93 @@
+# REM-018.1 / REM-018.2 — Docs reconciliation and requirements-to-evidence table (2026-12-20)
+
+**Remediation IDs / requirement:** REM-018.1, REM-018.2 / [R-018](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-018). Documentation only; no code was changed and nothing was built or run. No checkbox in any TODO file was ticked or unticked, and no normative spec requirement or owner decision was edited. This does not close REM-018 or claim product acceptance.
+
+It follows the earlier passes and does not replace them: [REM_018_1_DOC_RECONCILIATION_2026-12-18.md](REM_018_1_DOC_RECONCILIATION_2026-12-18.md) (docs vs code) and [REM_018_2_REQUIREMENTS_REGISTER_2026-12-18.md](REM_018_2_REQUIREMENTS_REGISTER_2026-12-18.md) (first register, with its 2026-12-20 update). This pass re-checks them against master as of `cea0d4d2`, records what changed since (REM-003.3, REM-006 UI, REM-014, REM-016, REM-017.2, the Android backup exclusion, desktop Work offline persistence), and states a status for each governing requirement.
+
+"Exact-head CI" means a committed document names the SHA and workflow runs. I did not query GitHub, so I did not re-confirm any run. Line numbers are against `cea0d4d2` plus this commit's edits.
+
+## 1. REM-018.1 — current docs against current code
+
+### 1a. Corrected in this pass
+
+| Doc:line | Was | Now | Code evidence |
+| --- | --- | --- | --- |
+| `docs/DEVELOPMENT.md:68` (desktop paragraph) | "reads Wikipedia online only while Work offline is off", with nothing on persistence or the localhost exception | adds that Work offline is remembered across restarts (as on Android) and that, while it is on, AI settings and chat still reach a model server on this computer (localhost), not one on the local network or a hosted provider | `desktop/src/readerOfflineMode.ts:9-13,19-31,45-50` (`WORK_OFFLINE_KEY`, storage read/write; commit `4565dbdc`); `desktop/src/AiAssistantSettings.tsx:52,455` ("only a model server on this computer (localhost) can be reached"; commit `1cfb1099`) |
+| `android/README.md:69` (Network and privacy) | silent on backup; the 2026-12-20 register update called backup an open owner question | states that nothing the app keeps is included in Android backup or device transfer, with the rule file and the two tests | `android/app/src/main/res/xml/data_extraction_rules.xml:1-9`; `AndroidManifest.xml:21` (`dataExtractionRules`); `PrivacyNetworkSection.kt:44-45` ("is not included in Android backups or in transfers to a new phone"); `BackupExclusionTest.kt`, `ManifestBackupTest.kt`; owner decision D-BACKUP in [OWNER_DECISIONS_2026-12-18.md](OWNER_DECISIONS_2026-12-18.md) (commit `cf171340`) |
+
+### 1b. Checked again and now agree (earlier passes flagged them)
+
+| Item | Earlier finding | Now | Evidence |
+| --- | --- | --- | --- |
+| `wiki-pack --help` footer | "None of these operations installs a pack" was false for `library-install` | footer says only `library-install` installs a pack; `verify`/`inspect` check embedded v2 signatures; `-stdin`, `sign-pack`, `verify-pack-signature` are `FWPACK01` only | `tools/wiki-pack/src/main.rs:100-107`; dispatch at `main.rs:1327,1333,1339,1350,1500,1611` |
+| `CLAUDE.md` curl line | said curl was used only by live smoke workflows | says the desktop online reader and search also use it and that Android has no curl | `desktop/src-tauri/src/lib.rs:196,231,274`; `CLAUDE.md` Gotchas |
+| README / ADR 0012 library schema | "schema 5" | schema 6 (`user_version` 6) | `crates/wiki-store/src/library.rs:64`; `README.md:18`; `docs/adr/0012-…md:14` |
+| SPEC install wording | "atomically activates" | "There is no active pack", one transaction | `WIKIPEDIA_AI_READER_SPEC.md:167` |
+| SPEC offline-ready wording | no omission carve-out | carve-out for the closed omission categories | `WIKIPEDIA_AI_READER_SPEC.md:187` (commit `c25fe03f`) |
+| `wiki-store` / `wiki-pack-builder` / `wiki-pack-format` / `wiki-core` `//!` comments | "only establishes a dependency boundary" | rewritten | follow-up table in the 2026-12-18 doc |
+| README crate count | "nine" | eleven (`ls crates` shows 11) | `README.md:17` |
+| `DEVELOPMENT.md` CLI pipeline (`import`/`build`, `convert-v2 [--sign]`, `library-install`, catalog commands) | — | every named command exists in `main.rs` | `main.rs:1273,1327,1333,1376,1398,1424,1435,1500,1611` |
+
+### 1c. Needs owner (not edited)
+
+| # | Where | What disagrees | Why it needs the owner |
+| --- | --- | --- | --- |
+| O1 | `WIKIPEDIA_AI_READER_TODO.md` STORE-004 (lines ~287-297) | Progress notes end "**STORE-004 remains unchecked.**" and "**STORE-004 and SRC-004 remain unchecked**" beside a `[x]` and a 2026-11-16 Done note | The canonical TODO is the owner's. REM-018.3 reconciles it. Evidence: [REM_006 rebuild](REM_006_SEARCH_INDEX_REBUILD_2026-12-14.md), [REM_006 UI](REM_006_SEARCH_REPAIR_UI_2026-12-15.md) |
+| O2 | TODO TRUST-001 (~line 420) | Progress note ends "**TRUST-001 remains unchecked.**" beside `[x]` and a 2026-11-17 Done note. [TRUST_001 qualification](TRUST_001_OFFICIAL_SIGNING_QUALIFICATION_2026-11-17.md) names no SHA or run | As O1 |
+| O3 | TODO TRUST-002 (line 426) | `[x]` with progress notes only; no Done note or qualification doc exists | As O1 |
+| O4 | TODO PACK-003 (line 338) | The 2026-12-18 note redefines "required" and says "The tick stands". Owner decision D6 asked for exactly that, without unticking | A tick and its wording are the owner's. The note itself is not exact-head evidence; see PACK-003 row in section 2 |
+| O5 | `docs/adr/0012-…md:14` | §2 asks for an A54 comparison of WAL against a rollback journal; none is recorded (`REM_017_*` docs hold no journal measurement; the code sets EXCLUSIVE + WAL, `library.rs:683-685`) | Record the measurement under REM-017.3 or waive it |
+| O6 | `docs/adr/0008-official-pack-signing.md` | Key custody ("move offline or rotate before the first public release") is a standing release gate; no evidence of either | REM-019.4. Owner-held, and must not be done with secrets in the repo |
+| O7 | `docs/DEVELOPMENT.md:68` | No `desktop/package-lock.json` is tracked (`git ls-files desktop` shows none; an untracked copy exists in this tree) | Whether a lockfile is intended is a REM-019 decision |
+| O8 | `docs/adr/0007-wpack-container-framing.md:78`, `0010-semantic-hybrid-retrieval.md:154` | Historical test plans say "activates the snapshot" / "activated" | These are dated decision records. Left as history under the ADR 0012 supersession note |
+| O9 | Spec `docs/WIKIPEDIA_AI_READER_SPEC.md:286` ("Stage, verify, activate atomically and keep previous working version for rollback") | "activate" here means publish in one transaction under ADR 0012, and the spec's own §7 says there is no active pack | Spec text is normative; the owner decides whether to reword |
+
+Nothing else in README, `DEVELOPMENT.md`, `android/README.md`, the ADR status blocks or the `wiki-pack` help disagreed with code that I could find. I did not re-run the Python staging scripts, so their option descriptions rest on the 2026-12-18 `--help` check.
+
+## 2. REM-018.2 — requirements to evidence
+
+Status values: **met** (requirement shown by committed evidence at or after the REM changes that touched it), **partial**, **open**, **deferred-by-owner**. "Met" never means owner-accepted for canonical purposes; that is REM-018.3. Test names are real tests I confirmed in the cited docs or files.
+
+### 2a. The four items named by REM-018.2, plus settings
+
+| ID | Requirement | Current evidence | Status | Gap |
+| --- | --- | --- | --- | --- |
+| STORE-004 | Offline full-text index with a rebuild path; search works with the network off | v1 index audits: `STORE_004_*_2026-10-28` (9 docs). TODO Done 2026-11-16: 10-article real pack searched in a loopback-only namespace (code `8d7e2d65`). v2: [REM_006](REM_006_SEARCH_INDEX_REBUILD_2026-12-14.md), exact head `9e5695d8`, regression `a_lost_search_index_is_reported_not_silently_empty`; repair UI [REM_006_SEARCH_REPAIR_UI](REM_006_SEARCH_REPAIR_UI_2026-12-15.md), exact head `274d7403`; search at scale [REM_017_1](REM_017_1_SCALE_REPLAY_2026-12-18.md) and A54 [REM_017_2](REM_017_2_A54_FULL_LIBRARY_2026-12-20.md) | **met** for detection, rebuild and no-network search on the v2 store (host and CI). **partial** for device | No committed airplane-mode search of a real v2 library on the A54 under STORE-004's name. Warm-search cost is not bounded yet (REM-017.3 open; owner decision 1). Stale "remains unchecked" notes (O1). Tantivy was never benchmarked; ADR 0006 is an owner decision, not a measurement |
+| TRUST-001 | Official signing and trust-root verification; a tampered or forged official pack cannot install or show as verified | v1: [TRUST_001 qualification](TRUST_001_OFFICIAL_SIGNING_QUALIFICATION_2026-11-17.md) (no SHA), progress-note CI `0fbba57a`, `ca836d29`. v2: [REM_003](REM_003_INSTALLED_TRUST_REEVALUATION_2026-12-14.md), exact head `886e4729` (9 workflows); `installed_trust_follows_the_current_keyring_after_reopening`, `installed_trust_is_decided_again_under_each_keyring`; ADR 0008 amendment (embedded signatures); [REM_004](REM_004_REPLACEMENT_AUTHORITY_2026-12-14.md) for custom-vs-official families | **met** for installing, re-deciding trust on every open, and refusing forged/tampered packs on the current store | Key custody not moved offline or rotated (O6, REM-019.4). The 2026-11-17 qualification doc records no SHA. REM-004.5 (both directions, rotation, folder import) is open. Official catalog trust with a published pack is REM-019.3, not done |
+| TRUST-002 | Distinct trust statuses on every pack surface; a custom pack never looks official | Android `PackTrustUiTest`, `PackLibraryTrustUiTest` (`f41492d6`); `FailedPackUiTest` incl. `aPackThatFailedVerificationIsShownAsFailedWithWhatToDo`, on A54 and CI `e5d3284b` (4/4, FFI bridge `OK (88 tests)`); shared `TrustStatus` DTO through REM-003.3; desktop smoke `b99f07a2` | **met** on Android and in the shared DTOs. **partial** on desktop | Desktop detail and confirmation screens rest on the Settings label and smoke from before REM-003; no desktop test of the failed-verification state is recorded. Still-open walkthrough items REM-016.3/.4. No Done note or qualification doc (O3) |
+| PACK-003 | All required offline visuals; accept: representative maths/physics articles show every required visual in airplane mode | v1-era: [PACK_003_OFFLINE_IMAGES](PACK_003_OFFLINE_IMAGES_2026-11-17.md), exact head `9fd0525a`; Complete 2026-11-26 (A54 and API 35, airplane mode, `RealPackAcceptanceTest`). Omissions: [REM_014_2](REM_014_2_OMISSION_RECORDING_2026-12-18.md) (CI `c25fe03f` 9/9, `d0327dba` 5/5); availability [REM_014_1](REM_014_1_AVAILABILITY_STATES_2026-12-18.md), [REM_014_4](REM_014_4_AVAILABILITY_TESTS_EVIDENCE_2026-12-20.md), [A54 screens](REM_014_A54_SCREENS_AND_LATE_VOLUMES_2026-12-20.md); visuals [REM_014_3](REM_014_3_VISUALS_EVIDENCE_2026-12-20.md) (STIX math font `7e22db9d`, CI 6/6) | **partial** | REM-014.3 is open: representative current science and maths visuals on the v2 store, diagram zoom and labels, resources. The airplane-mode acceptance is on v1-format packs. Packs built before D8 list no omissions until rebuilt. The Android omissions screen was not seen running (REM_014_2 "Not covered"). Wording reconciliation is at O4 |
+| STATE-003 / settings capability and copy | Settings offer only controls the platform supports, and their privacy copy is true | [REM_016_2](REM_016_2_SETTINGS_COPY_2026-12-18.md) (CI `ddf23515`); [REM_016_DESKTOP_PRIVACY_CLAIMS_AUDIT](REM_016_DESKTOP_PRIVACY_CLAIMS_AUDIT_2026-12-18.md); `desktop/scripts/privacyClaims.test.mjs`, `readerOfflineMode.test.mjs` (gates for catalog, downloads, builds and chat under Work offline, `77509fd6`; localhost exception, `1cfb1099`; persistence, `4565dbdc`); Android `PrivacySettingsUiTest` (every line of `ANDROID_NETWORK_DISCLOSURES` shown, desktop-only controls absent); backup `BackupExclusionTest`, `ManifestBackupTest` (`cf171340`); [REM_016_UI_WALKTHROUGH](REM_016_UI_WALKTHROUGH_2026-12-20.md) | **partial** | Tests check the request gates and that each Android sentence is displayed, not the behaviour behind "no analytics", "history off by default" or "nothing is requested while Work offline is on" in the Rust transport. Exact-head CI for `4565dbdc`..`cf171340` is not named in any evidence doc. REM-016.3/.4 (accessibility, TalkBack) open |
+
+### 2b. Other governing requirements
+
+| ID | Requirement | Current evidence | Status | Gap |
+| --- | --- | --- | --- | --- |
+| SPEC §1 (line 21) / R-003 | Trust status visibly different for official and user packs | see TRUST-002 | partial | as TRUST-002 |
+| SPEC (line 23) / R-007 | Updates never destroy the last working content | `REM_007_1..4_*_2026-12-17.md`; REM-004 and REM-005 docs | **met** (host/CI) | failed-update preservation through real clients is REM-019.3 |
+| SPEC (line 37) | Rust core does not depend on Tauri/Android; GUI and CLI share one library | workspace layout; `scripts/test_ffi_unsafe_boundary.py`; CLAUDE.md rule; `0582beb3` shows build job and CLI output identical and identically installing | partial | no test forbids a Tauri/Android import in the eleven crates (unverified) |
+| SPEC (line 88) / SRC-002 | No unconditional paid-subscription dependency | public-dump route, [owner decisions 7-10](OWNER_DECISIONS_7_10_SOURCE_RULES_2026-12-18.md) | **met** | REM-011.4 (real Enterprise join) stays open by owner decision |
+| SPEC §7 (line 167) / R-002 R-005 | Install verifies format, signature policy, hashes, media, index and disk; one transaction; no active pack | REM_002, REM_004, REM_005 docs; `a_finished_build_jobs_output_installs_in_the_current_library`; `a_missing_article_pack_is_restored_from_its_own_file` | **met** (host/CI) | REM-002.5 (desktop and Android install of an exported set) and REM-004.5 open |
+| SPEC (line 215) / R-001 R-008 | Saving includes required media; removing one save keeps shared objects | REM_001; `removing_old_packs_keeps_a_saved_only_librarys_images`; [REM_008 migration](REM_008_SAVED_STORE_MIGRATION_2026-12-18.md); commit `354ffd98` | partial | REM-008.4 (mixed libraries, migration kill/disk-full, device) and REM-008.5 (caller inventory, retire superseded code) open |
+| SPEC §10 (line 189) | A/V online on demand with a meaningful offline preview | [MOBPACK_003](MOBPACK_003_AV_PREVIEWS_2026-11-26.md); REM_014_4 (`e70c9545` video read back as local still); owner decision D-AV (no metered rule on desktop) | **met** | none for the preview; live playback is REM-014/016 |
+| SPEC (line 249) | A phone using a LAN LLM is not offline; no fallback to another model | Android `PrivacyNetworkSection.kt:40-42` | **met** on Android; n/a to desktop (the sentence is about phones) | desktop copy states the local-network/hosted receiver, not "offline" |
+| SPEC (line 296) / TRUST-003 | Untrusted HTML/SVG/MathML, archives and model output; hostile packs | [TRUST_003_HOSTILE_PACKS](TRUST_003_HOSTILE_PACKS_2026-11-27.md), [TRUST_003_WINDOWS_MACOS](TRUST_003_WINDOWS_MACOS_2026-12-02.md) | partial | TRUST-003 is `[ ]`; REM-004.5, REM-009.3-.5 open; REM-009.5 stays in v0.1 scope |
+| STORE-002 / STORE-003 (power loss, device) | Durable storage under power loss | REM_009_1 kill harness, REM_009_2 fault injection, REM_009_3 A54 import interruption | partial | Owner keeps both open until real power-loss and device qualification (REM-009.4/.5). **Not deferred** past v0.1 |
+| R-009 | Crash, disk-full and storage-move recovery | REM_009_1, _2, _3 | partial | REM-009.3 (document-provider loss), .4 (internal/exFAT moves), .5 (cross-OS, power loss) open |
+| R-010 / R-020.1 | Six defect regressions run in CI; tests follow the product path | [REM_010_1](REM_010_1_DEFECT_REGRESSIONS_2026-12-18.md), [REM_010_TEST_PATHS_AND_GATE](REM_010_TEST_PATHS_AND_GATE_2026-12-20.md), [REM_020_1](REM_020_1_COVERAGE_DISPOSITIONS_2026-12-20.md) | **met** | REM-020.2-.5 open |
+| R-011 | Source joins and negative cases | [REM_011_2](REM_011_2_NEGATIVE_CASES_2026-12-18.md); real-dump follow-ups `3f028182`, `e2b48163`, `2c43bab2` | partial | REM-011.1, .3 **deferred-by-owner** to after v0.1. REM-011.4 open |
+| R-012 | In-app source discovery and download | none | **deferred-by-owner** | REM-012 deferred past v0.1 (CLI-verified dumps instead) |
+| R-013 | Reproducible science builds and job-cache policy | [REM_013_1](REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md), [REM_013_2](REM_013_2_RECREATED_AND_EMPTY_ARTICLES_2026-12-18.md), [REM_013_3](REM_013_3_JOB_IMAGE_CACHE_CLEANUP_2026-12-18.md), [REM_013_4](REM_013_4_REBUILD_AND_RESUME_2026-12-20.md); manifests in `data/science-series/` | partial | REM-013.1, .3, .4 open |
+| R-015 | AI quality, privacy and failure behaviour | owner answer review (REM-015.1) recorded as measured; AI_005 docs | partial | REM-015.2, .3 **deferred-by-owner**. REM-015.4 (live hosted calls) and .5 open |
+| R-016 | Interactive UI and accessibility | REM_016_UI_WALKTHROUGH (`bd011b00` CI), REM_016_2 | partial | REM-016.3 (accessibility) and .4 (TalkBack) open |
+| R-017 | Measured full-library budgets | [REM_017_1](REM_017_1_SCALE_REPLAY_2026-12-18.md), [REM_017_2](REM_017_2_A54_FULL_LIBRARY_2026-12-20.md), [REM_017_3 profile](REM_017_3_WARM_SEARCH_PROFILE_2026-12-18.md) | partial | .2-.5 open; no owner-accepted budgets |
+| R-019 | Packages, signed APK, official pack and catalog, custody | [REL_001](REL_001_DESKTOP_PACKAGES_2026-12-04.md), [REL_002](REL_002_ANDROID_RELEASE_APK_2026-12-04.md) (pre-remediation) | open | REM-019.1-.5 all open; publication needs owner authorization |
+| SPEC (line 306) end-to-end release acceptance | Desktop import → build → export → Android import, offline, custom trust shown | [REL_003](REL_003_CROSS_DEVICE_ACCEPTANCE_2026-12-04.md), [REL_003 reconciliation](REL_003_SPEC_REQUIREMENTS_RECONCILIATION_2026-12-04.md) (pre-remediation) | open | REM-020.2-.5 |
+| D-BACKUP | App data excluded from Android backup and transfer | `cf171340`, `BackupExclusionTest`, `ManifestBackupTest`, `data_extraction_rules.xml` | **met** (code and tests) | exact-head CI is not recorded in a document; the register's earlier "open owner question" is superseded |
+
+## 3. What this pass could not establish
+
+- Exact-head CI for `4565dbdc`, `1cfb1099`, `77509fd6`, `cf171340` and the REM-018 docs commits is not named in any committed document; none is claimed here.
+- Whether `desktop` tests cover the failed-verification state of a pack (not found).
+- Whether a test enforces that the eleven crates never import Tauri or Android APIs (not found).
+- The REM-017.2 document was not re-read in full; no journal-mode measurement is cited from it (O5).
+- The Python staging scripts were not re-run.

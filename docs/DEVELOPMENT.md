@@ -65,7 +65,7 @@ To check native Tauri while at repo root (avoid accidental root Rust 1.85 overri
 cargo +1.90.0 check --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The React app reads installed offline packs, reads Wikipedia online only while Work offline is off, and offers explicit AI chat. Desktop npm dependencies are directly pinned; no transitive lockfile (`package-lock.json`) is committed in the repository, and installer and package qualification remain open work (REM-019).
+The React app reads installed offline packs, reads Wikipedia online only while Work offline is off, and offers explicit AI chat. The Work offline switch is remembered across restarts (`desktop/src/readerOfflineMode.ts`, as on Android); while it is on, AI settings and chat can still reach a model server on this computer (localhost) but not one on the local network or a hosted provider. Desktop npm dependencies are directly pinned; no transitive lockfile (`package-lock.json`) is committed in the repository, and installer and package qualification remain open work (REM-019).
 
 ## Android (Kotlin / Compose / WebView)
 
