@@ -3519,3 +3519,52 @@ fn ranking_looks_up_article_rows_only_for_the_best_matches() {
         "rank in the index first and join the best matches after"
     );
 }
+
+/// REM-017.3: ranking reads every matching article's length record, one
+/// random page each; on a phone's card the first search of a common pair of
+/// words spent about a second on those reads. Warming reads the length
+/// records (and the term index) once, in short steps, after the library
+/// opens; it changes no answer and stops when asked.
+#[test]
+fn warming_search_reads_every_length_record_and_changes_no_answer() {
+    let root = temp_root("warm-search");
+    let library = open(&root);
+    let articles = (0..800u64)
+        .map(|n| {
+            let text = if n % 3 == 0 {
+                format!("light speed item{n}")
+            } else {
+                format!("light item{n}")
+            };
+            (article(1_000 + n, &format!("Entry {n}"), 1, &text), vec![])
+        })
+        .collect();
+    install(
+        &library,
+        &ArticlePack::new("enwiki/warm/01", articles).bytes(),
+    )
+    .unwrap();
+    let answers = |library: &Library| {
+        [
+            bounded_titles(library, "speed of light", 50, TermMatch::All),
+            bounded_titles(library, "light", 20, TermMatch::All),
+            bounded_titles(library, "speed zzzz", 20, TermMatch::Any),
+        ]
+    };
+    let before = answers(&library);
+
+    let stopped = library.warm_search(&|| true).unwrap();
+    assert!(stopped.stopped);
+    assert_eq!(stopped.length_rows, 0);
+
+    let warmed = library.warm_search(&|| false).unwrap();
+    assert!(!warmed.stopped);
+    assert_eq!(warmed.length_rows, 800);
+    assert!(warmed.index_rows > 0);
+    assert_eq!(answers(&library), before);
+
+    // An empty library has nothing to warm.
+    let empty = open(&temp_root("warm-search-empty"));
+    let nothing = empty.warm_search(&|| false).unwrap();
+    assert_eq!((nothing.length_rows, nothing.stopped), (0, false));
+}
