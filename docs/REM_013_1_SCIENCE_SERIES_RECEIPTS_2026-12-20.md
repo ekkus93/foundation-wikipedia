@@ -97,9 +97,13 @@ From the driver logs. Maths pack 01 was the trial build on 2026-12-05 (`PACK_005
 
 1. **Durable copies:**
    - **Old-format outputs:** the v1 `pack.wpack` outputs of maths, physics, CS and biology are no longer on the card. Their job folders, definitions and manifests are kept.
-   - **Converted packs:** the v2 conversions of those four subjects aren't on this computer or the card; the A54's copy is the only full one known.
+   - **Converted packs:** now backed up from the A54 to the development computer (owner decision, 2026-12-20), at `~/foundation-wikipedia-backups/series-v2-official-2026-12-12/`:
+     - 40 files, 14 GB: 26 article packs and 14 image volumes, named by pack ID.
+     - Each copy passed `wiki-pack verify`: every object intact, the official `foundation-wikipedia` signature (key `ee24d083334a607f`) verified, and the identity digest equal to the one the A54's library has installed.
+     - A `SHA256SUMS` of the file bytes sits beside them.
+     - Chemistry and earth and space are on the build card as well as the A54, so all six subjects now have a second copy off the phone.
    - **Manifests and definitions:** now committed in `data/science-series/enwiki-20261101/` (owner decision, 2026-12-20). They're copied byte-for-byte from the card, except that `measure.sh` has local paths replaced. `scripts/test_science_series_data.py` checks them on every CI run.
    - The owner's 2026-12-05 advice was to keep a second copy of built packs off the phone.
 2. **Rebuildability:** REM-013.4 is rebuilding representative jobs from the same pins and comparing them with the originals. It is running now, and its result goes in its own doc.
 
-Until both points are settled, this doc is the receipt, and REM-013.1 stays open.
+Point 1 is settled. REM-013.1 stays open until REM-013.4's rebuild comparison is recorded.
