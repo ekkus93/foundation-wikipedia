@@ -124,3 +124,9 @@ Release build, same setup as above, a small library (2 packs, 5 articles), warm 
 | Desktop: Settings opens at the article's scroll offset; Ctrl+plus does not zoom | Open |
 | Android: "Ask about this" only in the ⋮ overflow; landscape chrome takes about 45% of the height; the image viewer is white in dark mode | Open |
 | Android: a start from the app icon after the system closed the app opens the empty home page | Open, by design so far |
+
+## Qualification
+
+- REM-016.1 and REM-016.5 are ticked on this record. The exact-head CI on `bd011b00`, the commit that added it, passed: Rust workspace and Platform shells.
+- The fixes it names passed CI on their own heads: `caa4fdf4` (all 6 workflows, including the Android FFI bridge) and `1cfb1099` (all 4, including the desktop launch smoke and the Windows and macOS builds).
+- REM-016.3 stays open: labels, measured contrast, motion and dynamic colour are not checked, and the ✦ overlap is not yet fixed.

@@ -187,11 +187,11 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - **Accept:** reproducible real review scores, current provider/storage evidence and reader-preserving failures support the claimed AI behavior; human marks or live success are never inferred from synthetic tests.
 
 - [ ] **REM-016 — Observe current UI/accessibility and correct policy copy.** Requirement: [R-016](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-016). Original: PUI-002/004, STATE-003, MOB-003, QA-001. Observe corrected REM-002/006/012/014 surfaces as they land.
-  - [ ] **REM-016.1** Exercise related-article rules, reviewed counts, save/edit/reopen, warnings, build completion/install/export and platform-appropriate Settings in the running desktop app.
+  - [x] **REM-016.1** Exercise related-article rules, reviewed counts, save/edit/reopen, warnings, build completion/install/export and platform-appropriate Settings in the running desktop app.
   - [x] **REM-016.2** Correct stale development/Settings descriptions, especially desktop A/V and reader-offline versus explicit AI requests; preserve disclosed endpoint/context policies.
   - [ ] **REM-016.3** Check keyboard/focus, labels, contrast, motion, themes/widths/large text, Android rotation/dynamic color/touch and the same page/tab/scroll/chat on Settings return.
   - [ ] **REM-016.4** Complete live TalkBack and remaining supported desktop assistive-technology checks on candidate artifacts with human observation; retain explicit owner-accepted reader limitations.
-  - [ ] **REM-016.5** Record current screenshots/steps and selected-text → chat → citation → exact highlight, including offline image zoom and restart behavior.
+  - [x] **REM-016.5** Record current screenshots/steps and selected-text → chat → citation → exact highlight, including offline image zoom and restart behavior.
   - **Accept:** current supported interfaces and explanations agree with behavior; required interactive/accessibility evidence is present rather than substituted with static checks.
   - Progress (2026-12-18): .2 done at `ddf23515` with exact-head CI ([evidence](REM_016_2_SETTINGS_COPY_2026-12-18.md)): desktop A/V privacy text, README and DEVELOPMENT corrected against the code.
 
