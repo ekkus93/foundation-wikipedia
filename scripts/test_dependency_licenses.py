@@ -3,7 +3,7 @@ import json
 import subprocess
 import unittest
 
-from check_dependency_licenses import check
+from check_dependency_licenses import MANIFESTS, check, graph
 
 
 class LicenseAuditTests(unittest.TestCase):
@@ -14,6 +14,12 @@ class LicenseAuditTests(unittest.TestCase):
         )
         packages = json.loads(output)["packages"]
         self.assertTrue(packages)
+        self.assertEqual(check(packages), [])
+
+    def test_the_desktop_dependency_graph_is_checked_and_approved(self):
+        self.assertIn("desktop/src-tauri/Cargo.toml", MANIFESTS)
+        packages = graph("desktop/src-tauri/Cargo.toml")
+        self.assertTrue(any(p["name"] == "tauri" for p in packages))
         self.assertEqual(check(packages), [])
 
     def test_known_composite_spdx_expressions_are_approved(self):
