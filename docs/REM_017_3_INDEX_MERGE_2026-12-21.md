@@ -97,9 +97,26 @@ Every word is kept when:
 
 Test: `bounded_search_leaves_out_words_in_nearly_every_article`.
 
+### On the A54 (owner-approved update)
+
+Release APK built from a clean worktree at `f25ae342` (SHA-256 `319237e01380e588d7aafab4350f4fd2d74cb7f82876d4d7c02ca45ce4600fc6`, release certificate `4b4687ed…`), installed with `adb install -r`. `firstInstallTime` was unchanged and the sorted pack and image-volume lists matched before and after (49 and 26).
+
+First search after `force-stop` and a fresh launch (ms; the OS file cache is not cleared between runs):
+
+| Query | `a11f63ee` (merged) | `f25ae342` |
+| --- | --- | --- |
+| speed of light | 5,121 | 1,580 / 1,443 / 1,574 |
+| photosynthesis | 869 / 858 / 759 | 138 |
+| prime number | 1,297 | 286 |
+| theory of relativity | – | 316 |
+
+A repeat "speed of light" in the same process took 209 ms. The results list opens with "Speed of light" (enwiki-physics-04), then "Speed of light (cellular automaton)", "A Slower Speed of Light", "Fizeau's measurement of the speed of light in air" and "Variable speed of light".
+
+What remains of the 1.5 s is the work of weighing "light" (34,782 articles) and "speed" (13,611), about 4 MB of index on the SD card.
+
 ## What remains
 
-- **Common-word queries.** Fixed in `f25ae342` (above). Not yet measured on the A54: it needs a new build on the device.
+- **Common-word queries.** Fixed in `f25ae342` and measured on the A54 (above): about 1.5 s cold, from about 5 s.
 - **Owner decision:** whether to keep the open-time merge. Its cost is one-time per existing library (16 minutes of background work on the A54) and it bought about 10 to 20 %; after it the call writes nothing.
 - Scrolling smoothness during the catch-up merge was not measured.
 - REM-017.3's other open items (see the profile doc) are unchanged.
