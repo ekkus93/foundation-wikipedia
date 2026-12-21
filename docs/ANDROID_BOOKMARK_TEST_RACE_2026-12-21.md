@@ -33,4 +33,4 @@ run locally (no device or emulator used).
 
 ## CI
 
-To be recorded after push.
+Exact head `7a843d62ee4337f43a5e99a4bee6dc72b192f88c` (test `0f7a5cef`, fix): Android FFI bridge 50925421540 (instrumented tests on the API 35 emulator, including `SavedContentUiTest`), Android install smoke 50925421508, Rust workspace 50925421488 and Platform shells 50925421498, all succeeded.
