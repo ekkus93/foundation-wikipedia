@@ -1,6 +1,6 @@
 # Foundation Library development environment
 
-This document describes how to build and check the projects as they are now (updated 2026-12-18, REM-018.1). Requirements and completion are governed by [SPEC](WIKIPEDIA_AI_READER_SPEC.md) and [TODO](WIKIPEDIA_AI_READER_TODO.md).
+This document describes how to build and check the projects as they are now (updated 2026-12-20, REM-018.1). Requirements and completion are governed by [SPEC](WIKIPEDIA_AI_READER_SPEC.md) and [TODO](WIKIPEDIA_AI_READER_TODO.md).
 
 ## Rust libraries and CLI
 
@@ -23,12 +23,15 @@ The eleven library crates are platform independent and **must not** import Tauri
 
 ### The `wiki-pack` CLI and the pack pipeline
 
-`wiki-pack --help` lists every command. The path from a Wikipedia dump to an installable, signed library is:
+`wiki-pack --help` lists every command.
 
-1. `build-public-dump-pack` (or `workspace`/`job`) builds a **v1-shaped** `FWPACK01` custom pack from a checksum-verified dump member. Such a pack is a conversion input only; the apps do not install it.
-2. `convert-v2 [--sign <secret-key-file>] [--registry <dir>] [--per-pack <articles>] <out-dir> --subject <name> <v1.wpack>...` writes `FWPACK02` article packs (about 5,000 articles by default) and image volumes (at most 1 GiB each). With `--sign` it embeds the publisher signature in each pack (ADR 0012); without it the packs are custom.
-3. `library-install <library-dir> <pack.wpack>...` installs `FWPACK02` packs into a library directory with the same code the apps use, for checking converted packs on a computer.
-4. Catalog: `catalog-entry` (checks a signed v2 pack against the pinned keyring and prints its entry), `catalog-build`, `sign-catalog` and `verify-catalog` produce and check the `foundation-wikipedia/catalog/v2` catalog (`catalog.json` plus its detached `catalog.json.sig`). The sequence number must exceed that of every catalog already published. A catalog entry names a pack's lineage, version and image volumes; it does not make the pack trusted.
+**Custom pack from a dump.** `import` stages a downloaded dump member as a source folder and `build` builds from it; `workspace` and `job` run the same steps with a managed folder, and `build-public-dump-pack` builds straight from one verified dump member. Each writes a folder holding the installable `FWPACK02` article pack(s) and image volume(s); every build is its own custom family at version 1. Internally the build makes an `FWPACK01` pack, converts it with `wiki_pack_builder::build_output::complete` and deletes it. Only `job create --series-input` stops at a verified `FWPACK01` pack, which is the input for `convert-v2` below.
+
+**Official or series library** (re-partitioned, signed, published):
+
+1. `convert-v2 [--sign <secret-key-file>] [--registry <dir>] [--per-pack <articles>] <out-dir> --subject <name> <v1.wpack>...` writes `FWPACK02` article packs (about 5,000 articles by default) and image volumes (at most 1 GiB each). With `--sign` it embeds the publisher signature in each pack (ADR 0012); without it the packs are custom.
+2. `library-install <library-dir> <pack.wpack>...` installs `FWPACK02` packs into a library directory with the same code the apps use, for checking converted packs on a computer.
+3. Catalog: `catalog-entry` (checks a signed v2 pack against the pinned keyring and prints its entry), `catalog-build`, `sign-catalog` and `verify-catalog` produce and check the `foundation-wikipedia/catalog/v2` catalog (`catalog.json` plus its detached `catalog.json.sig`). The sequence number must exceed that of every catalog already published. A catalog entry names a pack's lineage, version and image volumes; it does not make the pack trusted.
 
 `verify` and `inspect` on a file accept both formats (their `-stdin` forms have no `FWPACK02` branch in `main.rs`, so treat them as `FWPACK01` only). `sign-pack` and `verify-pack-signature` handle only `FWPACK01` packs and their detached `.sig` files (ADR 0008); they refuse an `FWPACK02` pack, which is signed with `convert-v2 --sign`. `export-custom`, `export-official`, `stage-unsigned*` and `verify-staged` are `FWPACK01` tools. `signing-key-generate` creates a new owner-only secret key file; it is never printed.
 
@@ -52,7 +55,7 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librs
 cd desktop
 npm install
 npm run lint
-npm run build
+npm run build   # also runs the Node tests (npm test)
 npm run tauri dev
 ```
 
@@ -62,7 +65,7 @@ To check native Tauri while at repo root (avoid accidental root Rust 1.85 overri
 cargo +1.90.0 check --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The React app reads installed offline packs, reads Wikipedia online only while Work offline is off, and offers explicit AI chat. Desktop npm dependencies are directly pinned; no transitive lockfile (`package-lock.json`) is committed, and installer and package qualification remain open work (REM-019).
+The React app reads installed offline packs, reads Wikipedia online only while Work offline is off, and offers explicit AI chat. Desktop npm dependencies are directly pinned; no transitive lockfile (`package-lock.json`) is committed in the repository, and installer and package qualification remain open work (REM-019).
 
 ## Android (Kotlin / Compose / WebView)
 
@@ -70,7 +73,7 @@ Requires **JDK 17**, **Gradle 8.11.1**, Android SDK Platform 35 and build-tools 
 
 ```sh
 cd android
-gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon
+gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
 ```
 
 Debug APK expected at `android/app/build/outputs/apk/debug/app-debug.apk` after a successful build. This is not proof of real-device installation until tested. The Android app reads installed offline packs in a WebView with JavaScript, DOM storage and file/content access off (`ReaderWebViewPolicy.kt`). While Work offline is on it makes no network requests. While it is off, a live Wikipedia page can be opened and its images load from Wikimedia's image hosts only. Pack downloads, audio/video streaming and AI requests are explicit user actions (the INTERNET permission comes from the rustls-platform-verifier AAR).
@@ -351,7 +354,7 @@ complete required-media verification are still missing. Display layers must
 escape attribution strings from untrusted content; audio/video payloads must
 not be bundled by default.
 
-**Current state (2026-12-18).** The paragraph above records the original 2026-10 scope. Since then packs carry image bytes ([PACK-003 evidence](PACK_003_OFFLINE_IMAGES_2026-11-17.md)): images are stored once by SHA-256, in `FWPACK02` image volumes, and an article pack names the volumes it needs. The builder (`crates/wiki-pack-builder/src/public_dump_pack.rs`) deliberately **leaves an image out**, with a per-article/file notice in the build report, when it has no stated licence, its bytes do not match the size/SHA-1 the wiki states (owner, 2026-12-06), it is too large to download even as a rendering (owner, 2026-12-08), or Wikimedia cannot render it and its original cannot be packed (owner, 2026-12-12). Whether these categories are accepted exceptions to the literal PACK-003 wording is still being reconciled (REM-014.2); this document does not claim they are. How an article is shown when its image volume is not installed is REM-014 work and not described here. Audio and video payloads are not packed; they stream from Wikimedia only after a user action while Work offline is off.
+**Current state (2026-12-18).** The paragraph above records the original 2026-10 scope. Since then packs carry image bytes ([PACK-003 evidence](PACK_003_OFFLINE_IMAGES_2026-11-17.md)): images are stored once by SHA-256, in `FWPACK02` image volumes, and an article pack names the volumes it needs. The builder (`crates/wiki-pack-builder/src/public_dump_pack.rs`) deliberately **leaves an image out**, with a per-article/file notice in the build report, when it has no stated licence, its bytes do not match the size/SHA-1 the wiki states (owner, 2026-12-06), it is too large to download even as a rendering (owner, 2026-12-08), or Wikimedia cannot render it and its original cannot be packed (owner, 2026-12-12). The owner accepted a closed list of five omission categories on 2026-12-18 (`no-licence`, `unverifiable`, `too-large`, `not-convertible` and `map-not-drawn`, an interactive map the builder did not draw; [owner decisions](OWNER_DECISIONS_2026-12-18.md) D1–D3). Each omission is recorded in the article as `Article.omitted_media` with its reason and shown in the reader. An article whose image volume is not installed shows an availability note, and the pack list names the missing volume (REM-014). Audio and video payloads are not packed; they stream from Wikimedia only after a user action while Work offline is off.
 
 ## CI and evidence
 

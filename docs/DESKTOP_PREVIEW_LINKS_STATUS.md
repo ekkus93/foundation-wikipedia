@@ -1,3 +1,5 @@
+> **Historical (2026-10); not a current status.** This records early desktop-preview navigation work. For the current state see `docs/DEVELOPMENT.md`, the SPEC and the TODO documents.
+
 # Desktop preview navigation: partial qualification
 
 At commit `ae18c3cd8e447c4f93f8cc170ec47e168331c9f0`, the desktop preview gained a bounded list of up to 80 same-edition, deduplicated mainspace article links outside the sandboxed iframe. The URL validator rejects cross-origin and cross-edition links, unsafe schemes, namespaces, queries, malformed encodings and path traversal. Node regression tests exercise accepted and rejected URLs. Embedded iframe navigation remains disabled.

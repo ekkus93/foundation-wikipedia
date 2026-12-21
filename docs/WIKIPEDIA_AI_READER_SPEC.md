@@ -1,6 +1,6 @@
 # Foundation Library — Product and Technical Specification
 
-**Status:** Authoritative proposed design baseline; implementation pending  
+**Status:** Authoritative design baseline; implementation in progress (development previews; see the TODO documents)  
 **Version:** 1.0 — 2026-10-09  
 **Repository:** https://github.com/ekkus93/foundation-wikipedia  
 **Companion checklist:** [WIKIPEDIA_AI_READER_TODO.md](WIKIPEDIA_AI_READER_TODO.md)
@@ -64,6 +64,8 @@ All cross-platform interfaces must use stable versioned DTOs and coarse-grained 
 **v0.1 target:** online-first Wikipedia reader; desktop and Android reading/search; user bookmarks/history; expressive action hub with Chat, Bookmark, Offline and Settings; article-scoped AI with local/LAN/remote providers and verified block citations; install/export of packs built in desktop Pack Builder; official pack catalog/trust/update capability; Android pack import/download; offline article images/math; settings subpages; optional small on-device model after real-device qualification.
 
 **Explicitly deferred:** iOS, collaborative notes/accounts/sync, whole-Wikipedia vector database, unrestricted autonomous web research, per-object patch distribution, universal full-resolution Commons mirror, bundled audio/video payloads, fully native Compose article rendering, and full built-in desktop LLM inference engine. Anything described as optional must not become an undocumented v0.1 blocker.
+
+**v0.1 scope note (2026-12-20).** The owner set a v0.1 release target of New Year's Eve 2026 and deferred these items past v0.1 ([owner decisions, "v0.1 scope"](OWNER_DECISIONS_2026-12-18.md)): REM-012 (in-app Source Data discovery, download, resume and import; v0.1 builds packs from dumps fetched and verified with the `wiki-pack` CLI, which also applies to §4.2 and §17), REM-011.1 and REM-011.3 (adapter guarantees and extra fixtures) and REM-015.2 and REM-015.3 (AI quality fixes and on-device model failure qualification). They stay open in the remediation TODO, and v0.1's qualification report must list them as open. REM-009.5 (power-loss qualification) is not deferred.
 
 An incremental build can ship working vertical slices, but v0.1 completion means the full user journey and qualification gates in §22 pass, not merely crate scaffolding.
 
@@ -136,6 +138,8 @@ Bookmarks, saved selections and reading positions use a **separate soft anchor**
 
 ## 6. Snapshots, catalog and serialization
 
+**As built (note, 2026-12-20).** The tree below is the original proposal. The shipped layout is one `library.sqlite` plus whole-file `packs/<digest>.wpack` and `images/<digest>.wpack` and `saved-objects/` for explicitly saved articles ([ADR 0012](adr/0012-library-store-and-pack-format-v2.md) §2–4); mutable user state (bookmarks, positions, history, chats) is in `user.sqlite`. The record codec is MessagePack with per-record zstd, decided in [ADR 0001 (record codec)](adr/0001-canonical-record-codec.md). There is no `current` snapshot selection: packs are added to the library, not activated.
+
 Logical storage contract: immutable content objects, SQLite catalog, versioned manifests, derived indexes, and mutable user state stored separately. **Provisional** physical implementation: individually zstd-compressed CBOR or MessagePack article records in addressable shards, with SQLite offset/length/hash pointers and content-addressed media. Benchmark record codecs, shard sizing and random-access behavior before finalizing an ADR.
 
 ```text
@@ -158,15 +162,15 @@ Atomic activation/rollback, on-disk integrity checks, crash recovery and schema-
 
 ## 7. Portable `.wpack` format and installation
 
-A `.wpack` is a portable, versioned installable artifact containing a manifest, object references and required contents, index metadata, provenance and attribution. Its exact archive/container format is an evaluation item; it must support safe streamed import on Android, hashes, deterministic manifest serialization, bounded resource use and cross-platform fidelity.
+A `.wpack` is a portable, versioned installable artifact containing a manifest, object references and required contents, index metadata, provenance and attribution. The container is `FWPACK02` ([ADR 0012](adr/0012-library-store-and-pack-format-v2.md); framing history in ADR 0007); it must support safe streamed import on Android, hashes, deterministic manifest serialization, bounded resource use and cross-platform fidelity.
 
-Installation verifies format compatibility, manifest signature policy, object hashes, required media, index consistency and disk availability, stages objects, and **atomically activates** the installed pack. The installed store deduplicates identical article/media objects across packs and individual saves, regardless of whether transport archives include redundant bytes. Removing a pack releases only objects with no remaining owner. Cached articles are evictable; explicitly saved offline articles are not.
+Installation verifies format compatibility, manifest signature policy, object hashes, required media, index consistency and disk availability, copies the pack into the library and publishes it in one transaction. There is no active pack, and a superseded version is removed once the new one is ready (ADR 0012). The installed store deduplicates identical article/media objects across packs and individual saves, regardless of whether transport archives include redundant bytes. Removing a pack releases only objects with no remaining owner. Cached articles are evictable; explicitly saved offline articles are not.
 
-**Scale.** The installed store must stay fast for a full subject library — hundreds of packs and hundreds of thousands of images — on a phone's microSD card (exFAT behind Android's FUSE storage layer, where every lookup in a directory scans its whole listing). No directory may grow without bound, and the store must not keep one file per article or image: installed packs are kept as a few hundred whole files, with one library database indexing articles, images and search (ADR 0012, proposed). The work of installing, opening, listing or removing one pack must not grow with the size of the rest of the library, and searching must stay usable as the number of installed packs grows. Performance claims at this scale need measurements on a real phone (2026-12-11: one flat shared-image directory of about 110,000 files made filing each image of a new pack take about a fifth of a second on the owner's A54; see TODO ARCH-001).
+**Scale.** The installed store must stay fast for a full subject library — hundreds of packs and hundreds of thousands of images — on a phone's microSD card (exFAT behind Android's FUSE storage layer, where every lookup in a directory scans its whole listing). No directory may grow without bound, and the store must not keep one file per article or image: installed packs are kept as a few hundred whole files, with one library database indexing articles, images and search (ADR 0012, accepted and built). The work of installing, opening, listing or removing one pack must not grow with the size of the rest of the library, and searching must stay usable as the number of installed packs grows. Performance claims at this scale need measurements on a real phone (2026-12-11: one flat shared-image directory of about 110,000 files made filing each image of a new pack take about a fifth of a second on the owner's A54; see TODO ARCH-001).
 
 ## 8. Official packs, custom packs and visible trust
 
-- **Official packs:** curated/built and published by the project, discoverable in a verified catalog, signed by a recognized publisher key, versioned against a specific Wikimedia source snapshot, eligible for official update notification/download.
+- **Official packs:** curated/built and published by the project, discoverable in a verified catalog, signed by a recognized publisher key (for `FWPACK02` the signature is embedded in the pack, ADR 0012), versioned against a specific Wikimedia source snapshot, eligible for official update notification/download.
 - **Custom packs:** created using desktop Pack Builder or CLI, saved as editable **definitions** separately from built immutable artifacts, importable on Android, locally integrity checked but **never labeled official merely because hashes match**. Rebuild against a new snapshot on desktop; transfer new artifact to Android.
 - **Untrusted or invalid:** recognized as such in *every* pack card, details and install/import confirmation; invalid claimed signatures, object mismatch or unsafe format **block installation**. An unrecognized signing key does not establish official trust.
 
@@ -182,7 +186,7 @@ Initial validated official topics SHOULD start with Mathematics, Physics and Com
 
 **Offline-ready means article text + every essential visual reference is local**: diagrams, photos, maps, scientific plots, tables, infobox visuals, equations/MathML/SVG, captions, footnotes, and attribution. All required HTML/CSS/font/math resources must also resolve without an Internet connection. SVG should remain scalable when safe; raster images should be optimized for phone storage without making labels illegible. Pinch/zoom for detailed visuals is required. Missing required visual objects fail the pack's offline completeness test. A visual is required unless the pack records it as omitted under one of the closed categories the owner accepted on 2026-12-18 (no stated licence, unverifiable file, too large to pack, not convertible, interactive map not drawn; [decisions](OWNER_DECISIONS_2026-12-18.md#image-omissions-rem-0142-2026-12-18)). An omitted visual is named per article with its reason when built, installed and read, is excluded from credits and the media index, and does not fail offline completeness. Any other missing visual fails.
 
-Audio/video content bytes are **online on demand**: store title, caption, thumbnail/still image, duration when known, attribution, original source URL, license and description. When offline the article shows a meaningful non-broken preview and explains that a connection is required. Streaming starts only after user action and is subject to cellular/Wi-Fi policy; do not silently download permanent copies of large A/V payloads. Save-media-offline is deferred.
+Audio/video content bytes are **online on demand**: store title, caption, thumbnail/still image, duration when known, attribution, original source URL, license and description. When offline the article shows a meaningful non-broken preview and explains that a connection is required. Streaming starts only after user action and is subject to a metered-connection policy (Android: Wi-Fi-only setting; desktop: a one-time disclosure and no metered rule; owner decision D-AV, [OWNER_DECISIONS_2026-12-18.md](OWNER_DECISIONS_2026-12-18.md)); do not silently download permanent copies of large A/V payloads. Save-media-offline is deferred.
 
 Content-addressed media assets have hash, MIME, dimensions, variant sizes, source, creator, license and attribution text. Reuse files across related packs. An article resource handler (Tauri and Android WebView local origin) maps logical media URIs to verified local objects rather than allowing arbitrary filesystem access.
 
@@ -195,6 +199,8 @@ Use a narrow validated WebView bridge for selected text + block/revision IDs, sa
 ## 12. Floating action hub — normative interactions
 
 On every normal article-reading screen, a fixed **bottom-right main FAB** opens a vertical, labeled M3 Expressive speed dial. Its action order is stable **nearest main FAB: Chat, Bookmark, Offline, Settings**. Tapping main or outside/Escape closes it; selecting an action collapses the menu. Restore focus; provide keyboard access, large accessible touch targets, screen-reader labels, reduced-motion behavior and contrast. Additional actions may be registered in future (History/Article Tools), but should not clutter v0.1.
+
+**Accepted visual exception (owner, 2026-12-09; [UI redesign](UI_REDESIGN_2026-12-09.md)).** On Android the reader has a bottom bar (Back, Forward, Bookmark and a menu with Chat, Offline and Settings) instead of the FAB and speed dial. Desktop keeps the FAB.
 
 ### Chat
 
@@ -214,7 +220,9 @@ Open as temporary app destination, preserving current page ID/revision, tab/back
 
 ## 13. M3 Expressive UI language
 
-Article remains Wikipedia-like; app controls use expressive type hierarchy, varied shape families, tonal surfaces, clear primary/secondary emphasis, adaptive layout and springy responsive motion. Uniform generic rounded rectangles alone are not sufficient. Respect Android system dynamic color where available, legibility, orientation, accessibility, reduced motion and small displays. Desktop adopts expressive controls while retaining desktop pointer/keyboard affordances. Concept images are inspiration, not test fixtures.
+Article remains Wikipedia-like; app controls use expressive type hierarchy, varied shape families, tonal surfaces, clear primary/secondary emphasis, adaptive layout and springy responsive motion. Uniform generic rounded rectangles alone are not sufficient. Respect legibility, orientation, accessibility, reduced motion and small displays. Desktop adopts expressive controls while retaining desktop pointer/keyboard affordances. Concept images are inspiration, not test fixtures.
+
+**Accepted visual exceptions (owner, 2026-12-09; [UI redesign](UI_REDESIGN_2026-12-09.md)).** The apps use a fixed "ink and paper" palette instead of Android dynamic colour, and the bundled Literata (reading) and Inter (controls) fonts. The bottom toolbar exception is recorded in §12.
 
 ## 14. Settings IA and subpages
 
@@ -240,13 +248,13 @@ Shared Rust `LlmProvider` interface: supported-model enumeration where available
 
 **Classify locality correctly:** on-device, localhost, local-network server, or remote cloud. A phone using a LAN PC LLM is not offline. Allow multiple saved provider profiles and easy switching. Default fallback is **none/ask first**; local unavailability must never cause an unconsented cloud request. The selected provider and data destination must be clear in chat and Settings. RAG never depends on the provider type.
 
-The model manager should allow a **downloaded**, not base-APK-bundled, compact Q4-class model (initial evaluation target: Qwen3.5-0.8B; exact artifacts/license/compatibility to verify). Optional ~1.7B-class upgrade later. Assess Android llama.cpp-class vs accelerator runtimes using real-device RAM, startup, tokens/sec, context, thermal, binary size and robust cancellation. Inference OOM must fail gracefully while the Wikipedia reader keeps working. Suggested initial context budget 4K–8K pending benchmarks.
+The model manager should allow a **downloaded**, not base-APK-bundled, compact Q4-class model (shipped by default: Qwen3.5-0.8B Q4_0; optional download for 8 GB phones: Qwen3.5-2B Q4_0; see [ADR 0011](adr/0011-on-device-chat-model.md) and `crates/wiki-local-model/src/catalog.rs`). Assess Android llama.cpp-class vs accelerator runtimes using real-device RAM, startup, tokens/sec, context, thermal, binary size and robust cancellation. Inference OOM must fail gracefully while the Wikipedia reader keeps working. Suggested initial context budget 4K–8K pending benchmarks.
 
 ## 16. RAG, search and citation verification
 
 **Default scope is the current article**. Rust chunks the exact article revision into provenance-linked section/paragraph blocks, retrieves the best with lexical + structural signals (section title, current location, selected text), caps context tokens, calls the selected model and validates returned citation IDs. Unanswerable questions should be identified instead of filled with hallucinated facts. User-selected cross-article/Wikipedia scope can be implemented separately and clearly labeled.
 
-Prototype should use BM25/structural lexical retrieval, potentially Tantivy for local pack search. **No mandatory vector database.** Embeddings and rerankers are optional *derived* indexes, rebuildable independently of canonical articles. Measure benefits against a labeled question set before adding mobile storage requirements. The model must not manufacture links or cite blocks it never received. Track exact source revision in saved conversations.
+Prototype should use BM25/structural lexical retrieval, lexical search uses SQLite FTS5 ([ADR 0006](adr/0006-sqlite-fts5-pack-search.md), library-wide in ADR 0012). **No mandatory vector database.** Embeddings and rerankers are optional *derived* indexes, rebuildable independently of canonical articles. Measure benefits against a labeled question set before adding mobile storage requirements. The model must not manufacture links or cite blocks it never received. Track exact source revision in saved conversations.
 
 ## 17. Desktop Pack Builder UI/workflow
 
@@ -267,7 +275,7 @@ The reusable definition and built artifact are separate products; rebuilding can
 
 ## 18. Android behavior and install experience
 
-Android app is Kotlin/Compose with WebView only for article body. It can search, read online and offline, show the FAB/chat, use local/LAN/remote LLM profiles, import custom `.wpack` via system document picker, browse/install/update official packs, validate/remove packs and read articles with all visuals locally. **It cannot import raw Wikimedia snapshots or build packs.**
+Android app is Kotlin/Compose with WebView only for article body. It can search, read online and offline, show the reader controls (bottom bar on Android, §12) and chat, use local/LAN/remote LLM profiles, import custom `.wpack` via system document picker, browse/install/update official packs, validate/remove packs and read articles with all visuals locally. **It cannot import raw Wikimedia snapshots or build packs.**
 
 Display actual pack download size and storage requirements, official trust state versus custom-integrity state, and offline media requirements. Allow safe background/resumable downloading subject to OS policies. A multi-pack import (a folder of packs) runs in the background and must survive the app being closed by the system: an import cut off by the low-memory killer resumes, or is offered for resumption, when the app next opens, without redoing installed packs. When a link points outside installed packs, fetch/cache if online, show “not installed” offline without breaking history. Audio/video preview is available offline; online playback follows data/Wi-Fi policy.
 
@@ -281,7 +289,7 @@ App binary updates and Wikipedia data updates are separate processes. A new app 
 
 ## 20. Persistence
 
-Store mutable state in a separate SQLite database with migrations: bookmarks, history, reading positions, session/tabs, article-scoped chat messages and citation revision, provider profile nonsecret metadata, settings, installed-pack inventory, offline individual saves, download/build jobs and validation results. API keys and sensitive credentials use OS secure stores. Users can disable or delete history/chats without touching canonical article data. Conversations from old article revisions display provenance or stale-revision notice instead of silently mixing revisions.
+Store mutable state in a separate SQLite database with migrations: bookmarks, history, reading positions, session/tabs, article-scoped chat messages and citation revision, provider profile nonsecret metadata, settings, download/build jobs and validation results. As built (ADR 0012, amendment of 2026-12-18), the installed-pack inventory and explicitly saved articles are in `library.sqlite`; `user.sqlite` holds bookmarks, positions, history and chats. API keys and sensitive credentials use OS secure stores. Users can disable or delete history/chats without touching canonical article data. Conversations from old article revisions display provenance or stale-revision notice instead of silently mixing revisions.
 
 ## 21. Security, privacy and attribution
 
@@ -299,20 +307,20 @@ Build deterministic fixtures spanning short/long articles, math, nested tables, 
 
 ## 23. Technical evaluations and decision gates
 
-These choices are deliberately unresolved; their **required behavior and evaluation criteria** are specified above. Do not prematurely claim them decided.
+These choices were open when the specification was written; their **required behavior and evaluation criteria** are specified above. Rows marked *Decided* are settled (note, 2026-12-20); the others remain open.
 
-| Open evaluation | Evidence required |
+| Evaluation | Evidence required |
 |---|---|
 | Structured/HTML/category/redirect revision-matched acquisition | Real snapshot parity, availability, cost, missing fields, reproducibility |
 | Public-dump rendering fallback | Templates/math/infobox/citation fidelity, licensing and hosting feasibility |
-| CBOR versus MessagePack, shard layout | Measured compactness, random access, compatibility and Android memory |
-| `.wpack` container and catalog signing | Safe stream extraction, canonical manifest, tamper resistance, Android import |
-| Official hosting, mirrors and catalog | Secure discovery, range/resume support, bandwidth and publishing costs |
+| CBOR versus MessagePack, shard layout | Measured compactness, random access, compatibility and Android memory. *Decided:* MessagePack with per-record zstd (ADR 0001, record codec); shard layout superseded by ADR 0012. |
+| `.wpack` container and catalog signing | Safe stream extraction, canonical manifest, tamper resistance, Android import. *Decided:* `FWPACK02` with embedded Ed25519 signature and signed catalog v2 (ADR 0007, 0008, 0012). |
+| Official hosting, mirrors and catalog | Secure discovery, range/resume support, bandwidth and publishing costs. *Decided:* GitHub Releases (ADR 0009). |
 | Curated category rules | Bounded useful topical coverage and reproducibility |
-| Android model/runtime | Real-device speed/RAM/thermal/citation QA/license compatibility |
+| Android model/runtime | Real-device speed/RAM/thermal/citation QA/license compatibility. *Decided:* llama.cpp with Qwen3.5 models (ADR 0011); device qualification stays with the TODO. |
 | Offline image resolution policy | Visual readability and zoom against actual science/math diagrams |
-| Pack granularity on the device (many ≤500-article packs, larger packs, or merged per-subject indexes) | Search, startup, pack-list and install latency on a real phone at ~150 and ~540 installed packs; build and resume cost on the desktop |
-| Prebuilt search index shipped in packs | Install time saved on the phone versus pack size added; verification cost of a shipped index |
+| Pack granularity on the device (many ≤500-article packs, larger packs, or merged per-subject indexes) | Search, startup, pack-list and install latency on a real phone at ~150 and ~540 installed packs; build and resume cost on the desktop. *Decided:* about 5,000 articles per pack (ADR 0012); measurements stay with the TODO. |
+| Prebuilt search index shipped in packs | Install time saved on the phone versus pack size added; verification cost of a shipped index. *Decided:* no shipped index; one library-wide FTS5 index (ADR 0012). |
 
 ## 24. Development and completion policy
 

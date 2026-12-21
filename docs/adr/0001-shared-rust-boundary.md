@@ -19,7 +19,7 @@ Duplicated Kotlin and TypeScript domain logic was rejected because it could drif
 
 ## Implementation status (2026-12-18, REM-018.1)
 
-The "runtime bridge pending" status above predates MOB-001. `wiki-ffi` now exports a UniFFI 0.31 bridge (`OfflineLibrary` and the reader, chat and catalog APIs), the Kotlin bindings are committed and checked for drift in CI, and the owner closed MOB-001 on 2026-11-26. The unsafe code is confined to UniFFI's generated module (`scripts/test_ffi_unsafe_boundary.py`). BOOT-002 and other checklist items follow the canonical TODO, not this note.
+The "runtime bridge pending" status above, and "future Android use" in the Decision, predate MOB-001: the runtime bridge is built and Android uses `wiki-ffi` today (note of 2026-12-20). `wiki-ffi` now exports a UniFFI 0.31 bridge (`OfflineLibrary` and the reader, chat and catalog APIs), the Kotlin bindings are committed and checked for drift in CI, and the owner closed MOB-001 on 2026-11-26. The unsafe code is confined to UniFFI's generated module (`scripts/test_ffi_unsafe_boundary.py`). BOOT-002 and other checklist items follow the canonical TODO, not this note.
 
 ## Consequences
 
