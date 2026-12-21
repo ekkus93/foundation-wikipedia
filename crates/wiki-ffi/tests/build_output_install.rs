@@ -365,3 +365,252 @@ fn a_build_that_cannot_finish_offers_nothing_to_install() {
     assert!(complete_with(&definition(), &built, &taken, 2).is_err());
     assert_eq!(std::fs::read_dir(&taken).unwrap().count(), 0);
 }
+
+// ---------------------------------------------------------------------
+// The build job and the CLI build the same multi-article set.
+// ---------------------------------------------------------------------
+
+/// The dump member's name (the definition pins it).
+const MEMBER: &str = "enwiki-2026-11-01-p1p2.xml.bz2";
+const HYPOTENUSE_REVISION: u64 = 1383416967;
+
+/// A dump holding Hypotenuse (three images), the seven text articles, and a
+/// redirect and a talk page that no definition selects.
+fn parity_dump() -> Vec<u8> {
+    use std::io::Write;
+    let mut xml = String::from("<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>");
+    xml.push_str(&format!(
+        "<page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>{HYPOTENUSE_REVISION}</id>\
+         <timestamp>2026-11-02T15:48:37Z</timestamp><text>x</text></revision></page>"
+    ));
+    for (page_id, title, _) in TEXT_ARTICLES {
+        xml.push_str(&format!(
+            "<page><title>{title}</title><ns>0</ns><id>{page_id}</id><revision><id>{}</id>\
+             <timestamp>2026-10-30T00:00:00Z</timestamp><text>x</text></revision></page>",
+            parity_revision(page_id)
+        ));
+    }
+    xml.push_str(
+        "<page><title>Hypotenuses</title><ns>0</ns><id>99</id><redirect title=\"Hypotenuse\" />\
+         <revision><id>5</id><timestamp>2020-01-01T00:00:00Z</timestamp><text>#REDIRECT</text></revision></page>\
+         <page><title>Talk:Hypotenuse</title><ns>1</ns><id>7</id><revision><id>6</id>\
+         <timestamp>2020-01-01T00:00:00Z</timestamp><text>t</text></revision></page></mediawiki>",
+    );
+    let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+    encoder.write_all(xml.as_bytes()).unwrap();
+    encoder.finish().unwrap()
+}
+
+fn parity_revision(page_id: u64) -> u64 {
+    9_000 + page_id
+}
+
+fn parity_definition(member_sha256: &str) -> PackDefinition {
+    let mut definition = definition();
+    definition.definition_id = "parity_set".into();
+    definition.pack_id = "parity-set".into();
+    definition.name = "parity-set".into();
+    definition.source.member = MEMBER.into();
+    definition.source.member_sha256 = member_sha256.into();
+    definition.include = std::iter::once("Hypotenuse")
+        .chain(TEXT_ARTICLES.iter().map(|(_, title, _)| *title))
+        .map(str::to_owned)
+        .collect();
+    definition
+}
+
+/// Replays the recorded Hypotenuse reply for its revision and a short
+/// text-only reply for each text article's, so one build holds eight
+/// articles and three images. No network.
+struct ParityReplay;
+
+impl MediaWikiTransport for ParityReplay {
+    type Error = String;
+    fn get(&mut self, url: &str, max: usize) -> Result<Vec<u8>, String> {
+        if url.contains("action=parse") {
+            let revision: u64 = url
+                .split("oldid=")
+                .nth(1)
+                .map(|rest| {
+                    rest.chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect::<String>()
+                })
+                .and_then(|digits| digits.parse().ok())
+                .ok_or_else(|| format!("no revision in {url}"))?;
+            if revision == HYPOTENUSE_REVISION {
+                return Replay.get(url, max);
+            }
+            let (page_id, title, word) = TEXT_ARTICLES
+                .iter()
+                .find(|(page_id, ..)| parity_revision(*page_id) == revision)
+                .ok_or_else(|| format!("no recorded article for revision {revision}"))?;
+            return Ok(format!(
+                "{{\"parse\":{{\"title\":\"{title}\",\"pageid\":{page_id},\"revid\":{revision},\
+                 \"text\":\"<p>{title} is described by the word {word}.</p>\"}}}}"
+            )
+            .into_bytes());
+        }
+        Replay.get(url, max)
+    }
+}
+
+impl MediaFileTransport for ParityReplay {
+    type Error = String;
+    fn get_media(&mut self, url: &str, accept: &str, max: usize) -> Result<Vec<u8>, String> {
+        Replay.get_media(url, accept, max)
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// REM-002.5: the same multi-article source, built as a workspace build job
+/// (the desktop app's builder: `Workspace::create_job` and `BuildJob::run`)
+/// and as the CLI builds it (`wiki-pack build`: `build_pack`, then
+/// `build_output::complete`, as `tools/wiki-pack`'s `run_build` does), gives
+/// byte-identical files that install into the same library.
+///
+/// Both paths call `complete`, whose pack size is fixed at
+/// `DEFAULT_ARTICLES_PER_PACK`, and one build selects at most
+/// `MAX_DUMP_PACK_ARTICLES` articles: a build can therefore never yield more
+/// than one article pack (asserted below, so a change to either limit shows
+/// up here). The several-article-pack split is the same `convert` code with
+/// a smaller pack size, covered by the tests above.
+#[test]
+fn the_build_job_and_the_cli_build_byte_identical_sets_that_install_the_same() {
+    use wiki_pack_builder::build_job::Takeover;
+    use wiki_pack_builder::pack_build::{build_pack, MapSources};
+    use wiki_pack_builder::workspace::Workspace;
+
+    const {
+        assert!(
+            wiki_pack_builder::public_dump_pack::MAX_DUMP_PACK_ARTICLES
+                <= wiki_pack_builder::convert_v2::DEFAULT_ARTICLES_PER_PACK,
+            "a build can only make one article pack"
+        );
+    }
+
+    let dir = test_dir("rem002-5-parity");
+    let dump = parity_dump();
+    let definition = parity_definition(&sha256_hex(&dump));
+    let source_dir = dir.0.join("source");
+    std::fs::create_dir(&source_dir).unwrap();
+    let member = source_dir.join(MEMBER);
+    std::fs::write(&member, &dump).unwrap();
+
+    // The CLI: build the verified pack, then finish it.
+    let built = dir.0.join(".cli.built.wpack");
+    let cli_report = build_pack(
+        &definition,
+        &member,
+        &dir.0.join("cli-tree"),
+        &built,
+        &mut ParityReplay,
+        &MapSources::default(),
+        &mut |_| {},
+    )
+    .unwrap();
+    let cli_folder = dir.0.join("cli");
+    let cli_files =
+        wiki_pack_builder::build_output::complete(&definition, &built, &cli_folder).unwrap();
+
+    // The app: import the source into a workspace and run a job.
+    let workspace = Workspace::open(&dir.0.join("ws")).unwrap();
+    workspace.save_definition(&definition).unwrap();
+    workspace
+        .import_source(&definition, &member, &mut |_| {})
+        .unwrap();
+    let job_id = workspace.create_job(&definition.definition_id).unwrap();
+    let job = workspace.job(&job_id).unwrap();
+    let job_report = job
+        .run(
+            &mut ParityReplay,
+            &MapSources::default(),
+            Takeover::IfStale,
+            &mut |_| {},
+        )
+        .unwrap();
+    let set = job.artifacts().unwrap().unwrap();
+    let job_files: Vec<BuildOutput> = set.files.iter().map(|f| f.output.clone()).collect();
+
+    // The same reports and the same file list (names, sizes, digests).
+    assert_eq!(cli_report.articles, 1 + TEXT_ARTICLES.len());
+    assert_eq!(cli_report.articles, job_report.articles);
+    assert_eq!(cli_report.images, job_report.images);
+    assert_eq!(cli_files, job_files);
+    assert_eq!(
+        article_files(&cli_files)
+            .iter()
+            .map(|o| o.articles)
+            .sum::<u64>(),
+        1 + TEXT_ARTICLES.len() as u64
+    );
+    assert!(!article_files(&cli_files).is_empty());
+    assert!(cli_files.iter().any(|o| o.kind == "images"));
+    assert_eq!(cli_files[0].kind, "images", "volumes install first");
+
+    // Byte for byte, and nothing else in either folder.
+    let mut cli_names: Vec<_> = std::fs::read_dir(&cli_folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    cli_names.sort();
+    let mut job_names: Vec<_> = std::fs::read_dir(set.files[0].path.parent().unwrap())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    job_names.sort();
+    assert_eq!(cli_names, job_names);
+    for file in &set.files {
+        let from_cli = std::fs::read(cli_folder.join(&file.output.file)).unwrap();
+        let from_job = std::fs::read(&file.path).unwrap();
+        assert_eq!(from_cli.len() as u64, file.output.bytes);
+        assert_eq!(
+            sha256_hex(&from_cli),
+            sha256_hex(&from_job),
+            "{}",
+            file.output.file
+        );
+        assert_eq!(from_cli, from_job, "{}", file.output.file);
+    }
+
+    // Both install, in order, into fresh libraries and read the same.
+    let mut seen = Vec::new();
+    for (label, paths) in [
+        (
+            "cli",
+            wiki_pack_builder::build_output::paths(&cli_folder, &cli_files),
+        ),
+        ("job", set.files.iter().map(|f| f.path.clone()).collect()),
+    ] {
+        let root = dir.0.join(format!("library-{label}"));
+        std::fs::create_dir(&root).unwrap();
+        let library = support::library(&root);
+        for path in &paths {
+            support::install(&library, path).unwrap();
+        }
+        let mut packs: Vec<_> = library
+            .list_packs()
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.pack_id, p.digest))
+            .collect();
+        packs.sort();
+        assert_eq!(packs.len(), cli_files.len());
+        assert_every_article_reads(&library);
+        let mut titles: Vec<_> = TEXT_ARTICLES
+            .iter()
+            .map(|(_, title, _)| (*title).to_owned())
+            .chain(["Hypotenuse".to_owned()])
+            .collect();
+        titles.sort();
+        let page = open_titled(&library, "Hypotenuse");
+        assert_eq!(page.images.len(), 3, "{label}");
+        assert!(page.unavailable_images.is_empty(), "{label}");
+        seen.push((packs, titles, page.html));
+    }
+    assert_eq!(seen[0], seen[1], "the same packs, titles and page");
+}

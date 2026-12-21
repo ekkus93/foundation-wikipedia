@@ -43,6 +43,8 @@ jni = "0.22.4"
 
 [dev-dependencies]
 sha2 = "0.10"
+# REM-002.5: the parity test writes a bzip2 dump member.
+bzip2 = "0.6.1"
 # QA-003: the offline matrix reads the pinned (zstd) fixture sidecars.
 serde_json = "1"
 zstd = "0.13"
