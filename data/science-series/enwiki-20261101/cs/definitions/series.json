@@ -1,0 +1,262 @@
+{
+  "articles": 6250,
+  "generation": "2026-11-01",
+  "image_width": 500,
+  "inventory_sha256": "7175bc0a122f1be94b45a4af9441b7581c204a74f937cba11c8b3fe83bca2175",
+  "manifest_sha256": "203e78fac891b6618587c2af4cb2ff4aec259088b154e5aea8650665edda588f",
+  "name": "Computer science",
+  "outside_every_member": [
+    {
+      "page_id": 84694337,
+      "title": "Cryptography Law of the People's Republic of China"
+    },
+    {
+      "page_id": 84718863,
+      "title": "Cycle walking"
+    }
+  ],
+  "pack_size": 500,
+  "packs": [
+    {
+      "articles": 377,
+      "definition": "enwiki-cs-01.json",
+      "definition_sha256": "95b4c0c407575fbcb70a31459c473233bfb48cdd770e642f7f134b3ea14a7bad",
+      "first": "2-satisfiability",
+      "last": "DES supplementary material",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Computer science 1 of 24",
+      "pack_id": "enwiki-cs-01"
+    },
+    {
+      "articles": 377,
+      "definition": "enwiki-cs-02.json",
+      "definition_sha256": "103f3f7c1f079f843857c1ef7c39bf3373472165772e3a334bd7ac30f3a1737f",
+      "first": "DES-X",
+      "last": "Law of the instrument",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Computer science 2 of 24",
+      "pack_id": "enwiki-cs-02"
+    },
+    {
+      "articles": 376,
+      "definition": "enwiki-cs-03.json",
+      "definition_sha256": "6b30e3b8dab86b562b09eceab489f89d28c534b9b235c3ceafa5195f50b62479",
+      "first": "Lazy evaluation",
+      "last": "Reentrancy (computing)",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Computer science 3 of 24",
+      "pack_id": "enwiki-cs-03"
+    },
+    {
+      "articles": 376,
+      "definition": "enwiki-cs-04.json",
+      "definition_sha256": "ae65a7243a3044ab0d32d6a4239134d8191607be450200a0154ad154360b4c5f",
+      "first": "Reference (computer science)",
+      "last": "Π-calculus",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Computer science 4 of 24",
+      "pack_id": "enwiki-cs-04"
+    },
+    {
+      "articles": 431,
+      "definition": "enwiki-cs-05.json",
+      "definition_sha256": "f62a799a2338757e421d3348ccc1bbf96e5a7437c8327507fbcf29eee001c391",
+      "first": "*Lisp",
+      "last": "Java Cryptography Architecture",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Computer science 5 of 24",
+      "pack_id": "enwiki-cs-05"
+    },
+    {
+      "articles": 430,
+      "definition": "enwiki-cs-06.json",
+      "definition_sha256": "d55e47ff5adc4a88d16f0606569edc95cb6e4a32920fceb0700acd6e44db2b7c",
+      "first": "Java Modeling Language",
+      "last": "Zobrist hashing",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Computer science 6 of 24",
+      "pack_id": "enwiki-cs-06"
+    },
+    {
+      "articles": 277,
+      "definition": "enwiki-cs-07.json",
+      "definition_sha256": "3a64b4c040ac619ad66fbe0effbd4cba52a01c624a27f08be592998b067525be",
+      "first": "2-choice hashing",
+      "last": "Interprocedural optimization",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Computer science 7 of 24",
+      "pack_id": "enwiki-cs-07"
+    },
+    {
+      "articles": 277,
+      "definition": "enwiki-cs-08.json",
+      "definition_sha256": "a23a4a659c6b82d3db18ee850d3bb32edf67831ba64b5182a70aba88c5a0b04e",
+      "first": "Invariant-based programming",
+      "last": "ΛProlog",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Computer science 8 of 24",
+      "pack_id": "enwiki-cs-08"
+    },
+    {
+      "articles": 395,
+      "definition": "enwiki-cs-09.json",
+      "definition_sha256": "5825f4e86efee35e080fcd74a40bc469a65a45a4c54e74e76026e26479c22659",
+      "first": ".QL",
+      "last": "Zodiac (cipher)",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Computer science 9 of 24",
+      "pack_id": "enwiki-cs-09"
+    },
+    {
+      "articles": 248,
+      "definition": "enwiki-cs-10.json",
+      "definition_sha256": "ae9dbeb0a3880772e78dacb10f03c2e6212d60c922c9b017763c017da0b15f22",
+      "first": "3D reconstruction",
+      "last": "Zigzag code",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Computer science 10 of 24",
+      "pack_id": "enwiki-cs-10"
+    },
+    {
+      "articles": 307,
+      "definition": "enwiki-cs-11.json",
+      "definition_sha256": "f27ee37abe3fac3481a1a8aafb1a427b1d61e5ee3715f88c1164ab9dc21f778b",
+      "first": "AACS encryption key controversy",
+      "last": "XVL",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Computer science 11 of 24",
+      "pack_id": "enwiki-cs-11"
+    },
+    {
+      "articles": 248,
+      "definition": "enwiki-cs-12.json",
+      "definition_sha256": "fa85d74f94c89164423eb7aaa5df3895138ba5e68d0d483a94843e4f3a7b5f8e",
+      "first": ".EXE Magazine",
+      "last": "Year 2000 problem",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Computer science 12 of 24",
+      "pack_id": "enwiki-cs-12"
+    },
+    {
+      "articles": 236,
+      "definition": "enwiki-cs-13.json",
+      "definition_sha256": "5ee24c71272cc6433bbfa36191c1befa9748afe204492abec16febd4244f81d1",
+      "first": "3-pronged parts retriever",
+      "last": "Zebra Programming Language",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Computer science 13 of 24",
+      "pack_id": "enwiki-cs-13"
+    },
+    {
+      "articles": 227,
+      "definition": "enwiki-cs-14.json",
+      "definition_sha256": "ac8c3d7ed34f7fba8e613560ab4cdc95cf99f28bfd4abd404a8b93cb617eb63a",
+      "first": "3D reconstruction from multiple images",
+      "last": "École des technologies numériques avancées",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Computer science 14 of 24",
+      "pack_id": "enwiki-cs-14"
+    },
+    {
+      "articles": 263,
+      "definition": "enwiki-cs-15.json",
+      "definition_sha256": "55f36897063d195a63e5b434a48c2d4362235da8fb7fe17d6ade9c93b5e5b742",
+      "first": "3-subset meet-in-the-middle attack",
+      "last": "Zonnon",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Computer science 15 of 24",
+      "pack_id": "enwiki-cs-15"
+    },
+    {
+      "articles": 194,
+      "definition": "enwiki-cs-16.json",
+      "definition_sha256": "04d3b2d6372afdc53d0782ebd29df5a9079b35a76202e1557977ff0e87ea090e",
+      "first": "ACM SIGLOG",
+      "last": "ZeroNet",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Computer science 16 of 24",
+      "pack_id": "enwiki-cs-16"
+    },
+    {
+      "articles": 219,
+      "definition": "enwiki-cs-17.json",
+      "definition_sha256": "4289992169312c25a7dd4d0386fecb96aff81f031c134fa1c73099fb3435a050",
+      "first": "11B-X-1371",
+      "last": "Zcash",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Computer science 17 of 24",
+      "pack_id": "enwiki-cs-17"
+    },
+    {
+      "articles": 186,
+      "definition": "enwiki-cs-18.json",
+      "definition_sha256": "8f17b2da627b9139384189a8b7e9bbdb0a5bf70ee3518a34a25839fd84526cad",
+      "first": "16K resolution",
+      "last": "Zettabyte Era",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Computer science 18 of 24",
+      "pack_id": "enwiki-cs-18"
+    },
+    {
+      "articles": 172,
+      "definition": "enwiki-cs-19.json",
+      "definition_sha256": "0b425dd4c28a2ceaea90e34bbaa58827f88d85ab38789e82ef41aa68dd05c460",
+      "first": "1 the Road",
+      "last": "Zig (programming language)",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Computer science 19 of 24",
+      "pack_id": "enwiki-cs-19"
+    },
+    {
+      "articles": 121,
+      "definition": "enwiki-cs-20.json",
+      "definition_sha256": "f3347c693dd6fe379fc368514c15147f7083992eb46e6bbda0edf6ef7c49889a",
+      "first": "2020s in video games",
+      "last": "Youyang Gu COVID model",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Computer science 20 of 24",
+      "pack_id": "enwiki-cs-20"
+    },
+    {
+      "articles": 109,
+      "definition": "enwiki-cs-21.json",
+      "definition_sha256": "53ae33d17a9e4e1ba0e84ae96431d846aae5f3547e128164bef385cba78874c8",
+      "first": "Advent of Code",
+      "last": "Zero-knowledge service",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Computer science 21 of 24",
+      "pack_id": "enwiki-cs-21"
+    },
+    {
+      "articles": 146,
+      "definition": "enwiki-cs-22.json",
+      "definition_sha256": "aefa627c4030d59b45570ed0d48241f9b5ad98fe115c090c5ca03d1e9521c912",
+      "first": "ACM Conference on Recommender Systems",
+      "last": "Zowie Intertainment",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Computer science 22 of 24",
+      "pack_id": "enwiki-cs-22"
+    },
+    {
+      "articles": 130,
+      "definition": "enwiki-cs-23.json",
+      "definition_sha256": "fa71189fd53df75a04c25064184e7b5f4a9cd44bed010cb224caf5394dfea174",
+      "first": "2017 in artificial intelligence",
+      "last": "You Only Look Once",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Computer science 23 of 24",
+      "pack_id": "enwiki-cs-23"
+    },
+    {
+      "articles": 128,
+      "definition": "enwiki-cs-24.json",
+      "definition_sha256": "ce6bc016b8aee4f21eeb2bca03306ce263452b7e77f16ebd952731a46dab136a",
+      "first": "2018 in artificial intelligence",
+      "last": "Yep (search engine)",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Computer science 24 of 24",
+      "pack_id": "enwiki-cs-24"
+    }
+  ],
+  "project": "enwiki"
+}

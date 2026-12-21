@@ -1,0 +1,1582 @@
+{
+  "articles": 69614,
+  "generation": "2026-11-01",
+  "image_width": 500,
+  "inventory_sha256": "7175bc0a122f1be94b45a4af9441b7581c204a74f937cba11c8b3fe83bca2175",
+  "manifest_sha256": "7da0bb4a99754850dbef607fb33f15fd1109965b89bc6cec333c46ee339f2630",
+  "name": "Biology",
+  "outside_every_member": [
+    {
+      "page_id": 84673106,
+      "title": "WDR73"
+    },
+    {
+      "page_id": 84676415,
+      "title": "IGLON5"
+    },
+    {
+      "page_id": 84676472,
+      "title": "THSD7A"
+    },
+    {
+      "page_id": 84676621,
+      "title": "Onchiostyle"
+    },
+    {
+      "page_id": 84676734,
+      "title": "Bird flu in Tasmania"
+    },
+    {
+      "page_id": 84677018,
+      "title": "Trinickia"
+    },
+    {
+      "page_id": 84687374,
+      "title": "Temperate and subtropical rainforests of New South Wales"
+    },
+    {
+      "page_id": 84691461,
+      "title": "Genetic testing by country"
+    },
+    {
+      "page_id": 84695086,
+      "title": "J. C. McGrath"
+    },
+    {
+      "page_id": 84703383,
+      "title": "Paleoplastes"
+    },
+    {
+      "page_id": 84712363,
+      "title": "Parajeilongvirus"
+    },
+    {
+      "page_id": 84713305,
+      "title": "Harpocratesius"
+    },
+    {
+      "page_id": 84715306,
+      "title": "Jeilongvirus"
+    },
+    {
+      "page_id": 84715332,
+      "title": "Narmovirus"
+    },
+    {
+      "page_id": 84717209,
+      "title": "Phaeocalicium curtisii"
+    },
+    {
+      "page_id": 84718583,
+      "title": "BCAT2"
+    },
+    {
+      "page_id": 84719329,
+      "title": "Parahenipavirus"
+    },
+    {
+      "page_id": 84719594,
+      "title": "Paramorbillivirus"
+    },
+    {
+      "page_id": 84720203,
+      "title": "Metaavulavirus"
+    },
+    {
+      "page_id": 84723854,
+      "title": "Orthorubulavirus"
+    },
+    {
+      "page_id": 84724236,
+      "title": "Paraavulavirus"
+    },
+    {
+      "page_id": 84724624,
+      "title": "Per Aagaard"
+    }
+  ],
+  "pack_size": 500,
+  "packs": [
+    {
+      "articles": 492,
+      "definition": "enwiki-biology-001.json",
+      "definition_sha256": "9fb80a56b34d094147d75d57c5d7cac919f28d5d22214272daf515ebd51f0d18",
+      "first": "1-Aminocyclopropane-1-carboxylic acid",
+      "last": "Biodiversity hotspot",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 1 of 148",
+      "pack_id": "enwiki-biology-001"
+    },
+    {
+      "articles": 492,
+      "definition": "enwiki-biology-002.json",
+      "definition_sha256": "8f22cfbec86063bc6e2b88755ad4e72e2c0a163a80cfd9ee90b4022e96b6a801",
+      "first": "Bioethics",
+      "last": "Coarse woody debris",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 2 of 148",
+      "pack_id": "enwiki-biology-002"
+    },
+    {
+      "articles": 492,
+      "definition": "enwiki-biology-003.json",
+      "definition_sha256": "3fa1df398806ac827eb3bf0c781f1fc69d4cd2a07e1c962e01551ee6f9729d93",
+      "first": "Cocaine",
+      "last": "Emotion",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 3 of 148",
+      "pack_id": "enwiki-biology-003"
+    },
+    {
+      "articles": 492,
+      "definition": "enwiki-biology-004.json",
+      "definition_sha256": "cef278436095c3bd2db7dc21f48355e2195e41aa725b3cff791b6e8c32456a49",
+      "first": "Emotional labor",
+      "last": "Gluteus medius",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 4 of 148",
+      "pack_id": "enwiki-biology-004"
+    },
+    {
+      "articles": 492,
+      "definition": "enwiki-biology-005.json",
+      "definition_sha256": "00ae90464861ee6de179bfd331bcd877c876190ac0f387996f3bbb11fe1e3a4d",
+      "first": "Gluteus minimus",
+      "last": "Junk DNA",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 5 of 148",
+      "pack_id": "enwiki-biology-005"
+    },
+    {
+      "articles": 492,
+      "definition": "enwiki-biology-006.json",
+      "definition_sha256": "c696e6856c8f54684b2d484330df6d69ae6748391f93886e0c482701dc8306ca",
+      "first": "Juxtaglomerular apparatus",
+      "last": "Moonmilk",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 6 of 148",
+      "pack_id": "enwiki-biology-006"
+    },
+    {
+      "articles": 491,
+      "definition": "enwiki-biology-007.json",
+      "definition_sha256": "264bdcc49778f0082c07351b5d0fde8c69cf6d97a0662d72ae90d8f9e6ac2470",
+      "first": "Moorland",
+      "last": "Peritoneum",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 7 of 148",
+      "pack_id": "enwiki-biology-007"
+    },
+    {
+      "articles": 491,
+      "definition": "enwiki-biology-008.json",
+      "definition_sha256": "0d50a6825d59cd4d891ed7aefe973e9c5147e090ac88901cda77f6fbfc8d1ee5",
+      "first": "Peritrich",
+      "last": "Ribosome",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 8 of 148",
+      "pack_id": "enwiki-biology-008"
+    },
+    {
+      "articles": 491,
+      "definition": "enwiki-biology-009.json",
+      "definition_sha256": "3a876d6fafdd88efcf8a22c5684fb2e900ce3cba21875bf83fc2c7ce13d34dba",
+      "first": "Riboswitch",
+      "last": "Thalamus",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 9 of 148",
+      "pack_id": "enwiki-biology-009"
+    },
+    {
+      "articles": 491,
+      "definition": "enwiki-biology-010.json",
+      "definition_sha256": "7e3bacef2c672cbc090e16f28fcdb2a1e0faf60b974e5fcbf4a771be14071344",
+      "first": "Thalassemia",
+      "last": "Γ-Hydroxybutyric acid",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Biology 10 of 148",
+      "pack_id": "enwiki-biology-010"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-biology-011.json",
+      "definition_sha256": "55bcc41af7aecf8220fddfe85a28648743599afb4e62202dc765a7c2f29551a4",
+      "first": "\"Aquifex aeolicus\"",
+      "last": "Beta-peptide",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 11 of 148",
+      "pack_id": "enwiki-biology-011"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-biology-012.json",
+      "definition_sha256": "7c6c522f7ad91320bcfc7d2d9b6bde752e5645ddcd62385a10fd7eaa64762e22",
+      "first": "Beta-secretase 2",
+      "last": "Comamonadaceae",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 12 of 148",
+      "pack_id": "enwiki-biology-012"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-013.json",
+      "definition_sha256": "7fe92548d01141510ae334a16368aa0feca28b94cce82c5c919a0dd01cb6ae21",
+      "first": "Cometabolism",
+      "last": "Environmental toxicants and fetal development",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 13 of 148",
+      "pack_id": "enwiki-biology-013"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-014.json",
+      "definition_sha256": "7a8d626ec580092f32a396f4321c33034a1c7fd4bbacb9179995d528248b72a6",
+      "first": "Environmentalism",
+      "last": "Gromia",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 14 of 148",
+      "pack_id": "enwiki-biology-014"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-015.json",
+      "definition_sha256": "6b31d4341168ed57402f7338dcb5edf539cff34de0f3f1f6a480d73bb1d105d8",
+      "first": "Gross anatomy",
+      "last": "Junctional escape beat",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 15 of 148",
+      "pack_id": "enwiki-biology-015"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-016.json",
+      "definition_sha256": "e0a913c53527b4a432fc25927bbf38e71fb43d1d22b598b3f4fe721a994fe05a",
+      "first": "Juxtaglomerular cell",
+      "last": "Morphant",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 16 of 148",
+      "pack_id": "enwiki-biology-016"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-017.json",
+      "definition_sha256": "bfa2b07cd55180be494ce981ffded24f16e1e40782e2dabc937f9a927ccbc222",
+      "first": "Morphogen",
+      "last": "Pelvic thrust",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 17 of 148",
+      "pack_id": "enwiki-biology-017"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-018.json",
+      "definition_sha256": "398c6e3d978c3457833377af48bae93b1b6a1c1b939318db4a389826f7f704eb",
+      "first": "Pentose phosphate pathway",
+      "last": "Resurrection ecology",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 18 of 148",
+      "pack_id": "enwiki-biology-018"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-019.json",
+      "definition_sha256": "a32f5130cca094705b653992bea321b471c2d5eb98ec4e3c903fa91234e4cb69",
+      "first": "Rete testis",
+      "last": "Synapsin",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 19 of 148",
+      "pack_id": "enwiki-biology-019"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-biology-020.json",
+      "definition_sha256": "6b324d88d186cabe6ca20088a2674ae8aca983cbf44699aaa010cb3748cb1d59",
+      "first": "Synapsis",
+      "last": "Β-Lactoglobulin",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Biology 20 of 148",
+      "pack_id": "enwiki-biology-020"
+    },
+    {
+      "articles": 470,
+      "definition": "enwiki-biology-021.json",
+      "definition_sha256": "c7e0b86c9637f71e418943e5d0a31454ce1f61e574df3b5420e1e869939b6c25",
+      "first": "1,4-a-glucan 6-a-glucosyltransferase",
+      "last": "Biliverdin reductase",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 21 of 148",
+      "pack_id": "enwiki-biology-021"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-022.json",
+      "definition_sha256": "7d2f4cf501c31f0f8101d3062f4f111aa5c7a0b159dde1469fa2120990530375",
+      "first": "BioGRID",
+      "last": "Cooperative breeding",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 22 of 148",
+      "pack_id": "enwiki-biology-022"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-023.json",
+      "definition_sha256": "1a77652335afbb2d0c9d3eb049eae4cee254b5183669a19ca7127c4ac06694d2",
+      "first": "Copper protein",
+      "last": "Excitatory amino acid transporter 4",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 23 of 148",
+      "pack_id": "enwiki-biology-023"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-024.json",
+      "definition_sha256": "8220b6bb135005181fcd5c88a83c11021b68019707ee97cc54b751e49ca3edaa",
+      "first": "Excitatory amino acid transporter 5",
+      "last": "Herbivore adaptations to plant defense",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 24 of 148",
+      "pack_id": "enwiki-biology-024"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-025.json",
+      "definition_sha256": "fa9eab19c55a76e2b630aec2c3f78c1e813afcf07eebb82d5a85ebe121c9e5c2",
+      "first": "Hering–Breuer reflex",
+      "last": "Landscape epidemiology",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 25 of 148",
+      "pack_id": "enwiki-biology-025"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-026.json",
+      "definition_sha256": "804bc0946a548bbc945db3a831925287432719c32dd63822866ce9a3c18d97ef",
+      "first": "Langhans giant cell",
+      "last": "Museo di Storia Naturale di Firenze",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 26 of 148",
+      "pack_id": "enwiki-biology-026"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-027.json",
+      "definition_sha256": "1ec65ce9cb9b703a11cb0b45a91272fb654adeceeb508877c66af789aed59419",
+      "first": "Museum of Natural History, Lima",
+      "last": "Phosphatidylmyo-inositol mannosides",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 27 of 148",
+      "pack_id": "enwiki-biology-027"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-028.json",
+      "definition_sha256": "c4e115f882879b7888160d5b805eef0a8d7785bedab0da9fa913513486e67dc4",
+      "first": "Phosphatidylserine",
+      "last": "Sacrococcygeal membrane",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 28 of 148",
+      "pack_id": "enwiki-biology-028"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-029.json",
+      "definition_sha256": "19c4c4feba0f2976904f25de0ca13bf62e1b348ad8920067b1420248e519f64b",
+      "first": "Sacrococcygeal symphysis",
+      "last": "Talocalcaneonavicular joint",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 29 of 148",
+      "pack_id": "enwiki-biology-029"
+    },
+    {
+      "articles": 469,
+      "definition": "enwiki-biology-030.json",
+      "definition_sha256": "4ade6a53cdd2b26911c8bcd43de7eb55e5556f40a46ca8cadf66a0a22dae8732",
+      "first": "TaqI",
+      "last": "Κ-opioid receptor",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Biology 30 of 148",
+      "pack_id": "enwiki-biology-030"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-031.json",
+      "definition_sha256": "452e1ce4a7929abbaa92ba56590162eb8618ec0e18b2dced18860783bd1ead3a",
+      "first": "(E)-4-Hydroxy-3-methyl-but-2-enyl pyrophosphate",
+      "last": "Bioart",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 31 of 148",
+      "pack_id": "enwiki-biology-031"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-032.json",
+      "definition_sha256": "a5c29ed032dce15694bd86ba9e253a975a91da0cea4c239c8c405c769fc5475a",
+      "first": "Biobreeding rat",
+      "last": "Cobalamin riboswitch",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 32 of 148",
+      "pack_id": "enwiki-biology-032"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-033.json",
+      "definition_sha256": "90a89957240bae3d4b2f58540430db9027ce945d0227b17917670179ccefca71",
+      "first": "Cobetia",
+      "last": "Exonic splicing silencer",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 33 of 148",
+      "pack_id": "enwiki-biology-033"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-034.json",
+      "definition_sha256": "7d7e03b8ad73fea86d40cc134b58d4cdfc3a971dcd6680ecd6981abf34a9c89a",
+      "first": "Exoribonuclease",
+      "last": "Hepatic lipase",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 34 of 148",
+      "pack_id": "enwiki-biology-034"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-035.json",
+      "definition_sha256": "e8b7dbfaf393524ff1d2ff0787b1ffe39e173f8e91644df422439c439c013b19",
+      "first": "Hepatitis A virus internal ribosome entry site",
+      "last": "List of biogeographic provinces",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 35 of 148",
+      "pack_id": "enwiki-biology-035"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-036.json",
+      "definition_sha256": "2b941de99a0f9c735acb0ec518218a42168069772e76cfd3a4364693d366ef37",
+      "first": "List of bioinformatics companies",
+      "last": "Mycobacterium pinnipedii",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 36 of 148",
+      "pack_id": "enwiki-biology-036"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-037.json",
+      "definition_sha256": "aeb28d19e3e14fa7ab201bb973a640faeab218952206ebe87fb437da54b706b3",
+      "first": "Mycobacterium psychrotolerans",
+      "last": "Photobiotin",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 37 of 148",
+      "pack_id": "enwiki-biology-037"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-038.json",
+      "definition_sha256": "141edc1f1cb5c36a83febbf12594ad19640a3db2c493180ef4a0586ac7555cfa",
+      "first": "Photoreceptor cell-specific nuclear receptor",
+      "last": "Puddling (behavior)",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 38 of 148",
+      "pack_id": "enwiki-biology-038"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-039.json",
+      "definition_sha256": "9a758b8ff55b32a2927dc8a2d779897ac4e0946731f073d572c88b9f47613b93",
+      "first": "Pudendal venous plexus",
+      "last": "Small nucleolar RNA SNORA9",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 39 of 148",
+      "pack_id": "enwiki-biology-039"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-040.json",
+      "definition_sha256": "81f35da3d851bf64751cd5470463fe066d4927e23299e9407ab01caa3e4ecef7",
+      "first": "Small nucleolar RNA SNORD101",
+      "last": "Thalassiosira pseudonana",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 40 of 148",
+      "pack_id": "enwiki-biology-040"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-biology-041.json",
+      "definition_sha256": "17f0818d0486c5ee88495a135f7953a7d483b1b75a403d7e61f933e421e57738",
+      "first": "Thalassobius",
+      "last": "Δ-opioid receptor",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Biology 41 of 148",
+      "pack_id": "enwiki-biology-041"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-042.json",
+      "definition_sha256": "4407a5617ee399fe9dd88eac45a82e5b41249a64b4ec29fdcc42280661d828db",
+      "first": "(+)-Borneol dehydrogenase",
+      "last": "40S ribosomal protein S7",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 42 of 148",
+      "pack_id": "enwiki-biology-042"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-043.json",
+      "definition_sha256": "86199847c99f5c265dd67ee376a8f35a7cffa911be9ac8680d70b9b8ab4e19e0",
+      "first": "40S ribosomal protein S8",
+      "last": "ARFIP1",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 43 of 148",
+      "pack_id": "enwiki-biology-043"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-044.json",
+      "definition_sha256": "a0268c14ee1c965ecdc6ec0b8340fd6f28871c24b3fe9ca32318c15f1780d273",
+      "first": "ARFIP2",
+      "last": "Angraecum sesquipedale",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 44 of 148",
+      "pack_id": "enwiki-biology-044"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-045.json",
+      "definition_sha256": "1ece71d58785c7d4ea634f13c1e41baea29e1542372b9128e5d0e58db5b59c61",
+      "first": "Anguilliformity",
+      "last": "Biotic index",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 45 of 148",
+      "pack_id": "enwiki-biology-045"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-046.json",
+      "definition_sha256": "a0621b89ae342866cbb607409480e0d5d6698bd8b483e01a8cad0c3bfee9a7f6",
+      "first": "Biotin carboxylase",
+      "last": "CLDN5",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 46 of 148",
+      "pack_id": "enwiki-biology-046"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-047.json",
+      "definition_sha256": "dab5f5223740a9eaf695ca27b438ae54f313d3e5e64409a710ac355a22470bd8",
+      "first": "CLDN6",
+      "last": "Chemosensory clusters",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 47 of 148",
+      "pack_id": "enwiki-biology-047"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-048.json",
+      "definition_sha256": "44e7db3add2b69268b9583710a140450096acba36f4f20effca4767a44055747",
+      "first": "Chemosensory protein",
+      "last": "DDT (gene)",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 48 of 148",
+      "pack_id": "enwiki-biology-048"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-049.json",
+      "definition_sha256": "63125294bb6062de1c330a2c8b5c3bce9f3363be73e9520db25503430aea8e41",
+      "first": "DDT-dehydrochlorinase",
+      "last": "Donor registration",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 49 of 148",
+      "pack_id": "enwiki-biology-049"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-050.json",
+      "definition_sha256": "b62b65d60f5d685e0078a01b6e2820c1d1cb36ebec4d0e441388136e428567b6",
+      "first": "Dopachrome tautomerase",
+      "last": "Extreme environment",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 50 of 148",
+      "pack_id": "enwiki-biology-050"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-051.json",
+      "definition_sha256": "6ed35d1badb3101fab4422224b7f285fc0edfb74a0791397b2b7874a0a959432",
+      "first": "Eyes absent homolog 1",
+      "last": "GCM2",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 51 of 148",
+      "pack_id": "enwiki-biology-051"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-052.json",
+      "definition_sha256": "3af6357aba1df2a118998c268ef27d86c87f1d0b2d4ff6d2835839f3764c5cac",
+      "first": "GCN1",
+      "last": "Glutamine N-phenylacetyltransferase",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 52 of 148",
+      "pack_id": "enwiki-biology-052"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-053.json",
+      "definition_sha256": "1d251595cf6341de3ad8b277f2bbfdf8a3dc14b52b0351d7cc2ea963a57b9d4c",
+      "first": "Glutamine–tRNA ligase",
+      "last": "HSD17B2",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 53 of 148",
+      "pack_id": "enwiki-biology-053"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-054.json",
+      "definition_sha256": "7ccbc2bfb3744e497add9a9e996a874d002810c922319fed341a55fe73f8276f",
+      "first": "HSD17B3",
+      "last": "Immune privilege",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 54 of 148",
+      "pack_id": "enwiki-biology-054"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-055.json",
+      "definition_sha256": "b0f5a48641e9f024754620598cabbed0bca181ca254ed7536b1be75966ccce03",
+      "first": "Immunoconjugate",
+      "last": "Kelch-like protein 41",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 55 of 148",
+      "pack_id": "enwiki-biology-055"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-056.json",
+      "definition_sha256": "baee1b26f64abf9deeff2c54ea3a9a0e7f402b4478d9debbf88f647326a19767",
+      "first": "Kelch-like protein 7",
+      "last": "Lysine 2-monooxygenase",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 56 of 148",
+      "pack_id": "enwiki-biology-056"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-057.json",
+      "definition_sha256": "232d4f50311dceefb48236dbb2d1da69ffc355ecc41df998478b08bfdabccb3f",
+      "first": "Lysine N-acetyltransferase",
+      "last": "Maltase-glucoamylase",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 57 of 148",
+      "pack_id": "enwiki-biology-057"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-058.json",
+      "definition_sha256": "827774260a53d97ec66b3b23eb77ed59e99f6737b7080cf6a77f30965a4981dc",
+      "first": "Maltoporin",
+      "last": "NAIP (gene)",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 58 of 148",
+      "pack_id": "enwiki-biology-058"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-059.json",
+      "definition_sha256": "2ae4b2696c6d4340b1baf0d469532469506a75264f370c71ad88596d8777931d",
+      "first": "NANS",
+      "last": "Nucleoporin NUP42",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 59 of 148",
+      "pack_id": "enwiki-biology-059"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-060.json",
+      "definition_sha256": "fcd1b0ab37b8039142b16affde730cea5f465efddf4f0bb0cc89580f10027313",
+      "first": "Nucleoporin p58/p45",
+      "last": "Orthodenticle homeobox 2",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 60 of 148",
+      "pack_id": "enwiki-biology-060"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-061.json",
+      "definition_sha256": "4e126c440228e99c6bba022f0f56937d28aed50ca83aa771bc5c2ab27789bcd1",
+      "first": "Orthotospovirus",
+      "last": "POLD3",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 61 of 148",
+      "pack_id": "enwiki-biology-061"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-062.json",
+      "definition_sha256": "6de8b55dbcb2ce27c30daf27ab5396f4004fe5255c4d440c09d966f014cc103f",
+      "first": "POLDIP2",
+      "last": "Phosducin",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 62 of 148",
+      "pack_id": "enwiki-biology-062"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-063.json",
+      "definition_sha256": "d060b00a20807b551a7366bd7700b6ab205d82eecfbe554cbc7ee44a94ac4aad",
+      "first": "Phosducin family",
+      "last": "Pyruvate dehydrogenase (cytochrome)",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 63 of 148",
+      "pack_id": "enwiki-biology-063"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-064.json",
+      "definition_sha256": "6c6fe14665ed44cc399d21bac1ba332b20e346ec03d253b1c1911333447dc219",
+      "first": "Pyruvate dehydrogenase (lipoamide) alpha 1",
+      "last": "Regulator of G protein signaling",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 64 of 148",
+      "pack_id": "enwiki-biology-064"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-065.json",
+      "definition_sha256": "f0f151d96edd86a1f1f1507551fea7c3d460837107d44d140ec82f4037238c87",
+      "first": "Regulator of cell cycle RGCC",
+      "last": "SLIT3",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 65 of 148",
+      "pack_id": "enwiki-biology-065"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-066.json",
+      "definition_sha256": "2362d929117bf06b140b5f86bdec384e7ab49aa004f8475327e7c21cdd31b0c5",
+      "first": "SLITRK2",
+      "last": "Shikimate kinase",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 66 of 148",
+      "pack_id": "enwiki-biology-066"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-067.json",
+      "definition_sha256": "366e059de2bf953dc545f83eedb2ee3507b1a96b1fd68a55f97dea009a7b2595",
+      "first": "Short-chain dehydrogenase",
+      "last": "TESK1",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 67 of 148",
+      "pack_id": "enwiki-biology-067"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-068.json",
+      "definition_sha256": "0632c29a18306df26424c099c2711540430b05075af2778fcc1ece61081a8733",
+      "first": "TESK2",
+      "last": "Thiokinase",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 68 of 148",
+      "pack_id": "enwiki-biology-068"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-069.json",
+      "definition_sha256": "aad99a8f689f7c9b3613afed315b7e8fc6c0d572228f0f5a606de5a22411cebf",
+      "first": "Thiol S-methyltransferase",
+      "last": "Uroplakin-1a",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 69 of 148",
+      "pack_id": "enwiki-biology-069"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-070.json",
+      "definition_sha256": "b4f8ba41593b6c12e93095b20a66423cc8529caf80517454c0f31564f9ff2f3b",
+      "first": "Uroplakin-1b",
+      "last": "Δ7-sterol 5(6)-desaturase",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Biology 70 of 148",
+      "pack_id": "enwiki-biology-070"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-biology-071.json",
+      "definition_sha256": "1a3dec82d54751d918198f7e716a09c2b2f5021aa070047036904ce4c999abb3",
+      "first": "(Z)-4-Amino-2-butenoic acid",
+      "last": "Cell surface receptor",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Biology 71 of 148",
+      "pack_id": "enwiki-biology-071"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-biology-072.json",
+      "definition_sha256": "d061769c5c7c46fa92550b06e5b4a8023fb5b1e147fdd516047c34ce9553c251",
+      "first": "Cello scrotum",
+      "last": "Fire regime",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Biology 72 of 148",
+      "pack_id": "enwiki-biology-072"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-biology-073.json",
+      "definition_sha256": "72d45e7858598bb0f618a09e930780476a49b038f9dc793127be8727fe2ce747",
+      "first": "First arch syndrome",
+      "last": "Koi herpesvirus",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Biology 73 of 148",
+      "pack_id": "enwiki-biology-073"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-biology-074.json",
+      "definition_sha256": "949aa6991de5f293838fd5d642b12e52c887fb0a9a8b4916826c4deed7c5aa59",
+      "first": "Komma caudata",
+      "last": "Open space reserve",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Biology 74 of 148",
+      "pack_id": "enwiki-biology-074"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-biology-075.json",
+      "definition_sha256": "02609587c4695993da3e8c83ea68ce17620a715ec1455da37e5aa3fc53c01a8d",
+      "first": "OpenMS",
+      "last": "Sirtuin 4",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Biology 75 of 148",
+      "pack_id": "enwiki-biology-075"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-biology-076.json",
+      "definition_sha256": "9419b111c85f13350cb63ad77fed455bca63e4cc960d351108e3dbeec864c161",
+      "first": "Six-legged Soldiers",
+      "last": "Α-Aminoadipate pathway",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Biology 76 of 148",
+      "pack_id": "enwiki-biology-076"
+    },
+    {
+      "articles": 457,
+      "definition": "enwiki-biology-077.json",
+      "definition_sha256": "1117f89e3a812ee44430b273576baa3dd42fd80d3e216c1b808b074c7efebe5b",
+      "first": "-phoresis",
+      "last": "Chromosome engineering",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Biology 77 of 148",
+      "pack_id": "enwiki-biology-077"
+    },
+    {
+      "articles": 457,
+      "definition": "enwiki-biology-078.json",
+      "definition_sha256": "990cc897dfc956bde7d39333248bdf1b73ec001ac1e7df6e054e58dd1d626022",
+      "first": "Chryseobacterium",
+      "last": "HIKESHI",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Biology 78 of 148",
+      "pack_id": "enwiki-biology-078"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-biology-079.json",
+      "definition_sha256": "131d09fb7340086a23459a7cafaa38f523246c5ad8606c5d7eff205378fd250f",
+      "first": "HL23V",
+      "last": "Monobody",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Biology 79 of 148",
+      "pack_id": "enwiki-biology-079"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-biology-080.json",
+      "definition_sha256": "da5a6dcddf2ad7acfea0334fc96896c632c7d123c19059ed759dc51fcddb2cc7",
+      "first": "Monocarboxylate transporter",
+      "last": "Qalyub virus",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Biology 80 of 148",
+      "pack_id": "enwiki-biology-080"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-biology-081.json",
+      "definition_sha256": "ff5eb19e09348cb6163e4f33aca26a1b360d4c0a2172ab4888b31aa4651b0322",
+      "first": "Qlucore",
+      "last": "Δ-Carotene",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Biology 81 of 148",
+      "pack_id": "enwiki-biology-081"
+    },
+    {
+      "articles": 462,
+      "definition": "enwiki-biology-082.json",
+      "definition_sha256": "817e185b17ee4badefea6f44759f093411f641b901279a24205a9a8a024faf25",
+      "first": "-bacter",
+      "last": "CDH9",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Biology 82 of 148",
+      "pack_id": "enwiki-biology-082"
+    },
+    {
+      "articles": 462,
+      "definition": "enwiki-biology-083.json",
+      "definition_sha256": "3b47571227f2a502772b9949a485a38786889ac8f00653295f9a3cff5fcea596",
+      "first": "CDKN2BAS",
+      "last": "Escherichia coli O104:H4",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Biology 83 of 148",
+      "pack_id": "enwiki-biology-083"
+    },
+    {
+      "articles": 462,
+      "definition": "enwiki-biology-084.json",
+      "definition_sha256": "2b38ac94dee29c4f7bf7440a1d4f5f6bb61ef4b4d1b29762a1d3dd574e6afb3f",
+      "first": "Escherichia coli in molecular biology",
+      "last": "Idalina",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Biology 84 of 148",
+      "pack_id": "enwiki-biology-084"
+    },
+    {
+      "articles": 462,
+      "definition": "enwiki-biology-085.json",
+      "definition_sha256": "fdc5288599345df609d02c2609ea38aeb8c9468c5971813cc35b66540212bd30",
+      "first": "IgSF CAM",
+      "last": "NeuN",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Biology 85 of 148",
+      "pack_id": "enwiki-biology-085"
+    },
+    {
+      "articles": 462,
+      "definition": "enwiki-biology-086.json",
+      "definition_sha256": "191f0115f02a37a265272ac300504e664bbf61c65fd940030e18fd2da2f57609",
+      "first": "Neural decoding",
+      "last": "SLC45A3",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Biology 86 of 148",
+      "pack_id": "enwiki-biology-086"
+    },
+    {
+      "articles": 461,
+      "definition": "enwiki-biology-087.json",
+      "definition_sha256": "6c809c4f35e1a5ee49513672e46e5106179858a6cb9c8361128150c26ad5e309",
+      "first": "SLC52A3",
+      "last": "Φ29 DNA polymerase",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Biology 87 of 148",
+      "pack_id": "enwiki-biology-087"
+    },
+    {
+      "articles": 450,
+      "definition": "enwiki-biology-088.json",
+      "definition_sha256": "cea42ec96e92a4d0ec741a45921dbe2dd3f0843cd666da71e940097250ee5a4e",
+      "first": "$1,000 genome",
+      "last": "Beta2-adaptin C-terminal domain",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Biology 88 of 148",
+      "pack_id": "enwiki-biology-088"
+    },
+    {
+      "articles": 450,
+      "definition": "enwiki-biology-089.json",
+      "definition_sha256": "cfed024e5b532448cb04c9434de7422cc053f94437174d844fd077b80584cd1c",
+      "first": "Betanodavirus",
+      "last": "Dye decolorizing peroxidase",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Biology 89 of 148",
+      "pack_id": "enwiki-biology-089"
+    },
+    {
+      "articles": 450,
+      "definition": "enwiki-biology-090.json",
+      "definition_sha256": "a5cb6deb17a75b7125a86db6a6d2fa4ceb852ad4cb1f624a14b9995c83501dba",
+      "first": "Dyssynergia",
+      "last": "ICLIP",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Biology 90 of 148",
+      "pack_id": "enwiki-biology-090"
+    },
+    {
+      "articles": 450,
+      "definition": "enwiki-biology-091.json",
+      "definition_sha256": "d69cc288ad9bba630739e69df1292b0d9ab19362408550564e29f49b00a0039e",
+      "first": "ICP8",
+      "last": "Mir-434 microRNA precursor family",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Biology 91 of 148",
+      "pack_id": "enwiki-biology-091"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-092.json",
+      "definition_sha256": "7a00ab3ef5120aa8594507ef92356f3b25945d72bbb15336681a6e2aa28266d0",
+      "first": "Mir-448 microRNA precursor family",
+      "last": "Pioneer factor",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Biology 92 of 148",
+      "pack_id": "enwiki-biology-092"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-093.json",
+      "definition_sha256": "15a7dda3385ab3967dba40fb2d2c21b309addfa5e791f56967b31c3c9a77ca57",
+      "first": "Pipeline Pilot",
+      "last": "Stigmatella (bacterium)",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Biology 93 of 148",
+      "pack_id": "enwiki-biology-093"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-094.json",
+      "definition_sha256": "6da20d8e78673175d84380d89cf842f3d489a3ba76af57aa037975511db8cb97",
+      "first": "Stigmatella aurantiaca",
+      "last": "Ζ-Carotene",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Biology 94 of 148",
+      "pack_id": "enwiki-biology-094"
+    },
+    {
+      "articles": 466,
+      "definition": "enwiki-biology-095.json",
+      "definition_sha256": "fad3cb856e4ffeb0aa4c0a6ac5c50dfbfb9b67bf3f4bfc0f5dd3632e789a8956",
+      "first": "(+)-Caryolan-1-ol synthase",
+      "last": "Alsever's solution",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 95 of 148",
+      "pack_id": "enwiki-biology-095"
+    },
+    {
+      "articles": 466,
+      "definition": "enwiki-biology-096.json",
+      "definition_sha256": "e387e83c681271a31ec098f59c5d1f68619baa9ebfa2f3da9bf3e2494470af2d",
+      "first": "Altered Schaedler flora",
+      "last": "Burkholderia metallica",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 96 of 148",
+      "pack_id": "enwiki-biology-096"
+    },
+    {
+      "articles": 466,
+      "definition": "enwiki-biology-097.json",
+      "definition_sha256": "3a72195f1cb2c3b139c978747cbc2f4f9c355185d9228f41c07ee7247974b2c8",
+      "first": "Burkholderia oklahomensis",
+      "last": "Deinococcus apachensis",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 97 of 148",
+      "pack_id": "enwiki-biology-097"
+    },
+    {
+      "articles": 466,
+      "definition": "enwiki-biology-098.json",
+      "definition_sha256": "616a7bf0b1ba263c7ab2bb66bcea25e337d7c3ed820d6cc788b62ca22ad02cf8",
+      "first": "Deinococcus ficus",
+      "last": "Gamma-D-Glutamyl-meso-diaminopimelate peptidase",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 98 of 148",
+      "pack_id": "enwiki-biology-098"
+    },
+    {
+      "articles": 466,
+      "definition": "enwiki-biology-099.json",
+      "definition_sha256": "33a32e2573e974ee8f258841a3512d048ac686e8e5b3ecf3c9b62ce46189b3db",
+      "first": "Gamma-L-glutamyl-butirosin B gamma-glutamyl cyclotransferase",
+      "last": "KdtA",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 99 of 148",
+      "pack_id": "enwiki-biology-099"
+    },
+    {
+      "articles": 466,
+      "definition": "enwiki-biology-100.json",
+      "definition_sha256": "3d2b2626fe4b95355edddb8c9987dc17b1d8e73f2cb85b585c05b91b0b17f7e3",
+      "first": "Kents Cavern 4 maxilla",
+      "last": "Methanoculleus hydrogenitrophicus",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 100 of 148",
+      "pack_id": "enwiki-biology-100"
+    },
+    {
+      "articles": 465,
+      "definition": "enwiki-biology-101.json",
+      "definition_sha256": "d5c85014ca206790e72761f4a50274a15404feae67a4d09669dfac08882f64a6",
+      "first": "Methanoculleus submarinus",
+      "last": "Paramecium sonneborni",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 101 of 148",
+      "pack_id": "enwiki-biology-101"
+    },
+    {
+      "articles": 465,
+      "definition": "enwiki-biology-102.json",
+      "definition_sha256": "2e91f6bd0b9000ad8aea122f83e43a0a047d5c9dcec01614a7d0ec74e216e90f",
+      "first": "Paraperlucidibaca",
+      "last": "Rhodocyclus",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 102 of 148",
+      "pack_id": "enwiki-biology-102"
+    },
+    {
+      "articles": 465,
+      "definition": "enwiki-biology-103.json",
+      "definition_sha256": "ddaa7cab8462dc1d68561b2ec09787277e3f0fb4b4655085d76a8e9dc6c88024",
+      "first": "Rhodocyclus gelatinosus",
+      "last": "Tachyplesin",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 103 of 148",
+      "pack_id": "enwiki-biology-103"
+    },
+    {
+      "articles": 465,
+      "definition": "enwiki-biology-104.json",
+      "definition_sha256": "202845cd1c463e40efb61ef85df8db4499030611f0d213e5e70119ff053df2bf",
+      "first": "Tactile hallucination",
+      "last": "Β-N-Acetylgalactosaminidase",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Biology 104 of 148",
+      "pack_id": "enwiki-biology-104"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-biology-105.json",
+      "definition_sha256": "7aa809c288dae7bbe9c5b2caa292261448440109ae5c3aea02a74437db9260a4",
+      "first": "\"Tropheryma\"",
+      "last": "DMAC1",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Biology 105 of 148",
+      "pack_id": "enwiki-biology-105"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-biology-106.json",
+      "definition_sha256": "770bb9a40a6fd2cf3dc2f8f212107a6a35f660e12a740dc362e7b725f2552e7f",
+      "first": "DMXL2",
+      "last": "Internal control region",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Biology 106 of 148",
+      "pack_id": "enwiki-biology-106"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-biology-107.json",
+      "definition_sha256": "7a878b0c132c7d3ad3a669a8f46d3909410b958094c705d7b13016f613cdb7a2",
+      "first": "Internal loop",
+      "last": "Parotid fascia",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Biology 107 of 148",
+      "pack_id": "enwiki-biology-107"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-biology-108.json",
+      "definition_sha256": "951e0257617fc4de7939dc89a263412d011d9b82ebd798a2ea52d2e4c60d6a6f",
+      "first": "Partial dominance hypothesis",
+      "last": "Psychedelics and ecology",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Biology 108 of 148",
+      "pack_id": "enwiki-biology-108"
+    },
+    {
+      "articles": 444,
+      "definition": "enwiki-biology-109.json",
+      "definition_sha256": "8768c69fd511d3adae74606157e82d6d0db2bf77325775c65921353d38d6a8fa",
+      "first": "Psychosocial genomics",
+      "last": "Γ-Melanocyte-stimulating hormone",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Biology 109 of 148",
+      "pack_id": "enwiki-biology-109"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-110.json",
+      "definition_sha256": "7b1fedb47cf753197e37ec8eca551289bd867ebf4aa1451675df2225d38e606b",
+      "first": "(+)-Benzo(a)pyrene-7,8-dihydrodiol-9,10-epoxide",
+      "last": "Bernstein Center Freiburg",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 110 of 148",
+      "pack_id": "enwiki-biology-110"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-111.json",
+      "definition_sha256": "de88b31a3ea0b90b506410022cda8f53a4d438d3d3da552a59aa85c60704e22a",
+      "first": "Bet hedging (biology)",
+      "last": "Data-independent acquisition",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 111 of 148",
+      "pack_id": "enwiki-biology-111"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-112.json",
+      "definition_sha256": "f5e005a74254f5ffa66557b1e4583e8259403d57294d6fb18987a5b9c16b892b",
+      "first": "Database Center for Life Science",
+      "last": "Helicase–primase complex",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 112 of 148",
+      "pack_id": "enwiki-biology-112"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-113.json",
+      "definition_sha256": "5719597ab4733e5a3c269f04692ff85d1edeb6ebcfadff0fb32b260804b461cb",
+      "first": "Hemicentin 2",
+      "last": "Major facilitator superfamily domain containing 14A",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 113 of 148",
+      "pack_id": "enwiki-biology-113"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-114.json",
+      "definition_sha256": "9b853bf9e8c3eeb046c81af6e2d542622a0199ab516a6242f2e176010a242c43",
+      "first": "Major immunogene complex",
+      "last": "Nitrogen dating",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 114 of 148",
+      "pack_id": "enwiki-biology-114"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-115.json",
+      "definition_sha256": "a8c83c6684373a6a77f59f36941269db7098692595649aa52c05d6f982c60d87",
+      "first": "Nitrogen-15 tracing",
+      "last": "Promicromonospora endophytica",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 115 of 148",
+      "pack_id": "enwiki-biology-115"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-116.json",
+      "definition_sha256": "b8b7739fddf3969cb8001c715da07c05abe422e5442cf8cd27693a760bea25d2",
+      "first": "Promicromonospora iranensis",
+      "last": "Streptomyces anthocyanicus",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 116 of 148",
+      "pack_id": "enwiki-biology-116"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-biology-117.json",
+      "definition_sha256": "48f757cc5fcb8d3836a45aaca9c4faca7d082110a3cb41156db58db3edfd18d4",
+      "first": "Streptomyces anulatus",
+      "last": "Streptomyces wedmorensis",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 117 of 148",
+      "pack_id": "enwiki-biology-117"
+    },
+    {
+      "articles": 448,
+      "definition": "enwiki-biology-118.json",
+      "definition_sha256": "fe01815ff6a2746cd01e582f72ff84e6499a568de0573cde72e9bd4e6d814ec2",
+      "first": "Streptomyces wellingtoniae",
+      "last": "Β-Hydroxy β-methylbutyryl-CoA",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Biology 118 of 148",
+      "pack_id": "enwiki-biology-118"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-biology-119.json",
+      "definition_sha256": "96568a21a1a194ae42b970c2dc3af9402cc875827ef71a528c86c82d02e43ec9",
+      "first": "(3,5-dihydroxyphenyl)acetyl-CoA 1,2-dioxygenase",
+      "last": "Biology of bipolar disorder",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 119 of 148",
+      "pack_id": "enwiki-biology-119"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-120.json",
+      "definition_sha256": "ef845fe35c002f03a182cddb7824d960eea213bfcd8d654768fabe054ba16354",
+      "first": "Biology of trust",
+      "last": "Crocebacterium ilecola",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 120 of 148",
+      "pack_id": "enwiki-biology-120"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-121.json",
+      "definition_sha256": "b4cf16f4b73443b22957cbb09e83491becea2d13dcfe4edee8a88a5962f6303b",
+      "first": "Croceitalea litorea",
+      "last": "Fluorescence polarization immunoassay",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 121 of 148",
+      "pack_id": "enwiki-biology-121"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-122.json",
+      "definition_sha256": "e6ac973709f96ce575900e39f7d305306f2e898e2245fe2c7c94c56bf0369a91",
+      "first": "Fluorochromasia",
+      "last": "Lactococcus fujiensis",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 122 of 148",
+      "pack_id": "enwiki-biology-122"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-123.json",
+      "definition_sha256": "f2c3423fe085dba53120f2d36fe680c822ce5536cd78558a46c5c349a52e70bd",
+      "first": "Lactococcus hircilactis",
+      "last": "Nanum amicum",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 123 of 148",
+      "pack_id": "enwiki-biology-123"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-124.json",
+      "definition_sha256": "9d68dc16ee34a72d0afd1698ef68a81b5e5cc05bab101ed4413a654a7fdcf3f0",
+      "first": "Nasal chondrocytes",
+      "last": "Prickle planar cell polarity protein 2",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 124 of 148",
+      "pack_id": "enwiki-biology-124"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-125.json",
+      "definition_sha256": "b75c0e2003f10f63eb58cddd5b7d1b05654d67c01aeccb402e71dd14f2dd91ac",
+      "first": "Primary pigmented nodular adrenocortical disease",
+      "last": "Sphaeroforma arctica",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 125 of 148",
+      "pack_id": "enwiki-biology-125"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-biology-126.json",
+      "definition_sha256": "c2b22ac12b7bcd926640d462762bded334ed9c8e28e7baa05e58b11ea5087e24",
+      "first": "Sphere Bio",
+      "last": "Β-Leucine",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Biology 126 of 148",
+      "pack_id": "enwiki-biology-126"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-biology-127.json",
+      "definition_sha256": "3bb4a91bece1bea47b3b61315f70d9738f953963ffaeca519aa1a144f60ae8fe",
+      "first": "(RS)-MCPG",
+      "last": "Budviciaceae",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Biology 127 of 148",
+      "pack_id": "enwiki-biology-127"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-biology-128.json",
+      "definition_sha256": "2b64a1a3c133106848048ac52eb17459c3ac44d8b994e7f8f8f7667d4f3db277",
+      "first": "Buldecovirus",
+      "last": "Fetal EEG",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Biology 128 of 148",
+      "pack_id": "enwiki-biology-128"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-biology-129.json",
+      "definition_sha256": "ff58bb03e13eef6fbe7f49f779741e987c9203ffb21a07236359b4e092855229",
+      "first": "Fetal programming",
+      "last": "Lewinella lacunae",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Biology 129 of 148",
+      "pack_id": "enwiki-biology-129"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-biology-130.json",
+      "definition_sha256": "c1fa832d097af2dad1a487f2591f12fc879744fe721b0bbe93666b1bce8b6f36",
+      "first": "Lewis' law",
+      "last": "Paraglaciecola polaris",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Biology 130 of 148",
+      "pack_id": "enwiki-biology-130"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-biology-131.json",
+      "definition_sha256": "9b46c9b967ba5fb955fcb99abea6694793f92458c670d3717f5a86c450ba8885",
+      "first": "Paraglaciecola psychrophila",
+      "last": "Shimia abyssi",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Biology 131 of 148",
+      "pack_id": "enwiki-biology-131"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-biology-132.json",
+      "definition_sha256": "532eb5ec4027187f43dcf27316593bc6ff9a21e4ea0a5d9a62f9c4f062f5f84c",
+      "first": "Shimia aquaeponti",
+      "last": "École nationale de chimie physique et biologie de Paris",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Biology 132 of 148",
+      "pack_id": "enwiki-biology-132"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-biology-133.json",
+      "definition_sha256": "60b9a0e9c8160c5ece38d6b3e6a0a50cce308198ceb391f991351ccc9ebad844",
+      "first": "(S)-corytuberine synthase",
+      "last": "COVID-19 pandemic in Mauritania",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Biology 133 of 148",
+      "pack_id": "enwiki-biology-133"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-biology-134.json",
+      "definition_sha256": "d5b9d608bab534e36abd097a6fed37df0c7724d9aaa5a0cf766fee8a7d09adb1",
+      "first": "COVID-19 pandemic in Mauritius",
+      "last": "Euduboscquella",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Biology 134 of 148",
+      "pack_id": "enwiki-biology-134"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-biology-135.json",
+      "definition_sha256": "76441e591652e68c3b782aa43f71704aa870a48ed757b31e46622d586c082175",
+      "first": "Eurasian lynx reintroduction in Great Britain",
+      "last": "Lutibacter litoralis",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Biology 135 of 148",
+      "pack_id": "enwiki-biology-135"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-biology-136.json",
+      "definition_sha256": "3f9f91b396df84caaf467a2be3e3afda94183b87b1cf886ad1e4d1da41115391",
+      "first": "Lutibacter litorisediminis",
+      "last": "SMIM19",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Biology 136 of 148",
+      "pack_id": "enwiki-biology-136"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-biology-137.json",
+      "definition_sha256": "20f33476e96011a3699b107ea6629d9b89eb441533e0c213213a31f6b920dbab",
+      "first": "SNAP47",
+      "last": "Δ8-Tetrahydrocannabinol",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Biology 137 of 148",
+      "pack_id": "enwiki-biology-137"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-biology-138.json",
+      "definition_sha256": "7054a513c129a213175945fff3deae3bc3d604ba82543c2496a18574cdfe1cf2",
+      "first": "(2-Hydroxyethyl) dimethylsulfoxonium chloride",
+      "last": "Chlorogloea",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Biology 138 of 148",
+      "pack_id": "enwiki-biology-138"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-biology-139.json",
+      "definition_sha256": "39dc7abaa6912998f145a9d98eb05cdac15e4e607674bc150bf20dbe1e4cafc8",
+      "first": "Chromatin variant",
+      "last": "Jejudonia",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Biology 139 of 148",
+      "pack_id": "enwiki-biology-139"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-biology-140.json",
+      "definition_sha256": "48314f998d31710ac54fc91959ebd917a39ff7c4652dacc95d852ca1e1233881",
+      "first": "Jejuia",
+      "last": "Protist locomotion",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Biology 140 of 148",
+      "pack_id": "enwiki-biology-140"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-biology-141.json",
+      "definition_sha256": "1c86e516587a531eaa8f960b7c23bbcdc2521770e60e94e1ed35a137b6e89036",
+      "first": "Protists in the fossil record",
+      "last": "Zymergen",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Biology 141 of 148",
+      "pack_id": "enwiki-biology-141"
+    },
+    {
+      "articles": 352,
+      "definition": "enwiki-biology-142.json",
+      "definition_sha256": "54b9f51c0b02b8a7ad98457b93170d40f267c6661d078a088ab9c6dc9ac63746",
+      "first": "1-Methylhistamine",
+      "last": "Floral morphology",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Biology 142 of 148",
+      "pack_id": "enwiki-biology-142"
+    },
+    {
+      "articles": 351,
+      "definition": "enwiki-biology-143.json",
+      "definition_sha256": "590ca3450af4b736bc1fb723201bd0223f2a3803995834df4265a1236a6976e3",
+      "first": "Food self-provisioning",
+      "last": "New England Peppermint Grassy Woodland",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Biology 143 of 148",
+      "pack_id": "enwiki-biology-143"
+    },
+    {
+      "articles": 351,
+      "definition": "enwiki-biology-144.json",
+      "definition_sha256": "8a0f456f696c438acf1e695645d03a7ec1ed922bf4d579300390c47a055f0126",
+      "first": "New York Marine Rescue Center",
+      "last": "Zygosaccharomyces rouxii",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Biology 144 of 148",
+      "pack_id": "enwiki-biology-144"
+    },
+    {
+      "articles": 459,
+      "definition": "enwiki-biology-145.json",
+      "definition_sha256": "43c9c7a5b56fe5274ef28b6fb225a6987c7fb68130013bcf3ad505c9c7d55399",
+      "first": "(R)-1-Aminoindane",
+      "last": "Lewontin's recipe",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Biology 145 of 148",
+      "pack_id": "enwiki-biology-145"
+    },
+    {
+      "articles": 459,
+      "definition": "enwiki-biology-146.json",
+      "definition_sha256": "c804c4cfc671efbd140fe11d601ebe81381b5cb180e439d5a899c093cce3ee54",
+      "first": "Liberimonas magnetica",
+      "last": "Zoogloeaceae",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Biology 146 of 148",
+      "pack_id": "enwiki-biology-146"
+    },
+    {
+      "articles": 457,
+      "definition": "enwiki-biology-147.json",
+      "definition_sha256": "f47e6b9174fac2e2a7a3feb6e2668a7c6ef39bf061e5210adc01c03de71e830d",
+      "first": "\"Italy – Costa Rica\" Biological Meteo-Climatic Station",
+      "last": "Limaxivory",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Biology 147 of 148",
+      "pack_id": "enwiki-biology-147"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-biology-148.json",
+      "definition_sha256": "3bfd4b659aece93f367ec7e32b431670f2d076a84755fdfb1ca337cd7c9697c4",
+      "first": "Lipase member I",
+      "last": "Π-Theraphotoxin-Hm3a",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Biology 148 of 148",
+      "pack_id": "enwiki-biology-148"
+    }
+  ],
+  "project": "enwiki"
+}

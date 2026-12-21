@@ -6,7 +6,7 @@ This records the selection, source pin, coverage and page-ID manifests for all s
 - the manifests (`measure/<subject>/…pages.tsv`);
 - the driver logs (`build-<subject>.log`).
 
-The build card is `/media/phil/0dad78de-…/foundation-wikipedia/enwiki-20261101/`.
+The build card is the `enwiki-20261101/` folder on the build card (an ext4 microSD card).
 
 **Not claimed:** topical quality. Deterministic output says nothing about whether the selection is a good one (R-013).
 
@@ -98,7 +98,7 @@ From the driver logs. Maths pack 01 was the trial build on 2026-12-05 (`PACK_005
 1. **Durable copies:**
    - **Old-format outputs:** the v1 `pack.wpack` outputs of maths, physics, CS and biology are no longer on the card. Their job folders, definitions and manifests are kept.
    - **Converted packs:** the v2 conversions of those four subjects aren't on this computer or the card; the A54's copy is the only full one known.
-   - **On the card only:** the manifests and definitions exist only on the build card, 6.7 MB and 7.1 MB respectively.
+   - **Manifests and definitions:** now committed in `data/science-series/enwiki-20261101/` (owner decision, 2026-12-20). They're copied byte-for-byte from the card, except that `measure.sh` has local paths replaced. `scripts/test_science_series_data.py` checks them on every CI run.
    - The owner's 2026-12-05 advice was to keep a second copy of built packs off the phone.
 2. **Rebuildability:** REM-013.4 is rebuilding representative jobs from the same pins and comparing them with the originals. It is running now, and its result goes in its own doc.
 

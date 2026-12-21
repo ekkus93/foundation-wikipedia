@@ -1,0 +1,724 @@
+{
+  "articles": 29363,
+  "generation": "2026-11-01",
+  "image_width": 500,
+  "inventory_sha256": "7175bc0a122f1be94b45a4af9441b7581c204a74f937cba11c8b3fe83bca2175",
+  "manifest_sha256": "2566aa0acd6718070a33095780e536ee0949364ae8a3f71238651e655fd04431",
+  "name": "Mathematics",
+  "outside_every_member": [
+    {
+      "page_id": 84673761,
+      "title": "The Enjoyment of Mathematics"
+    },
+    {
+      "page_id": 84674677,
+      "title": "CSSR algorithm"
+    },
+    {
+      "page_id": 84703285,
+      "title": "Inwon Kim"
+    },
+    {
+      "page_id": 84712436,
+      "title": "Mariya Soskova"
+    },
+    {
+      "page_id": 84719818,
+      "title": "Thorp shuffle"
+    }
+  ],
+  "pack_size": 500,
+  "packs": [
+    {
+      "articles": 500,
+      "definition": "enwiki-maths-01.json",
+      "definition_sha256": "c3e63be813cd82cc96074d6bff1308b91012f50f3a66f7f434787d3f383cdab1",
+      "first": "*-algebra",
+      "last": "Bayesian network",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 1 of 69",
+      "pack_id": "enwiki-maths-01"
+    },
+    {
+      "articles": 500,
+      "definition": "enwiki-maths-02.json",
+      "definition_sha256": "b6d4253755809a0dd0a1801093bcd6826fffd09b40feff34a6562dd514897db9",
+      "first": "Bayesian probability",
+      "last": "Common logarithm",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 2 of 69",
+      "pack_id": "enwiki-maths-02"
+    },
+    {
+      "articles": 500,
+      "definition": "enwiki-maths-03.json",
+      "definition_sha256": "08d2b0136ef90ec7473b90ded6de5f4a9126fca65734712507f5fe65c77fea81",
+      "first": "Commonsense reasoning",
+      "last": "Dichotomy",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 3 of 69",
+      "pack_id": "enwiki-maths-03"
+    },
+    {
+      "articles": 500,
+      "definition": "enwiki-maths-04.json",
+      "definition_sha256": "e56253fb508b6f615c1d5b09161ce2fd9168ef233c42c0466fbf39e5ddc81ffa",
+      "first": "Dickson's lemma",
+      "last": "First-order logic",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 4 of 69",
+      "pack_id": "enwiki-maths-04"
+    },
+    {
+      "articles": 500,
+      "definition": "enwiki-maths-05.json",
+      "definition_sha256": "05a61dcacac89b9a1ab9c2db1af5be9bd8bccddf3f78badd096b83b4b6145b2e",
+      "first": "First-order predicate",
+      "last": "Heuristic argument",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 5 of 69",
+      "pack_id": "enwiki-maths-05"
+    },
+    {
+      "articles": 500,
+      "definition": "enwiki-maths-06.json",
+      "definition_sha256": "19850b7f7f6b16bafb480851da6455490d54f38e7d62b772326084c3cf7ebfd4",
+      "first": "Hex (board game)",
+      "last": "Künneth theorem",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 6 of 69",
+      "pack_id": "enwiki-maths-06"
+    },
+    {
+      "articles": 499,
+      "definition": "enwiki-maths-07.json",
+      "definition_sha256": "5d343961a9d757dd6b5d9a375e68c08f4d4830a44c3278663aa6261412fff485",
+      "first": "Kőnig's lemma",
+      "last": "Matrix multiplication",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 7 of 69",
+      "pack_id": "enwiki-maths-07"
+    },
+    {
+      "articles": 499,
+      "definition": "enwiki-maths-08.json",
+      "definition_sha256": "5065907ada736c0f75e299143fd6996d24cebd36f3cc43438d2175a83769adef",
+      "first": "Matrix normal distribution",
+      "last": "Orthonormality",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 8 of 69",
+      "pack_id": "enwiki-maths-08"
+    },
+    {
+      "articles": 499,
+      "definition": "enwiki-maths-09.json",
+      "definition_sha256": "cd9d061e4f4ac156c7a84a8eebe1b17b15a590767f058a21c85ce79a72cc1f2a",
+      "first": "Orthorhombic crystal system",
+      "last": "Quadratic reciprocity",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 9 of 69",
+      "pack_id": "enwiki-maths-09"
+    },
+    {
+      "articles": 499,
+      "definition": "enwiki-maths-10.json",
+      "definition_sha256": "a2e6c97c122e799196bfec6b4876f501988a08973c94700fdda1cb17660c8b51",
+      "first": "Quadratic residue",
+      "last": "Shannon–Hartley theorem",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 10 of 69",
+      "pack_id": "enwiki-maths-10"
+    },
+    {
+      "articles": 499,
+      "definition": "enwiki-maths-11.json",
+      "definition_sha256": "9f5a293dac617ec72a7b45d81cf3203a0b127d1e5fe3ae15fbfb5966eb9f9d69",
+      "first": "Shape",
+      "last": "Term logic",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 11 of 69",
+      "pack_id": "enwiki-maths-11"
+    },
+    {
+      "articles": 499,
+      "definition": "enwiki-maths-12.json",
+      "definition_sha256": "d948285ea1c340e26dcd787e375b6ddd1b2ae47bfe535b9798327dfcdfcb2c94",
+      "first": "Ternary conditional operator",
+      "last": "♯P-complete",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Mathematics 12 of 69",
+      "pack_id": "enwiki-maths-12"
+    },
+    {
+      "articles": 448,
+      "definition": "enwiki-maths-13.json",
+      "definition_sha256": "c544d50dbe52c37d61ef111181149453720934b0131b5534ab6004f422c5d405",
+      "first": "(B, N) pair",
+      "last": "Cantor–Dedekind axiom",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 13 of 69",
+      "pack_id": "enwiki-maths-13"
+    },
+    {
+      "articles": 448,
+      "definition": "enwiki-maths-14.json",
+      "definition_sha256": "a9ef49df489f30ee318a5392f7008429c462673bee72f69d711e39bc203c8345",
+      "first": "Carathéodory's theorem (conformal mapping)",
+      "last": "Detailed balance",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 14 of 69",
+      "pack_id": "enwiki-maths-14"
+    },
+    {
+      "articles": 446,
+      "definition": "enwiki-maths-15.json",
+      "definition_sha256": "d8e652c90889b79edb8506e2c0c713b6e0d9f5a2b2a7f03ea64cec0e3d5fcddf",
+      "first": "Detection theory",
+      "last": "Fundamental theorem of Galois theory",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 15 of 69",
+      "pack_id": "enwiki-maths-15"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-maths-16.json",
+      "definition_sha256": "21c15591d337bade76d5c64bf09855c155371d4101f0b8c3ca41728d941b0c96",
+      "first": "Further Mathematics",
+      "last": "Invariants of tensors",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 16 of 69",
+      "pack_id": "enwiki-maths-16"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-maths-17.json",
+      "definition_sha256": "4518d80002e2666ded4697a07fb21932167aa2ffb949d16c79ddf35de30a1428",
+      "first": "Inverse distance weighting",
+      "last": "Matrix calculus",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 17 of 69",
+      "pack_id": "enwiki-maths-17"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-maths-18.json",
+      "definition_sha256": "b30c36e824f39a10ea2151b3a92d43272c714a533424909f454061406fde40ec",
+      "first": "Matrix chain multiplication",
+      "last": "Pensim2",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 18 of 69",
+      "pack_id": "enwiki-maths-18"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-maths-19.json",
+      "definition_sha256": "f7117c82b79e25c71aeb1531b7918b70fc6a4da9fe3528cea46b7a02b97ecec4",
+      "first": "Pentadecagon",
+      "last": "Rose (topology)",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 19 of 69",
+      "pack_id": "enwiki-maths-19"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-maths-20.json",
+      "definition_sha256": "5b1eb0e23d2a4b65b2ed70774e0d598130095b8b6a5ebc6bf0113f42f8b5f54c",
+      "first": "Rosenbrock function",
+      "last": "Séminaire Nicolas Bourbaki (1950–1959)",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 20 of 69",
+      "pack_id": "enwiki-maths-20"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-maths-21.json",
+      "definition_sha256": "989dbe2176ea2013fc4136c711cbbe7c5147e91489e679a0b73fae9091b18471",
+      "first": "Séminaire Nicolas Bourbaki (1960–1969)",
+      "last": "↓",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Mathematics 21 of 69",
+      "pack_id": "enwiki-maths-21"
+    },
+    {
+      "articles": 430,
+      "definition": "enwiki-maths-22.json",
+      "definition_sha256": "cd8032973cd622cfe5c724bb7a5a2c5b487ede7e52fec0847a3a331b4bf6fe17",
+      "first": "'t Hooft symbol",
+      "last": "Complex Hadamard matrix",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Mathematics 22 of 69",
+      "pack_id": "enwiki-maths-22"
+    },
+    {
+      "articles": 430,
+      "definition": "enwiki-maths-23.json",
+      "definition_sha256": "b1f1cda671b91eb7cc07a5c69b648128c92b004a09a39c5edaa8cd0c52ea8f73",
+      "first": "Complex affine space",
+      "last": "Gambling mathematics",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Mathematics 23 of 69",
+      "pack_id": "enwiki-maths-23"
+    },
+    {
+      "articles": 429,
+      "definition": "enwiki-maths-24.json",
+      "definition_sha256": "0792be608c54fd32848354ef69b2ed6560958eb96ec5aa9624dc5dd86a6d6c34",
+      "first": "Gamma process",
+      "last": "Lebedev quadrature",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Mathematics 24 of 69",
+      "pack_id": "enwiki-maths-24"
+    },
+    {
+      "articles": 429,
+      "definition": "enwiki-maths-25.json",
+      "definition_sha256": "e3d722fc8a1be2005d7a0ab0111286ad519294b4707f1902b47015619c11fb91",
+      "first": "Lebesgue differentiation theorem",
+      "last": "Partial fractions in complex analysis",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Mathematics 25 of 69",
+      "pack_id": "enwiki-maths-25"
+    },
+    {
+      "articles": 429,
+      "definition": "enwiki-maths-26.json",
+      "definition_sha256": "9fb8ace2b1eba935dfb5fc149821fa189d41c93a2f8c1286c96d05d0cf979ffb",
+      "first": "Partial geometry",
+      "last": "Small area estimation",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Mathematics 26 of 69",
+      "pack_id": "enwiki-maths-26"
+    },
+    {
+      "articles": 429,
+      "definition": "enwiki-maths-27.json",
+      "definition_sha256": "feca927fe8a807053ddc7c8f9c2831ecef2518c20b5d8afd3585f1c412b2393a",
+      "first": "Small cubicuboctahedron",
+      "last": "Ω-consistent theory",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Mathematics 27 of 69",
+      "pack_id": "enwiki-maths-27"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-maths-28.json",
+      "definition_sha256": "b0272438b3f118b5023279fe5daced36739793018694bd5b28f700d5716b2813",
+      "first": "(2,3,7) triangle group",
+      "last": "Danskin's theorem",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Mathematics 28 of 69",
+      "pack_id": "enwiki-maths-28"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-maths-29.json",
+      "definition_sha256": "bd47cdb30445f485df47ae34093d7ae7381f91ef2dd7b1ddae4b0c1c56bfbb5a",
+      "first": "Darboux frame",
+      "last": "Hemi-icosahedron",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Mathematics 29 of 69",
+      "pack_id": "enwiki-maths-29"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-maths-30.json",
+      "definition_sha256": "f71d351f620113e7553a2593d7e7947eecdfca1530a62bbdff60afe1dbbb20fc",
+      "first": "Hemicube (geometry)",
+      "last": "Monotonically normal space",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Mathematics 30 of 69",
+      "pack_id": "enwiki-maths-30"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-maths-31.json",
+      "definition_sha256": "07ff4ab071f3477d759a980b39832d2b620ff35ec4e2887acb2fb86f25a7ed62",
+      "first": "Monthly Labor Review",
+      "last": "Satellite ground track",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Mathematics 31 of 69",
+      "pack_id": "enwiki-maths-31"
+    },
+    {
+      "articles": 402,
+      "definition": "enwiki-maths-32.json",
+      "definition_sha256": "7c68f81c297f7e3a4a85c8a241a11dbc18d2ad4a8a1b4c74a00aa08d5c03ad5d",
+      "first": "Satellite knot",
+      "last": "Łukasiewicz logic",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Mathematics 32 of 69",
+      "pack_id": "enwiki-maths-32"
+    },
+    {
+      "articles": 420,
+      "definition": "enwiki-maths-33.json",
+      "definition_sha256": "e36b866339c39f039b75ffd6969bf0a5d7bd943c72fb697bd9089cf61b4ee161",
+      "first": "(a,b,0) class of distributions",
+      "last": "Dantzig–Wolfe decomposition",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Mathematics 33 of 69",
+      "pack_id": "enwiki-maths-33"
+    },
+    {
+      "articles": 420,
+      "definition": "enwiki-maths-34.json",
+      "definition_sha256": "6b5cd90ac95de51b01231be45245cd5a39be080f03946958ad3378d99d5f4e56",
+      "first": "Darboux's formula",
+      "last": "Kos (unit)",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Mathematics 34 of 69",
+      "pack_id": "enwiki-maths-34"
+    },
+    {
+      "articles": 420,
+      "definition": "enwiki-maths-35.json",
+      "definition_sha256": "20f60a39d901d0eb9c9bccbdfdf2000bcdb6c53a91229cbfd65916f464749bc2",
+      "first": "Kraków School of Mathematics and Astrology",
+      "last": "Quantile regression",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Mathematics 35 of 69",
+      "pack_id": "enwiki-maths-35"
+    },
+    {
+      "articles": 420,
+      "definition": "enwiki-maths-36.json",
+      "definition_sha256": "e4ef74d877b148dd680cb68911fe91e982ef4ebe388b81869bb291909e7b632d",
+      "first": "Quantitative analysis of behavior",
+      "last": "Ɐ",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Mathematics 36 of 69",
+      "pack_id": "enwiki-maths-36"
+    },
+    {
+      "articles": 449,
+      "definition": "enwiki-maths-37.json",
+      "definition_sha256": "a40a0cf41c44d5aa2b6e8c80c0dbac82e6d21707bac54726eb507a0fcdd5ee5f",
+      "first": "(g,K)-module",
+      "last": "Du Val singularity",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Mathematics 37 of 69",
+      "pack_id": "enwiki-maths-37"
+    },
+    {
+      "articles": 448,
+      "definition": "enwiki-maths-38.json",
+      "definition_sha256": "f190421f971a0e4bd84d443a1f86b86f026400c2e56b1ee0f756d7b7cac364a5",
+      "first": "Dual matroid",
+      "last": "Kramers' law",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Mathematics 38 of 69",
+      "pack_id": "enwiki-maths-38"
+    },
+    {
+      "articles": 448,
+      "definition": "enwiki-maths-39.json",
+      "definition_sha256": "76d6c72fef65a731771baab97637116d969d9577aad7db512023520c2c6d5702",
+      "first": "Krasner's lemma",
+      "last": "Real RAM",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Mathematics 39 of 69",
+      "pack_id": "enwiki-maths-39"
+    },
+    {
+      "articles": 448,
+      "definition": "enwiki-maths-40.json",
+      "definition_sha256": "46e56710fad58e9e991f41b9252de419bbb2e710231324d619b6550fbc859a2b",
+      "first": "Real form (Lie theory)",
+      "last": "♯P-completeness of 01-permanent",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Mathematics 40 of 69",
+      "pack_id": "enwiki-maths-40"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-maths-41.json",
+      "definition_sha256": "fe5156117caf5bb4bf3e9b94d14957a8af834e2a2e097373c01b21c9f32d2378",
+      "first": "2.5D (visual perception)",
+      "last": "Generalized Petersen graph",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Mathematics 41 of 69",
+      "pack_id": "enwiki-maths-41"
+    },
+    {
+      "articles": 495,
+      "definition": "enwiki-maths-42.json",
+      "definition_sha256": "f81dccafeb7678c30a8a94fd6f8da2002965ce1b524a1c0fa6a383f3d78fa732",
+      "first": "Generalized additive model for location, scale and shape",
+      "last": "PageRank",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Mathematics 42 of 69",
+      "pack_id": "enwiki-maths-42"
+    },
+    {
+      "articles": 495,
+      "definition": "enwiki-maths-43.json",
+      "definition_sha256": "49e86ee5c580100751dd0e47d5eb2d21a55d89755de653b47838b85ec761f71d",
+      "first": "Pairwise Stone space",
+      "last": "♯SAT",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Mathematics 43 of 69",
+      "pack_id": "enwiki-maths-43"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-maths-44.json",
+      "definition_sha256": "8bd70350545d782905f7842e7d74996590246875c6a03aec60e244fd40c6c08c",
+      "first": "(1+ε)-approximate nearest neighbor search",
+      "last": "Fubini's theorem on differentiation",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Mathematics 44 of 69",
+      "pack_id": "enwiki-maths-44"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-maths-45.json",
+      "definition_sha256": "a33c81f89c54d782ce7e8ec2855084b3da183df0f0aa372d49721831a911bf81",
+      "first": "Fukaya category",
+      "last": "Pancyclic graph",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Mathematics 45 of 69",
+      "pack_id": "enwiki-maths-45"
+    },
+    {
+      "articles": 475,
+      "definition": "enwiki-maths-46.json",
+      "definition_sha256": "f0388f1d9e2cdc0143fdf488c6d3268724ec57ff60c913a24afa5de53e42580c",
+      "first": "Pansu derivative",
+      "last": "Ξ function",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Mathematics 46 of 69",
+      "pack_id": "enwiki-maths-46"
+    },
+    {
+      "articles": 376,
+      "definition": "enwiki-maths-47.json",
+      "definition_sha256": "3dd2b5a9df4a3f73c2dd53887ec0505e2535b0c523d0e456c167da462d84f30a",
+      "first": "1 − 1 + 2 − 6 + 24 − 120 + ⋯",
+      "last": "Erdős–Szemerédi theorem",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Mathematics 47 of 69",
+      "pack_id": "enwiki-maths-47"
+    },
+    {
+      "articles": 376,
+      "definition": "enwiki-maths-48.json",
+      "definition_sha256": "251ddf735631422519e8e0e1d13974db17b6e8b7b4fc207bd9d3aa2b89d7bb07",
+      "first": "Esscher transform",
+      "last": "List of things named after David Hilbert",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Mathematics 48 of 69",
+      "pack_id": "enwiki-maths-48"
+    },
+    {
+      "articles": 375,
+      "definition": "enwiki-maths-49.json",
+      "definition_sha256": "26ca4ba9d45612bc8276f83d13928fe2770d6689adcd84c7aa0e825ccae004d5",
+      "first": "List of things named after Isaac Newton",
+      "last": "Renkonen similarity index",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Mathematics 49 of 69",
+      "pack_id": "enwiki-maths-49"
+    },
+    {
+      "articles": 375,
+      "definition": "enwiki-maths-50.json",
+      "definition_sha256": "6f404874280653807ca3ae6f4250df928e35a20a5599559e23dd713df43dafa0",
+      "first": "Representer theorem",
+      "last": "Šidák correction",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Mathematics 50 of 69",
+      "pack_id": "enwiki-maths-50"
+    },
+    {
+      "articles": 400,
+      "definition": "enwiki-maths-51.json",
+      "definition_sha256": "18acbd88c38efcad346591385e10df5402f6f4f11d9bd50f06eefea9c42a0be5",
+      "first": "(G, X)-manifold",
+      "last": "Girth (geometry)",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Mathematics 51 of 69",
+      "pack_id": "enwiki-maths-51"
+    },
+    {
+      "articles": 400,
+      "definition": "enwiki-maths-52.json",
+      "definition_sha256": "41589c3de7a24b5981201bc30a737cf0030e682e27e05575be6a49de00abd110",
+      "first": "Global analysis",
+      "last": "PS Power and Sample Size",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Mathematics 52 of 69",
+      "pack_id": "enwiki-maths-52"
+    },
+    {
+      "articles": 400,
+      "definition": "enwiki-maths-53.json",
+      "definition_sha256": "748c548d4f910d9181d56430b62dd217acc11cffc1c3727da61e7034415c85b9",
+      "first": "Paired data",
+      "last": "∞-groupoid",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Mathematics 53 of 69",
+      "pack_id": "enwiki-maths-53"
+    },
+    {
+      "articles": 423,
+      "definition": "enwiki-maths-54.json",
+      "definition_sha256": "3309ff3582d228b7383140699d05b97896eb642a7cbdb01db71c3fd962fd04ee",
+      "first": "(a, b)-decomposition",
+      "last": "Lieb–Thirring inequality",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Mathematics 54 of 69",
+      "pack_id": "enwiki-maths-54"
+    },
+    {
+      "articles": 422,
+      "definition": "enwiki-maths-55.json",
+      "definition_sha256": "a12fc5717e8dfb4def85f3eb58733c1d6867ffa1a803510b1a90a85f9f6833ae",
+      "first": "Link-centric preferential attachment",
+      "last": "∞-topos",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Mathematics 55 of 69",
+      "pack_id": "enwiki-maths-55"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-maths-56.json",
+      "definition_sha256": "7ac64e2217ccea0deaccab06edf4fcc7879031f0660e11bbfb0233bf3b8427be",
+      "first": "1971 population census in Bosnia and Herzegovina",
+      "last": "Legendre's relation",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Mathematics 56 of 69",
+      "pack_id": "enwiki-maths-56"
+    },
+    {
+      "articles": 402,
+      "definition": "enwiki-maths-57.json",
+      "definition_sha256": "ac8d503b74ba9d9ef384287352d005d7803e0639c2a9fe1de90708fde6e61a9f",
+      "first": "Leibniz Institute for Science and Mathematics Education at Kiel University",
+      "last": "Γ-space",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Mathematics 57 of 69",
+      "pack_id": "enwiki-maths-57"
+    },
+    {
+      "articles": 347,
+      "definition": "enwiki-maths-58.json",
+      "definition_sha256": "7eb7451642fc55705dec856621e2e41cdd692e317da4e4d3b543cdefdd357583",
+      "first": "+ h.c.",
+      "last": "Lamb vector",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Mathematics 58 of 69",
+      "pack_id": "enwiki-maths-58"
+    },
+    {
+      "articles": 347,
+      "definition": "enwiki-maths-59.json",
+      "definition_sha256": "645ca2320d5707b7010d0058260c1c95186f8fb3398c283a849101d2fe209588",
+      "first": "Landau–Squire jet",
+      "last": "Étale spectrum",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Mathematics 59 of 69",
+      "pack_id": "enwiki-maths-59"
+    },
+    {
+      "articles": 315,
+      "definition": "enwiki-maths-60.json",
+      "definition_sha256": "435ecac26052cd053e0f2ab72477ef218fb2c690109f7e23e68cbe3356d82f96",
+      "first": "10,000,000,000",
+      "last": "Leimkuhler–Matthews method",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Mathematics 60 of 69",
+      "pack_id": "enwiki-maths-60"
+    },
+    {
+      "articles": 314,
+      "definition": "enwiki-maths-61.json",
+      "definition_sha256": "40c2e28eac485e0eb44259f1d6b6126b5967affe6d0bbd9a7aad8e1c60d3165f",
+      "first": "Lemon (geometry)",
+      "last": "ℓ-adic sheaf",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Mathematics 61 of 69",
+      "pack_id": "enwiki-maths-61"
+    },
+    {
+      "articles": 340,
+      "definition": "enwiki-maths-62.json",
+      "definition_sha256": "cbf71b8b553fb16849cb04612e5d6f6e3480ac039df32d0106fa429bc86d88b4",
+      "first": "1864 Costa Rican census",
+      "last": "Journal of Agricultural, Biological and Environmental Statistics",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Mathematics 62 of 69",
+      "pack_id": "enwiki-maths-62"
+    },
+    {
+      "articles": 340,
+      "definition": "enwiki-maths-63.json",
+      "definition_sha256": "f92f903018025b80c39c8d46082252d5a42dcfe01ae25855e33ed8e68c2f0cfc",
+      "first": "Journal of Classification",
+      "last": "Zolotarev polynomials",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Mathematics 63 of 69",
+      "pack_id": "enwiki-maths-63"
+    },
+    {
+      "articles": 437,
+      "definition": "enwiki-maths-64.json",
+      "definition_sha256": "53c8ea799cd67bd78db98bf8e511450b5033664f96070a98341fbe76e64c87ed",
+      "first": "(Q,r) model",
+      "last": "Šindel sequence",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Mathematics 64 of 69",
+      "pack_id": "enwiki-maths-64"
+    },
+    {
+      "articles": 263,
+      "definition": "enwiki-maths-65.json",
+      "definition_sha256": "9dbe521ea0778a8ef8029570a73802779519032bbe6ae7b287d5dc6047107cad",
+      "first": "0/1-polytope",
+      "last": "Kaniadakis Gamma distribution",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Mathematics 65 of 69",
+      "pack_id": "enwiki-maths-65"
+    },
+    {
+      "articles": 262,
+      "definition": "enwiki-maths-66.json",
+      "definition_sha256": "971e01582d558cb4db4e37993dabe36fa231352cb1211e02b8e6af0a5facdd8a",
+      "first": "Kaniadakis Gaussian distribution",
+      "last": "Émery topology",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Mathematics 66 of 69",
+      "pack_id": "enwiki-maths-66"
+    },
+    {
+      "articles": 283,
+      "definition": "enwiki-maths-67.json",
+      "definition_sha256": "0393b06697ee1ee57b66e6c1973e9845b6a7977ace2b51d9b0545a602cdf7f2b",
+      "first": "1",
+      "last": "Kotzig's conjecture",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Mathematics 67 of 69",
+      "pack_id": "enwiki-maths-67"
+    },
+    {
+      "articles": 282,
+      "definition": "enwiki-maths-68.json",
+      "definition_sha256": "3302bfc37275c4ea663b1bdec4c60b98ce5b2219ce396df7db731323ca7a111d",
+      "first": "Krasnoselskii genus",
+      "last": "∞-Chern–Weil theory",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Mathematics 68 of 69",
+      "pack_id": "enwiki-maths-68"
+    },
+    {
+      "articles": 486,
+      "definition": "enwiki-maths-69.json",
+      "definition_sha256": "733440ce349c1e238e8eaac5087dda305286ef0f0da8184b8d36d71dbb6c2abd",
+      "first": "(n, m)-category",
+      "last": "−2",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Mathematics 69 of 69",
+      "pack_id": "enwiki-maths-69"
+    }
+  ],
+  "project": "enwiki"
+}

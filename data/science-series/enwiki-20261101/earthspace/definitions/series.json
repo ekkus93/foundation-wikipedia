@@ -1,0 +1,1764 @@
+{
+  "articles": 78025,
+  "generation": "2026-11-01",
+  "image_width": 500,
+  "inventory_sha256": "7175bc0a122f1be94b45a4af9441b7581c204a74f937cba11c8b3fe83bca2175",
+  "manifest_sha256": "f9f0b441f00d7e9ed5ae60492b607dbcc58213c7cbd464e312de293a1a7aa6a5",
+  "name": "Earth and space",
+  "outside_every_member": [
+    {
+      "page_id": 84669052,
+      "title": "WebGNOME"
+    },
+    {
+      "page_id": 84669263,
+      "title": "Koonwarra Fossil Bed"
+    },
+    {
+      "page_id": 84671376,
+      "title": "Ali CMB Polarization Telescope"
+    },
+    {
+      "page_id": 84683601,
+      "title": "Saola Foundation"
+    },
+    {
+      "page_id": 84688250,
+      "title": "List of astronomical catalogues by Stephen James O'Meara"
+    },
+    {
+      "page_id": 84690442,
+      "title": "MoonRAD"
+    },
+    {
+      "page_id": 84690570,
+      "title": "Bennett Catalogue"
+    },
+    {
+      "page_id": 84692633,
+      "title": "Deep Depression BOB 06 (2026)"
+    },
+    {
+      "page_id": 84693491,
+      "title": "Pukatawagan Lake"
+    },
+    {
+      "page_id": 84695476,
+      "title": "List of storms designated Four"
+    },
+    {
+      "page_id": 84695933,
+      "title": "2026 Phoenix floods"
+    },
+    {
+      "page_id": 84696698,
+      "title": "Chudleigh Subgroup"
+    },
+    {
+      "page_id": 84699384,
+      "title": "List of Turkish tornadoes in 2026"
+    },
+    {
+      "page_id": 84701594,
+      "title": "List of storms designated Five"
+    },
+    {
+      "page_id": 84702683,
+      "title": "November 2026 Florida floods"
+    },
+    {
+      "page_id": 84703638,
+      "title": "Küçükçekmece (fossil site)"
+    },
+    {
+      "page_id": 84704435,
+      "title": "E.Y.E.S. of Mars"
+    },
+    {
+      "page_id": 84705322,
+      "title": "NGC 7385"
+    },
+    {
+      "page_id": 84706743,
+      "title": "Southeast Asian Biosphere Reserve Network"
+    },
+    {
+      "page_id": 84706935,
+      "title": "2026 QQ8"
+    },
+    {
+      "page_id": 84715120,
+      "title": "List of storms designated Six"
+    },
+    {
+      "page_id": 84717792,
+      "title": "William B. McKinnon"
+    },
+    {
+      "page_id": 84718818,
+      "title": "Nagoriany Formation"
+    },
+    {
+      "page_id": 84723017,
+      "title": "Lumeiyi Formation"
+    },
+    {
+      "page_id": 84725215,
+      "title": "Kashima Formation"
+    }
+  ],
+  "pack_size": 500,
+  "packs": [
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-001.json",
+      "definition_sha256": "30a32d69c71b78a24da7ae8dbd099b6b17759e7d70fc484dbd72914d2bdf1824",
+      "first": "(137924) 2000 BD19",
+      "last": "Agatharchides (crater)",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 1 of 165",
+      "pack_id": "enwiki-earthspace-001"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-002.json",
+      "definition_sha256": "89d03e561503a20fe92ae7e071dccdbfacc694ab37f1116c3bd857fb885e7546",
+      "first": "Agenda 21",
+      "last": "Benguela Current",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 2 of 165",
+      "pack_id": "enwiki-earthspace-002"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-003.json",
+      "definition_sha256": "dad547140c658b7e2b3bfb6753cb080a4da9c2cc8f7d1812338465c56311d207",
+      "first": "Benitoite",
+      "last": "Coccolithophore",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 3 of 165",
+      "pack_id": "enwiki-earthspace-003"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-004.json",
+      "definition_sha256": "23f17c4af947dcc09c4eebff16e5e79f5e89a0c70bf922e642709de488f20886",
+      "first": "Cocos Island",
+      "last": "Environment Agency",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 4 of 165",
+      "pack_id": "enwiki-earthspace-004"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-005.json",
+      "definition_sha256": "0628c6b28f1756768866e5a50c68bc4d1384854488cc1988f5680ca6c6847d58",
+      "first": "Environment and Climate Change Canada",
+      "last": "Green Belt Movement",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 5 of 165",
+      "pack_id": "enwiki-earthspace-005"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-006.json",
+      "definition_sha256": "27d9f0dbaac8f4c080aac8489a8da3fb8b840807307f1246c34d059dfb9b5eeb",
+      "first": "Green Cross International",
+      "last": "Jacobus Kapteyn Telescope",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 6 of 165",
+      "pack_id": "enwiki-earthspace-006"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-007.json",
+      "definition_sha256": "5eeee2a07f37e4ed69081a2fadfab8027e48691c17e389e11d5f9ba161f90230",
+      "first": "Jade",
+      "last": "List of minor planets: 60001–61000",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 7 of 165",
+      "pack_id": "enwiki-earthspace-007"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-008.json",
+      "definition_sha256": "f86eaa162aad11120ae27c00a2f0b1ca5845a06b27159651c367f73276b7b5ed",
+      "first": "List of minor planets: 6001–7000",
+      "last": "Messier 84",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 8 of 165",
+      "pack_id": "enwiki-earthspace-008"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-earthspace-009.json",
+      "definition_sha256": "632f94f70ab77d6b79619d6cd867a3015c98b3bc785ff6d371276e187463113e",
+      "first": "Messier 85",
+      "last": "Oak Ridges Moraine",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 9 of 165",
+      "pack_id": "enwiki-earthspace-009"
+    },
+    {
+      "articles": 482,
+      "definition": "enwiki-earthspace-010.json",
+      "definition_sha256": "eacc752f4ea631b787ef18696145963437f1d1fa942e6e7207ba87cc271b4c00",
+      "first": "Oakland firestorm of 1991",
+      "last": "REVAi",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 10 of 165",
+      "pack_id": "enwiki-earthspace-010"
+    },
+    {
+      "articles": 482,
+      "definition": "enwiki-earthspace-011.json",
+      "definition_sha256": "a540dda9d755eb9d130ca595baba7abcdafcbf331e9bcf9ee31349d804cac7e1",
+      "first": "RMI (energy organization)",
+      "last": "Solar azimuth angle",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 11 of 165",
+      "pack_id": "enwiki-earthspace-011"
+    },
+    {
+      "articles": 482,
+      "definition": "enwiki-earthspace-012.json",
+      "definition_sha256": "0ee6a14b46a96a7816df4c14e985cf5097012fd4431d3c40a563f55febdf418c",
+      "first": "Solar cycle",
+      "last": "Transit of Venus (play)",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 12 of 165",
+      "pack_id": "enwiki-earthspace-012"
+    },
+    {
+      "articles": 482,
+      "definition": "enwiki-earthspace-013.json",
+      "definition_sha256": "673dbc54fd3d05009a8a0fa149df3ba4929deddcd74c1ac2188365dcc44663a1",
+      "first": "Transit of minor planets",
+      "last": "Říp",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Earth and space 13 of 165",
+      "pack_id": "enwiki-earthspace-013"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-014.json",
+      "definition_sha256": "a6fcb41f470fa1fc7b73353b0124faf8661763bd77dac2894d6a610501c28db3",
+      "first": "'Scuse Me While I Miss the Sky",
+      "last": "25924 Douglasadams",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 14 of 165",
+      "pack_id": "enwiki-earthspace-014"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-015.json",
+      "definition_sha256": "55afe21d8d2ee32f4286024040d7f952f5d4d1ac95962e4dc6dc392b2934b7ed",
+      "first": "26 Andromedae",
+      "last": "586 Thekla",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 15 of 165",
+      "pack_id": "enwiki-earthspace-015"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-016.json",
+      "definition_sha256": "499622c2b23cc56a0c9cd6576e4a43ed72d221d70251595ea119139bc25a6c67",
+      "first": "587 Hypsipyle",
+      "last": "999 Zachia",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 16 of 165",
+      "pack_id": "enwiki-earthspace-016"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-017.json",
+      "definition_sha256": "811005bb75796b3c46335aebf82762f8c1d74a639233db562df5706d4b4f4f74",
+      "first": "99942 Apophis",
+      "last": "Beagle 3",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 17 of 165",
+      "pack_id": "enwiki-earthspace-017"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-018.json",
+      "definition_sha256": "018fdd3f2ac298868c21e9c03ddf1e0ebb6fb8709d40950145252b23f4ef2e89",
+      "first": "Beagle Channel",
+      "last": "Cerro Negro",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 18 of 165",
+      "pack_id": "enwiki-earthspace-018"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-019.json",
+      "definition_sha256": "bdbb6cdae58dbbbede261a0e4f8361046477ef5cf8b8c7c556e4dd290f82ae9d",
+      "first": "Cerro Volcánico",
+      "last": "Desert Solitaire",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 19 of 165",
+      "pack_id": "enwiki-earthspace-019"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-020.json",
+      "definition_sha256": "969190e8044baedab9ac912f07c9f1ef4498a246d11aa09a313b5521a86ee6ee",
+      "first": "Desert of Maine",
+      "last": "Fifth Cambridge Survey of Radio Sources",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 20 of 165",
+      "pack_id": "enwiki-earthspace-020"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-021.json",
+      "definition_sha256": "27a61f2751548a5b5def2be35c42889f67b62778665117e189cf947217071adf",
+      "first": "Fifty Degrees Below",
+      "last": "Gulf of Venice",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 21 of 165",
+      "pack_id": "enwiki-earthspace-021"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-022.json",
+      "definition_sha256": "4e185f37f0372c91dcc4b4d4c4ef4aae716e3d68a0ed3ac73b9eeea68cf3f1dd",
+      "first": "Gulf of İzmir",
+      "last": "Interacting binary star",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 22 of 165",
+      "pack_id": "enwiki-earthspace-022"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-023.json",
+      "definition_sha256": "f5953ddb62f501db26e994688d5ccdbb4bb33a38f58716c953a9477a2425f9c9",
+      "first": "Interacting galaxy",
+      "last": "Land allocation decision support system",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 23 of 165",
+      "pack_id": "enwiki-earthspace-023"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-024.json",
+      "definition_sha256": "025a6d20cbacd479cff2e89abebeeb751cca0956d26bb00c9f5577d9be8b1d21",
+      "first": "Land degradation",
+      "last": "List of storms named Philippe",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 24 of 165",
+      "pack_id": "enwiki-earthspace-024"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-025.json",
+      "definition_sha256": "d0a2293922026f2f88eecfe171d9be0767d23e80faf07311b3b90fbfa012dd10",
+      "first": "List of storms named Pilar",
+      "last": "Mons La Hire",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 25 of 165",
+      "pack_id": "enwiki-earthspace-025"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-026.json",
+      "definition_sha256": "e9ab8d44599639ffb8342bc8c399677d610511adaa6da8bb7daa1ba515e65695",
+      "first": "Mons Maenalus",
+      "last": "North American blizzard of 2003",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 26 of 165",
+      "pack_id": "enwiki-earthspace-026"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-027.json",
+      "definition_sha256": "358525c00776eb86b89102fade7b9ee1d5f976a3a427ad36af23c551bed5a058",
+      "first": "North American blizzard of 2005",
+      "last": "Plumosite",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 27 of 165",
+      "pack_id": "enwiki-earthspace-027"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-028.json",
+      "definition_sha256": "58605001229d99a7d6eff306e4547d9e99903f8f0f0cb4ace8c2ffb0af0810e0",
+      "first": "Plutarch (crater)",
+      "last": "Sceptrum Brandenburgicum",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 28 of 165",
+      "pack_id": "enwiki-earthspace-028"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-029.json",
+      "definition_sha256": "c21d2a201ae4a1ea419f923715564562b7c0cfdfad89680747a7a6dd9c576f93",
+      "first": "Sceptrum et Manus Iustitiae",
+      "last": "Surface Ocean Lower Atmosphere Study",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 29 of 165",
+      "pack_id": "enwiki-earthspace-029"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-030.json",
+      "definition_sha256": "96a2611ec4dc5268afc0601db142d37fd51754a051bde359e959dac3a5c27d32",
+      "first": "Surface brightness",
+      "last": "Upsilon Ursae Majoris",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 30 of 165",
+      "pack_id": "enwiki-earthspace-030"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-031.json",
+      "definition_sha256": "0aeda4a92da2f6caa6320fd95b232c5a826a097a9cfc3edd17cc5556b5c9496e",
+      "first": "Upsilon Virginis",
+      "last": "Štefánik's Observatory",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Earth and space 31 of 165",
+      "pack_id": "enwiki-earthspace-031"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-032.json",
+      "definition_sha256": "d3f22ccd3158f5da74545eb72fa473829e5bb643ac030adc2e75521ea3ba7a7c",
+      "first": "(119070) 2001 KP77",
+      "last": "Air Pollution Index",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 32 of 165",
+      "pack_id": "enwiki-earthspace-032"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-033.json",
+      "definition_sha256": "54013207390a5718bf265fc2cfa4df55a955d9d01a23d5d224690854fba3321e",
+      "first": "Air Quality Modeling Group",
+      "last": "Cetus Dwarf",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 33 of 165",
+      "pack_id": "enwiki-earthspace-033"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-034.json",
+      "definition_sha256": "28b9a6f1bbf170e2dc2608c29d20f8de8c40d6e7a90864a3e2e471581fdb987c",
+      "first": "Chabot Space and Science Center",
+      "last": "Environmental movement in South Africa",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 34 of 165",
+      "pack_id": "enwiki-earthspace-034"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-035.json",
+      "definition_sha256": "b4dcb695aac5592fb227701d5cd433570b953c7af322eddd92746acd169100e8",
+      "first": "Environmental planning",
+      "last": "Helium focusing cone",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 35 of 165",
+      "pack_id": "enwiki-earthspace-035"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-036.json",
+      "definition_sha256": "745db07ee395375c02df22ef4a48afbe77e218b325275c30f31c89da6e8332d6",
+      "first": "Hell's Half Acre Lava Field",
+      "last": "Leoncito Astronomical Complex",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 36 of 165",
+      "pack_id": "enwiki-earthspace-036"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-037.json",
+      "definition_sha256": "f9e9fd5da56e7f917ddd13fb702fdeb44d51a388249bcfdb263091a1936493fa",
+      "first": "Leopold matrix",
+      "last": "Meanings of minor-planet names: 97001–98000",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 37 of 165",
+      "pack_id": "enwiki-earthspace-037"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-038.json",
+      "definition_sha256": "dcaabca0f4567e170f273be31b5029ad83e734bfb883365d9a51b9a7329770e7",
+      "first": "Measures of pollutant concentration",
+      "last": "On-The-Fly Calibration",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 38 of 165",
+      "pack_id": "enwiki-earthspace-038"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-039.json",
+      "definition_sha256": "c9bcac50e5dd875ede47520e5fa0e9b1190110df01b7ef72ac4dbef8702fd051",
+      "first": "Ontong Java Plateau",
+      "last": "Seacology",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 39 of 165",
+      "pack_id": "enwiki-earthspace-039"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-earthspace-040.json",
+      "definition_sha256": "cd97c45e6662719cac55800b4fcec6c391594097b05f05dad90f14dc8dd7c461",
+      "first": "Seafloor massive sulfide deposits",
+      "last": "Toxicant",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 40 of 165",
+      "pack_id": "enwiki-earthspace-040"
+    },
+    {
+      "articles": 475,
+      "definition": "enwiki-earthspace-041.json",
+      "definition_sha256": "2637f4c21d71b3bccef7f104803a76fa8e54717a74b9db1ea15595449d06f608",
+      "first": "Toyon Canyon Landfill",
+      "last": "Δ18O",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Earth and space 41 of 165",
+      "pack_id": "enwiki-earthspace-041"
+    },
+    {
+      "articles": 498,
+      "definition": "enwiki-earthspace-042.json",
+      "definition_sha256": "609ecf9725a5d8c25054a3fab103db0a09409c7912a55657c9c5160737b37723",
+      "first": "(118228) 1996 TQ66",
+      "last": "Axial Seamount",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 42 of 165",
+      "pack_id": "enwiki-earthspace-042"
+    },
+    {
+      "articles": 498,
+      "definition": "enwiki-earthspace-043.json",
+      "definition_sha256": "1a010e7fb12658ad5e3443bb8414d34d3ea0f454dd49e87bc0be3a498e2b56c9",
+      "first": "Azores High",
+      "last": "Delta Columbae",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 43 of 165",
+      "pack_id": "enwiki-earthspace-043"
+    },
+    {
+      "articles": 498,
+      "definition": "enwiki-earthspace-044.json",
+      "definition_sha256": "7df734e701172d92c0df7f01c2c474af34331d893a8857ad4b5feb34644be7c9",
+      "first": "Delta Crateris",
+      "last": "Gnangara Mound",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 44 of 165",
+      "pack_id": "enwiki-earthspace-044"
+    },
+    {
+      "articles": 498,
+      "definition": "enwiki-earthspace-045.json",
+      "definition_sha256": "d13f401e4e5c8f159f1d019dba4ac70d57163b3948e6e37311ef2728af74756e",
+      "first": "Go Further",
+      "last": "Lava spine",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 45 of 165",
+      "pack_id": "enwiki-earthspace-045"
+    },
+    {
+      "articles": 498,
+      "definition": "enwiki-earthspace-046.json",
+      "definition_sha256": "05c8dab2dfd55b6741fc25ee5c7f846ef999ce0bf11feb9d5a858b66aa064f60",
+      "first": "Lavoisier Group",
+      "last": "Mount Empung",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 46 of 165",
+      "pack_id": "enwiki-earthspace-046"
+    },
+    {
+      "articles": 498,
+      "definition": "enwiki-earthspace-047.json",
+      "definition_sha256": "3ffe0b4f4f33e05a3b7614a0782ae5599f16960fa721287213b2f3636ea5e9c8",
+      "first": "Mount Epomeo",
+      "last": "Pihanga",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 47 of 165",
+      "pack_id": "enwiki-earthspace-047"
+    },
+    {
+      "articles": 497,
+      "definition": "enwiki-earthspace-048.json",
+      "definition_sha256": "8d53e9c8c3aebce45abc93684fcf477223fbb591eac3d8fa75c304f415f03da4",
+      "first": "Pillars of Creation",
+      "last": "Sydney sandstone",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 48 of 165",
+      "pack_id": "enwiki-earthspace-048"
+    },
+    {
+      "articles": 497,
+      "definition": "enwiki-earthspace-049.json",
+      "definition_sha256": "bf240627463736a6eac7d7067ac2ccd44772fc7180b46b3955abb9ed88154f2b",
+      "first": "Sylvinite",
+      "last": "Štiavnica Mountains",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Earth and space 49 of 165",
+      "pack_id": "enwiki-earthspace-049"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-050.json",
+      "definition_sha256": "1c0a9ce3f301c3edc4ac3e9bf0d37275c268de9b53fa22c475e49d1f9feff436",
+      "first": "(11436) 1969 QR",
+      "last": "1633 Chimay",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 50 of 165",
+      "pack_id": "enwiki-earthspace-050"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-051.json",
+      "definition_sha256": "93035dfa8b110135383be5c626cc08241aa48057844acf0dbb3f4f1dd48366c1",
+      "first": "1635 Bohrmann",
+      "last": "2253 Espinette",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 51 of 165",
+      "pack_id": "enwiki-earthspace-051"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-052.json",
+      "definition_sha256": "75be9888d693a6dfc3f5fe39afe3fc03227e9e4a6c09a444a939a0774f0e40b4",
+      "first": "2260 Neoptolemus",
+      "last": "5511 Cloanthus",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 52 of 165",
+      "pack_id": "enwiki-earthspace-052"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-053.json",
+      "definition_sha256": "72c3dcd344bdac333f60bcd9108d61ce5b6a37bcd45ad6f75b27a81c6d314b40",
+      "first": "5542 Moffatt",
+      "last": "Bird River greenstone belt",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 53 of 165",
+      "pack_id": "enwiki-earthspace-053"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-054.json",
+      "definition_sha256": "f6e153ef35c0e6c5db0625da19cb7bd8682bb4c402179f6d3f3f0d9adcc27daa",
+      "first": "Bird extinction",
+      "last": "Ecotrust",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 54 of 165",
+      "pack_id": "enwiki-earthspace-054"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-055.json",
+      "definition_sha256": "07b5d9df0b56337a46601af114fd9d1d0462def61ff4601a267b9eb5cf71976d",
+      "first": "Eddington (spacecraft)",
+      "last": "HD 142022 Ab",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 55 of 165",
+      "pack_id": "enwiki-earthspace-055"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-056.json",
+      "definition_sha256": "6faabf788d2bd22d31ac837c3eb6a571e50f521eb704d64f5130fdda28fc4785",
+      "first": "HD 142415",
+      "last": "Jackson Volcano",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 56 of 165",
+      "pack_id": "enwiki-earthspace-056"
+    },
+    {
+      "articles": 456,
+      "definition": "enwiki-earthspace-057.json",
+      "definition_sha256": "3b85773b9f84939f101e5e506d161ffbbd9c8a3664890b7edc0150133e70d201",
+      "first": "Jacqueline Kennedy Onassis Reservoir",
+      "last": "Meanings of minor-planet names: 175001–176000",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 57 of 165",
+      "pack_id": "enwiki-earthspace-057"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-earthspace-058.json",
+      "definition_sha256": "cd930a0f9a2421c8ed4066d184a0a3b17968d0511307829ae3fe3ba57c1ccba7",
+      "first": "Meanings of minor-planet names: 176001–177000",
+      "last": "Planetarium software",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 58 of 165",
+      "pack_id": "enwiki-earthspace-058"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-earthspace-059.json",
+      "definition_sha256": "4a67ddc1ab6ddb773fd7d4af4a3da02def40545a8362af9fbe3c1fc7546450d8",
+      "first": "Planetary cartography",
+      "last": "Subashi Formation",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 59 of 165",
+      "pack_id": "enwiki-earthspace-059"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-earthspace-060.json",
+      "definition_sha256": "6446f8318d8e251a06ce0659b26c8d988f7cb5aca3f6815f707864585dffabe8",
+      "first": "Subatlantic",
+      "last": "Δ13C",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Earth and space 60 of 165",
+      "pack_id": "enwiki-earthspace-060"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-061.json",
+      "definition_sha256": "733b770bb302e3cd427c82763440c61bef0a4460a0b988f0f6713a679cc25e6b",
+      "first": "(101429) 1998 VF31",
+      "last": "Astrobiology Society of Britain",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 61 of 165",
+      "pack_id": "enwiki-earthspace-061"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-062.json",
+      "definition_sha256": "0df9801d780314530038e8fe750797f4a1de213c6f4784354b4d764f7460eb9d",
+      "first": "Astrodomi Observatory",
+      "last": "Colne Valley Water",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 62 of 165",
+      "pack_id": "enwiki-earthspace-062"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-063.json",
+      "definition_sha256": "1eac2e308bee61ac333de82626f56d78b2978da9b68cb6eea835c64d25dad560",
+      "first": "Coloe Fossae",
+      "last": "Gamma Muscae",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 63 of 165",
+      "pack_id": "enwiki-earthspace-063"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-064.json",
+      "definition_sha256": "ed5744d0c9c6b76a499953d79d01d4ae4b09561ee72fc43df8de932fa448ec70",
+      "first": "Gamma Pyxidis",
+      "last": "Institute of Environmental Science and Research",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 64 of 165",
+      "pack_id": "enwiki-earthspace-064"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-065.json",
+      "definition_sha256": "1a7592c4466a8a8dd7353e79e07a91824b2fa4071087d590e012788a31da0fe2",
+      "first": "Institute of Environmental Sciences",
+      "last": "List of storms named Ivy",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 65 of 165",
+      "pack_id": "enwiki-earthspace-065"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-066.json",
+      "definition_sha256": "da77b6dbfd741d21a169a51d68a96dd7a0a34a069667b6ab1ec2ee103036cfb7",
+      "first": "List of storms named Jangmi",
+      "last": "NGC 3539",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 66 of 165",
+      "pack_id": "enwiki-earthspace-066"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-067.json",
+      "definition_sha256": "04b82096d8accd0ff0a7263ff3d555eeaa4fe65d419f974b044650930ccfacdd",
+      "first": "NGC 3550",
+      "last": "Ramsay Hot Springs",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 67 of 165",
+      "pack_id": "enwiki-earthspace-067"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-068.json",
+      "definition_sha256": "fc61a14ac8d7874251b716ba7762209a19d9598c1d12089571064bcd50e1e767",
+      "first": "Rancholabrean",
+      "last": "Tempe Fossae",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 68 of 165",
+      "pack_id": "enwiki-earthspace-068"
+    },
+    {
+      "articles": 496,
+      "definition": "enwiki-earthspace-069.json",
+      "definition_sha256": "42fab3a44b7eabd424366743e3ec06c60c14fdda15f378376a72abf736c232b4",
+      "first": "Temperate Northern Pacific",
+      "last": "Ōya stone",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Earth and space 69 of 165",
+      "pack_id": "enwiki-earthspace-069"
+    },
+    {
+      "articles": 473,
+      "definition": "enwiki-earthspace-070.json",
+      "definition_sha256": "169f2e1e6d474b2d21f4ca222ce1bc38b34ae4e0cfd4bd8d99bed82d8b5e3e1b",
+      "first": "(136617) 1994 CC",
+      "last": "Aftershock (2010 film)",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 70 of 165",
+      "pack_id": "enwiki-earthspace-070"
+    },
+    {
+      "articles": 473,
+      "definition": "enwiki-earthspace-071.json",
+      "definition_sha256": "2e880cced68a3d4fac3127247513c9629b5ff8de5b142a63a3c1063c2769eeac",
+      "first": "Aganane Formation",
+      "last": "Centro de Estudios Conservacionistas",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 71 of 165",
+      "pack_id": "enwiki-earthspace-071"
+    },
+    {
+      "articles": 473,
+      "definition": "enwiki-earthspace-072.json",
+      "definition_sha256": "37cd22b0ddf58e031e06b038b8d91b3478a7fad819c53549942edf1881fe8674",
+      "first": "Cepheus in Chinese astronomy",
+      "last": "Environmental Media Association",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 72 of 165",
+      "pack_id": "enwiki-earthspace-072"
+    },
+    {
+      "articles": 473,
+      "definition": "enwiki-earthspace-073.json",
+      "definition_sha256": "0709108c212bd781521645f3705ca2e17c1081c8685dcb02e62f25cf34bb9fe1",
+      "first": "Environmental anthropology",
+      "last": "Handbook of Australian Soils",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 73 of 165",
+      "pack_id": "enwiki-earthspace-073"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-earthspace-074.json",
+      "definition_sha256": "862456b157d4b8de90dc4e83c5f7f699f0115a44aaff2d94b7acdbb9500ddf69",
+      "first": "Hanging glacier",
+      "last": "List of United States tornadoes in June 2010",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 74 of 165",
+      "pack_id": "enwiki-earthspace-074"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-earthspace-075.json",
+      "definition_sha256": "7c330a906ddaee25b8b2d7b302be9a32be8118d9b585b0f74a63a2508144d7b6",
+      "first": "List of United States tornadoes in May 2010",
+      "last": "Mount Washington Observatory",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 75 of 165",
+      "pack_id": "enwiki-earthspace-075"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-earthspace-076.json",
+      "definition_sha256": "bd760001f632f4080ed5187b47d2c8f90f7d5ba0eab68bb38b1f36982784d020",
+      "first": "Mountain Day",
+      "last": "Ristigouche Ecological Reserve",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 76 of 165",
+      "pack_id": "enwiki-earthspace-076"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-earthspace-077.json",
+      "definition_sha256": "ff10d9bfd9256e980e0778ca4072cc3bc46a859814c39789e34713c3c5bb5c4c",
+      "first": "Risting Glacier",
+      "last": "Solar eclipse of July 2, 2038",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 77 of 165",
+      "pack_id": "enwiki-earthspace-077"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-earthspace-078.json",
+      "definition_sha256": "46e7fbdfa9c8591f54cf78c5af06e65df585178c59df5c49b95aad0f82d2c9ba",
+      "first": "Solar eclipse of July 20, 1925",
+      "last": "Thomas-Fortin Ecological Reserve",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 78 of 165",
+      "pack_id": "enwiki-earthspace-078"
+    },
+    {
+      "articles": 472,
+      "definition": "enwiki-earthspace-079.json",
+      "definition_sha256": "2bfce9003c7d9eb8e0abbb42a578a7ae98520e6166a9f856adef2c6ea7e01b1c",
+      "first": "Thomas-Sterry-Hunt International Ecological Reserve",
+      "last": "ʽAziziya",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Earth and space 79 of 165",
+      "pack_id": "enwiki-earthspace-079"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-earthspace-080.json",
+      "definition_sha256": "0a7a40072f496321a48dee09b75f9b59503089f8f5b8842eec85eda5f05f620d",
+      "first": "(10537) 1991 RY16",
+      "last": "B4E Business for the Environment",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Earth and space 80 of 165",
+      "pack_id": "enwiki-earthspace-080"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-earthspace-081.json",
+      "definition_sha256": "e4243bed3e386ab98a24431f19c5f9a43c6a1186b6c336bb05dfc8bc6d71a843",
+      "first": "BMW i",
+      "last": "Dobson Dome",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Earth and space 81 of 165",
+      "pack_id": "enwiki-earthspace-081"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-earthspace-082.json",
+      "definition_sha256": "f9c96d24f3cd8740a58795146618636deec19b5268833ef845e0924365c5318d",
+      "first": "Dokdo Museum",
+      "last": "Hurricane Estelle (1986)",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Earth and space 82 of 165",
+      "pack_id": "enwiki-earthspace-082"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-earthspace-083.json",
+      "definition_sha256": "1b5892745b3b6b5f3cf5dc5cd5b298a9419a2b5c7740ef5927bfdd53517bd763",
+      "first": "Hurricane Eugene (1987)",
+      "last": "List of storms named Nalgae",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Earth and space 83 of 165",
+      "pack_id": "enwiki-earthspace-083"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-earthspace-084.json",
+      "definition_sha256": "c6a2c1d7a7e492f5b019e35b675968022c06599ffd2c70d2eca4645d0c8a85f5",
+      "first": "List of storms named Namtheun",
+      "last": "PSR J1719−1438 b",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Earth and space 84 of 165",
+      "pack_id": "enwiki-earthspace-084"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-earthspace-085.json",
+      "definition_sha256": "214dfeca202582f176bb2adeef789e0e4ed17af6bb8dbdfe7dc4095436762e91",
+      "first": "PV Telescopii",
+      "last": "Stolen and missing Moon rocks",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Earth and space 85 of 165",
+      "pack_id": "enwiki-earthspace-085"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-earthspace-086.json",
+      "definition_sha256": "d64199166d9153afd8dcbb87859ffb93fd6a483fd4d161b201a9f7ae96f25170",
+      "first": "Stonehooking",
+      "last": "Ōtara Hill",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Earth and space 86 of 165",
+      "pack_id": "enwiki-earthspace-086"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-earthspace-087.json",
+      "definition_sha256": "e8b218a7641adf2b8646516bf0bc095805b59d39f5247a25ffd68d960ff37102",
+      "first": "(10115) 1992 SK",
+      "last": "46 Ceti",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 87 of 165",
+      "pack_id": "enwiki-earthspace-087"
+    },
+    {
+      "articles": 479,
+      "definition": "enwiki-earthspace-088.json",
+      "definition_sha256": "4c4bbcea67ed4d3dcf3d1dd9a473608c89087584fd865d4543cd41008d314fa1",
+      "first": "47 Cygni",
+      "last": "Chennai Port Trust Centenary Building",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 88 of 165",
+      "pack_id": "enwiki-earthspace-088"
+    },
+    {
+      "articles": 479,
+      "definition": "enwiki-earthspace-089.json",
+      "definition_sha256": "ffa4dc6ca1b47626a7279dc88055ba8bdeb2d78f737be0d9c260bae4b03e51fd",
+      "first": "Cherry blossom front",
+      "last": "FrackNation",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 89 of 165",
+      "pack_id": "enwiki-earthspace-089"
+    },
+    {
+      "articles": 479,
+      "definition": "enwiki-earthspace-090.json",
+      "definition_sha256": "ff6722f8fa6aaa9345c9d0190ce25cd8c13d673029532881edb4de39fbfe801a",
+      "first": "Fracking by country",
+      "last": "International Anti-Poaching Foundation",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 90 of 165",
+      "pack_id": "enwiki-earthspace-090"
+    },
+    {
+      "articles": 479,
+      "definition": "enwiki-earthspace-091.json",
+      "definition_sha256": "17c0995976a81a68da61bbe38d9f726780b37912bcf81d1e852514c307956fc2",
+      "first": "International Association for the Study of the Commons",
+      "last": "Meanings of minor-planet names: 213001–214000",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 91 of 165",
+      "pack_id": "enwiki-earthspace-091"
+    },
+    {
+      "articles": 479,
+      "definition": "enwiki-earthspace-092.json",
+      "definition_sha256": "1f2d65ec9539764a789fb37480ed87849face4065eeca9b454198d67f3d2356c",
+      "first": "Meanings of minor-planet names: 214001–215000",
+      "last": "Plug-in electric vehicles in China",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 92 of 165",
+      "pack_id": "enwiki-earthspace-092"
+    },
+    {
+      "articles": 479,
+      "definition": "enwiki-earthspace-093.json",
+      "definition_sha256": "cf74c373f78e8179c9be9f7551dffb14bb01292585e10336847877afd93de82d",
+      "first": "Plug-in electric vehicles in France",
+      "last": "Tau3 Eridani",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 93 of 165",
+      "pack_id": "enwiki-earthspace-093"
+    },
+    {
+      "articles": 479,
+      "definition": "enwiki-earthspace-094.json",
+      "definition_sha256": "e1f180aa95764e99b64e12f0d157b5da332257f9c06c30c328779985469f82a0",
+      "first": "Tau5 Eridani",
+      "last": "Ōkyo (crater)",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Earth and space 94 of 165",
+      "pack_id": "enwiki-earthspace-094"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-095.json",
+      "definition_sha256": "07f4d25da250d799ba25b3e11e7d4649b25b465d3db872c23a30ccb58df8a132",
+      "first": "(163132) 2002 CU11",
+      "last": "Ash Hollow Formation",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 95 of 165",
+      "pack_id": "enwiki-earthspace-095"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-096.json",
+      "definition_sha256": "314ec135eb6ad228ec31adc987bb6ce9a3377943ded8a1b3dedf06c2163df8bf",
+      "first": "Ashfell Limestone",
+      "last": "Calais Observatory",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 96 of 165",
+      "pack_id": "enwiki-earthspace-096"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-097.json",
+      "definition_sha256": "c627325d5f8755515a0ee2c7d3d4e66fcdda48e3969ae4bd5367643519859d7c",
+      "first": "Calcaire Grossier d'Etrechy",
+      "last": "Creede Formation",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 97 of 165",
+      "pack_id": "enwiki-earthspace-097"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-098.json",
+      "definition_sha256": "2b4a325dd43c9a6041a054278cfe6d89c8f7db78a822027e3eec6a46f943c93f",
+      "first": "Crescent Formation",
+      "last": "Etivluk Group",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 98 of 165",
+      "pack_id": "enwiki-earthspace-098"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-099.json",
+      "definition_sha256": "53b94edda997a20e61a8943e921cf8ea93b63b6fc2ed7a1d31af386d5f9a800b",
+      "first": "Etjo Sandstone",
+      "last": "Grès de la Crèche inférieurs",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 99 of 165",
+      "pack_id": "enwiki-earthspace-099"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-100.json",
+      "definition_sha256": "36cbaf155293f108448c324dc7ea23a8d8be760a0e84ffd76d146409174993a7",
+      "first": "Grès des Estous",
+      "last": "Janesville Shale",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 100 of 165",
+      "pack_id": "enwiki-earthspace-100"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-101.json",
+      "definition_sha256": "6f60db6500fdeeb374685a9d8247dac99213ec02f8c4c9d5fdbbc7aada7cfcd9",
+      "first": "Janet's Planet",
+      "last": "List of earthquakes in 1900",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 101 of 165",
+      "pack_id": "enwiki-earthspace-101"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-102.json",
+      "definition_sha256": "2057cc11c688e6a9b3819316b8fc82d24d98145f40c3fb4bed6b2065140ad08f",
+      "first": "List of earthquakes in 1901",
+      "last": "Mammaliferous Crag Formation",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 102 of 165",
+      "pack_id": "enwiki-earthspace-102"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-103.json",
+      "definition_sha256": "a541614dd3c05eee0acc6b1b941297157b6eb4b99301f264fc898817e518823e",
+      "first": "Manaiakalani",
+      "last": "Mount Peace Formation",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 103 of 165",
+      "pack_id": "enwiki-earthspace-103"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-104.json",
+      "definition_sha256": "876101cf6e83b991e0b6aa16797e4aa4cbea71d20ef0e7d300f8f9f4746e7509",
+      "first": "Mount Selman Formation",
+      "last": "Panther Hollow (valley)",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 104 of 165",
+      "pack_id": "enwiki-earthspace-104"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-105.json",
+      "definition_sha256": "da06dad238b554462458e5cc4164dc75e67f668aee32e1f3d966d086c666cd58",
+      "first": "Panther Mountain Formation",
+      "last": "River Bend Formation",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 105 of 165",
+      "pack_id": "enwiki-earthspace-105"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-106.json",
+      "definition_sha256": "904e9224b50903a69c78d37963a06fdf7404c674374a8a8cd84ec5326a1dc7de",
+      "first": "River bank failure",
+      "last": "Split Creek Formation",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 106 of 165",
+      "pack_id": "enwiki-earthspace-106"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-107.json",
+      "definition_sha256": "d5f20782bbdc792e2ae2882c7c0dd3230db2b80c041b1fcc4630db2a365aaefa",
+      "first": "Split Gates",
+      "last": "Tupelo Bay Formation",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 107 of 165",
+      "pack_id": "enwiki-earthspace-107"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-earthspace-108.json",
+      "definition_sha256": "3343cb089b51c2e5367e7e597133eb8bb60a09bf0c439686921b0cc823d333f4",
+      "first": "Turlock Lake Formation",
+      "last": "Țarina mine",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Earth and space 108 of 165",
+      "pack_id": "enwiki-earthspace-108"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-109.json",
+      "definition_sha256": "b49d124a960f949fd1085acba2d94ee83ddfdbb7a3d1c8794ead495f342be598",
+      "first": "(144908) 2004 YH32",
+      "last": "Clean Water Rule",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Earth and space 109 of 165",
+      "pack_id": "enwiki-earthspace-109"
+    },
+    {
+      "articles": 490,
+      "definition": "enwiki-earthspace-110.json",
+      "definition_sha256": "b511e43c2d098aa8c0bcc8e797f07ee1cd8349a305a15e64991293e2da5bba7a",
+      "first": "ClearSign Technologies",
+      "last": "Hochstuhl Fault",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Earth and space 110 of 165",
+      "pack_id": "enwiki-earthspace-110"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-111.json",
+      "definition_sha256": "5797bf08d75c708b7e38d2f115da71e3e3a0807c1b873de534f0125c3de47b9a",
+      "first": "Hogland Series",
+      "last": "Marine environmental issues in Lebanon",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Earth and space 111 of 165",
+      "pack_id": "enwiki-earthspace-111"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-112.json",
+      "definition_sha256": "17f1d3555192c705e3a6dc40a08888d9a705c26d88bd69797fb12bc430065016",
+      "first": "Markarian 177",
+      "last": "Running on Climate",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Earth and space 112 of 165",
+      "pack_id": "enwiki-earthspace-112"
+    },
+    {
+      "articles": 489,
+      "definition": "enwiki-earthspace-113.json",
+      "definition_sha256": "d54913bb4b0890342c5718d00da88c0a31390661c8aa7649c02388ac9f87fb07",
+      "first": "Rupnica",
+      "last": "Žužemberk Fault",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Earth and space 113 of 165",
+      "pack_id": "enwiki-earthspace-113"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-114.json",
+      "definition_sha256": "8c135adcd5bea870a81ee3be1b240b1a5ba478fe3d493a4042adc3a8b312fe8b",
+      "first": "(139775) 2001 QG298",
+      "last": "Bridge (crater)",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Earth and space 114 of 165",
+      "pack_id": "enwiki-earthspace-114"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-115.json",
+      "definition_sha256": "3165330fd569ec82b10037a492803334a123af339d06fdb19a3e60d12eaa817a",
+      "first": "Bridge for Kids",
+      "last": "Eskebornite",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Earth and space 115 of 165",
+      "pack_id": "enwiki-earthspace-115"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-116.json",
+      "definition_sha256": "e501b1efc477f079a21ef3fd9b2b53d17b2e216bf6e35529b1a20ac4cb0698ba",
+      "first": "Esseneite",
+      "last": "Joanneumite",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Earth and space 116 of 165",
+      "pack_id": "enwiki-earthspace-116"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-117.json",
+      "definition_sha256": "db8f2175ec38daf20d0b45988a78289a59bccaee91573bfcda2160c97802b182",
+      "first": "Jocotitlán (volcano)",
+      "last": "March for Science",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Earth and space 117 of 165",
+      "pack_id": "enwiki-earthspace-117"
+    },
+    {
+      "articles": 444,
+      "definition": "enwiki-earthspace-118.json",
+      "definition_sha256": "32c4a86540ec5300abdb47303404071b81c434c5f53c007abfb1a28f74bda727",
+      "first": "Marguerite Fund",
+      "last": "NGC 5927",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Earth and space 118 of 165",
+      "pack_id": "enwiki-earthspace-118"
+    },
+    {
+      "articles": 444,
+      "definition": "enwiki-earthspace-119.json",
+      "definition_sha256": "b1ce8c170c94d7f908ce10b628dc1a7290baafb1cdd5bee16b8bdd014a961264",
+      "first": "NGC 6052",
+      "last": "South Patagonian Batholith",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Earth and space 119 of 165",
+      "pack_id": "enwiki-earthspace-119"
+    },
+    {
+      "articles": 444,
+      "definition": "enwiki-earthspace-120.json",
+      "definition_sha256": "196f28d1c257d357109fa6bfb18db60371e0c9fea7ea7b278b6341cc5f597bf7",
+      "first": "Southeast Alaska Conservation Council",
+      "last": "Δ34S",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Earth and space 120 of 165",
+      "pack_id": "enwiki-earthspace-120"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-earthspace-121.json",
+      "definition_sha256": "65d760c83b2cfd57dca97b40c1e22444c804d510f07d4058788271be8214c98a",
+      "first": "(111253) 2001 XU10",
+      "last": "Bieberite",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Earth and space 121 of 165",
+      "pack_id": "enwiki-earthspace-121"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-earthspace-122.json",
+      "definition_sha256": "c7f6de2a9fbf53b75289024f90e6b4c0ff1de5b3c0927bc0f1840b457c3e8c26",
+      "first": "Big Die-Up",
+      "last": "Extraterrestrial diamonds",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Earth and space 122 of 165",
+      "pack_id": "enwiki-earthspace-122"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-earthspace-123.json",
+      "definition_sha256": "f906d28ebbfae18f46e763a44df34114276193b1796dea3048793052c9cace8b",
+      "first": "Eyak Preservation Council",
+      "last": "Karst lake",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Earth and space 123 of 165",
+      "pack_id": "enwiki-earthspace-123"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-earthspace-124.json",
+      "definition_sha256": "31a05a8bb5dbbaebce2bb4b40009f7593615fabbfee0ebcd014f8d4d1a6299b4",
+      "first": "Kauffman & Minteer Inc.",
+      "last": "Mount Lucy Anne Formation",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Earth and space 124 of 165",
+      "pack_id": "enwiki-earthspace-124"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-earthspace-125.json",
+      "definition_sha256": "7317c0a9dc350679c302a59d49e888fe95db2eb063f6a64150b994f8f5d7fb98",
+      "first": "Mount Luyendyk",
+      "last": "NOAA-21",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Earth and space 125 of 165",
+      "pack_id": "enwiki-earthspace-125"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-earthspace-126.json",
+      "definition_sha256": "022bb78144fb6ff565c229be57cf995f8e7901c88446b17c3f32e5e4f98d9d83",
+      "first": "NOAA-3",
+      "last": "Silurian hypothesis",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Earth and space 126 of 165",
+      "pack_id": "enwiki-earthspace-126"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-earthspace-127.json",
+      "definition_sha256": "d6e41a65be03aecd5a0dd237fcd1db5dca3b87adaa3abbd5ecfb10d4bd036aa6",
+      "first": "Simcoe Mountains",
+      "last": "ʻAilāʻau eruption",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Earth and space 127 of 165",
+      "pack_id": "enwiki-earthspace-127"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-128.json",
+      "definition_sha256": "e0db53ffc3f4663165b09f0ca5ca68c71d9e177a90c851e00713488297129a4f",
+      "first": "(172034) 2001 WR1",
+      "last": "Bulgarian Astronautical Society",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Earth and space 128 of 165",
+      "pack_id": "enwiki-earthspace-128"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-129.json",
+      "definition_sha256": "2e13645b346183c6f34ce69799187315aea0373d02360d0a238aeef656b84388",
+      "first": "Bulletin de la Société Géologique de France",
+      "last": "Geologica Belgica",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Earth and space 129 of 165",
+      "pack_id": "enwiki-earthspace-129"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-130.json",
+      "definition_sha256": "7b967ff8d32a55cdd57037727aaf846a812e010b3fbfb3c489d78e9428b58c84",
+      "first": "Geologica Carpathica",
+      "last": "Lead service line",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Earth and space 130 of 165",
+      "pack_id": "enwiki-earthspace-130"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-earthspace-131.json",
+      "definition_sha256": "03557b40bebe15f93e0c15064d26ff00afa80e01acbe3a668fd82ef7367e154b",
+      "first": "Leitrim Group",
+      "last": "NGC 4302",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Earth and space 131 of 165",
+      "pack_id": "enwiki-earthspace-131"
+    },
+    {
+      "articles": 444,
+      "definition": "enwiki-earthspace-132.json",
+      "definition_sha256": "a8bad3a81a7cc8ad2fa9c85fa5d6604cefe6283023d6917b517954ac8dd13b29",
+      "first": "NGC 4305",
+      "last": "Seaford Head",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Earth and space 132 of 165",
+      "pack_id": "enwiki-earthspace-132"
+    },
+    {
+      "articles": 444,
+      "definition": "enwiki-earthspace-133.json",
+      "definition_sha256": "323e6cb96b9ae8f82bf4c3f7bfb0249294d12c35d850e2f16a7f102d4f967c07",
+      "first": "Seasons on planets",
+      "last": "Žemaitkiemis meteorite",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Earth and space 133 of 165",
+      "pack_id": "enwiki-earthspace-133"
+    },
+    {
+      "articles": 463,
+      "definition": "enwiki-earthspace-134.json",
+      "definition_sha256": "4e44c4aa1d56623ed26d8f7e49b2ce39da6473f7fb5ddff870df931faeadf922",
+      "first": "(163348) 2002 NN4",
+      "last": "Biodiversity Conservation Act 2016 (NSW)",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Earth and space 134 of 165",
+      "pack_id": "enwiki-earthspace-134"
+    },
+    {
+      "articles": 463,
+      "definition": "enwiki-earthspace-135.json",
+      "definition_sha256": "85b9ac09bc00cd1486fc0834c94245f438efd2fbd0a02dc695706c0f34e7bcd1",
+      "first": "Biodiversity Conservation Act 2016 (WA)",
+      "last": "G-dwarf problem",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Earth and space 135 of 165",
+      "pack_id": "enwiki-earthspace-135"
+    },
+    {
+      "articles": 463,
+      "definition": "enwiki-earthspace-136.json",
+      "definition_sha256": "e9e6f8d6df93cf212a7294d7aa7aa91fa103be06edad75d2d16aea87f4ca13b4",
+      "first": "GCIRS 16SW",
+      "last": "List of UNESCO Global Geoparks in Europe",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Earth and space 136 of 165",
+      "pack_id": "enwiki-earthspace-136"
+    },
+    {
+      "articles": 463,
+      "definition": "enwiki-earthspace-137.json",
+      "definition_sha256": "75b06dd80a5e2345d6e9f4724127273257befe86507e67c21d9830236d808bd7",
+      "first": "List of UNESCO Global Geoparks in Latin America",
+      "last": "NGC 823",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Earth and space 137 of 165",
+      "pack_id": "enwiki-earthspace-137"
+    },
+    {
+      "articles": 462,
+      "definition": "enwiki-earthspace-138.json",
+      "definition_sha256": "2c0f596df4587ed6e08b2e3ea2a19ff0843559f4ce5030966495b73ba79b2ab9",
+      "first": "NGC 824",
+      "last": "Stephenson 2 DFK 1",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Earth and space 138 of 165",
+      "pack_id": "enwiki-earthspace-138"
+    },
+    {
+      "articles": 462,
+      "definition": "enwiki-earthspace-139.json",
+      "definition_sha256": "734b312bb1aae2b56a0c25606c748ba01e8b4a02da36844234b7e5c18f32188a",
+      "first": "Stevenson (crater)",
+      "last": "ʻEua National Park",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Earth and space 139 of 165",
+      "pack_id": "enwiki-earthspace-139"
+    },
+    {
+      "articles": 433,
+      "definition": "enwiki-earthspace-140.json",
+      "definition_sha256": "3e909861f257cd326b70bf99789910208d87fef8ee99936bd11f0ad68f8e14d3",
+      "first": "(143707) 2003 UY117",
+      "last": "Air pollution in Lahore",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Earth and space 140 of 165",
+      "pack_id": "enwiki-earthspace-140"
+    },
+    {
+      "articles": 433,
+      "definition": "enwiki-earthspace-141.json",
+      "definition_sha256": "d3c1939ab95a27c738689a5447053b0768937d0f00c7904b66ab00c5ccecd3e1",
+      "first": "Airport of the Pacific",
+      "last": "Eta Octantis",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Earth and space 141 of 165",
+      "pack_id": "enwiki-earthspace-141"
+    },
+    {
+      "articles": 433,
+      "definition": "enwiki-earthspace-142.json",
+      "definition_sha256": "ae8e1b4290d6ebf5e8e3b7d80318901d82756b22bd716443b980c2e5ab466463",
+      "first": "European Climate, Infrastructure and Environment Executive Agency",
+      "last": "Kenyaite",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Earth and space 142 of 165",
+      "pack_id": "enwiki-earthspace-142"
+    },
+    {
+      "articles": 433,
+      "definition": "enwiki-earthspace-143.json",
+      "definition_sha256": "ad6463e1777ee7e030dd74d5375a7b4cb591f631f091b2fdb7875e0a349345d1",
+      "first": "Kepler-167",
+      "last": "NGC 3599",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Earth and space 143 of 165",
+      "pack_id": "enwiki-earthspace-143"
+    },
+    {
+      "articles": 433,
+      "definition": "enwiki-earthspace-144.json",
+      "definition_sha256": "8c5e4b462ee80e21a92008d71c6796342d8843fa3e8f142e12c215f35b26b5eb",
+      "first": "NGC 3602",
+      "last": "Shensuo",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Earth and space 144 of 165",
+      "pack_id": "enwiki-earthspace-144"
+    },
+    {
+      "articles": 432,
+      "definition": "enwiki-earthspace-145.json",
+      "definition_sha256": "b84c5a1d152faa5e36390adfd92e3ea145d44edb80f368b5e0ff27b4edec5c9b",
+      "first": "Shenzhou 14",
+      "last": "Ōtaguro Park",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Earth and space 145 of 165",
+      "pack_id": "enwiki-earthspace-145"
+    },
+    {
+      "articles": 451,
+      "definition": "enwiki-earthspace-146.json",
+      "definition_sha256": "d90aa7d43465df03988eb9b8ab8de219643da04873c888ed0cb98fa5e7cf0776",
+      "first": "(458271) 2010 UM26 and (796785) 2010 RN221",
+      "last": "Avocaré Island",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Earth and space 146 of 165",
+      "pack_id": "enwiki-earthspace-146"
+    },
+    {
+      "articles": 451,
+      "definition": "enwiki-earthspace-147.json",
+      "definition_sha256": "51c0ab36ecd38f97aea679da5f247646f9182cedbbdcd5a3df5289b541d3f4d7",
+      "first": "Ayabe Shrine",
+      "last": "Frontier Observatory for Research in Geothermal Energy",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Earth and space 147 of 165",
+      "pack_id": "enwiki-earthspace-147"
+    },
+    {
+      "articles": 451,
+      "definition": "enwiki-earthspace-148.json",
+      "definition_sha256": "d54611da977240624439b8fcbae6996c5240129540330d9567ab4ebd52eb9784",
+      "first": "Frosterley Marble",
+      "last": "Klöchite",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Earth and space 148 of 165",
+      "pack_id": "enwiki-earthspace-148"
+    },
+    {
+      "articles": 451,
+      "definition": "enwiki-earthspace-149.json",
+      "definition_sha256": "30d3e56b878ed67d91dbe8c0ab2213d935c4ee6f154613ce655b2c6075349e91",
+      "first": "Kojima-1Lb",
+      "last": "Mercedes-Benz Vision EQXX",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Earth and space 149 of 165",
+      "pack_id": "enwiki-earthspace-149"
+    },
+    {
+      "articles": 451,
+      "definition": "enwiki-earthspace-150.json",
+      "definition_sha256": "d6636f9b05248996927efb6c85076b420c016aca85971a2bd21bf5fb1aa02a78",
+      "first": "Meteomatics",
+      "last": "Schomburgk Bay",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Earth and space 150 of 165",
+      "pack_id": "enwiki-earthspace-150"
+    },
+    {
+      "articles": 450,
+      "definition": "enwiki-earthspace-151.json",
+      "definition_sha256": "22c59203541f9133a39c3791ccc541a6a86680ca2794f47675a36715d49e34f7",
+      "first": "Sea Point contact zone",
+      "last": "Šilalė oil field",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Earth and space 151 of 165",
+      "pack_id": "enwiki-earthspace-151"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-earthspace-152.json",
+      "definition_sha256": "780fb66c643be0f5d38b69f0bbd1e68e688e4e2b48925092079151d18570adba",
+      "first": "(248590) 2006 CS",
+      "last": "Ash Shumaysi Formation",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Earth and space 152 of 165",
+      "pack_id": "enwiki-earthspace-152"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-earthspace-153.json",
+      "definition_sha256": "2cedb204a2dc334c329f679cd2bd0adb5c64abf4975a61854c96416ca7e101f1",
+      "first": "Asian Pacific Environmental Network",
+      "last": "Earthquake House",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Earth and space 153 of 165",
+      "pack_id": "enwiki-earthspace-153"
+    },
+    {
+      "articles": 471,
+      "definition": "enwiki-earthspace-154.json",
+      "definition_sha256": "431681390d77af9f66e455fa318312a8db4bb68059f912b25597e2a91d2c0f9a",
+      "first": "East Texas iron ore belt",
+      "last": "International Journal of Disaster Risk Reduction",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Earth and space 154 of 165",
+      "pack_id": "enwiki-earthspace-154"
+    },
+    {
+      "articles": 470,
+      "definition": "enwiki-earthspace-155.json",
+      "definition_sha256": "de453987efc1d95572761e0da9d1475472e7afb503e2f65f02fc00125b036952",
+      "first": "International strait",
+      "last": "List of storms named Ogden",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Earth and space 155 of 165",
+      "pack_id": "enwiki-earthspace-155"
+    },
+    {
+      "articles": 470,
+      "definition": "enwiki-earthspace-156.json",
+      "definition_sha256": "4f0bae206b163d7c7735b37d53543c37425d09bfdf805a8083d7c7f7de63196c",
+      "first": "List of storms named Oniang",
+      "last": "NGC 5504",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Earth and space 156 of 165",
+      "pack_id": "enwiki-earthspace-156"
+    },
+    {
+      "articles": 470,
+      "definition": "enwiki-earthspace-157.json",
+      "definition_sha256": "4f156fffc385a8e13233e013bd3f81f345d5f636b9e7f202937a867c3e6db01f",
+      "first": "NGC 5508",
+      "last": "Sarah L. Krizmanich Telescope",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Earth and space 157 of 165",
+      "pack_id": "enwiki-earthspace-157"
+    },
+    {
+      "articles": 470,
+      "definition": "enwiki-earthspace-158.json",
+      "definition_sha256": "840b10c4999c056aa1348f278c1c68afa7debd7c39b2fe06850a31ea772db3c0",
+      "first": "Sardar Patel Planetarium",
+      "last": "Žárový vrch",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Earth and space 158 of 165",
+      "pack_id": "enwiki-earthspace-158"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-earthspace-159.json",
+      "definition_sha256": "7da6c0e2bfc3575558d1fd41ef44d2821ab013e54cb3ee56bb0369496fc3b0e6",
+      "first": "(225416) 1999 YC",
+      "last": "Antum (crater)",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Earth and space 159 of 165",
+      "pack_id": "enwiki-earthspace-159"
+    },
+    {
+      "articles": 454,
+      "definition": "enwiki-earthspace-160.json",
+      "definition_sha256": "9dcd18b4de65d719cf881824048daf22b986055b00d0b1ce7210c1eee13d0ba5",
+      "first": "Anubis (crater)",
+      "last": "EmissionML",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Earth and space 160 of 165",
+      "pack_id": "enwiki-earthspace-160"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-earthspace-161.json",
+      "definition_sha256": "ad16ce9ba9eea5f2f982f60cf6b829832acaacf44d15e014b388f1611c978784",
+      "first": "En-zu (crater)",
+      "last": "Kivu–Kinshasa Green Corridor",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Earth and space 161 of 165",
+      "pack_id": "enwiki-earthspace-161"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-earthspace-162.json",
+      "definition_sha256": "9ff2124c8e94be2af98a1af9eea83a04a710a46a22db16aa44bcc1a130e9a8d5",
+      "first": "Kleinere Schriften (Alexander von Humboldt)",
+      "last": "Mount Squire",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Earth and space 162 of 165",
+      "pack_id": "enwiki-earthspace-162"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-earthspace-163.json",
+      "definition_sha256": "493279d88fb30506843597f53e544b8a1bcf47f2fec0828d019c221de2035d03",
+      "first": "Mount Vayotssar",
+      "last": "Nature in children's literature",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Earth and space 163 of 165",
+      "pack_id": "enwiki-earthspace-163"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-earthspace-164.json",
+      "definition_sha256": "2c8ef749d719375460bed4c9a46e48271f7c883c2b42d75f105705639fbf4bb9",
+      "first": "Nausicaa (crater)",
+      "last": "Sky (crater)",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Earth and space 164 of 165",
+      "pack_id": "enwiki-earthspace-164"
+    },
+    {
+      "articles": 453,
+      "definition": "enwiki-earthspace-165.json",
+      "definition_sha256": "aa7686e2bdd912b30b942ce0533c7613080d5f20f65e48a62a9861b2177b1585",
+      "first": "SkyFall (helicopter)",
+      "last": "Ōtira Glaciation",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Earth and space 165 of 165",
+      "pack_id": "enwiki-earthspace-165"
+    }
+  ],
+  "project": "enwiki"
+}

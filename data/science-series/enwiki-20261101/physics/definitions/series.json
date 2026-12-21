@@ -1,0 +1,473 @@
+{
+  "articles": 18351,
+  "generation": "2026-11-01",
+  "image_width": 500,
+  "inventory_sha256": "7175bc0a122f1be94b45a4af9441b7581c204a74f937cba11c8b3fe83bca2175",
+  "manifest_sha256": "c5556b89953d38f605a774f7c5a4c1333ec5a27af53e167da4b72e492865b6b2",
+  "name": "Physics",
+  "outside_every_member": [],
+  "pack_size": 500,
+  "packs": [
+    {
+      "articles": 494,
+      "definition": "enwiki-physics-01.json",
+      "definition_sha256": "c6006829ab98a18602a046a6aa249bc554bfb84ab3af5438581f191645c8ddf1",
+      "first": "2001 Einstein",
+      "last": "Classical physics",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Physics 1 of 46",
+      "pack_id": "enwiki-physics-01"
+    },
+    {
+      "articles": 494,
+      "definition": "enwiki-physics-02.json",
+      "definition_sha256": "c1223272699040d86900df096ca20e8f8eb2791c4f49fccb360f760c64fa7e59",
+      "first": "Classical unified field theories",
+      "last": "Extremal black hole",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Physics 2 of 46",
+      "pack_id": "enwiki-physics-02"
+    },
+    {
+      "articles": 494,
+      "definition": "enwiki-physics-03.json",
+      "definition_sha256": "5bb2f4dc20063e46c0b38b5f137f265895dae202381c10f12f77dea265fd7f26",
+      "first": "Extremely high frequency",
+      "last": "Interacting boson model",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Physics 3 of 46",
+      "pack_id": "enwiki-physics-03"
+    },
+    {
+      "articles": 494,
+      "definition": "enwiki-physics-04.json",
+      "definition_sha256": "03f9d29ed8b49c4437e07882b912bb01e4b7270389a741ec550c856f3b7e3e8e",
+      "first": "Interaction energy",
+      "last": "Nd:YAG laser",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Physics 4 of 46",
+      "pack_id": "enwiki-physics-04"
+    },
+    {
+      "articles": 494,
+      "definition": "enwiki-physics-05.json",
+      "definition_sha256": "d14f1160fc76b4ccd46202d3b421d8a176a1bac813065e344df111c079b4df4b",
+      "first": "Near and far field",
+      "last": "Quantum tunnelling",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Physics 5 of 46",
+      "pack_id": "enwiki-physics-05"
+    },
+    {
+      "articles": 494,
+      "definition": "enwiki-physics-06.json",
+      "definition_sha256": "7b88325ece013b39d465bfd477ddb42b1a051bf52e352dc72c81d87da816eb3e",
+      "first": "Quantum turbulence",
+      "last": "Superphénix",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Physics 6 of 46",
+      "pack_id": "enwiki-physics-06"
+    },
+    {
+      "articles": 493,
+      "definition": "enwiki-physics-07.json",
+      "definition_sha256": "91a95bae9ff0a164b266df000860cced9ee82e9b4fc01962a719b49bf5205d65",
+      "first": "Superplasticity",
+      "last": "ΔT (timekeeping)",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Physics 7 of 46",
+      "pack_id": "enwiki-physics-07"
+    },
+    {
+      "articles": 434,
+      "definition": "enwiki-physics-08.json",
+      "definition_sha256": "e781d473e92f1cb4ce8f7fb947e537170571a1a043eb75387350424726c29c5e",
+      "first": "'t Hooft loop",
+      "last": "Cohesion (chemistry)",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Physics 8 of 46",
+      "pack_id": "enwiki-physics-08"
+    },
+    {
+      "articles": 434,
+      "definition": "enwiki-physics-09.json",
+      "definition_sha256": "b0280b23e6a24d642621ca155bbc8d40ab72e1fe836ada91db092678e2fe01dc",
+      "first": "Cold inflation pressure",
+      "last": "FUTBOLIN",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Physics 9 of 46",
+      "pack_id": "enwiki-physics-09"
+    },
+    {
+      "articles": 434,
+      "definition": "enwiki-physics-10.json",
+      "definition_sha256": "a2f4c57dc616e3203db20692ac5a3bd4559b2c92d7a5cc5b7db91c8da467808d",
+      "first": "Faddeev equations",
+      "last": "Infinity focus",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Physics 10 of 46",
+      "pack_id": "enwiki-physics-10"
+    },
+    {
+      "articles": 434,
+      "definition": "enwiki-physics-11.json",
+      "definition_sha256": "977070afbf3b835c0b11b9329537854161e7a81d1a490d6e3fee145f68e1cbb7",
+      "first": "Infraparticle",
+      "last": "Moscow Power Engineering Institute",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Physics 11 of 46",
+      "pack_id": "enwiki-physics-11"
+    },
+    {
+      "articles": 434,
+      "definition": "enwiki-physics-12.json",
+      "definition_sha256": "25a8e64e157e51f2624bcce0ff7462cd7946f0b468bffdd842323bf9bbd9a8d0",
+      "first": "Moseley's law",
+      "last": "Prunt",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Physics 12 of 46",
+      "pack_id": "enwiki-physics-12"
+    },
+    {
+      "articles": 434,
+      "definition": "enwiki-physics-13.json",
+      "definition_sha256": "d634bcd55f8bffe38aaf52c6a8e60bae2c68055ad06f3a3adefd879ac6b3a709",
+      "first": "Pseudogap",
+      "last": "Stokes operators",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Physics 13 of 46",
+      "pack_id": "enwiki-physics-13"
+    },
+    {
+      "articles": 434,
+      "definition": "enwiki-physics-14.json",
+      "definition_sha256": "98ae4ede7ce51dc121b70a46066d5384e9cac2a95cccfbed8f38bc43a4550bd7",
+      "first": "Stokes parameters",
+      "last": "Řež",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Physics 14 of 46",
+      "pack_id": "enwiki-physics-14"
+    },
+    {
+      "articles": 417,
+      "definition": "enwiki-physics-15.json",
+      "definition_sha256": "a42dab0ab6cfa1dbeebee2a9ce20eb520bbc5365ec6f0764f74485f1364acf3f",
+      "first": "4Pi STED microscopy",
+      "last": "Electric eye",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Physics 15 of 46",
+      "pack_id": "enwiki-physics-15"
+    },
+    {
+      "articles": 417,
+      "definition": "enwiki-physics-16.json",
+      "definition_sha256": "812015ce1367d9eea0b2bb0eebc85253a75d1dd06c3a1b9434ef7e40b5ecaa02",
+      "first": "Electric spark",
+      "last": "List of common physics notations",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Physics 16 of 46",
+      "pack_id": "enwiki-physics-16"
+    },
+    {
+      "articles": 417,
+      "definition": "enwiki-physics-17.json",
+      "definition_sha256": "659ff25a0b86b3adb5706767662dd5b624ab898ee5aeb3665320f91b3d7c2802",
+      "first": "List of earth and atmospheric sciences journals",
+      "last": "Residual dipolar coupling",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Physics 17 of 46",
+      "pack_id": "enwiki-physics-17"
+    },
+    {
+      "articles": 416,
+      "definition": "enwiki-physics-18.json",
+      "definition_sha256": "c3399ff0425194e364c5d5cc42422d6ae53e8aff2042d4124aed66a1542cc7ab",
+      "first": "Resonance-enhanced multiphoton ionization",
+      "last": "Zygo Corporation",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Physics 18 of 46",
+      "pack_id": "enwiki-physics-18"
+    },
+    {
+      "articles": 448,
+      "definition": "enwiki-physics-19.json",
+      "definition_sha256": "a05ce6c8438cc47f588c1386883ff73bd6392aeeb1ef3f0064a12100fe4646a7",
+      "first": "120° parhelion",
+      "last": "Geomagnetically induced current",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Physics 19 of 46",
+      "pack_id": "enwiki-physics-19"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-physics-20.json",
+      "definition_sha256": "8410790d155223e63f0d91708eb7e328d36765d57c1e2191dfaf7ddb9f443961",
+      "first": "Geophysical imaging",
+      "last": "Parhelic circle",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Physics 20 of 46",
+      "pack_id": "enwiki-physics-20"
+    },
+    {
+      "articles": 447,
+      "definition": "enwiki-physics-21.json",
+      "definition_sha256": "2cd506100bf0360e7ea247d754efdd09d7c859f1dd35cb1d47aad733d9ca91e7",
+      "first": "Parry arc",
+      "last": "Zonal flow (plasma)",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Physics 21 of 46",
+      "pack_id": "enwiki-physics-21"
+    },
+    {
+      "articles": 358,
+      "definition": "enwiki-physics-22.json",
+      "definition_sha256": "46955a02f24f7a1dc286b29ec6fffd5b9a229447603c5057152233ba25372351",
+      "first": "(Z)-Stilbene",
+      "last": "Hexaquark",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Physics 22 of 46",
+      "pack_id": "enwiki-physics-22"
+    },
+    {
+      "articles": 358,
+      "definition": "enwiki-physics-23.json",
+      "definition_sha256": "13320e971e98a91a58c27ef6188ea9963119cf1abc0328f8f44eb7d95675fe75",
+      "first": "High-efficiency hybrid cycle",
+      "last": "Physics Education",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Physics 23 of 46",
+      "pack_id": "enwiki-physics-23"
+    },
+    {
+      "articles": 358,
+      "definition": "enwiki-physics-24.json",
+      "definition_sha256": "2095f4dfa7d3f0e1e2da93b0848380a775c984496abbfa96d523863a848f787b",
+      "first": "Physics Research International",
+      "last": "Zwiesel Kristallglas",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Physics 24 of 46",
+      "pack_id": "enwiki-physics-24"
+    },
+    {
+      "articles": 358,
+      "definition": "enwiki-physics-25.json",
+      "definition_sha256": "acc50320179cb630af3d7a9b4042905e16bc965565aa9275f3ac7d5cd415083f",
+      "first": "122 iron arsenide",
+      "last": "Gardon gauge",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Physics 25 of 46",
+      "pack_id": "enwiki-physics-25"
+    },
+    {
+      "articles": 357,
+      "definition": "enwiki-physics-26.json",
+      "definition_sha256": "e823982046a458fc34ff34386ca90d90968d80cc97a0a787dbb670f147097035",
+      "first": "Gas",
+      "last": "Peter Mark Memorial Award",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Physics 26 of 46",
+      "pack_id": "enwiki-physics-26"
+    },
+    {
+      "articles": 357,
+      "definition": "enwiki-physics-27.json",
+      "definition_sha256": "658520f509d601292a784780b580205f478fc70fed5b81d764f3464bb28ca649",
+      "first": "Phase qubit",
+      "last": "Zippe-type centrifuge",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Physics 27 of 46",
+      "pack_id": "enwiki-physics-27"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-physics-28.json",
+      "definition_sha256": "7dea675c623dc983d0d200aebdd369a0b995ab98040c478592d6860728181ad9",
+      "first": "13 Things That Don't Make Sense",
+      "last": "Looming and similar refraction phenomena",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Physics 28 of 46",
+      "pack_id": "enwiki-physics-28"
+    },
+    {
+      "articles": 480,
+      "definition": "enwiki-physics-29.json",
+      "definition_sha256": "73b598e32f43a9d358d8dbd710cccc0ddfe96fef717fd7017557ba0da618959d",
+      "first": "Lorentz-violating neutrino oscillations",
+      "last": "École nationale supérieure de physique, électronique et matériaux",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Physics 29 of 46",
+      "pack_id": "enwiki-physics-29"
+    },
+    {
+      "articles": 415,
+      "definition": "enwiki-physics-30.json",
+      "definition_sha256": "804b10ab67a3cddd3203d9164bd834d2f64f0c6c7644b63aa37b7a6f7ed8e514",
+      "first": "2011 OPERA faster-than-light neutrino anomaly",
+      "last": "Magnetic mineralogy",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Physics 30 of 46",
+      "pack_id": "enwiki-physics-30"
+    },
+    {
+      "articles": 415,
+      "definition": "enwiki-physics-31.json",
+      "definition_sha256": "89a9e088548422490986b73adb30ccd56cf79e9ffacc09530a319952ab376ccb",
+      "first": "Magnetic radiation reaction force",
+      "last": "Zwanzig projection operator",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Physics 31 of 46",
+      "pack_id": "enwiki-physics-31"
+    },
+    {
+      "articles": 364,
+      "definition": "enwiki-physics-32.json",
+      "definition_sha256": "fd135bd78b09c533d20269a7ffa30d2d84054922301cf1657adfd13e7a050a71",
+      "first": "3D cell culturing by magnetic levitation",
+      "last": "Laser Doppler imaging",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Physics 32 of 46",
+      "pack_id": "enwiki-physics-32"
+    },
+    {
+      "articles": 364,
+      "definition": "enwiki-physics-33.json",
+      "definition_sha256": "7b03fd46b43b8ee6a18f81d0f7377e0f1173da10c1ab414e091da18cfab0198e",
+      "first": "Laser detuning",
+      "last": "Zeitschrift für Naturforschung A",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Physics 33 of 46",
+      "pack_id": "enwiki-physics-33"
+    },
+    {
+      "articles": 342,
+      "definition": "enwiki-physics-34.json",
+      "definition_sha256": "88efff602d415253bebd06a037a277d1585f10edd27dfe09e067a9d4ce0d529f",
+      "first": "1561 celestial phenomenon over Nuremberg",
+      "last": "Linear optical quantum computing",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Physics 34 of 46",
+      "pack_id": "enwiki-physics-34"
+    },
+    {
+      "articles": 341,
+      "definition": "enwiki-physics-35.json",
+      "definition_sha256": "9d7dc9d833b257cf6ff0efdc83c38d06c8514fe825a9fcb748dd9f28fb65925a",
+      "first": "Liquid droplet radiator",
+      "last": "Zc(3900)",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Physics 35 of 46",
+      "pack_id": "enwiki-physics-35"
+    },
+    {
+      "articles": 495,
+      "definition": "enwiki-physics-36.json",
+      "definition_sha256": "730be7e64ff9a843d9618dbf8776d20268ea2bec0591f41cf3f49666b4e33571",
+      "first": "4,4′-Diamino-2,2′-stilbenedisulfonic acid",
+      "last": "Μ(I) rheology",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Physics 36 of 46",
+      "pack_id": "enwiki-physics-36"
+    },
+    {
+      "articles": 261,
+      "definition": "enwiki-physics-37.json",
+      "definition_sha256": "f622f936b326336ea50056eb77dcf04224d6de55943d506900d2c7e95ab4ab1d",
+      "first": "1566 celestial phenomenon over Basel",
+      "last": "Landau–Yang theorem",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Physics 37 of 46",
+      "pack_id": "enwiki-physics-37"
+    },
+    {
+      "articles": 260,
+      "definition": "enwiki-physics-38.json",
+      "definition_sha256": "6d7ce20f7999fa5809090cd3922ce3e815b50b5aa667ad070afd8a050d7e09f7",
+      "first": "Laser schlieren deflectometry",
+      "last": "Zero Gradient Synchrotron",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Physics 38 of 46",
+      "pack_id": "enwiki-physics-38"
+    },
+    {
+      "articles": 256,
+      "definition": "enwiki-physics-39.json",
+      "definition_sha256": "eefb9b70037d37729f419c5593988759549a9dc66f2b1f6240502108f627b7ff",
+      "first": "3ω-method",
+      "last": "Lighthill's eighth power law",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Physics 39 of 46",
+      "pack_id": "enwiki-physics-39"
+    },
+    {
+      "articles": 255,
+      "definition": "enwiki-physics-40.json",
+      "definition_sha256": "1b841abf23585b94fd1424f72d86f67bad9c9ab0a92da64bd52d58bb252e942c",
+      "first": "Linus (fusion experiment)",
+      "last": "Ξcc++",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Physics 40 of 46",
+      "pack_id": "enwiki-physics-40"
+    },
+    {
+      "articles": 347,
+      "definition": "enwiki-physics-41.json",
+      "definition_sha256": "311602bfaa3d85987c4d698382d3763e88447207f00bff89907c2445fd3a6a1c",
+      "first": "1982 Bukit Merah radioactive pollution",
+      "last": "ZTF J153932.16+502738.8",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Physics 41 of 46",
+      "pack_id": "enwiki-physics-41"
+    },
+    {
+      "articles": 314,
+      "definition": "enwiki-physics-42.json",
+      "definition_sha256": "b1e829a93a27ce36f08bba344c69ea90e817c4f1fb154c2ce0717e34b50d3cb2",
+      "first": "ALESS 073.1",
+      "last": "Zinc cadmium phosphide arsenide",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Physics 42 of 46",
+      "pack_id": "enwiki-physics-42"
+    },
+    {
+      "articles": 313,
+      "definition": "enwiki-physics-43.json",
+      "definition_sha256": "fc70fbeb6718453a6ac9005a6187c785ad8184c477d239f049cb6ec1f3eec2e0",
+      "first": "2D Materials (journal)",
+      "last": "Yale Wright Laboratory",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Physics 43 of 46",
+      "pack_id": "enwiki-physics-43"
+    },
+    {
+      "articles": 327,
+      "definition": "enwiki-physics-44.json",
+      "definition_sha256": "95fb9699355cc92a6df6b83c1b00f9885c23c9312a3f0c6d8274ab5a37946a44",
+      "first": "48,000 Hz",
+      "last": "X-ray diffraction computed tomography",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Physics 44 of 46",
+      "pack_id": "enwiki-physics-44"
+    },
+    {
+      "articles": 342,
+      "definition": "enwiki-physics-45.json",
+      "definition_sha256": "b81a306b0e35e25d133a70781dc89851dfd5d43c9876ce9d3c2421a624099243",
+      "first": "1665 celestial phenomenon over Stralsund",
+      "last": "Zirconium silicon sulfide",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Physics 45 of 46",
+      "pack_id": "enwiki-physics-45"
+    },
+    {
+      "articles": 330,
+      "definition": "enwiki-physics-46.json",
+      "definition_sha256": "a1226b2293229fd8c3ebae4497a2373b6644011c7ff7959f357df0723dac043e",
+      "first": "1901 Nobel Prize in Physics",
+      "last": "Çeşm-i Bülbül",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Physics 46 of 46",
+      "pack_id": "enwiki-physics-46"
+    }
+  ],
+  "project": "enwiki"
+}

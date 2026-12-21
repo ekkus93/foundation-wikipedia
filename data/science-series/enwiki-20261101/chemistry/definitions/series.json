@@ -1,0 +1,794 @@
+{
+  "articles": 31629,
+  "generation": "2026-11-01",
+  "image_width": 500,
+  "inventory_sha256": "7175bc0a122f1be94b45a4af9441b7581c204a74f937cba11c8b3fe83bca2175",
+  "manifest_sha256": "468306ff97afad8dfaaa1e5a9a022d7171ca07f85ae2afe6724ca8c4c5e5a20e",
+  "name": "Chemistry",
+  "outside_every_member": [
+    {
+      "page_id": 84668254,
+      "title": "Bronchogen"
+    },
+    {
+      "page_id": 84674454,
+      "title": "OS-01"
+    },
+    {
+      "page_id": 84688896,
+      "title": "Robert Kennedy Duncan"
+    },
+    {
+      "page_id": 84694326,
+      "title": "Phenethylamine: Von der Struktur zur Funktion"
+    },
+    {
+      "page_id": 84695386,
+      "title": "List of etomidate analogues"
+    },
+    {
+      "page_id": 84697933,
+      "title": "AHK-Cu"
+    },
+    {
+      "page_id": 84699082,
+      "title": "Amaryllidaceae alkaloid"
+    },
+    {
+      "page_id": 84702781,
+      "title": "Lorotomidate"
+    },
+    {
+      "page_id": 84702833,
+      "title": "Robert Benny Gerber"
+    },
+    {
+      "page_id": 84703269,
+      "title": "Carboetomidate"
+    },
+    {
+      "page_id": 84705666,
+      "title": "PF0713"
+    },
+    {
+      "page_id": 84712313,
+      "title": "AZD-3043"
+    },
+    {
+      "page_id": 84713447,
+      "title": "Cyclopropyl methoxycarbonyl metomidate"
+    },
+    {
+      "page_id": 84715131,
+      "title": "Lipoic acid trisulfide"
+    },
+    {
+      "page_id": 84720110,
+      "title": "Multilamellar emulsion"
+    }
+  ],
+  "pack_size": 500,
+  "packs": [
+    {
+      "articles": 483,
+      "definition": "enwiki-chemistry-01.json",
+      "definition_sha256": "fb468d8afb368e81a09e4ae8596f8d96aa40784f2bfd317218122504aa2a6b20",
+      "first": "1,1,1-Trichloroethane",
+      "last": "Conductive polymer",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Chemistry 1 of 72",
+      "pack_id": "enwiki-chemistry-01"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-chemistry-02.json",
+      "definition_sha256": "ba1aeeb5f35c955a24e3a9f7397f275b4f51706e0f85e923839488d48f3d2b51",
+      "first": "Congo red",
+      "last": "Lake pigment",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Chemistry 2 of 72",
+      "pack_id": "enwiki-chemistry-02"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-chemistry-03.json",
+      "definition_sha256": "a845d71f5d08f70422fb56a2cb32e02d0a349a1addd5f653663b5499826f8961",
+      "first": "Lanolin",
+      "last": "Prill",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Chemistry 3 of 72",
+      "pack_id": "enwiki-chemistry-03"
+    },
+    {
+      "articles": 483,
+      "definition": "enwiki-chemistry-04.json",
+      "definition_sha256": "b417fdad6896d57f2d7eebe57881989ce6da98e9ee2ac5e39fb9c2696d2ba404",
+      "first": "Primary standard",
+      "last": "Γ-Linolenic acid",
+      "member": "enwiki-2026-11-01-p10p1108870.xml.bz2",
+      "name": "Chemistry 4 of 72",
+      "pack_id": "enwiki-chemistry-04"
+    },
+    {
+      "articles": 482,
+      "definition": "enwiki-chemistry-05.json",
+      "definition_sha256": "ec922f5c0ceca80c17a7ab9e8272f8e35c8bdb590c4bfc2eef05ca7c10038bec",
+      "first": "(Bis(trifluoroacetoxy)iodo)benzene",
+      "last": "Biricodar",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Chemistry 5 of 72",
+      "pack_id": "enwiki-chemistry-05"
+    },
+    {
+      "articles": 482,
+      "definition": "enwiki-chemistry-06.json",
+      "definition_sha256": "46a500600825826e7cd12234ff7e73ccbefd925ea07888f4d7700a012a3b7590",
+      "first": "Bis(2-ethylhexyl) phthalate",
+      "last": "Deferoxamine",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Chemistry 6 of 72",
+      "pack_id": "enwiki-chemistry-06"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-chemistry-07.json",
+      "definition_sha256": "f6aa5b4ac0405d7bf970408029587a6266870633ce29582c6f08b47bb3f132a4",
+      "first": "Defoliant",
+      "last": "Gray death",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Chemistry 7 of 72",
+      "pack_id": "enwiki-chemistry-07"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-chemistry-08.json",
+      "definition_sha256": "74e617377acc3a86bde713536bd720d4947468ef2249660fd09c0b20d6ac80ed",
+      "first": "Gray iron",
+      "last": "Mass-independent fractionation",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Chemistry 8 of 72",
+      "pack_id": "enwiki-chemistry-08"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-chemistry-09.json",
+      "definition_sha256": "72fb1e76a7bb5576ab3a903a5920c13abaace9c934258451a2ce79759e4d4d58",
+      "first": "Massively parallel quantum chemistry",
+      "last": "Phosphorus trichloride",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Chemistry 9 of 72",
+      "pack_id": "enwiki-chemistry-09"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-chemistry-10.json",
+      "definition_sha256": "6861deb00710c8f9becee10b9a489f37e9e0441eab208f8a71be936eedd41a00",
+      "first": "Phosphorus trichloride (data page)",
+      "last": "Sorel cement",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Chemistry 10 of 72",
+      "pack_id": "enwiki-chemistry-10"
+    },
+    {
+      "articles": 481,
+      "definition": "enwiki-chemistry-11.json",
+      "definition_sha256": "d398b229dc627efed8df26dbe71a142fd0b48f6801c4ba78f73e523be4d54afe",
+      "first": "Sotolon",
+      "last": "Γ-Butyrolactone",
+      "member": "enwiki-2026-11-01-p1108872p3856167.xml.bz2",
+      "name": "Chemistry 11 of 72",
+      "pack_id": "enwiki-chemistry-11"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-chemistry-12.json",
+      "definition_sha256": "181e546d9513411172ede84ee3738ba6b4605c8367af7d658b7d5423af81ec86",
+      "first": "(Benzylideneacetone)iron tricarbonyl",
+      "last": "Chemical state",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Chemistry 12 of 72",
+      "pack_id": "enwiki-chemistry-12"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-chemistry-13.json",
+      "definition_sha256": "add8e5b763e39ed45ee58f8db61046e03cfe62d97abd821e1b1546a82b22c876",
+      "first": "Chemical technologist",
+      "last": "Grignard reagent",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Chemistry 13 of 72",
+      "pack_id": "enwiki-chemistry-13"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-chemistry-14.json",
+      "definition_sha256": "46edd5c3cc61b792b85f908720346d472a8658eeb158266724c9f611c5fbcf6e",
+      "first": "Grimm's hydride displacement law",
+      "last": "Nabumetone",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Chemistry 14 of 72",
+      "pack_id": "enwiki-chemistry-14"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-chemistry-15.json",
+      "definition_sha256": "27ef51a233ac40ec7300874578864db8c06dda4dabd86326944eef8734e066b2",
+      "first": "Naftidrofuryl",
+      "last": "Silicon tetraiodide",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Chemistry 15 of 72",
+      "pack_id": "enwiki-chemistry-15"
+    },
+    {
+      "articles": 455,
+      "definition": "enwiki-chemistry-16.json",
+      "definition_sha256": "444e1cc2d4c0e8e916c3bd3bb31ec94e11d0d3e69d691a0d0b1e44323b499c62",
+      "first": "Silver acetate",
+      "last": "Γ-Glutamylmethylamide",
+      "member": "enwiki-2026-11-01-p3856168p7952925.xml.bz2",
+      "name": "Chemistry 16 of 72",
+      "pack_id": "enwiki-chemistry-16"
+    },
+    {
+      "articles": 475,
+      "definition": "enwiki-chemistry-17.json",
+      "definition_sha256": "89ea0e0051e62f056cd161f182a5d694edc2c316c647473a21734bb8d3341ee5",
+      "first": "(+)-CPCA",
+      "last": "Cholesteryl nonanoate",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Chemistry 17 of 72",
+      "pack_id": "enwiki-chemistry-17"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-chemistry-18.json",
+      "definition_sha256": "1ee28369f20ffaa7fd4710c3ae9fafbd73c44efc56ee6b2dc43a6d17ed701747",
+      "first": "Cholesteryl oleyl carbonate",
+      "last": "Iota Sigma Pi",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Chemistry 18 of 72",
+      "pack_id": "enwiki-chemistry-18"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-chemistry-19.json",
+      "definition_sha256": "7b9b352016e07daec8c7e0992b643bcfba024c6cf0d3a181b1577237f4cd7d6c",
+      "first": "Ioxilan",
+      "last": "Plastics industry",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Chemistry 19 of 72",
+      "pack_id": "enwiki-chemistry-19"
+    },
+    {
+      "articles": 474,
+      "definition": "enwiki-chemistry-20.json",
+      "definition_sha256": "c11eb96829603c34c577c1954c2f7d0847707bc35db77f70e0350d4b66affba9",
+      "first": "Platinum black",
+      "last": "Ψ-DOM",
+      "member": "enwiki-2026-11-01-p7952928p13004134.xml.bz2",
+      "name": "Chemistry 20 of 72",
+      "pack_id": "enwiki-chemistry-20"
+    },
+    {
+      "articles": 429,
+      "definition": "enwiki-chemistry-21.json",
+      "definition_sha256": "642454d2c0bcdfcc1b0b3c85a6f11962d050d8218bbb0ac8e7e5f1110fabef4c",
+      "first": "1,1,1,2-Tetrafluoroethane (data page)",
+      "last": "ChemXSeer",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Chemistry 21 of 72",
+      "pack_id": "enwiki-chemistry-21"
+    },
+    {
+      "articles": 429,
+      "definition": "enwiki-chemistry-22.json",
+      "definition_sha256": "0937dd8e14e93bbcdbde9b525857c6ae766eb0440f7d98b73a840e1835b22543",
+      "first": "Chemical Facility Anti-Terrorism Standards",
+      "last": "Iodine oxide",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Chemistry 22 of 72",
+      "pack_id": "enwiki-chemistry-22"
+    },
+    {
+      "articles": 428,
+      "definition": "enwiki-chemistry-23.json",
+      "definition_sha256": "3291b82427b85d110b626c7501d449d51b754652c85bb467944558af2cb1a5fc",
+      "first": "Iodine pentoxide",
+      "last": "Plutonium(III) chloride",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Chemistry 23 of 72",
+      "pack_id": "enwiki-chemistry-23"
+    },
+    {
+      "articles": 428,
+      "definition": "enwiki-chemistry-24.json",
+      "definition_sha256": "03644893ef72badf48863ae70c7e08b2edc8c1b69f2d7630a2d962dc48ef2197",
+      "first": "Plutonium(III) fluoride",
+      "last": "Γ-L-Glutamyl-L-cysteine",
+      "member": "enwiki-2026-11-01-p13004135p18449442.xml.bz2",
+      "name": "Chemistry 24 of 72",
+      "pack_id": "enwiki-chemistry-24"
+    },
+    {
+      "articles": 414,
+      "definition": "enwiki-chemistry-25.json",
+      "definition_sha256": "4ed08b9da68429538096e024baf0a4033069c01b2c48c885df613f8cb20dc848",
+      "first": "(+)-cis-2-Aminomethylcyclopropane carboxylic acid",
+      "last": "CGP-7930",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Chemistry 25 of 72",
+      "pack_id": "enwiki-chemistry-25"
+    },
+    {
+      "articles": 413,
+      "definition": "enwiki-chemistry-26.json",
+      "definition_sha256": "89f889266f8f7034e8c663aa3627058b2a7db510d5d9f4630c08a46cb31754b8",
+      "first": "CI-988",
+      "last": "FX-55 (film developer)",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Chemistry 26 of 72",
+      "pack_id": "enwiki-chemistry-26"
+    },
+    {
+      "articles": 413,
+      "definition": "enwiki-chemistry-27.json",
+      "definition_sha256": "92b99e73ed7814f90ef391e693af936e42bb3c973ad3067f1f3546b9eef73a32",
+      "first": "Fadrozole",
+      "last": "Methimepip",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Chemistry 27 of 72",
+      "pack_id": "enwiki-chemistry-27"
+    },
+    {
+      "articles": 413,
+      "definition": "enwiki-chemistry-28.json",
+      "definition_sha256": "487a195d5e995c80792b3d09df7bd1eb6ce79ae2f296e29c1fed8c4963d57d19",
+      "first": "Methiocarb",
+      "last": "Rennie Memorial Medal",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Chemistry 28 of 72",
+      "pack_id": "enwiki-chemistry-28"
+    },
+    {
+      "articles": 413,
+      "definition": "enwiki-chemistry-29.json",
+      "definition_sha256": "123d7aec8c540a13aa58db30f781a44481b7aa2c3fa4163de42d2cb1f6a929b3",
+      "first": "Rentiapril",
+      "last": "Ε-Amanitin",
+      "member": "enwiki-2026-11-01-p18449444p23662496.xml.bz2",
+      "name": "Chemistry 29 of 72",
+      "pack_id": "enwiki-chemistry-29"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-chemistry-30.json",
+      "definition_sha256": "cd82bad71f63729fa9193e40f6982ca9381a43e423592d3a91617b37cf8527bd",
+      "first": "(4+3) cycloaddition",
+      "last": "Chemical Society of Mexico",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Chemistry 30 of 72",
+      "pack_id": "enwiki-chemistry-30"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-chemistry-31.json",
+      "definition_sha256": "84b3fa330adbf64ccc484b6b899274412130c7a55352bc71ab7ecc1dc1855ae4",
+      "first": "Chemical WorkBench",
+      "last": "Igmesine",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Chemistry 31 of 72",
+      "pack_id": "enwiki-chemistry-31"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-chemistry-32.json",
+      "definition_sha256": "26be2dae5cf2381888e0f2a3fb1e136f40fb7747195b78c9c3ff06013654959a",
+      "first": "Ilepcimide",
+      "last": "Plutonium carbide",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Chemistry 32 of 72",
+      "pack_id": "enwiki-chemistry-32"
+    },
+    {
+      "articles": 488,
+      "definition": "enwiki-chemistry-33.json",
+      "definition_sha256": "d33a33e8d9fc9eee0012fdb44273808a878fbeba8661520f7892ed69ebeba3e3",
+      "first": "Plutonium–gallium alloy",
+      "last": "Ψ-Tectorigenin",
+      "member": "enwiki-2026-11-01-p23662497p28635110.xml.bz2",
+      "name": "Chemistry 33 of 72",
+      "pack_id": "enwiki-chemistry-33"
+    },
+    {
+      "articles": 493,
+      "definition": "enwiki-chemistry-34.json",
+      "definition_sha256": "da7a36037dfc7288fc6f7a3cb1393855d6318d332cbd9d849e1fc606003ad1a2",
+      "first": "(1,1'-Bis(diphenylphosphino)ferrocene)palladium(II) dichloride",
+      "last": "Diphenyldichloromethane",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Chemistry 34 of 72",
+      "pack_id": "enwiki-chemistry-34"
+    },
+    {
+      "articles": 493,
+      "definition": "enwiki-chemistry-35.json",
+      "definition_sha256": "693705e6c1e4285c1e3330b4528c9eddd25aba55a4d1f52f8464dbb032deabba",
+      "first": "Diphenylpropylamine",
+      "last": "O-Anisic acid",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Chemistry 35 of 72",
+      "pack_id": "enwiki-chemistry-35"
+    },
+    {
+      "articles": 493,
+      "definition": "enwiki-chemistry-36.json",
+      "definition_sha256": "d7b6b27c0f8af963d50d2fedb1a0ab2a80743bb04cd7319e47d4ff52252662a0",
+      "first": "O-Cresol",
+      "last": "Β-Eleostearic acid",
+      "member": "enwiki-2026-11-01-p28635111p33726592.xml.bz2",
+      "name": "Chemistry 36 of 72",
+      "pack_id": "enwiki-chemistry-36"
+    },
+    {
+      "articles": 381,
+      "definition": "enwiki-chemistry-37.json",
+      "definition_sha256": "15f16e7e8dc348dbd1fffb42fd1e1441554346a14904f2e4f1d9f865ea7a5348",
+      "first": "(1R,3R)-1,2,3-Trimethylcyclopentane",
+      "last": "Comins' reagent",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Chemistry 37 of 72",
+      "pack_id": "enwiki-chemistry-37"
+    },
+    {
+      "articles": 381,
+      "definition": "enwiki-chemistry-38.json",
+      "definition_sha256": "c51b95cc6d86d346d6e1c11aafe675187f330cb7c7171f273f13a279ef9f85f9",
+      "first": "Compaction of ceramic powders",
+      "last": "Josiphos ligands",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Chemistry 38 of 72",
+      "pack_id": "enwiki-chemistry-38"
+    },
+    {
+      "articles": 381,
+      "definition": "enwiki-chemistry-39.json",
+      "definition_sha256": "09aea80781d398574ad14cdaf31375ee7539ca20b76aaf744f415fed9efd04f7",
+      "first": "Journal of Antimicrobial Chemotherapy",
+      "last": "Pildralazine",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Chemistry 39 of 72",
+      "pack_id": "enwiki-chemistry-39"
+    },
+    {
+      "articles": 381,
+      "definition": "enwiki-chemistry-40.json",
+      "definition_sha256": "d1155e97c7964ca7b38c9b7914f08d882c93f9a3666e8a6a61cb02be9631ea98",
+      "first": "Pindobind",
+      "last": "Ε-Carotene",
+      "member": "enwiki-2026-11-01-p33726593p38775512.xml.bz2",
+      "name": "Chemistry 40 of 72",
+      "pack_id": "enwiki-chemistry-40"
+    },
+    {
+      "articles": 415,
+      "definition": "enwiki-chemistry-41.json",
+      "definition_sha256": "06272fa47c49f74832aac4ddfd6338d0aa7c639b7cab315f39558785747c2031",
+      "first": "(C6)-CP 47,497",
+      "last": "Cerebral activator",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Chemistry 41 of 72",
+      "pack_id": "enwiki-chemistry-41"
+    },
+    {
+      "articles": 415,
+      "definition": "enwiki-chemistry-42.json",
+      "definition_sha256": "55e5b460a66ee0516aa8f61c17dc273223153290e5ad1a9f2f40cc87a0a9a077",
+      "first": "Cerevisterol",
+      "last": "Illite crystallinity",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Chemistry 42 of 72",
+      "pack_id": "enwiki-chemistry-42"
+    },
+    {
+      "articles": 415,
+      "definition": "enwiki-chemistry-43.json",
+      "definition_sha256": "12394f657f37eaf5a637cd1a5aefa8f45e4c790ed328dcc83f73affa2ad8ed03",
+      "first": "Imidazoline",
+      "last": "Pigment Yellow 81",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Chemistry 43 of 72",
+      "pack_id": "enwiki-chemistry-43"
+    },
+    {
+      "articles": 414,
+      "definition": "enwiki-chemistry-44.json",
+      "definition_sha256": "6abf982a00adcf502982d5637c3a4f2c796d5c8aa6b0f2540dda45885d9c1a03",
+      "first": "Pigment Yellow 83",
+      "last": "Ψ-2C-T-4",
+      "member": "enwiki-2026-11-01-p38775513p43447715.xml.bz2",
+      "name": "Chemistry 44 of 72",
+      "pack_id": "enwiki-chemistry-44"
+    },
+    {
+      "articles": 344,
+      "definition": "enwiki-chemistry-45.json",
+      "definition_sha256": "5128b20d1e250fdd4caa0f2f269989f2f2e928ccc09b579f4707c96e002c74a4",
+      "first": "1,1,1-Tribromoethane",
+      "last": "Deacetylvindoline",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Chemistry 45 of 72",
+      "pack_id": "enwiki-chemistry-45"
+    },
+    {
+      "articles": 344,
+      "definition": "enwiki-chemistry-46.json",
+      "definition_sha256": "99894c0f55c04756cfa85cec02420365713d1c318db19d7f94a2194e8948f9fd",
+      "first": "Decoglurant",
+      "last": "N-Benzoyl-N'-phenylurea",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Chemistry 46 of 72",
+      "pack_id": "enwiki-chemistry-46"
+    },
+    {
+      "articles": 344,
+      "definition": "enwiki-chemistry-47.json",
+      "definition_sha256": "8a3d6a2f8ec485a22468071eacdee0b9a23bacded6aece77b8d165cc342a221b",
+      "first": "N-Feruloylserotonin",
+      "last": "Γ-Hydroxybutyraldehyde",
+      "member": "enwiki-2026-11-01-p43447717p48234152.xml.bz2",
+      "name": "Chemistry 47 of 72",
+      "pack_id": "enwiki-chemistry-47"
+    },
+    {
+      "articles": 398,
+      "definition": "enwiki-chemistry-48.json",
+      "definition_sha256": "f3a1d3ed9dfbe3704ccc45e7f2f67d05c797d7120a6d0bbd374261cd185e45fd",
+      "first": "(2-Bromophenyl)diphenylphosphine",
+      "last": "Duvelisib",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Chemistry 48 of 72",
+      "pack_id": "enwiki-chemistry-48"
+    },
+    {
+      "articles": 398,
+      "definition": "enwiki-chemistry-49.json",
+      "definition_sha256": "003723ca4fc25b45e028655e0e390d9df18f55b2425bfd085f4551d52d15821d",
+      "first": "Duxite",
+      "last": "Nylon 1,6",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Chemistry 49 of 72",
+      "pack_id": "enwiki-chemistry-49"
+    },
+    {
+      "articles": 397,
+      "definition": "enwiki-chemistry-50.json",
+      "definition_sha256": "3ef10790d47bf06e79fc7e79be886334c5798566be41475f237e426be51fd708",
+      "first": "O-Desmethylangolensin",
+      "last": "Δ4-Tibolone",
+      "member": "enwiki-2026-11-01-p48234153p53377742.xml.bz2",
+      "name": "Chemistry 50 of 72",
+      "pack_id": "enwiki-chemistry-50"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-chemistry-51.json",
+      "definition_sha256": "eee35cc939700edc3d4bd1ae90c24c61904df989eb74d534ce0bddde4ef51cec",
+      "first": "(Benzene)ruthenium dichloride dimer",
+      "last": "Dimethomorph",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Chemistry 51 of 72",
+      "pack_id": "enwiki-chemistry-51"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-chemistry-52.json",
+      "definition_sha256": "8030c60265a4f9c46042d8f26d2e9f44ca6bd197854131e00bb11f4f38ff32b2",
+      "first": "Dimethyl phosphite",
+      "last": "Neptunium(V) fluoride",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Chemistry 52 of 72",
+      "pack_id": "enwiki-chemistry-52"
+    },
+    {
+      "articles": 403,
+      "definition": "enwiki-chemistry-53.json",
+      "definition_sha256": "0e2933d026659da692033b9d823eda4d60e9dd6a04b3eada5c816ef868577920",
+      "first": "Nickel bis(dimethyldithiocarbamate)",
+      "last": "Δ7-Prednisolone",
+      "member": "enwiki-2026-11-01-p53377744p58091702.xml.bz2",
+      "name": "Chemistry 53 of 72",
+      "pack_id": "enwiki-chemistry-53"
+    },
+    {
+      "articles": 446,
+      "definition": "enwiki-chemistry-54.json",
+      "definition_sha256": "93bc6335d1c66e539e342096339ef6e79029fd81f802768996381e9c97bd5594",
+      "first": "(2R)-2-Methylpent-4-enoic acid",
+      "last": "Heterobimetallic catalysis",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Chemistry 54 of 72",
+      "pack_id": "enwiki-chemistry-54"
+    },
+    {
+      "articles": 445,
+      "definition": "enwiki-chemistry-55.json",
+      "definition_sha256": "74df988acce160ef59772d683f9727fd1ca86c66ddcdb1e931720afd32684d7b",
+      "first": "Heterometallic copper-aluminum superatom",
+      "last": "Δ-Decalactone",
+      "member": "enwiki-2026-11-01-p58091703p62793777.xml.bz2",
+      "name": "Chemistry 55 of 72",
+      "pack_id": "enwiki-chemistry-55"
+    },
+    {
+      "articles": 459,
+      "definition": "enwiki-chemistry-56.json",
+      "definition_sha256": "77848179363ad4a92346c78d9cbab23e60cd7795db137721fc6e30ead600b825",
+      "first": "(Chloromethylene)triphenylphosphorane",
+      "last": "Hexa(tert-butoxy)ditungsten(III)",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Chemistry 56 of 72",
+      "pack_id": "enwiki-chemistry-56"
+    },
+    {
+      "articles": 458,
+      "definition": "enwiki-chemistry-57.json",
+      "definition_sha256": "394d9c21d8c86a248a812be3de56a5eaf21b3297e067161720683fa775d5219f",
+      "first": "Hexaaza-18-crown-6",
+      "last": "Γ-Carboline",
+      "member": "enwiki-2026-11-01-p62793778p67100832.xml.bz2",
+      "name": "Chemistry 57 of 72",
+      "pack_id": "enwiki-chemistry-57"
+    },
+    {
+      "articles": 362,
+      "definition": "enwiki-chemistry-58.json",
+      "definition_sha256": "6acfe01cb9b663166bfb4b3d81888f5c83c2a26f9b727f6dd7f3659ecccc93e0",
+      "first": "(+)-Morphine",
+      "last": "Dialane",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Chemistry 58 of 72",
+      "pack_id": "enwiki-chemistry-58"
+    },
+    {
+      "articles": 361,
+      "definition": "enwiki-chemistry-59.json",
+      "definition_sha256": "d89a55976dde6f80a53709db945d6cbdd58a8c8e19f8acf4ec732b608ee53fd5",
+      "first": "Diallylamine",
+      "last": "Nivasorexant",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Chemistry 59 of 72",
+      "pack_id": "enwiki-chemistry-59"
+    },
+    {
+      "articles": 361,
+      "definition": "enwiki-chemistry-60.json",
+      "definition_sha256": "aa291d83448e0fd969f67f730304e0f02fffffc5bf1194a54846e821e198ec55",
+      "first": "Norcycloartenol",
+      "last": "Δ7-Tetrahydrocannabinol",
+      "member": "enwiki-2026-11-01-p67100833p71248853.xml.bz2",
+      "name": "Chemistry 60 of 72",
+      "pack_id": "enwiki-chemistry-60"
+    },
+    {
+      "articles": 452,
+      "definition": "enwiki-chemistry-61.json",
+      "definition_sha256": "a81e01d88c99a272c406c99662ccacf11894d974ff0bd0369033a9665b900fe0",
+      "first": "(2-Nitrophenyl)acetic acid",
+      "last": "Dioxamycin",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Chemistry 61 of 72",
+      "pack_id": "enwiki-chemistry-61"
+    },
+    {
+      "articles": 452,
+      "definition": "enwiki-chemistry-62.json",
+      "definition_sha256": "a7f7f45f3e0ade72c66d220683b6d0714d2bd6c7cf9bc1245fd54dafd6a4f7ba",
+      "first": "Dioxygen monofluoride",
+      "last": "Opelconazole",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Chemistry 62 of 72",
+      "pack_id": "enwiki-chemistry-62"
+    },
+    {
+      "articles": 452,
+      "definition": "enwiki-chemistry-63.json",
+      "definition_sha256": "ebbffd8991e66ee44cf428b25acd00d7367beb5a3195798b64648050ca7a0dfd",
+      "first": "Opioids and pregnancy",
+      "last": "Δ11-Tetrahydrocannabinol",
+      "member": "enwiki-2026-11-01-p71248854p75691483.xml.bz2",
+      "name": "Chemistry 63 of 72",
+      "pack_id": "enwiki-chemistry-63"
+    },
+    {
+      "articles": 476,
+      "definition": "enwiki-chemistry-64.json",
+      "definition_sha256": "32140841af7ed2da74b002b27fa17f6251303f1e13f4d43caed781dc04829bbb",
+      "first": "(2R,3R)-Hydroxybupropion",
+      "last": "Bipolaron (chemistry)",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Chemistry 64 of 72",
+      "pack_id": "enwiki-chemistry-64"
+    },
+    {
+      "articles": 475,
+      "definition": "enwiki-chemistry-65.json",
+      "definition_sha256": "4ca32af597df3edc76bd5433a96a33364a276ab85256b66f9b275c56114304a2",
+      "first": "Bis(2,2,6,6-tetramethyl-4-piperidyl) sebacate",
+      "last": "Homo-Favorskii rearrangement",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Chemistry 65 of 72",
+      "pack_id": "enwiki-chemistry-65"
+    },
+    {
+      "articles": 475,
+      "definition": "enwiki-chemistry-66.json",
+      "definition_sha256": "40ba606626cded1eedbfd15f010a74a95b984a1ba0c116fc1af8c147542f6e14",
+      "first": "Homo-MDA",
+      "last": "Porous polymer",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Chemistry 66 of 72",
+      "pack_id": "enwiki-chemistry-66"
+    },
+    {
+      "articles": 475,
+      "definition": "enwiki-chemistry-67.json",
+      "definition_sha256": "d0b1768213bc572143b75da459b7f73e7a00c4fa01387a9aabcfaf0e19e06c5d",
+      "first": "Portimine A",
+      "last": "Κ-Opioid receptor agonist",
+      "member": "enwiki-2026-11-01-p75691485p80168733.xml.bz2",
+      "name": "Chemistry 67 of 72",
+      "pack_id": "enwiki-chemistry-67"
+    },
+    {
+      "articles": 436,
+      "definition": "enwiki-chemistry-68.json",
+      "definition_sha256": "f55f6e45a6f1e811dba6ebb26800b3c4c63ce0a7836dc3784784e41fcd57f77e",
+      "first": "(3-Mercaptopropyl)trimethoxysilane",
+      "last": "Anti-tau drug",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Chemistry 68 of 72",
+      "pack_id": "enwiki-chemistry-68"
+    },
+    {
+      "articles": 436,
+      "definition": "enwiki-chemistry-69.json",
+      "definition_sha256": "1083f834caeda2b1d0311dfa2a6fbab84ccff43b0ed3a470ff9f2e7394fa4fa6",
+      "first": "Antiarigenin",
+      "last": "Elisrasib",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Chemistry 69 of 72",
+      "pack_id": "enwiki-chemistry-69"
+    },
+    {
+      "articles": 436,
+      "definition": "enwiki-chemistry-70.json",
+      "definition_sha256": "17d1485090e1f6de702c2ae1786430ea8c2bff1cb63026ffca4f5e2d25823a9b",
+      "first": "Eloralintide",
+      "last": "Lysergyl-alanine",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Chemistry 70 of 72",
+      "pack_id": "enwiki-chemistry-70"
+    },
+    {
+      "articles": 436,
+      "definition": "enwiki-chemistry-71.json",
+      "definition_sha256": "37328e9c930fefcd932e8f9775d8ec120dce90b7343b3d70cfd9af7f30dff682",
+      "first": "Löweite",
+      "last": "R-102444",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Chemistry 71 of 72",
+      "pack_id": "enwiki-chemistry-71"
+    },
+    {
+      "articles": 435,
+      "definition": "enwiki-chemistry-72.json",
+      "definition_sha256": "d467e4a7ec98342c78c29fc414052017cedcbf7c5125f898be17677d0bc18bba",
+      "first": "R-5260",
+      "last": "Ψ-PEA",
+      "member": "enwiki-2026-11-01-p80168734p84667105.xml.bz2",
+      "name": "Chemistry 72 of 72",
+      "pack_id": "enwiki-chemistry-72"
+    }
+  ],
+  "project": "enwiki"
+}
