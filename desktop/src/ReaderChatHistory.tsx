@@ -3,6 +3,7 @@ import { clampReaderChatPosition, type ReaderChatPosition } from "./readerChatWi
 import { invoke } from "@tauri-apps/api/core";
 import ReaderChatProviderStatus from "./ReaderChatProviderStatus";
 import type { ReaderArticleContext } from "./OnlineReader";
+import { chatTextWithMath } from "./chatMath";
 import { displaySavedAnswer, parseReaderChatExchanges, parseReaderChatThreads, ReaderChatDeleteFence, ReaderChatExchangeReadFence, ReaderChatThreadListFence, type ReaderChatExchange } from "./readerChatHistoryData";
 
 /** Read-only historical transcript: an online HTML preview is not canonical RAG
@@ -259,7 +260,7 @@ export default function ReaderChatHistory({ article, onClose, chat, historyVersi
     <ol className="reader-chat-exchanges">{(loadedThread === selectedThread ? exchanges : []).map(([questionId, answerId, question, answer]) =>
       <li key={questionId + ":" + answerId}>
         <p><strong>Question</strong></p><p className="reader-chat-text">{question}</p>
-        <p><strong>Saved answer (unverified)</strong></p><p className="reader-chat-text">{displaySavedAnswer(answer)}</p>
+        <p><strong>Saved answer (unverified)</strong></p><p className="reader-chat-text">{chatTextWithMath(displaySavedAnswer(answer))}</p>
       </li>)}</ol>
     </div>
   </aside>;

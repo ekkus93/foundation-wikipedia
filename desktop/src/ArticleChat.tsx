@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { WorkOfflineContext, chatAllowedOffline, workOfflineHint } from "./readerOfflineMode";
 import { classifyAiLocalEndpoint } from "./aiLocalModels";
+import { chatTextWithMath } from "./chatMath";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -166,7 +167,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
         const { segments, citations } = numberCitations(exchange.answer.parts);
         return <li key={index}>
           <p className="article-chat-question">{exchange.question}</p>
-          <p>{segments.map((segment, part) => segment.kind === "text" ? <span key={part}>{segment.text}</span>
+          <p>{segments.map((segment, part) => segment.kind === "text" ? <span key={part}>{chatTextWithMath(segment.text)}</span>
             : <sup key={part}>[{segment.number}]</sup>)}</p>
           <div className="article-chat-citations">
             {citations.map(({ number, passage }) => <button type="button" key={number}
@@ -178,7 +179,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
     </ol>
     {sending !== null && <div className="article-chat-draft" aria-live="polite">
       <p className="article-chat-draft-label">{DRAFT_LABEL}</p>
-      <p>{draft || "Waiting for the model…"}</p>
+      <p>{draft ? chatTextWithMath(draft) : "Waiting for the model…"}</p>
       <button type="button" onClick={() => void invoke("cancel_pack_chat", { id: sending })}>Stop</button>
     </div>}
     {message && <p role="status">{message}</p>}
