@@ -3369,6 +3369,66 @@ fn bounded_search_leaves_out_far_more_common_words_but_keeps_the_rarest() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// REM-017.3 (A54, "speed of light" about 5 s cold): bm25 first counts
+/// every article holding each query word, so a word in nearly every
+/// article ("of") made the search read its whole index entry, about 22 MB
+/// on the A54 library, twice. Such a word neither filters nor ranks (its
+/// weight is near zero), so both searches leave it out, judged from a
+/// sample of the index. A word in half the articles is kept, a query of
+/// only such words is still searched, and the any-word search keeps the
+/// word when nothing else matches.
+#[test]
+fn bounded_search_leaves_out_words_in_nearly_every_article() {
+    let root = temp_root("bounded-ubiquitous");
+    let library = open(&root);
+    let articles = (0..800u64)
+        .map(|n| {
+            // "of" is in every article but one, "half" in every other.
+            let mut text = String::from(if n == 7 { "a" } else { "of" });
+            if n % 2 == 0 {
+                text.push_str(" half");
+            }
+            if n % 100 == 7 {
+                text.push_str(" light speed");
+            }
+            text.push_str(&format!(" item{n}"));
+            (article(1_000 + n, &format!("Entry {n}"), 1, &text), vec![])
+        })
+        .collect();
+    install(
+        &library,
+        &ArticlePack::new("enwiki/ubiquitous/01", articles).bytes(),
+    )
+    .unwrap();
+
+    // Every word: "of" is left out, so the one light-speed article without
+    // it is found too, exactly as searching without the word.
+    let mut with_of = bounded_titles(&library, "speed of light", 50, TermMatch::All);
+    let mut without = bounded_titles(&library, "speed light", 50, TermMatch::All);
+    with_of.sort();
+    without.sort();
+    assert_eq!(with_of, without);
+    assert_eq!(with_of.len(), 8, "{with_of:?}");
+    assert!(with_of.contains(&"Entry 7".to_string()), "{with_of:?}");
+    // A word in half the articles still has to be there.
+    let half = bounded_titles(&library, "half light", 50, TermMatch::All);
+    assert!(
+        half.is_empty(),
+        "odd pages hold light, even hold half: {half:?}"
+    );
+    // On their own, words in nearly every article are still searched.
+    assert_eq!(bounded_titles(&library, "of", 9, TermMatch::All).len(), 9);
+    // Any word: left out when another word matches...
+    let any = bounded_titles(&library, "of speed", 50, TermMatch::Any);
+    assert_eq!(any.len(), 8, "{any:?}");
+    // ...but kept when nothing else does.
+    assert_eq!(
+        bounded_titles(&library, "of zzzz", 9, TermMatch::Any).len(),
+        9
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The statement `ranked` used before REM-017.3 ranked first with the
 /// joins: the reference for what the search must still return.
 const JOINED_BEFORE_RANKING: &str = "SELECT a.project, a.page_id, a.revision_id, a.title,

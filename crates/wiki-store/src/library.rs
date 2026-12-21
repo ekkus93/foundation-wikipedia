@@ -79,6 +79,18 @@ const MAX_RECORD_TABLE_BYTES: u64 = 256 << 20;
 pub const COMMON_TERM_DOCS: i64 = 2_000;
 /// …and more than this many times as many as the query's rarest word.
 pub const COMMON_TERM_RATIO: i64 = 10;
+/// [`Library::search_bounded`] leaves out a query word found in at least
+/// this share (numerator, denominator) of the articles it samples: such a
+/// word neither filters nor ranks, and bm25 would read its whole index
+/// entry to weigh it (REM-017.3, "speed of light" on the A54).
+const UBIQUITOUS_SHARE: (i64, i64) = (4, 5);
+/// The sample: this many rowid windows spread over the index…
+const UBIQUITOUS_WINDOWS: i64 = 8;
+/// …each this many rowids wide…
+const UBIQUITOUS_WINDOW_ROWIDS: i64 = 250;
+/// …holding at least this many articles in all, or nothing is left out
+/// (a small library searches fast anyway).
+const UBIQUITOUS_MIN_SAMPLE: i64 = 400;
 const MAX_IMAGE_INDEX_BYTES: u64 = 64 << 20;
 const MAX_FRAME_BYTES: u64 = 64 << 20;
 const MAX_SEARCH_TEXT_BYTES: usize = 4 << 20;
@@ -2314,6 +2326,7 @@ impl Library {
         let Some(phrases) = query_phrases(query) else {
             return Ok(Vec::new());
         };
+        let phrases = self.without_ubiquitous_terms(phrases, terms)?;
         let mut hits = Vec::new();
         let body = match terms {
             TermMatch::All => {
@@ -2335,6 +2348,82 @@ impl Library {
             }
         }
         Ok(hits)
+    }
+
+    /// `phrases` without those found in nearly every article
+    /// ([`UBIQUITOUS_SHARE`]), judged from a sample of rowid windows so a
+    /// word's whole index entry is never read. Every phrase is kept when all
+    /// are that common, when the sample is too small, and, for
+    /// [`TermMatch::Any`], when the rest match nothing.
+    fn without_ubiquitous_terms(
+        &self,
+        phrases: Vec<Vec<String>>,
+        terms: TermMatch,
+    ) -> Result<Vec<Vec<String>>, LibraryError> {
+        if phrases.len() < 2 {
+            return Ok(phrases);
+        }
+        let conn = lock(&self.conn);
+        let (low, high): (Option<i64>, Option<i64>) = conn.query_row(
+            "SELECT min(id), max(id) FROM article_fts_docsize",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let (Some(low), Some(high)) = (low, high) else {
+            return Ok(phrases);
+        };
+        let width = UBIQUITOUS_WINDOW_ROWIDS.min(high - low + 1);
+        let windows: Vec<(i64, i64)> = (0..UBIQUITOUS_WINDOWS)
+            .map(|i| {
+                let start = low + (high - low + 1 - width) * i / (UBIQUITOUS_WINDOWS - 1);
+                (start, start + width - 1)
+            })
+            .collect();
+        let mut rows_in =
+            conn.prepare("SELECT count(*) FROM article_fts_docsize WHERE id BETWEEN ?1 AND ?2")?;
+        let mut sampled = 0i64;
+        for &(start, end) in &windows {
+            sampled += rows_in.query_row(params![start, end], |row| row.get::<_, i64>(0))?;
+        }
+        if sampled < UBIQUITOUS_MIN_SAMPLE {
+            return Ok(phrases);
+        }
+        let mut matches_in = conn.prepare(
+            "SELECT count(*) FROM article_fts
+             WHERE article_fts MATCH ?1 AND rowid BETWEEN ?2 AND ?3",
+        )?;
+        let (share, of) = UBIQUITOUS_SHARE;
+        let mut kept = Vec::with_capacity(phrases.len());
+        let mut left_out = Vec::new();
+        for words in phrases {
+            let expression = join_phrases(&[words.clone()], TermMatch::All);
+            let mut found = 0i64;
+            for &(start, end) in &windows {
+                found += matches_in
+                    .query_row(params![expression, start, end], |row| row.get::<_, i64>(0))?;
+            }
+            if found * of >= sampled * share {
+                left_out.push(words);
+            } else {
+                kept.push(words);
+            }
+        }
+        if kept.is_empty() || left_out.is_empty() {
+            kept.extend(left_out);
+            return Ok(kept);
+        }
+        if terms == TermMatch::Any {
+            let rest = join_phrases(&kept, TermMatch::Any);
+            let any: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM article_fts WHERE article_fts MATCH ?1)",
+                params![rest],
+                |row| row.get(0),
+            )?;
+            if !any {
+                kept.extend(left_out);
+            }
+        }
+        Ok(kept)
     }
 
     /// `phrases` without those matching more than [`COMMON_TERM_DOCS`]
