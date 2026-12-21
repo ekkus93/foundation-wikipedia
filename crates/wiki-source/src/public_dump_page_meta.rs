@@ -197,9 +197,18 @@ impl PageMetadataCollector {
                     return self.invalid(PageMetadataError::InvalidField);
                 }
                 // A redirect to its own title is malformed (owner decision 9).
+                // A reader of articles passes over just that page, as it does
+                // a non-article with unusable labels: it is no article, and no
+                // alias of one. The real enwiki 2026-11-01 dump holds one
+                // (page 80196861), so failing the whole member would make it
+                // unbuildable (owner decision 9a, 2026-12-20). Strict readers
+                // still reject it.
                 if let (Some(title), Some(target)) = (&self.title, &self.redirect) {
                     if is_self_redirect(title, target) {
-                        return self.invalid(PageMetadataError::InvalidField);
+                        if !self.skip_unusable_non_articles {
+                            return self.invalid(PageMetadataError::InvalidField);
+                        }
+                        self.unusable = true;
                     }
                 }
                 self.state = State::Revision;
@@ -554,6 +563,35 @@ mod tests {
         let mut collector = PageMetadataCollector::new();
         assert!(page(&mut collector, "Physics", 0, Some("Natural philosophy")).is_ok());
         assert!(page(&mut collector, "Physics", 0, Some("PHYSICS")).is_ok());
+    }
+
+    #[test]
+    fn a_reader_of_articles_passes_over_a_self_redirect_and_reads_on() {
+        // Owner decision 9a: enwiki 2026-11-01 page 80196861, "Dirk Schouten
+        // (racing driver)", redirects to its own title. Only that page goes.
+        let mut collector = PageMetadataCollector::skipping_unusable_non_articles();
+        for (title, target) in [
+            (
+                "Dirk Schouten (racing driver)",
+                "Dirk Schouten (racing driver)",
+            ),
+            ("Physics history", "Physics_history"),
+            ("physics", "Physics"),
+        ] {
+            assert_eq!(
+                page(&mut collector, title, 0, Some(target)),
+                Ok(None),
+                "{title} -> {target}"
+            );
+        }
+        assert_eq!(collector.skipped_pages(), 3);
+        let next = page(&mut collector, "Physics", 0, None).unwrap().unwrap();
+        assert_eq!(next.title, "Physics");
+        let alias = page(&mut collector, "Physic", 0, Some("Physics"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(alias.redirect_target.as_deref(), Some("Physics"));
+        assert_eq!(collector.skipped_pages(), 3);
     }
 
     #[test]
