@@ -1472,6 +1472,9 @@ mod tests {
         /// A file whose metadata makes it this GIF original (its size and
         /// SHA-1), served as these bytes.
         animation: Option<(&'static str, u64, Vec<u8>)>,
+        /// Other pages the fixture render stands in for, as (revision,
+        /// page ID, title now): the render is served under that identity.
+        stand_ins: Vec<(u64, u64, &'static str)>,
     }
 
     fn replay() -> Replay {
@@ -1493,6 +1496,7 @@ mod tests {
             huge_gif: None,
             refused: None,
             animation: None,
+            stand_ins: Vec::new(),
         }
     }
 
@@ -1629,6 +1633,19 @@ mod tests {
             }
             if self.unreachable.is_some_and(asks) {
                 return Err("connection reset".to_owned());
+            }
+            if let Some((old, page_id, now)) =
+                self.stand_ins.iter().copied().find(|(old, ..)| asks(*old))
+            {
+                return Ok(PARSE
+                    .replacen("\"pageid\":251366", &format!("\"pageid\":{page_id}"), 1)
+                    .replacen("\"revid\":1383416967", &format!("\"revid\":{old}"), 1)
+                    .replacen(
+                        "\"title\":\"Hypotenuse\"",
+                        &format!("\"title\":\"{now}\""),
+                        1,
+                    )
+                    .into_bytes());
             }
             if url.contains("action=parse") {
                 // The recorded reply, whatever revision is asked for.
@@ -2687,6 +2704,137 @@ mod tests {
         changed[last] ^= 1;
         fs::write(&member_path, &changed).unwrap();
         assert!(build("six", &mut online).is_err());
+    }
+
+    #[test]
+    fn a_resumed_build_keeps_the_notices_of_articles_finished_before_the_stop() {
+        use crate::pack_build::{
+            build_pack_with, BuildControl, DumpSource, MapSources, PackDefinition,
+        };
+        use std::cell::Cell;
+        // Four pages, each renamed since the dump and each with an image
+        // left out for having no stated licence.
+        let xml = "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>\
+             <page><title>Hypotenuse</title><ns>0</ns><id>251366</id><revision><id>1383416967</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+             <page><title>Cathetus</title><ns>0</ns><id>301</id><revision><id>9001</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+             <page><title>Chord</title><ns>0</ns><id>302</id><revision><id>9002</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+             <page><title>Secant</title><ns>0</ns><id>303</id><revision><id>9003</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>\
+             </mediawiki>";
+        let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+        encoder.write_all(xml.as_bytes()).unwrap();
+        let bytes = encoder.finish().unwrap();
+        let member = DumpChecksum {
+            relative_path: "enwiki-2026-11-01-p1p2.xml.bz2".into(),
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let member_path = dir.path().join(&member.relative_path);
+        fs::write(&member_path, &bytes).unwrap();
+        let definition = PackDefinition {
+            schema: 1,
+            definition_id: "geometry-notices".into(),
+            pack_id: "geometry-notices".into(),
+            name: "Geometry".into(),
+            project: "enwiki".into(),
+            language: "en".into(),
+            source: DumpSource {
+                generation: "2026-11-01".into(),
+                inventory_sha256: "ab".repeat(32),
+                member: member.relative_path.clone(),
+                member_sha256: member.sha256.clone(),
+            },
+            include: vec![
+                "Hypotenuse".into(),
+                "Cathetus".into(),
+                "Chord".into(),
+                "Secant".into(),
+            ],
+            exclude: Vec::new(),
+            categories: None,
+            image_width: None,
+        };
+        let transport = || Replay {
+            unlicensed: Some("File:Pythagorean.svg"),
+            renamed: Some("Hypotenuse (geometry)"),
+            stand_ins: vec![
+                (9001, 301, "Cathetus (geometry)"),
+                (9002, 302, "Chord (geometry)"),
+                (9003, 303, "Secant (geometry)"),
+            ],
+            ..replay()
+        };
+        let build = |attempt: &str, stop_at: Option<usize>| {
+            let stopped = Cell::new(false);
+            let images = dir.path().join(format!("images-{attempt}"));
+            let resume = dir.path().join(format!("resume-{attempt}"));
+            let cancelled = || stopped.get();
+            let result = build_pack_with(
+                &definition,
+                &member_path,
+                &dir.path().join(format!("tree-{attempt}")),
+                &dir.path().join(format!("{attempt}.wpack")),
+                &mut transport(),
+                &MapSources::default(),
+                &mut |step| {
+                    if let (crate::pack_build::BuildProgress::Article { done, .. }, Some(at)) =
+                        (&step, stop_at)
+                    {
+                        if *done == at {
+                            stopped.set(true);
+                        }
+                    }
+                },
+                &BuildControl {
+                    image_cache: Some(&images),
+                    resume: Some(&resume),
+                    cancelled: &cancelled,
+                    leave_out_unavailable: false,
+                },
+            );
+            (result, images, resume)
+        };
+
+        let (whole, ..) = build("whole", None);
+        let whole = whole.unwrap();
+        assert_eq!(whole.articles, 4);
+        assert!(
+            whole
+                .notices
+                .iter()
+                .any(|n| n.contains("renamed since the dump"))
+                && whole
+                    .notices
+                    .iter()
+                    .any(|n| n.contains("no licence stated")),
+            "{:?}",
+            whole.notices
+        );
+
+        // Stopped as the third article starts, then resumed (attempt names
+        // differ only in their outputs: the resume and image directories
+        // are carried over).
+        let (stopped, images, resume) = build("job", Some(3));
+        assert!(matches!(stopped, Err(DumpPackError::Cancelled)));
+        assert!(resume.join("articles/302-9002.json").exists());
+        assert!(!resume.join("articles/303-9003.json").exists());
+        let resumed = build_pack_with(
+            &definition,
+            &member_path,
+            &dir.path().join("tree-resumed"),
+            &dir.path().join("resumed.wpack"),
+            &mut transport(),
+            &MapSources::default(),
+            &mut |_| {},
+            &BuildControl {
+                image_cache: Some(&images),
+                resume: Some(&resume),
+                cancelled: &|| false,
+                leave_out_unavailable: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(resumed.articles, 4);
+        assert_eq!(resumed.notices, whole.notices);
     }
 
     #[test]
