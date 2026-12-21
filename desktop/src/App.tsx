@@ -38,7 +38,13 @@ export default function App() {
   const [readerTabs, setReaderTabs] = useState(initialReaderTabs);
   const [readerSessionId, setReaderSessionId] = useState(0);
   // A single offline switch is shared by every existing and future tab.
-  const [offlineMode] = useState(() => new ReaderOfflineMode());
+  const [offlineMode] = useState(() => {
+    try {
+      return new ReaderOfflineMode(window.localStorage);
+    } catch {
+      return new ReaderOfflineMode();
+    }
+  });
   const workOffline = useSyncExternalStore(offlineMode.subscribe, offlineMode.getSnapshot, offlineMode.getSnapshot);
   const [message, setMessage] = useState<string | null>(null);
   const [savedBookmarks, setSavedBookmarks] = useState<ReaderBookmark[]>([]);

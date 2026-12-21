@@ -4,9 +4,31 @@ import { createContext } from "react";
  * This is a UI request gate, not an OS-level cancellation of HTTP already
  * in progress. Native transport must still enforce offline requests itself.
  */
+/** Where the switch is remembered, so a restart never quietly goes back online. */
+export const WORK_OFFLINE_KEY = "foundation-library.workOffline";
+
+/** The part of Web Storage the switch uses. */
+export interface OfflineModeStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
 export class ReaderOfflineMode {
-  private offline = false;
+  private offline: boolean;
   private readonly listeners = new Set<() => void>();
+  private readonly storage?: OfflineModeStorage;
+
+  /** With `storage`, the switch starts as last saved and every change is saved (as on Android). */
+  constructor(storage?: OfflineModeStorage) {
+    this.storage = storage;
+    let saved: string | null = null;
+    try {
+      saved = storage?.getItem(WORK_OFFLINE_KEY) ?? null;
+    } catch {
+      saved = null;
+    }
+    this.offline = saved === "1";
+  }
 
   getSnapshot = (): boolean => this.offline;
 
@@ -18,6 +40,11 @@ export class ReaderOfflineMode {
   setOffline(next: boolean): void {
     if (this.offline === next) return;
     this.offline = next;
+    try {
+      this.storage?.setItem(WORK_OFFLINE_KEY, next ? "1" : "0");
+    } catch {
+      // Not remembered this time; the switch itself still works.
+    }
     for (const listener of this.listeners) listener();
   }
 }

@@ -36,3 +36,32 @@ test("global offline transition invalidates hidden-tab request epochs", () => {
   assert.equal(first.matches(a), false, "reconnect never revives a stale result");
   assert.equal(hidden.matches(b), false);
 });
+
+function memoryStorage(initial = {}) {
+  const items = new Map(Object.entries(initial));
+  return {
+    getItem: (key) => (items.has(key) ? items.get(key) : null),
+    setItem: (key, value) => { items.set(key, String(value)); },
+    items,
+  };
+}
+
+test("work offline is remembered across restarts, as on Android", () => {
+  const storage = memoryStorage();
+  const first = new ReaderOfflineMode(storage);
+  assert.equal(first.getSnapshot(), false, "off until the reader turns it on");
+  first.setOffline(true);
+  const restarted = new ReaderOfflineMode(storage);
+  assert.equal(restarted.getSnapshot(), true, "a restart must not quietly go back online");
+  restarted.setOffline(false);
+  assert.equal(new ReaderOfflineMode(storage).getSnapshot(), false);
+});
+
+test("an unreadable or unknown saved value starts with work offline off", () => {
+  assert.equal(new ReaderOfflineMode(memoryStorage({ "foundation-library.workOffline": "maybe" })).getSnapshot(), false);
+  const throwing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
+  const mode = new ReaderOfflineMode(throwing);
+  assert.equal(mode.getSnapshot(), false);
+  mode.setOffline(true);
+  assert.equal(mode.getSnapshot(), true, "a storage failure never blocks the switch");
+});
