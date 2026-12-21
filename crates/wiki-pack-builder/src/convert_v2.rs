@@ -59,6 +59,7 @@ use wiki_store::pack_media::{
 };
 use wiki_store::record_codec::decode_record_at;
 
+use crate::build_job::{BuildJob, ImageCleanupResult};
 use crate::v2_pack::{ArticleNames, TitleTable};
 
 pub const DEFAULT_ARTICLES_PER_PACK: usize = 5_000;
@@ -149,6 +150,10 @@ pub struct ConvertOptions {
     /// directory stay fresh while the registry still knows the published
     /// versions and buckets.
     pub registry_dir: Option<PathBuf>,
+    /// REM-013.3: once the output is written and verified, free the image
+    /// caches of the series-input jobs whose built `pack.wpack` was an input
+    /// (never the pack, never the registry). See [`ConvertReport`].
+    pub clean_job_images: bool,
 }
 
 /// Names for one custom build's packs (REM-002): article packs
@@ -170,6 +175,7 @@ impl Default for ConvertOptions {
             signer: None,
             names: None,
             registry_dir: None,
+            clean_job_images: true,
         }
     }
 }
@@ -247,8 +253,20 @@ pub struct OutputPack {
     pub images: u64,
 }
 
+/// What happened to one consumed job's image cache (REM-013.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JobImageCleanup {
+    /// The job directory holding the input `pack.wpack`.
+    pub job: PathBuf,
+    /// The cleanup, or why this job's cache was left alone.
+    pub result: Result<ImageCleanupResult, String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConvertReport {
+    /// Series-input jobs whose built pack was an input, after the output
+    /// verified; empty when [`ConvertOptions::clean_job_images`] is off.
+    pub job_image_cleanups: Vec<JobImageCleanup>,
     pub packs: Vec<OutputPack>,
     /// Pages found in more than one input pack of a subject (one kept).
     pub duplicate_pages: u64,
@@ -261,6 +279,62 @@ pub struct ConvertReport {
     pub images_reused: u64,
     /// Images an article names that no input pack holds.
     pub images_missing: u64,
+}
+
+impl ConvertReport {
+    /// Bytes freed by cleaning the consumed jobs' image caches now.
+    pub fn reclaimed_bytes(&self) -> u64 {
+        self.job_image_cleanups
+            .iter()
+            .map(|entry| match &entry.result {
+                Ok(ImageCleanupResult::Cleaned(done)) => done.reclaimed_bytes,
+                _ => 0,
+            })
+            .sum()
+    }
+}
+
+/// The directory of the series-input job whose built pack `input` is: named
+/// `pack.wpack`, beside a readable `job.json` that says `series_input`.
+fn consumed_job(input: &Path) -> Option<BuildJob> {
+    if input.file_name()?.to_str()? != "pack.wpack" {
+        return None;
+    }
+    let dir = input.parent().filter(|dir| !dir.as_os_str().is_empty());
+    let job = BuildJob::open(dir.unwrap_or(Path::new("."))).ok()?;
+    job.record().ok()?.series_input.then_some(job)
+}
+
+/// Re-verify every output pack in full before anything is freed.
+fn output_verifies(report: &ConvertReport) -> bool {
+    report.packs.iter().all(|pack| {
+        File::open(&pack.path).is_ok_and(|file| {
+            wiki_pack_format::v2::container::verify_pack(
+                &mut BufReader::with_capacity(1 << 20, file),
+                u64::MAX,
+            )
+            .is_ok()
+        })
+    })
+}
+
+fn clean_consumed_jobs(subjects: &[SubjectInput], report: &mut ConvertReport) {
+    if !output_verifies(report) {
+        return;
+    }
+    let mut seen = BTreeSet::new();
+    for path in subjects.iter().flat_map(|subject| &subject.packs) {
+        let Some(job) = consumed_job(path) else {
+            continue;
+        };
+        if !seen.insert(job.dir().to_owned()) {
+            continue;
+        }
+        report.job_image_cleanups.push(JobImageCleanup {
+            job: job.dir().to_owned(),
+            result: job.clean_images().map_err(|error| error.to_string()),
+        });
+    }
 }
 
 struct ArticleMeta {
@@ -334,6 +408,10 @@ pub fn convert(
         // next generation decides against are recorded from here on. Volumes
         // are already saved as they publish (REM-007.3).
         registry.save(registry_dir)?;
+    }
+    // Only a conversion that finished and verified frees anything.
+    if options.clean_job_images {
+        clean_consumed_jobs(subjects, &mut report);
     }
     Ok(report)
 }

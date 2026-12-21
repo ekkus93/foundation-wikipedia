@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use wiki_pack_builder::build_job::ImageCleanupResult;
 use wiki_pack_builder::convert_v2::{convert, ConvertOptions, SubjectInput};
 use wiki_pack_builder::wiki_pack_format::signature::{key_id, public_key, OFFICIAL_KEYS};
 
@@ -82,6 +83,23 @@ pub fn run(args: Vec<OsString>) -> Result<(), String> {
         report.images_reused,
         report.images_missing
     );
+    if !report.job_image_cleanups.is_empty() {
+        let (mut cleaned, mut kept, mut skipped) = (0, 0, 0);
+        for entry in &report.job_image_cleanups {
+            match &entry.result {
+                Ok(ImageCleanupResult::Kept) => kept += 1,
+                Ok(_) => cleaned += 1,
+                Err(why) => {
+                    skipped += 1;
+                    println!("image cache of {} kept: {why}", entry.job.display());
+                }
+            }
+        }
+        println!(
+            "image caches of {cleaned} jobs cleaned: {} bytes reclaimed ({kept} marked keep, {skipped} skipped)",
+            report.reclaimed_bytes()
+        );
+    }
     Ok(())
 }
 
