@@ -17,7 +17,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
-    pack_trust_description, InstallReviewer, LibraryError, OfflineLibrary, PackCondition, PackKind,
+    pack_trust_description, DownloadObserver, InstallReviewer, LibraryError, OfflineLibrary, PackCondition, PackKind,
     PackReview, PackSource, RepairKind, SearchIndexState, VolumeDependency, VolumeStatus,
 };
 
@@ -43,7 +43,35 @@ pub(crate) fn library(app: &tauri::AppHandle) -> Result<Arc<OfflineLibrary>, Str
     std::fs::create_dir_all(&dir).map_err(|_| "Cannot create the offline library folder")?;
     let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).map_err(message)?;
     *slot = Some(library.clone());
+    merge_search_soon(library.clone());
     Ok(library)
+}
+
+/// REM-017.3: merge the library's search index a few seconds from now, on
+/// its own thread, so the first search after a launch reads fewer index
+/// segments. Called after opening and after installs and removals; one run
+/// at a time, and one that is already waiting or running covers a call that
+/// arrives meanwhile. The merge runs in short committed steps and changes no
+/// search result: searching, reading and installing carry on while it
+/// runs, and quitting or a crash leaves the index whole for the next call.
+pub(crate) fn merge_search_soon(library: Arc<OfflineLibrary>) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    struct Never;
+    impl DownloadObserver for Never {
+        fn progress(&self, _done: u64, _total: u64) {}
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+    }
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        // A failure leaves the index as it was; the next call tries again.
+        let _ = library.merge_search_index(Arc::new(Never));
+        RUNNING.store(false, Ordering::SeqCst);
+    });
 }
 
 /// ADR 0010: the bundled embedding model, a Tauri resource.
@@ -419,7 +447,12 @@ pub async fn install_offline_packs(app: tauri::AppHandle) -> Result<Vec<String>,
         let Some(reviewed) = reviewed.filter(|packs| !packs.is_empty()) else {
             return Err("Review the packs before installing them.".to_owned());
         };
-        install_reviewed(&*library(&app)?, reviewed)
+        let library = library(&app)?;
+        let installed = install_reviewed(&library, reviewed);
+        // One merge for the batch (also after a failure part way: the packs
+        // before it stay installed).
+        merge_search_soon(library);
+        installed
     })
     .await
 }
@@ -762,7 +795,13 @@ pub async fn offline_pack_notices(
 
 #[tauri::command]
 pub async fn remove_offline_pack(app: tauri::AppHandle, digest: String) -> Result<(), String> {
-    blocking(move || library(&app)?.remove_pack(digest).map_err(message)).await
+    blocking(move || {
+        let library = library(&app)?;
+        let removed = library.remove_pack(digest).map_err(message);
+        merge_search_soon(library);
+        removed
+    })
+    .await
 }
 
 /// Search every installed pack (no network). `(project, page ID, title)`.

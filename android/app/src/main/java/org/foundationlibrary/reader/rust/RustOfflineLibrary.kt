@@ -4,7 +4,14 @@ import android.os.Looper
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +62,36 @@ class RustOfflineLibrary private constructor(
 
     private val changes = MutableStateFlow(0L)
 
+    private val maintenance = CoroutineScope(SupervisorJob() + dispatcher)
+    private var pendingMerge: Job? = null
+
+    /**
+     * REM-017.3: merge the search index's segments a little after the last
+     * install or removal of a batch (each new call restarts the wait, and
+     * stops a merge still running, which carries on from where it stopped),
+     * and once after opening. Fewer segments make the first search after a
+     * launch read less. The merge runs in short committed steps, changes no
+     * search result, never blocks reading or installing, and a failure or a
+     * kill leaves the index whole, so nothing here reports an error.
+     */
+    private fun scheduleSearchMerge() {
+        synchronized(this) {
+            pendingMerge?.cancel()
+            pendingMerge = maintenance.launch {
+                delay(SEARCH_MERGE_DELAY_MS)
+                try {
+                    withContext(dispatcher) {
+                        library.mergeSearchIndex(observer(coroutineContext) { _, _ -> })
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Stays as it was; the next open or install tries again.
+                }
+            }
+        }
+    }
+
     /**
      * REM-014.4: counts calls that may have changed what articles show
      * (pack, image volume or saved-article installs and removals), finished
@@ -67,6 +104,9 @@ class RustOfflineLibrary private constructor(
         /** Spool limit for one imported pack (8 GiB, the Rust maximum). */
         const val DEFAULT_MAX_PACK_BYTES: Long = 8L shl 30
 
+        /** Quiet time after the last change before the search index is merged. */
+        private const val SEARCH_MERGE_DELAY_MS = 5_000L
+
         /** Open (creating if needed) the library in an app-private directory. */
         suspend fun open(
             dataDir: File,
@@ -74,6 +114,7 @@ class RustOfflineLibrary private constructor(
         ): RustOfflineLibrary = withContext(dispatcher) {
             requireOffMainThread()
             RustOfflineLibrary(OfflineLibrary(dataDir.absolutePath), dispatcher, dataDir)
+                .also { it.scheduleSearchMerge() }
         }
     }
 
@@ -370,7 +411,11 @@ class RustOfflineLibrary private constructor(
         history: RustChatHistory?,
     ): ArticleChat = call { it.prepareOnDeviceChat(request, models, measurements, history?.history) }
 
-    override fun close() = library.close()
+    override fun close() {
+        synchronized(this) { pendingMerge?.cancel() }
+        maintenance.cancel()
+        library.close()
+    }
 
     /** Saved bookmarks and history with titles from this library's installed packs. */
     internal suspend fun savedContent(state: RustReaderState): SavedContent =
@@ -387,6 +432,7 @@ class RustOfflineLibrary private constructor(
             call(block)
         } finally {
             changes.update { it + 1 }
+            scheduleSearchMerge()
         }
 }
 

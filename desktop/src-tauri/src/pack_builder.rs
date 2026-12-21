@@ -329,8 +329,10 @@ pub async fn builder_install_official(
             app: app.clone(),
             cancel,
         });
-        library(&app)?
-            .download_official_pack(pack_id, observer, Arc::new(Approve))
+        let library = library(&app)?;
+        let downloaded = library.download_official_pack(pack_id, observer, Arc::new(Approve));
+        crate::offline_packs::merge_search_soon(library);
+        downloaded
             .map_err(official_message)?
             .pop()
             .map(|pack| pack.digest)

@@ -2949,3 +2949,5 @@ mod tests;
 
 mod saved;
 pub use saved::{SavedMigration, SAVED_OBJECTS_DIR};
+mod search_merge;
+pub use search_merge::{SearchMerge, MERGE_STEP_PAGES};

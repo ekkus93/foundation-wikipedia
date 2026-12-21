@@ -21,6 +21,7 @@ use crate::search_index::TermMatch;
 mod availability;
 mod faults;
 mod kill;
+mod merge;
 
 /// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
 const SECRET: [u8; 32] = [7; 32];

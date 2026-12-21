@@ -838,6 +838,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_merge_search_index(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_official_volume_pack_id(
@@ -1064,6 +1066,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_file(`ptr`: L
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_install_pack_stream(`ptr`: Long,`source`: Long,`reviewer`: Long,`maxBytes`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_merge_search_index(`ptr`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_official_catalog(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1440,6 +1444,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_list_packs() != 24843) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_merge_search_index() != 18712) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_official_catalog() != 56598) {
@@ -4542,6 +4549,19 @@ public interface OfflineLibraryInterface {
     fun `listPacks`(): List<LibraryPack>
     
     /**
+     * Merge the search index's segments so the first search after a launch
+     * reads fewer of them (REM-017.3). Call it off the main thread after
+     * the last of a batch of installs or removals, and once after opening.
+     * It runs in short steps that each commit, so searching, reading and
+     * installing carry on while it runs; it changes no search result;
+     * `observer.is_cancelled()` stops it between steps; and a crash or a
+     * stop leaves a whole index that a later call carries on from. On a
+     * merged library it returns at once. Does nothing while search needs
+     * a rebuild.
+     */
+    fun `mergeSearchIndex`(`observer`: DownloadObserver): SearchMergeResult
+    
+    /**
      * The last verified official catalog, re-verified against the pinned
      * keys, without any network access. `None` before the first refresh.
      */
@@ -4954,6 +4974,31 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_list_packs(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Merge the search index's segments so the first search after a launch
+     * reads fewer of them (REM-017.3). Call it off the main thread after
+     * the last of a batch of installs or removals, and once after opening.
+     * It runs in short steps that each commit, so searching, reading and
+     * installing carry on while it runs; it changes no search result;
+     * `observer.is_cancelled()` stops it between steps; and a crash or a
+     * stop leaves a whole index that a later call carries on from. On a
+     * merged library it returns at once. Does nothing while search needs
+     * a rebuild.
+     */
+    @Throws(LibraryException::class)override fun `mergeSearchIndex`(`observer`: DownloadObserver): SearchMergeResult {
+            return FfiConverterTypeSearchMergeResult.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_merge_search_index(
+        it,
+        FfiConverterTypeDownloadObserver.lower(`observer`),_status)
 }
     }
     )
@@ -9124,6 +9169,69 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterULong.write(value.`revisionId`, buf)
             FfiConverterString.write(value.`title`, buf)
             FfiConverterString.write(value.`pack`, buf)
+    }
+}
+
+
+
+/**
+ * What merging the search index did (REM-017.3).
+ */
+data class SearchMergeResult (
+    /**
+     * Index segments before the call, 0 if they could not be counted.
+     */
+    var `segmentsBefore`: kotlin.UInt
+    , 
+    /**
+     * Index segments after it.
+     */
+    var `segmentsAfter`: kotlin.UInt
+    , 
+    /**
+     * Merge steps that did work.
+     */
+    var `steps`: kotlin.UInt
+    , 
+    /**
+     * Whether nothing was left to merge (false if stopped).
+     */
+    var `settled`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchMergeResult: FfiConverterRustBuffer<SearchMergeResult> {
+    override fun read(buf: ByteBuffer): SearchMergeResult {
+        return SearchMergeResult(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchMergeResult) = (
+            FfiConverterUInt.allocationSize(value.`segmentsBefore`) +
+            FfiConverterUInt.allocationSize(value.`segmentsAfter`) +
+            FfiConverterUInt.allocationSize(value.`steps`) +
+            FfiConverterBoolean.allocationSize(value.`settled`)
+    )
+
+    override fun write(value: SearchMergeResult, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`segmentsBefore`, buf)
+            FfiConverterUInt.write(value.`segmentsAfter`, buf)
+            FfiConverterUInt.write(value.`steps`, buf)
+            FfiConverterBoolean.write(value.`settled`, buf)
     }
 }
 

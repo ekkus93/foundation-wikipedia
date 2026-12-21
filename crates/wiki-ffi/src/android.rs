@@ -254,6 +254,19 @@ pub struct SearchRebuildResult {
     pub damaged_packs: Vec<String>,
 }
 
+/// What merging the search index did (REM-017.3).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchMergeResult {
+    /// Index segments before the call, 0 if they could not be counted.
+    pub segments_before: u32,
+    /// Index segments after it.
+    pub segments_after: u32,
+    /// Merge steps that did work.
+    pub steps: u32,
+    /// Whether nothing was left to merge (false if stopped).
+    pub settled: bool,
+}
+
 /// Why an installed pack is or is not read (REM-005).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum PackCondition {
@@ -877,6 +890,30 @@ impl OfflineLibrary {
         Ok(SearchRebuildResult {
             articles: report.articles,
             damaged_packs: report.damaged_packs,
+        })
+    }
+
+    /// Merge the search index's segments so the first search after a launch
+    /// reads fewer of them (REM-017.3). Call it off the main thread after
+    /// the last of a batch of installs or removals, and once after opening.
+    /// It runs in short steps that each commit, so searching, reading and
+    /// installing carry on while it runs; it changes no search result;
+    /// `observer.is_cancelled()` stops it between steps; and a crash or a
+    /// stop leaves a whole index that a later call carries on from. On a
+    /// merged library it returns at once. Does nothing while search needs
+    /// a rebuild.
+    pub fn merge_search_index(
+        &self,
+        observer: Arc<dyn DownloadObserver>,
+    ) -> Result<SearchMergeResult, LibraryError> {
+        let report = self
+            .library
+            .merge_search_index(&|| observer.is_cancelled())?;
+        Ok(SearchMergeResult {
+            segments_before: report.segments_before.unwrap_or(0),
+            segments_after: report.segments_after.unwrap_or(0),
+            steps: report.steps,
+            settled: report.settled,
         })
     }
 
@@ -3424,12 +3461,14 @@ mod official_pack_tests {
                 self.stop
             }
         }
-        let stopped = Arc::new(Watch {
-            seen: Default::default(),
-            stop: true,
-        });
+        let stopped_now = || {
+            Arc::new(Watch {
+                seen: Default::default(),
+                stop: true,
+            })
+        };
         assert_eq!(
-            library.rebuild_search(stopped),
+            library.rebuild_search(stopped_now()),
             Err(LibraryError::Cancelled)
         );
         assert_eq!(library.search_state(), SearchIndexState::Ready);
@@ -3444,6 +3483,15 @@ mod official_pack_tests {
         assert!(result.damaged_packs.is_empty());
         assert_eq!(watch.seen.lock().unwrap().last(), Some(&(1, 1)));
         assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
+        // REM-017.3: merging the index is stoppable, settles, and changes
+        // no result.
+        let merged = library.merge_search_index(stopped_now()).unwrap();
+        assert!(!merged.settled && merged.steps == 0);
+        let merged = library.merge_search_index(watch.clone()).unwrap();
+        assert!(merged.settled);
+        assert!(merged.segments_after >= 1 && merged.segments_after <= merged.segments_before);
+        assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
+        assert_eq!(library.check_search(true), SearchIndexState::Ready);
         assert_eq!(
             LibraryError::from(store::LibraryError::SearchNeedsRebuild(
                 store::SearchProblem::Missing
