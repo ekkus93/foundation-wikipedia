@@ -71,6 +71,10 @@ The desktop starts exactly one public-dump transfer: `builder_rebase_definition`
 - `cargo test -p wiki-source --locked` 464 unit tests pass (plus integration tests); `cargo test -p wiki-pack --locked` pass; `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --locked -- -D warnings` clean.
 - `desktop`: `npm run lint` clean; `npm run build` 232 Node tests pass, 0 fail. `desktop/src-tauri`: `cargo +1.90.0 test --locked` 81 passed. Desktop Rust was not run through rustfmt.
 
+## Review fix (2026-12-21)
+
+`builder_rebase_definition` passed its whole result through `request.deliver`, which also covers the local definition rebase that runs after the download. Switching Work offline on after the download finished but before the rebase was saved would report "the request was stopped" for a rebase that had been saved. The download already drops a reply that ends after the switch (`InventoryCurl` checks after curl exits), so the command now returns its own result. Desktop `cargo +1.90.0 test --locked`: 81 passed; `workOfflineNative.test.mjs`: 5 passed.
+
 ## CI
 
 Exact head `2ee94da5de9c8964ac61d9a666a5f79c05d2f531` (test `d1ef79a6`, fix `7281e9e0`, this doc): Rust workspace 50903504029, Desktop launch smoke 50903504228, Desktop Windows and macOS 50903504113 and Platform shells 50903504010 succeeded. Android FFI bridge 50903504063 failed on its first attempt in one emulator UI test, `SavedContentUiTest.bookmarkingAndOpeningHistoryReturnToTheReader` (a 30 s Compose timeout); the change touches no Android code and the curl transport is not used on Android. The same job, re-run on the same head, succeeded.
