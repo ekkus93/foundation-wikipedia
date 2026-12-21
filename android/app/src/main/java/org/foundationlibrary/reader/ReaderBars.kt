@@ -27,6 +27,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -107,6 +109,32 @@ fun ReaderBottomBar(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * The reader's own "Ask about this", shown while text is selected, so asking
+ * does not depend on the phone's selection menu.
+ */
+@Composable
+fun AskAboutThisButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = ReaderChrome.MIN_TARGET_DP.dp)
+            .semantics { contentDescription = "Ask about this" },
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(ChatBubble, contentDescription = null)
+            Text("Ask about this", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -333,6 +334,17 @@ private fun FoundationApp() {
             // Consumed so the chat sheet's keyboard padding does not add the
             // navigation bar a second time.
             Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                if (SelectionMenu.showAskButton(
+                        selecting = readerControls.selecting,
+                        offlineArticleShown = chatTarget != null,
+                        coveredByChatOrSettings = shell.settingsOpen || shell.chatOpen || shell.actionsOpen,
+                    )
+                ) {
+                    AskAboutThisButton(
+                        onClick = { readerControls.askAboutSelection() },
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).zIndex(1f),
+                    )
+                }
                 // Keep the reader mounted while Settings is open: no reload or
                 // loss of the current scroll position.
                 ArticleReader(

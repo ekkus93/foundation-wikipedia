@@ -21,22 +21,68 @@ import android.widget.Toast
  * about this" item that opens the phone's own list to switch it on.
  */
 class SelectionWebView(context: Context) : WebView(context) {
+    /** Told true when a text selection starts and false when it ends. */
+    var onSelectionChanged: (Boolean) -> Unit = {}
+
+    private var active: AskAboutThisCallback? = null
+
+    private fun wrap(callback: ActionMode.Callback?): ActionMode.Callback? =
+        callback?.let { AskAboutThisCallback(context, it, ::selectionChanged).also { wrapped -> active = wrapped } }
+
+    private fun selectionChanged(callback: AskAboutThisCallback, selecting: Boolean) {
+        if (!selecting && active !== callback) return // a newer selection already began
+        if (!selecting) active = null
+        onSelectionChanged(selecting)
+    }
+
+    /**
+     * The same as choosing "Ask about this" in the selection menu, for the
+     * reader's own button. False when no selection is active.
+     */
+    fun askAboutSelection(): Boolean = active?.ask() ?: false
+
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? =
-        super.startActionMode(callback?.let { AskAboutThisCallback(context, it) }, type)
+        super.startActionMode(wrap(callback), type)
 
     override fun startActionMode(callback: ActionMode.Callback?): ActionMode? =
-        super.startActionMode(callback?.let { AskAboutThisCallback(context, it) })
+        super.startActionMode(wrap(callback))
 }
 
 private class AskAboutThisCallback(
     private val context: Context,
     private val delegate: ActionMode.Callback,
+    private val selectionChanged: (AskAboutThisCallback, Boolean) -> Unit,
 ) : ActionMode.Callback2() {
     /** The menu last shown, which holds the phone's "Manage apps" item. */
     private var menu: Menu? = null
+    private var mode: ActionMode? = null
 
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean =
-        delegate.onCreateActionMode(mode, menu).also { offerAsk(menu) }
+        delegate.onCreateActionMode(mode, menu).also { created ->
+            offerAsk(menu)
+            if (created) {
+                this.mode = mode
+                selectionChanged(this, true)
+            }
+        }
+
+    /** Ask about the selection as the menu item would; false if there is none. */
+    fun ask(): Boolean {
+        val mode = mode ?: return false
+        val menu = menu ?: return false
+        val own = SelectionMenu.askItem(menu, context.packageName)
+        return when (SelectionMenu.askAction(ownItem = own != null, manageApps = SelectionMenu.manageAppsItem(menu) != null)) {
+            SelectionMenu.AskAction.ProcessText -> onActionItemClicked(mode, own ?: return false)
+            SelectionMenu.AskAction.TurnOn -> turnOn(mode)
+            SelectionMenu.AskAction.Unavailable -> false
+        }
+    }
+
+    private fun turnOn(mode: ActionMode): Boolean {
+        val manage = menu?.let(SelectionMenu::manageAppsItem) ?: return false
+        Toast.makeText(context, R.string.ask_about_selection_turn_on, Toast.LENGTH_LONG).show()
+        return delegate.onActionItemClicked(mode, manage)
+    }
 
     override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean =
         delegate.onPrepareActionMode(mode, menu).also { offerAsk(menu) }
@@ -49,14 +95,14 @@ private class AskAboutThisCallback(
             return delegate.onActionItemClicked(mode, item).also { mode.finish() }
         }
         if (item.itemId != SelectionMenu.ASK_ITEM_ID) return delegate.onActionItemClicked(mode, item)
-        val manage = menu?.let(SelectionMenu::manageAppsItem) ?: return false
-        Toast.makeText(context, R.string.ask_about_selection_turn_on, Toast.LENGTH_LONG).show()
-        return delegate.onActionItemClicked(mode, manage)
+        return turnOn(mode)
     }
 
     override fun onDestroyActionMode(mode: ActionMode) {
         menu = null
+        this.mode = null
         delegate.onDestroyActionMode(mode)
+        selectionChanged(this, false)
     }
 
     override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
@@ -92,6 +138,32 @@ object SelectionMenu {
             it.packageName == "com.android.settings" && it.className.contains("ProcessText")
         } == true
     }
+
+    /** What the reader's own "Ask about this" button does for a menu. */
+    enum class AskAction {
+        /** The WebView's own item is in the menu: choose it. */
+        ProcessText,
+
+        /** The phone hides our action: say so and open its list to switch it on. */
+        TurnOn,
+
+        /** Neither is in the menu. */
+        Unavailable,
+    }
+
+    fun askAction(ownItem: Boolean, manageApps: Boolean): AskAction = when {
+        ownItem -> AskAction.ProcessText
+        manageApps -> AskAction.TurnOn
+        else -> AskAction.Unavailable
+    }
+
+    /**
+     * Whether the reader shows its own "Ask about this" button: while text is
+     * selected in an offline article (chat works only on those) and nothing
+     * covers the reader.
+     */
+    fun showAskButton(selecting: Boolean, offlineArticleShown: Boolean, coveredByChatOrSettings: Boolean): Boolean =
+        selecting && offlineArticleShown && !coveredByChatOrSettings
 
     /** What to do about "Ask about this" in a menu (see [planAsk]). */
     sealed interface AskPlan {

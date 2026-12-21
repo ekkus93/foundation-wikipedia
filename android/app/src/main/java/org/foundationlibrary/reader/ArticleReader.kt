@@ -775,6 +775,9 @@ fun ArticleReader(
                 factory = { viewContext ->
                     SelectionWebView(viewContext).apply {
                         ReaderWebViewPolicy.lockDown(settings)
+                        // The reader's own "Ask about this" button follows the selection.
+                        onSelectionChanged = { controls.selecting = it }
+                        controls.askAboutSelection = { askAboutSelection() }
                         // A tap on a pack image opens it full screen. The
                         // reader runs no scripts, so the WebView's own hit
                         // test says what was tapped.
@@ -1086,4 +1089,8 @@ class ReaderControls {
     var canGoForward by mutableStateOf(false)
     var goBack: () -> Unit = {}
     var goForward: () -> Unit = {}
+
+    /** A text selection is active in the reader. */
+    var selecting by mutableStateOf(false)
+    var askAboutSelection: () -> Boolean = { false }
 }

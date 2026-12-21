@@ -44,3 +44,21 @@ class SelectionMenuPlanTest {
         )
     }
 }
+
+class SelectionAskButtonTest {
+    @Test
+    fun theButtonChoosesTheWebViewItemElseOpensThePhonesList() {
+        assertEquals(SelectionMenu.AskAction.ProcessText, SelectionMenu.askAction(ownItem = true, manageApps = true))
+        assertEquals(SelectionMenu.AskAction.ProcessText, SelectionMenu.askAction(ownItem = true, manageApps = false))
+        assertEquals(SelectionMenu.AskAction.TurnOn, SelectionMenu.askAction(ownItem = false, manageApps = true))
+        assertEquals(SelectionMenu.AskAction.Unavailable, SelectionMenu.askAction(ownItem = false, manageApps = false))
+    }
+
+    @Test
+    fun theButtonShowsOnlyForASelectionInAnOfflineArticleNothingCovers() {
+        assertEquals(true, SelectionMenu.showAskButton(selecting = true, offlineArticleShown = true, coveredByChatOrSettings = false))
+        assertEquals(false, SelectionMenu.showAskButton(selecting = false, offlineArticleShown = true, coveredByChatOrSettings = false))
+        assertEquals(false, SelectionMenu.showAskButton(selecting = true, offlineArticleShown = false, coveredByChatOrSettings = false))
+        assertEquals(false, SelectionMenu.showAskButton(selecting = true, offlineArticleShown = true, coveredByChatOrSettings = true))
+    }
+}
