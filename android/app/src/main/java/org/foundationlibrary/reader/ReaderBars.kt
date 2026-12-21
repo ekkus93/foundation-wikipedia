@@ -58,8 +58,9 @@ object ReaderChrome {
 
     fun bottomBarMinHeightDp(compact: Boolean): Int = if (compact) MIN_TARGET_DP else 56
 
-    /** The search field's fixed height, or null for the field's own (56 dp). */
-    fun searchFieldHeightDp(compact: Boolean): Int? = if (compact) MIN_TARGET_DP else null
+    // The search field keeps its own height (56 dp) even when compact: the
+    // Material text field's built-in padding clipped the query at 48 dp
+    // (A54 landscape, 2026-12-21).
 
     fun searchTopPaddingDp(compact: Boolean): Int = if (compact) 4 else 8
 

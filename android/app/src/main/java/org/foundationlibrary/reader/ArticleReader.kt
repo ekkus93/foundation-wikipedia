@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -766,10 +765,6 @@ fun ArticleReader(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { search() }),
                     modifier = Modifier.weight(1f)
-                        .then(
-                            ReaderChrome.searchFieldHeightDp(compact)
-                                ?.let { Modifier.height(it.dp) } ?: Modifier,
-                        )
                         .fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
                 )
             }
