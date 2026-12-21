@@ -151,8 +151,20 @@ pub struct DumpSelection {
     pub aliases: Vec<String>,
 }
 
+/// A dump title's identity: the title as the dump spells it, with
+/// underscores read as spaces. Dump titles are already MediaWiki's canonical
+/// form, so this is the identity a duplicate check uses.
+fn exact_title_key(title: &str) -> String {
+    title.trim().replace('_', " ")
+}
+
+/// A looser key for looking titles up: the exact key with its first letter
+/// upper-cased, so a hand-written `right angle` finds `Right angle`. Rust's
+/// Unicode tables can be newer than MediaWiki's, so two distinct dump pages
+/// can share this key (enwiki has both "Ꟍ" U+A7CC and "ꟍ" U+A7CD); it is
+/// only used when it names one page.
 fn title_key(title: &str) -> String {
-    let title = title.trim().replace('_', " ");
+    let title = exact_title_key(title);
     let mut chars = title.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
@@ -193,7 +205,11 @@ fn check_title_count(titles: &[String]) -> Result<(), DumpPackError> {
 /// A dump member's articles (namespace 0, redirects included) by title,
 /// read once so that several packs can select from it (PACK-005).
 pub struct DumpPageIndex {
+    /// By [`exact_title_key`].
     pages: HashMap<String, PublicDumpPage>,
+    /// [`title_key`] to the exact key it names, or `None` when it names more
+    /// than one page.
+    folded: HashMap<String, Option<String>>,
 }
 
 /// Read a whole member into a [`DumpPageIndex`]. It is returned only after
@@ -206,6 +222,7 @@ pub fn index_dump_pages<R: Read>(
     max_decoded_bytes: u64,
 ) -> Result<DumpPageIndex, DumpPackError> {
     let mut pages: HashMap<String, PublicDumpPage> = HashMap::new();
+    let mut folded: HashMap<String, Option<String>> = HashMap::new();
     // Packs take only articles, so a project page or redirect with an
     // unusable title (real dumps have a few) is passed over; articles stay
     // strict.
@@ -224,14 +241,24 @@ pub fn index_dump_pages<R: Read>(
                 // second page ID under the same title means a corrupt or
                 // spliced member, so fail closed rather than pick one. The
                 // check costs nothing extra: the index already holds every
-                // namespace-0 title of this member.
-                let key = title_key(&page.title);
+                // namespace-0 title of this member. Identity is the dump's
+                // own spelling: titles MediaWiki keeps apart are two pages
+                // even if Rust's case tables fold them together.
+                let key = exact_title_key(&page.title);
                 if let Some(first) = pages.get(&key) {
                     return Err(io::Error::other(format!(
                         "pages {} and {} share the title {:?}",
                         first.page_id, page.page_id, page.title
                     )));
                 }
+                folded
+                    .entry(title_key(&page.title))
+                    .and_modify(|named| {
+                        if named.as_deref() != Some(key.as_str()) {
+                            *named = None;
+                        }
+                    })
+                    .or_insert_with(|| Some(key.clone()));
                 pages.insert(key, page);
             }
             Ok(())
@@ -239,10 +266,21 @@ pub fn index_dump_pages<R: Read>(
     )
     .map_err(|error| DumpPackError::Dump(format!("{error:?}")))?;
     // Only now, after the whole member matched its checksum, use its pages.
-    Ok(DumpPageIndex { pages })
+    Ok(DumpPageIndex { pages, folded })
 }
 
 impl DumpPageIndex {
+    /// The page a requested title names: its exact spelling first, then the
+    /// first-letter-folded spelling if that names exactly one page.
+    fn page(&self, title: &str) -> Option<&PublicDumpPage> {
+        self.pages.get(&exact_title_key(title)).or_else(|| {
+            match self.folded.get(&title_key(title)) {
+                Some(Some(exact)) => self.pages.get(exact),
+                _ => None,
+            }
+        })
+    }
+
     /// Like [`DumpPageIndex::select`], but up to `max_left_out` titles the
     /// member does not hold as articles are left out and returned, in the
     /// order asked for, instead of failing the selection (PACK-005: the
@@ -272,16 +310,15 @@ impl DumpPageIndex {
     /// The articles `titles` name, as [`select_dump_pages`] selects them.
     pub fn select(&self, titles: &[String]) -> Result<Vec<DumpSelection>, DumpPackError> {
         check_title_count(titles)?;
-        let pages = &self.pages;
         let mut selected: BTreeMap<u64, DumpSelection> = BTreeMap::new();
         let mut order = Vec::new();
         let mut missing = Vec::new();
         for title in titles {
-            let mut page = pages.get(&title_key(title));
+            let mut page = self.page(title);
             let mut alias = None;
             if let Some(target) = page.and_then(|found| found.redirect_target.as_ref()) {
                 alias = page.map(|found| found.title.clone());
-                page = pages.get(&title_key(target));
+                page = self.page(target);
             }
             match page.filter(|found| found.redirect_target.is_none()) {
                 Some(found) => {
@@ -3030,11 +3067,11 @@ mod tests {
         // Same namespace and title, different IDs: fails closed.
         let both = format!("{}{}", page("Cathetus", 300, 0), page("Cathetus", 301, 0));
         assert!(matches!(read(both), Err(DumpPackError::Dump(_))));
-        // Underscore and first-letter spellings are the same title identity.
+        // Underscores are spaces: the same title identity.
         let spelled = format!(
             "{}{}",
             page("Right angle", 300, 0),
-            page("right_angle", 301, 0)
+            page("Right_angle", 301, 0)
         );
         assert!(matches!(read(spelled), Err(DumpPackError::Dump(_))));
         // The same title in another namespace is a different page.
@@ -3043,6 +3080,49 @@ mod tests {
         // Distinct titles are fine.
         let distinct = format!("{}{}", page("Cathetus", 300, 0), page("Triangle", 301, 0));
         assert!(read(distinct).is_ok());
+    }
+
+    #[test]
+    fn titles_mediawiki_keeps_apart_are_two_pages_and_both_select() {
+        // enwiki 2026-11-01 has pages 82393296 and 83119200, titled with the
+        // Unicode 16 letters U+A7CC and U+A7CD. Rust upper-cases the second
+        // to the first; MediaWiki keeps them apart. Both are pages.
+        let pages = format!(
+            "{}{}{}",
+            "<page><title>\u{a7cc}</title><ns>0</ns><id>82393296</id><revision><id>1</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>",
+            "<page><title>\u{a7cd}</title><ns>0</ns><id>83119200</id><revision><id>2</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>",
+            "<page><title>Triangle</title><ns>0</ns><id>300</id><revision><id>3</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>",
+        );
+        let xml =
+            format!("<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>{pages}</mediawiki>");
+        let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+        encoder.write_all(xml.as_bytes()).unwrap();
+        let bytes = encoder.finish().unwrap();
+        let member = DumpChecksum {
+            relative_path: "enwiki-2026-11-01-p1p2.xml.bz2".into(),
+            sha256: format!("{:x}", Sha256::digest(&bytes)),
+        };
+        assert_eq!(
+            "\u{a7cd}".to_uppercase(),
+            "\u{a7cc}",
+            "the case pair this test needs"
+        );
+        let index =
+            index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20).unwrap();
+        let ids = |titles: &[&str]| -> Vec<u64> {
+            let titles: Vec<String> = titles.iter().map(|t| t.to_string()).collect();
+            index
+                .select(&titles)
+                .unwrap()
+                .iter()
+                .map(|s| s.page.page_id)
+                .collect()
+        };
+        // Each exact title selects its own page.
+        assert_eq!(ids(&["\u{a7cc}"]), vec![82393296]);
+        assert_eq!(ids(&["\u{a7cd}"]), vec![83119200]);
+        // A first-letter-folded spelling still finds a page when it names one.
+        assert_eq!(ids(&["triangle"]), vec![300]);
     }
 
     #[test]
