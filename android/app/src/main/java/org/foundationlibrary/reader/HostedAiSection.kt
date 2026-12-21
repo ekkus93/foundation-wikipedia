@@ -80,6 +80,7 @@ fun HostedAiSection() {
         configured = try {
             hosted.isKeyConfigured(provider)
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             message = hostedAiErrorMessage(error)
             null
         }
@@ -91,6 +92,7 @@ fun HostedAiSection() {
             message = try {
                 action()
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 hostedAiErrorMessage(error)
             } catch (error: LinkageError) {
                 hostedAiErrorMessage(error)

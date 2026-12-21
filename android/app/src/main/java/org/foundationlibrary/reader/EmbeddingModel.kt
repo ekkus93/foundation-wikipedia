@@ -40,6 +40,7 @@ object EmbeddingModel {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             Log.w("FoundationLibrary", "Embedding model not loaded; chat uses keyword search", error)
             false
         }

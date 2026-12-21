@@ -114,6 +114,7 @@ fun OfficialPacksSection(
         catalog = try {
             library.officialCatalog()
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             message = packErrorMessage(error)
             null
         }
@@ -155,6 +156,7 @@ fun OfficialPacksSection(
                     else -> null
                 }
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 packErrorMessage(error)
             } finally {
                 busy = false
@@ -195,6 +197,7 @@ fun OfficialPacksSection(
             } catch (error: kotlinx.coroutines.CancellationException) {
                 "Download paused. Choose Resume to continue."
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 packErrorMessage(error)
             } finally {
                 pendingReview = null

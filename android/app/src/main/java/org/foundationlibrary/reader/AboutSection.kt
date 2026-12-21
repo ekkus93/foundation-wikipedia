@@ -20,7 +20,8 @@ fun AboutSection() {
     val context = LocalContext.current
     val version = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
-    } catch (_: Exception) {
+    } catch (ignored: Exception) {
+        ignored.rethrowIfCancelled()
         null
     }
     Text("About", style = MaterialTheme.typography.titleLarge)

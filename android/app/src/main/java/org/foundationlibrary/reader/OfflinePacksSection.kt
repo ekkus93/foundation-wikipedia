@@ -262,6 +262,7 @@ fun OfflinePacksSection(
             // Debug builds without libwiki_ffi.so packaged in jniLibs.
             unavailable = true
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             message = packErrorMessage(error)
         }
     }
@@ -297,6 +298,7 @@ fun OfflinePacksSection(
                     PackKind.IMAGES -> "Installed the image volume ${installed.packId}."
                 }
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 importTrust = if (error is LibraryException.VerificationFailed) {
                     PackTrust.VERIFICATION_FAILED
                 } else {
@@ -356,6 +358,7 @@ fun OfflinePacksSection(
         val files = try {
             readFolder(tree)
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             if (error is kotlinx.coroutines.CancellationException) throw error
             message = packErrorMessage(error)
             forgetFolder()
@@ -565,6 +568,7 @@ fun OfflinePacksSection(
                         } catch (_: LibraryException.Cancelled) {
                             "Search rebuild canceled."
                         } catch (error: Exception) {
+                            error.rethrowIfCancelled()
                             packErrorMessage(error)
                         } finally {
                             rebuildProgress = null
@@ -613,6 +617,7 @@ fun OfflinePacksSection(
                             refresh(lib)
                             "Removed the packs in the old format."
                         } catch (error: Exception) {
+                            error.rethrowIfCancelled()
                             packErrorMessage(error)
                         } finally {
                             busy = false
@@ -651,6 +656,7 @@ fun OfflinePacksSection(
                             refresh(lib)
                             "Removed ${pack.packId}."
                         } catch (error: Exception) {
+                            error.rethrowIfCancelled()
                             packErrorMessage(error)
                         } finally {
                             busy = false

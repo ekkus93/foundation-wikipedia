@@ -166,6 +166,7 @@ fun OnDeviceModelSection() {
         } catch (error: LinkageError) {
             unavailable = true
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             message = onDeviceModelErrorMessage(error)
         }
     }
@@ -179,6 +180,7 @@ fun OnDeviceModelSection() {
             } catch (error: CancellationException) {
                 message = onDeviceModelErrorMessage(OnDeviceModelException.Cancelled())
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 message = onDeviceModelErrorMessage(error)
             } finally {
                 progress = null
@@ -187,7 +189,8 @@ fun OnDeviceModelSection() {
                 // must show what is now on disk (a partial download to resume).
                 try {
                     withContext(NonCancellable) { refresh(handle) }
-                } catch (_: Exception) {
+                } catch (ignored: Exception) {
+                    ignored.rethrowIfCancelled()
                 }
             }
         }

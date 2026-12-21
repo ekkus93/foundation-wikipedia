@@ -72,6 +72,7 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
             credits = if (offset == 0) page.credits else credits + page.credits
             error = null
         } catch (failure: Exception) {
+            failure.rethrowIfCancelled()
             error = "The licence and credits could not be read. ${packErrorMessage(failure)}"
         } finally {
             busy = false

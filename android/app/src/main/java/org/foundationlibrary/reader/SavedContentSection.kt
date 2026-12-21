@@ -90,6 +90,7 @@ fun SavedContentSection(
         saved = try {
             OfflineLibraryHolder.get(context).savedContent(ReaderStateHolder.get(context))
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             message = readerStateErrorMessage(error)
             null
         } catch (error: LinkageError) {
@@ -103,6 +104,7 @@ fun SavedContentSection(
             try {
                 block(ReaderStateHolder.get(context))
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 message = readerStateErrorMessage(error)
             }
             reload++

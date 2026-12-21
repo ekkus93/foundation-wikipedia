@@ -43,7 +43,8 @@ suspend fun runAutomaticUpdateCheck(context: Context): Int? {
             .packs.count { it.updatesVersion != null }
     } catch (error: CancellationException) {
         throw error
-    } catch (_: Exception) {
+    } catch (ignored: Exception) {
+        ignored.rethrowIfCancelled()
         null
     }
 }

@@ -112,7 +112,8 @@ object LibraryLocation {
     private fun allocatableBytes(context: Context, dir: File): Long = try {
         val storage = context.getSystemService(StorageManager::class.java)
         storage.getAllocatableBytes(storage.getUuidForPath(dir))
-    } catch (_: Exception) {
+    } catch (ignored: Exception) {
+        ignored.rethrowIfCancelled()
         dir.usableSpace
     }
 
@@ -222,10 +223,12 @@ object LibraryLocation {
             try {
                 verifyOpens(target)
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 target.deleteRecursively()
                 throw error
             }
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             staged.deleteRecursively()
             clearJournal()
             throw error

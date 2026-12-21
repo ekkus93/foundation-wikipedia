@@ -121,6 +121,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
                 }
                 StorageText.moved(target.name, progress?.second ?: 0)
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 error.message ?: "The move failed; nothing was moved."
             } finally {
                 progress = null

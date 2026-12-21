@@ -167,7 +167,8 @@ private fun FoundationApp() {
         try {
             val state = ReaderStateHolder.get(context)
             if (state.savedContent().historyEnabled != historyEnabled) state.setHistoryEnabled(historyEnabled)
-        } catch (_: Exception) {
+        } catch (ignored: Exception) {
+            ignored.rethrowIfCancelled()
             // Visits then stay unrecorded; Settings shows the storage error.
         } catch (_: LinkageError) {
         }
@@ -229,6 +230,7 @@ private fun FoundationApp() {
                     if (bookmarked) "Bookmarked “${article.title}”."
                     else "Removed the bookmark for “${article.title}”."
                 } catch (error: Exception) {
+                    error.rethrowIfCancelled()
                     readerStateErrorMessage(error)
                 } catch (error: LinkageError) {
                     readerStateErrorMessage(error)
@@ -351,7 +353,8 @@ private fun FoundationApp() {
                                     lastVisit = shown
                                     state.recordVisit(shown.project, shown.pageId, shown.revisionId, shown.liveTitle)
                                 }
-                            } catch (_: Exception) {
+                            } catch (ignored: Exception) {
+                                ignored.rethrowIfCancelled()
                                 bookmarked = false
                             } catch (_: LinkageError) {
                                 bookmarked = false

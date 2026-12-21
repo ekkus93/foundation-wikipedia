@@ -274,6 +274,7 @@ fun ArticleChatSheet(
         val hostedChoices = try {
             HostedAiProvider.entries.filter { hosted.isKeyConfigured(it) }.map { ChatChoice.Hosted(it) }
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             message = hostedAiErrorMessage(error)
             emptyList()
         } catch (error: LinkageError) {
@@ -283,7 +284,8 @@ fun ArticleChatSheet(
         val localChoice = LocalAiPreference.load(context)?.let { ChatChoice.Local(it) }
         val onDeviceChoice = try {
             OnDeviceModelsHolder.get(context).selected()?.let { ChatChoice.OnDevice(it) }
-        } catch (_: Exception) {
+        } catch (ignored: Exception) {
+            ignored.rethrowIfCancelled()
             null
         } catch (_: LinkageError) {
             null
@@ -353,6 +355,7 @@ fun ArticleChatSheet(
                 }
                 previewQuestion = text
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 message = chatErrorMessage(error)
             } catch (error: LinkageError) {
                 message = chatErrorMessage(error)
@@ -403,6 +406,7 @@ fun ArticleChatSheet(
                 message = chatErrorMessage(ChatException.Cancelled())
                 throw error
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 message = chatErrorMessage(error, onDevice = chosen is ChatChoice.OnDevice)
             } finally {
                 discardPreview()

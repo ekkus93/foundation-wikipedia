@@ -115,7 +115,8 @@ internal fun imageResponse(library: RustOfflineLibrary?, digest: String): WebRes
     val reading = android.os.SystemClock.elapsedRealtime()
     val image = try {
         library?.readImageBlocking(digest)
-    } catch (_: Exception) {
+    } catch (ignored: Exception) {
+        ignored.rethrowIfCancelled()
         null
     } ?: return refuseResource()
     // REM-017: measured on the device from this line.
@@ -309,7 +310,8 @@ fun ArticleReader(
         if (scroll.at(project, pageId) != null) return
         val stored = try {
             ReaderStateHolder.get(context).position(project, pageId, revisionId)
-        } catch (_: Exception) {
+        } catch (ignored: Exception) {
+            ignored.rethrowIfCancelled()
             null
         } catch (_: LinkageError) {
             null
@@ -321,7 +323,8 @@ fun ArticleReader(
     LaunchedEffect(library, hidden) {
         hasPacks = try {
             library?.let { it.listPacks().isNotEmpty() } == true
-        } catch (_: Exception) {
+        } catch (ignored: Exception) {
+            ignored.rethrowIfCancelled()
             false
         }
     }
@@ -336,6 +339,7 @@ fun ArticleReader(
             onMessage("The offline reader is not available in this build.", null)
             null
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             if (error is LibraryUnavailableException) libraryProblem = packErrorMessage(error)
             onMessage(packErrorMessage(error), null)
             null
@@ -372,6 +376,7 @@ fun ArticleReader(
                         ReaderContent.Welcome
                     }
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 onMessage(onlineErrorMessage(error), null)
                 ReaderContent.Welcome
             } catch (_: LinkageError) {
@@ -394,6 +399,7 @@ fun ArticleReader(
                     dark,
                 )
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 onMessage(packErrorMessage(error), null)
                 null
             }
@@ -425,6 +431,7 @@ fun ArticleReader(
                     ReaderContent.Welcome
                 }
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             onMessage(packErrorMessage(error), null)
             ReaderContent.Welcome
         }
@@ -440,7 +447,8 @@ fun ArticleReader(
             ReaderStateHolder.get(context).savePosition(
                 page.project, page.pageId.toLong(), page.revisionId.toLong(), (fraction * 1_000_000).toInt(),
             )
-        } catch (_: Exception) {
+        } catch (ignored: Exception) {
+            ignored.rethrowIfCancelled()
             // Unsaved positions only mean starting at the top next time.
         } catch (_: LinkageError) {
         }
@@ -477,7 +485,8 @@ fun ArticleReader(
             lib.prepareArticleVectors(page.project, page.pageId.toLong())
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
-        } catch (_: Exception) {
+        } catch (ignored: Exception) {
+            ignored.rethrowIfCancelled()
         } catch (_: LinkageError) {
         }
     }
@@ -522,6 +531,7 @@ fun ArticleReader(
                         openPage(page.project, page.pageId.toLong(), page.title, online = true)
                     }
                 } catch (error: Exception) {
+                    error.rethrowIfCancelled()
                     onMessage(onlineErrorMessage(error), null)
                 } catch (_: LinkageError) {
                     onMessage("Online reading is not available in this build.", null)
@@ -540,6 +550,7 @@ fun ArticleReader(
                     openPage(page.project, page.pageId.toLong(), page.title)
                 }
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 onMessage(packErrorMessage(error), null)
             }
         }
@@ -564,6 +575,7 @@ fun ArticleReader(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
+                    error.rethrowIfCancelled()
                     searchProblem = onlineErrorMessage(error)
                     null
                 } catch (_: LinkageError) {
@@ -597,6 +609,7 @@ fun ArticleReader(
                 libraryProblem = packErrorMessage(error)
                 null
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 searchProblem = packErrorMessage(error)
                 null
             }

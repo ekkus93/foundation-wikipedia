@@ -145,6 +145,7 @@ fun LocalAiSection() {
                 if (available) "Connected: ${profile.model} is available on $where."
                 else "Connected, but the server no longer offers ${profile.model}."
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 localAiErrorMessage(error)
             } catch (error: LinkageError) {
                 localAiErrorMessage(error)
@@ -200,6 +201,7 @@ fun LocalAiSection() {
                     locality = server.locality()
                     server.close()
                 } catch (error: Exception) {
+                    error.rethrowIfCancelled()
                     models = null
                     message = localAiErrorMessage(error)
                 } catch (error: LinkageError) {

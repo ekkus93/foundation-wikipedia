@@ -121,6 +121,7 @@ fun OfflineArticleSheet(
         status = try {
             OfflineLibraryHolder.get(context).offlineStatus(page.project, page.pageId)
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             message = "Offline status unavailable."
             null
         }
@@ -178,6 +179,7 @@ fun OfflineArticleSheet(
                                     } catch (error: kotlinx.coroutines.CancellationException) {
                                         "Save cancelled. Nothing was saved."
                                     } catch (error: Exception) {
+                                        error.rethrowIfCancelled()
                                         OfflineArticleText.saveError(error)
                                     } finally {
                                         saving = null
@@ -199,6 +201,7 @@ fun OfflineArticleSheet(
                                             "This article was not saved."
                                         }
                                     } catch (error: Exception) {
+                                        error.rethrowIfCancelled()
                                         "The saved copy could not be removed."
                                     }
                                     refresh += 1

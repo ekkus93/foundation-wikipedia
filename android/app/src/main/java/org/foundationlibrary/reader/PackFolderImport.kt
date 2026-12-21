@@ -172,6 +172,7 @@ suspend fun importPackFolder(
             } catch (error: LibraryException.AlreadyInstalled) {
                 FolderImportOutcome.AlreadyInstalled
             } catch (error: Exception) {
+                error.rethrowIfCancelled()
                 FolderImportOutcome.Failed(packErrorMessage(error, report))
             } finally {
                 withContext(Dispatchers.IO) { copied.file?.delete() }
@@ -213,6 +214,7 @@ private suspend fun copyIntoHolding(
                 throw java.io.IOException("the copy into the holding area failed")
             }
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             partial.delete()
             target.delete()
             throw error
@@ -223,6 +225,7 @@ private suspend fun copyIntoHolding(
     } catch (error: LibraryException.AlreadyInstalled) {
         Copied(file.name, null, FolderImportOutcome.AlreadyInstalled)
     } catch (error: Exception) {
+        error.rethrowIfCancelled()
         failed(error)
     }
 }

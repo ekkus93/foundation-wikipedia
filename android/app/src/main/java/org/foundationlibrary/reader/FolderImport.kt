@@ -203,6 +203,7 @@ object FolderImportRun {
             done = false
             packErrorMessage(error)
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             failed = files
             packErrorMessage(error)
         }
@@ -256,6 +257,7 @@ class FolderImportWorker(
         try {
             setForeground(getForegroundInfo())
         } catch (error: Exception) {
+            error.rethrowIfCancelled()
             Log.w("FoundationLibrary", "Pack import runs without a foreground notice", error)
         }
         val library = try {
