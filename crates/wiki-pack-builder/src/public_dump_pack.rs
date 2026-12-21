@@ -5964,6 +5964,122 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    fn convert_inputs(
+        dir: &Path,
+        out: &str,
+        packs: Vec<PathBuf>,
+    ) -> Result<crate::convert_v2::ConvertReport, crate::convert_v2::ConvertError> {
+        crate::convert_v2::convert(
+            &[crate::convert_v2::SubjectInput {
+                subject: "geometry".into(),
+                packs,
+            }],
+            &dir.join(out),
+            &crate::convert_v2::ConvertOptions::default(),
+        )
+    }
+
+    #[test]
+    fn converting_a_series_jobs_pack_frees_that_jobs_image_cache_and_keeps_its_pack() {
+        use crate::build_job::{BuildJob, ImageCleanupResult};
+        let (dir, job, _) = finished_job("convert-clean", true);
+        let images = job.dir().join("images");
+        let before = tree_bytes(&images);
+        assert!(before > 0, "the build left a download cache");
+        let built = job.series_input_pack().unwrap().unwrap();
+        let built_bytes = fs::read(&built).unwrap();
+        let report = convert_inputs(&dir, "series", vec![built.clone()]).unwrap();
+        assert_eq!(report.job_image_cleanups.len(), 1);
+        assert_eq!(report.job_image_cleanups[0].job, job.dir());
+        assert_eq!(report.reclaimed_bytes(), before);
+        assert!(!images.exists() && !job.dir().join(".images.removing").exists());
+        // The job's pack stays and is still the verified input.
+        assert_eq!(fs::read(&built).unwrap(), built_bytes);
+        assert_eq!(job.series_input_pack().unwrap(), Some(built.clone()));
+        let done = job.record().unwrap().image_cleanup.unwrap();
+        assert_eq!(done.reclaimed_bytes, before);
+        // A repeat conversion reports the receipt, not new bytes freed twice.
+        let again = convert_inputs(&dir, "series", vec![built]).unwrap();
+        assert!(matches!(
+            again.job_image_cleanups[0].result,
+            Ok(ImageCleanupResult::AlreadyClean(_))
+        ));
+        assert_eq!(
+            BuildJob::open(job.dir())
+                .unwrap()
+                .record()
+                .unwrap()
+                .image_cleanup,
+            Some(done)
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn converting_cleans_only_jobs_that_may_be_cleaned() {
+        let (dir, job, _) = finished_job("convert-skip", true);
+        let built = job.series_input_pack().unwrap().unwrap();
+        let before = tree_bytes(&job.dir().join("images"));
+        // A bare pack that is not in a job is never attributed to one.
+        let bare = dir.join("bare");
+        fs::create_dir_all(&bare).unwrap();
+        fs::copy(&built, bare.join("pack.wpack")).unwrap();
+        fs::copy(&built, bare.join("other.wpack")).unwrap();
+        let report = convert_inputs(&dir, "bare-out", vec![bare.join("pack.wpack")]).unwrap();
+        assert!(report.job_image_cleanups.is_empty());
+        assert_eq!(report.reclaimed_bytes(), 0);
+        let report = convert_inputs(&dir, "other-out", vec![bare.join("other.wpack")]).unwrap();
+        assert!(report.job_image_cleanups.is_empty());
+        assert_eq!(tree_bytes(&job.dir().join("images")), before);
+        // A job marked keep keeps its cache.
+        job.keep_images(true).unwrap();
+        let report = convert_inputs(&dir, "keep-out", vec![built.clone()]).unwrap();
+        assert_eq!(report.reclaimed_bytes(), 0);
+        assert_eq!(report.job_image_cleanups.len(), 1);
+        assert_eq!(tree_bytes(&job.dir().join("images")), before);
+        assert_eq!(job.record().unwrap().image_cleanup, None);
+        // Turned off, nothing is attributed at all.
+        job.keep_images(false).unwrap();
+        let off = crate::convert_v2::convert(
+            &[crate::convert_v2::SubjectInput {
+                subject: "geometry".into(),
+                packs: vec![built],
+            }],
+            &dir.join("off-out"),
+            &crate::convert_v2::ConvertOptions {
+                clean_job_images: false,
+                ..crate::convert_v2::ConvertOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(off.job_image_cleanups.is_empty());
+        assert_eq!(tree_bytes(&job.dir().join("images")), before);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_conversion_cleans_no_job() {
+        let (dir, job, _) = finished_job("convert-fail", true);
+        let built = job.series_input_pack().unwrap().unwrap();
+        let before = tree_bytes(&job.dir().join("images"));
+        // The second input is missing: the conversion fails.
+        let failed = convert_inputs(
+            &dir,
+            "fail-out",
+            vec![built.clone(), dir.join("nope.wpack")],
+        );
+        assert!(failed.is_err());
+        assert_eq!(tree_bytes(&job.dir().join("images")), before);
+        assert_eq!(job.record().unwrap().image_cleanup, None);
+        // A job whose pack is damaged is not Succeeded-and-verified: skipped.
+        let original = fs::read(&built).unwrap();
+        fs::write(&built, b"damaged").unwrap();
+        assert!(convert_inputs(&dir, "damaged-out", vec![built.clone()]).is_err());
+        assert_eq!(tree_bytes(&job.dir().join("images")), before);
+        fs::write(&built, original).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_job_marked_to_keep_images_is_never_cleaned() {
         use crate::build_job::{BuildJob, ImageCleanupResult};
