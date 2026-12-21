@@ -87,3 +87,29 @@ A second job (`enwiki-chemistry-71-resume`) was made from the same definition an
 
 - Kill and resume on the real dump: done for cs-24 and earthspace-159 (above). Restoring the notices of articles finished before an interruption is still open.
 - Recording a notice receipt for every series member is still REM-013.1's work.
+
+### Fix (2026-12-21)
+
+Root cause: the media notices (rename since the dump, SVG kept as its
+rendering, original fallbacks, images left out for licence, size, hash or
+rendering) are collected in the in-memory media state while an article is
+rendered. A resume record held only the finished `Article`, so a resumed
+build reused those articles without rendering them and never re-collected
+their notices; the selection notices survived only because
+`selection.json` keeps them.
+
+Fix: each resume record now has a sidecar
+`resume/articles/<page>-<rev>.notices.json` holding the notices that
+article's rendering added (`ArticleNotices`, every field `#[serde(default)]`).
+It is written atomically before the article file, which is what makes the
+record count, so a stop between the two leaves no record. On resume the
+sidecar is restored into the media state in article order, skipping any
+entry already listed. Records from older builds have no sidecar and read
+as no notices (those builds' lost notices cannot be recovered; rebuild to
+get them). Articles rendered again write a fresh sidecar, so nothing is
+listed twice. Map notices are not saved: builds with maps never reuse
+finished articles.
+
+Commits: b7a50332 (failing test
+`a_resumed_build_keeps_the_notices_of_articles_finished_before_the_stop`),
+and ea4dee68 (the fix).
