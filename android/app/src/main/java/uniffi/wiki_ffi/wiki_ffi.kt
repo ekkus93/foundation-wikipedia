@@ -880,6 +880,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_warm_search_index(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_list_saved_articles(
@@ -1109,6 +1111,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_search_state(`ptr`: Long,u
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_set_embedding_model(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_warm_search_index(`ptr`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_article_offline_status(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`cachedOnline`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_saved_articles(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1507,6 +1511,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_set_embedding_model() != 3692) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_warm_search_index() != 43944) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_article_offline_status() != 55889) {
@@ -4707,6 +4714,16 @@ public interface OfflineLibraryInterface {
     fun `setEmbeddingModel`(`path`: kotlin.String)
     
     /**
+     * Read the search index's article lengths and term index once, so the
+     * first search after opening finds them in memory instead of reading
+     * a page of the file for each article it ranks (REM-017.3). Call it
+     * off the main thread right after opening; it changes nothing, holds
+     * the library for one short step at a time, and
+     * `observer.is_cancelled()` stops it between steps.
+     */
+    fun `warmSearchIndex`(`observer`: DownloadObserver): SearchWarmResult
+    
+    /**
      * Whether an article is in an installed pack, saved, cached or online
      * only. `cached_online` is the app's own knowledge that it holds a
      * temporary copy (the desktop's in-memory cache).
@@ -5382,6 +5399,28 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 }
     }
     
+    
+
+    
+    /**
+     * Read the search index's article lengths and term index once, so the
+     * first search after opening finds them in memory instead of reading
+     * a page of the file for each article it ranks (REM-017.3). Call it
+     * off the main thread right after opening; it changes nothing, holds
+     * the library for one short step at a time, and
+     * `observer.is_cancelled()` stops it between steps.
+     */
+    @Throws(LibraryException::class)override fun `warmSearchIndex`(`observer`: DownloadObserver): SearchWarmResult {
+            return FfiConverterTypeSearchWarmResult.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_warm_search_index(
+        it,
+        FfiConverterTypeDownloadObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -9280,6 +9319,61 @@ public object FfiConverterTypeSearchRebuildResult: FfiConverterRustBuffer<Search
     override fun write(value: SearchRebuildResult, buf: ByteBuffer) {
             FfiConverterULong.write(value.`articles`, buf)
             FfiConverterSequenceString.write(value.`damagedPacks`, buf)
+    }
+}
+
+
+
+/**
+ * What warming the search index read (REM-017.3).
+ */
+data class SearchWarmResult (
+    /**
+     * Article length records read.
+     */
+    var `lengthRows`: kotlin.ULong
+    , 
+    /**
+     * Term-index rows read.
+     */
+    var `indexRows`: kotlin.ULong
+    , 
+    /**
+     * Whether it was stopped before reading everything.
+     */
+    var `stopped`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchWarmResult: FfiConverterRustBuffer<SearchWarmResult> {
+    override fun read(buf: ByteBuffer): SearchWarmResult {
+        return SearchWarmResult(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchWarmResult) = (
+            FfiConverterULong.allocationSize(value.`lengthRows`) +
+            FfiConverterULong.allocationSize(value.`indexRows`) +
+            FfiConverterBoolean.allocationSize(value.`stopped`)
+    )
+
+    override fun write(value: SearchWarmResult, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`lengthRows`, buf)
+            FfiConverterULong.write(value.`indexRows`, buf)
+            FfiConverterBoolean.write(value.`stopped`, buf)
     }
 }
 

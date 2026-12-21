@@ -43,8 +43,27 @@ pub(crate) fn library(app: &tauri::AppHandle) -> Result<Arc<OfflineLibrary>, Str
     std::fs::create_dir_all(&dir).map_err(|_| "Cannot create the offline library folder")?;
     let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).map_err(message)?;
     *slot = Some(library.clone());
+    warm_search(library.clone());
     merge_search_soon(library.clone());
     Ok(library)
+}
+
+/// REM-017.3: read the search index's article lengths and term index once,
+/// on its own thread, right after opening, so the first search finds them
+/// in memory instead of reading a page of the file for each article it
+/// ranks. It changes nothing and holds the library one short step at a
+/// time; a failure only means the first search reads those pages itself.
+fn warm_search(library: Arc<OfflineLibrary>) {
+    struct Never;
+    impl DownloadObserver for Never {
+        fn progress(&self, _done: u64, _total: u64) {}
+        fn is_cancelled(&self) -> bool {
+            false
+        }
+    }
+    std::thread::spawn(move || {
+        let _ = library.warm_search_index(Arc::new(Never));
+    });
 }
 
 /// REM-017.3: merge the library's search index a few seconds from now, on

@@ -267,6 +267,17 @@ pub struct SearchMergeResult {
     pub settled: bool,
 }
 
+/// What warming the search index read (REM-017.3).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchWarmResult {
+    /// Article length records read.
+    pub length_rows: u64,
+    /// Term-index rows read.
+    pub index_rows: u64,
+    /// Whether it was stopped before reading everything.
+    pub stopped: bool,
+}
+
 /// Why an installed pack is or is not read (REM-005).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum PackCondition {
@@ -914,6 +925,24 @@ impl OfflineLibrary {
             segments_after: report.segments_after.unwrap_or(0),
             steps: report.steps,
             settled: report.settled,
+        })
+    }
+
+    /// Read the search index's article lengths and term index once, so the
+    /// first search after opening finds them in memory instead of reading
+    /// a page of the file for each article it ranks (REM-017.3). Call it
+    /// off the main thread right after opening; it changes nothing, holds
+    /// the library for one short step at a time, and
+    /// `observer.is_cancelled()` stops it between steps.
+    pub fn warm_search_index(
+        &self,
+        observer: Arc<dyn DownloadObserver>,
+    ) -> Result<SearchWarmResult, LibraryError> {
+        let report = self.library.warm_search(&|| observer.is_cancelled())?;
+        Ok(SearchWarmResult {
+            length_rows: report.length_rows,
+            index_rows: report.index_rows,
+            stopped: report.stopped,
         })
     }
 
@@ -3490,6 +3519,12 @@ mod official_pack_tests {
         let merged = library.merge_search_index(watch.clone()).unwrap();
         assert!(merged.settled);
         assert!(merged.segments_after >= 1 && merged.segments_after <= merged.segments_before);
+        assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
+        // REM-017.3: warming reads every length record, stops when asked
+        // and changes no result.
+        assert!(library.warm_search_index(stopped_now()).unwrap().stopped);
+        let warmed = library.warm_search_index(watch.clone()).unwrap();
+        assert!(!warmed.stopped && warmed.length_rows == 1 && warmed.index_rows > 0);
         assert_eq!(library.search("atoms".into(), 10).unwrap()[0].title, "Atom");
         assert_eq!(library.check_search(true), SearchIndexState::Ready);
         assert_eq!(

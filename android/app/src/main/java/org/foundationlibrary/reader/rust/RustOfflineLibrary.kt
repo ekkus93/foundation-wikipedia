@@ -93,6 +93,26 @@ class RustOfflineLibrary private constructor(
     }
 
     /**
+     * REM-017.3: read the search index's article lengths and term index once,
+     * right after opening, so the first search finds them in memory instead
+     * of reading a page of the file (on the SD card) for each article it
+     * ranks. It changes nothing, holds the library for one short step at a
+     * time and stops when the library closes, so nothing here reports an
+     * error.
+     */
+    private fun warmSearch() {
+        maintenance.launch {
+            try {
+                library.warmSearchIndex(observer(coroutineContext) { _, _ -> })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The first search reads those pages itself.
+            }
+        }
+    }
+
+    /**
      * REM-014.4: counts calls that may have changed what articles show
      * (pack, image volume or saved-article installs and removals), finished
      * or failed. A page on screen reloads when it changes, so figures whose
@@ -114,7 +134,10 @@ class RustOfflineLibrary private constructor(
         ): RustOfflineLibrary = withContext(dispatcher) {
             requireOffMainThread()
             RustOfflineLibrary(OfflineLibrary(dataDir.absolutePath), dispatcher, dataDir)
-                .also { it.scheduleSearchMerge() }
+                .also {
+                    it.warmSearch()
+                    it.scheduleSearchMerge()
+                }
         }
     }
 
