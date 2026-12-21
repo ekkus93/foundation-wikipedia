@@ -1,4 +1,6 @@
-//! Authoritative Wikimedia snapshot metadata validation.
+//! Wikimedia source handling: validation of snapshot metadata, the Enterprise
+//! and public-dump readers and normalisers, and the online article fetch,
+//! search and cache used by the readers.
 //! Download transport and checksum verification are separate SRC-001 steps.
 
 pub mod attribution;
