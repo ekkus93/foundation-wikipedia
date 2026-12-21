@@ -98,8 +98,9 @@ fn usage() {
     println!("       wiki-pack --help");
     println!("verify/inspect check every object of a pack file; for a current-format (FWPACK02)");
     println!("file they also verify its embedded publisher signatures against the pinned keys.");
-    println!("verify-stdin, inspect-stdin, sign-pack and verify-pack-signature read only older");
-    println!("FWPACK01 packs; export-custom creates an unsigned custom envelope.");
+    println!("verify-stdin and inspect-stdin do the same for a pack on stdin; sign-pack and");
+    println!("verify-pack-signature read only older FWPACK01 packs; export-custom creates an");
+    println!("unsigned custom envelope.");
     println!("Only library-install installs a pack. Whether the image volumes a pack lists are");
     println!("present is NOT checked.");
 }
@@ -396,9 +397,31 @@ fn verify_staged_archive(
     Ok(())
 }
 
+/// Read until `buffer` is full or the stream ends; returns the bytes read.
+fn read_up_to(input: &mut impl Read, buffer: &mut [u8]) -> Result<usize, String> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match input.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(count) => filled += count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(format!("cannot read stdin: {error}")),
+        }
+    }
+    Ok(filled)
+}
+
 fn inspect_stdin(max_bytes: u64, detailed: bool, json_output: bool) -> Result<(), String> {
-    let stdin = std::io::stdin();
-    let manifest = verify_container_with_budget(&mut stdin.lock(), max_bytes)
+    // Peek the magic, then hand the whole stream (magic included) to the
+    // reader for its format.
+    let mut magic = [0; 8];
+    let mut stdin = std::io::stdin().lock();
+    let peeked = read_up_to(&mut stdin, &mut magic)?;
+    let mut input = std::io::Cursor::new(&magic[..peeked]).chain(stdin);
+    if peeked == magic.len() && inspect_v2::is_v2_magic(&magic) {
+        return inspect_v2::inspect_reader(&mut input, detailed, Some(max_bytes), json_output);
+    }
+    let manifest = verify_container_with_budget(&mut input, max_bytes)
         .map_err(|error| format!("stdin envelope integrity verification failed: {error:?}"))?;
     print_inspection(manifest, detailed, json_output);
     Ok(())

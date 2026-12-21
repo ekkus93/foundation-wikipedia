@@ -13,6 +13,11 @@ use wiki_pack_builder::wiki_pack_format::v2::container::{verify_pack, MAGIC};
 use wiki_pack_builder::wiki_pack_format::v2::manifest::PackKind;
 use wiki_pack_builder::wiki_pack_format::v2::signature::{verify, Trust};
 
+/// Whether `magic` (a stream's first eight bytes) starts a current-format pack.
+pub fn is_v2_magic(magic: &[u8; 8]) -> bool {
+    magic == MAGIC
+}
+
 /// Whether `path` starts like a current-format pack.
 pub fn is_v2(path: &Path) -> bool {
     let mut magic = [0; 8];
@@ -32,7 +37,18 @@ pub fn inspect(
 ) -> Result<(), String> {
     let file = File::open(path).map_err(|error| format!("cannot open input: {error}"))?;
     let mut reader = BufReader::with_capacity(1 << 20, file);
-    let header = verify_pack(&mut reader, max_input_bytes.unwrap_or(u64::MAX))
+    inspect_reader(&mut reader, detailed, max_input_bytes, json_output)
+}
+
+/// [`inspect`] over any byte stream, such as stdin. The stream must start
+/// at the pack's magic.
+pub fn inspect_reader<R: Read>(
+    reader: &mut R,
+    detailed: bool,
+    max_input_bytes: Option<u64>,
+    json_output: bool,
+) -> Result<(), String> {
+    let header = verify_pack(reader, max_input_bytes.unwrap_or(u64::MAX))
         .map_err(|error| format!("pack integrity verification failed: {error:?}"))?;
     let trust = verify(&header, OFFICIAL_KEYS)
         .map_err(|error| format!("publisher signature verification failed: {error:?}"))?;
