@@ -3,6 +3,7 @@ import {
   anchoredPan, clampPan, clampZoom, fittedSize, stepZoom, toggleZoom, viewerKeyAction, viewerLabel, wheelZoom,
   MIN_ZOOM, type ClickedImage, type Offset, type Size,
 } from "./imageZoom";
+import { keepFocus, trapTab } from "./focus";
 
 /** REM-014.3: a modal viewer for one article image, so small diagram labels
  * can be read. It reuses the image's own `src` (a pack or Wikimedia image the
@@ -28,7 +29,10 @@ export default function ImageViewer({ image, onClose }: { image: ClickedImage; o
   useEffect(() => {
     opener.current = document.activeElement;
     dialog.current?.focus();
+    // "Fit" and "Zoom out" disable themselves; keep Esc and Tab in the viewer.
+    const release = keepFocus(dialog.current);
     return () => {
+      release?.();
       const target = opener.current;
       if (target instanceof HTMLElement && target.isConnected) target.focus();
     };
@@ -74,13 +78,7 @@ export default function ImageViewer({ image, onClose }: { image: ClickedImage; o
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === "Tab") {
-      const items = [...(dialog.current?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? [])];
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      if (event.shiftKey && (active === first || active === dialog.current)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+      trapTab(event, dialog.current);
       return;
     }
     const action = viewerKeyAction(event.key, { ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey });

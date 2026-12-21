@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { WorkOfflineContext, chatAllowedOffline, workOfflineHint } from "./readerOfflineMode";
 import { classifyAiLocalEndpoint } from "./aiLocalModels";
 import { chatTextWithMath } from "./chatMath";
+import { focusOnMount } from "./focus";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -185,7 +186,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
     {message && <p role="status">{message}</p>}
     {selection && <p className="article-chat-selection">Asking about: “{selection.slice(0, 200)}{selection.length > 200 ? "…" : ""}”
       <button type="button" onClick={onClearSelection} aria-label="Stop asking about the selection">×</button></p>}
-    {preview ? <div className="article-chat-review" role="group" aria-label="Request review">
+    {preview ? <div className="article-chat-review" role="group" aria-label="Request review" ref={focusOnMount}>
       <p><strong>This will be sent to {preview.destination}, on {preview.locality === "this device" ? "this device" : preview.locality === "local network" ? "your local network" : "the internet"} (model {preview.model}, {preview.locality === "internet" ? "provider" : "profile"} {preview.profile}):</strong></p>
       {preview.locality === "internet" && <p className="article-chat-internet">This request goes over the internet to {preview.profile}, a company outside this app.</p>}
       <p>Question: “{question.trim()}”</p>

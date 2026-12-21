@@ -6,6 +6,7 @@ import OfflinePacksSettings from "./OfflinePacksSettings";
 import type { RepairAction } from "./packAvailability";
 import OfflineArticlePanel from "./OfflineArticlePanel";
 import PackBuilder from "./PackBuilder";
+import { keepFocus } from "./focus";
 import ReaderChatHistory from "./ReaderChatHistory";
 import ArticleChat from "./ArticleChat";
 import type { ChatExchange } from "./packChat";
@@ -530,7 +531,7 @@ export default function App() {
             }
           }}>{destination === "builder" ? "← Reader" : "Pack Builder"}</button>
       </header>
-      {destination === "builder" && <main className="builder-view" aria-label="Pack Builder">
+      {destination === "builder" && <main className="builder-view" aria-label="Pack Builder" ref={keepFocus}>
         <PackBuilder onClose={() => { returnFocusRef.current = true; setDestination("article"); }} />
       </main>}
       <div className="columns" hidden={destination !== "article"}>
@@ -570,7 +571,7 @@ export default function App() {
               onClick={addTab}>+ New tab</button>
           </nav>
           {readerTabs.tabs.map((tab) => (
-            <section key={`${readerSessionId}:${tab.id}`} role="tabpanel" id={`reader-panel-${tab.id}`} aria-labelledby={`reader-tab-${tab.id}`} tabIndex={0}
+            <section key={`${readerSessionId}:${tab.id}`} role="tabpanel" id={`reader-panel-${tab.id}`} aria-labelledby={`reader-tab-${tab.id}`} tabIndex={0} ref={keepFocus}
               hidden={readerTabs.activeId !== tab.id}>
               <OnlineReader offlineMode={offlineMode} onRepair={(action) => {
                   setPackRepair((previous) => ({ id: (previous?.id ?? 0) + 1, action }));
@@ -599,7 +600,7 @@ export default function App() {
           <p>Official pack downloads and some settings are still in development on the desktop.</p>
         </main>
       </div>
-      {destination === "settings" && <main className="settings-view" aria-label="Settings">
+      {destination === "settings" && <main className="settings-view" aria-label="Settings" ref={keepFocus}>
 
         <button className="settings-back" ref={settingsBackRef} onClick={leaveSettings}>
           ← {settingsSection === null ? "Return to article" : "All settings"}
@@ -674,8 +675,7 @@ export default function App() {
               <p>Permanently delete recorded visits? Bookmarks and installed packs will remain.</p>
               <button type="button" disabled={savedBusy || historyBusy}
                 onClick={() => void clearVisitHistory()}>Yes, clear visit history</button>
-              <button type="button" disabled={savedBusy || historyBusy}
-                onClick={() => setConfirmClearHistory(false)}>Cancel</button>
+              <button type="button" disabled={savedBusy || historyBusy} autoFocus onClick={() => setConfirmClearHistory(false)}>Cancel</button>
             </div>
           )}
           {!confirmClearReading ? (
@@ -687,7 +687,7 @@ export default function App() {
             <div role="group" aria-label="Confirm permanent reading data deletion">
               <p>Delete all bookmarks, saved reading positions, visit history and article chats? This cannot be undone. Installed packs and other settings will not be deleted.</p>
               <button type="button" disabled={savedBusy} onClick={() => void clearPersonalReadingData()}>Yes, delete reading data</button>
-              <button type="button" disabled={savedBusy} onClick={() => setConfirmClearReading(false)}>Cancel</button>
+              <button type="button" disabled={savedBusy} autoFocus onClick={() => setConfirmClearReading(false)}>Cancel</button>
             </div>
           )}
         </section> : settingsSection === "AI Assistant" ? <><AiAssistantSettings offlineMode={offlineMode} /><HostedAiSettings offlineMode={offlineMode} /></>

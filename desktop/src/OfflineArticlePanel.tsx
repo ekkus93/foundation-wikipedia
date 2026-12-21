@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { invokeChanging } from "./libraryChanges";
+import { keepFocus } from "./focus";
 import { listen } from "@tauri-apps/api/event";
 import type { ReaderArticleContext } from "./OnlineReader";
 import type { ReaderOfflineMode } from "./readerOfflineMode";
@@ -57,6 +58,10 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
 
   useEffect(() => {
     panelRef.current?.focus();
+  }, []);
+  useEffect(() => keepFocus(panelRef.current), []);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !saving) onClose();
     };

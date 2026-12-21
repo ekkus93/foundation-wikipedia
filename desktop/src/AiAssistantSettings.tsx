@@ -417,7 +417,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
         <p>Delete saved profile <strong>{deletePending}</strong>? This removes its saved server and model selection, not the installed model. {deletePending === savedProfiles.active ? "Deleting the active profile disables local AI until you explicitly select another profile." : "The currently active profile will remain selected."}</p>
         <button type="button" disabled={saving || !canConfirmAiLocalProfileDelete(deletePending, profileName, savedProfiles, needsReview)}
           onClick={() => void removeProfile()}>Confirm delete profile</button>
-        <button type="button" disabled={saving} onClick={() => setDeletePending(null)}>Cancel deletion</button>
+        <button type="button" disabled={saving} autoFocus onClick={() => setDeletePending(null)}>Cancel deletion</button>
       </div>}
       <label htmlFor={`${id}-profile-name`}>Profile name</label>
       <input id={`${id}-profile-name`} value={profileName} maxLength={40}

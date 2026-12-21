@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clampReaderChatPosition, type ReaderChatPosition } from "./readerChatWindow";
 import { invoke } from "@tauri-apps/api/core";
+import { keepFocus } from "./focus";
 import ReaderChatProviderStatus from "./ReaderChatProviderStatus";
 import type { ReaderArticleContext } from "./OnlineReader";
 import { chatTextWithMath } from "./chatMath";
@@ -41,6 +42,8 @@ export default function ReaderChatHistory({ article, onClose, chat, historyVersi
   const dragRef = useRef<{
     pointerId: number; startX: number; startY: number; left: number; top: number;
   } | null>(null);
+
+  useEffect(() => keepFocus(panelRef.current), []);
 
   // Constrain both native CSS resizing and viewport resizing. Moving this
   // nonmodal panel never changes the article or conversation identity.
@@ -253,7 +256,7 @@ export default function ReaderChatHistory({ article, onClose, chat, historyVersi
     ) : <div role="group" aria-label="Confirm conversation deletion">
       <p>Permanently delete conversation {selectedThread} and all its saved messages? Other articles, revisions, bookmarks and packs are unchanged.</p>
       <button type="button" disabled={deleting} onClick={() => void deleteSelectedThread()}>Yes, delete conversation</button>
-      <button type="button" disabled={deleting} onClick={() => setConfirmDelete(null)}>Cancel</button>
+      <button type="button" disabled={deleting} autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>
     </div>)}
     {loadingExchanges && <p role="status">Loading conversation…</p>}
     {!loadingExchanges && !error && selectedThread !== null && loadedThread === selectedThread && exchanges.length === 0 && <p>No complete exchanges in this conversation.</p>}

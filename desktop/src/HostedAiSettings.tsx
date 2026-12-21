@@ -83,7 +83,7 @@ export default function HostedAiSettings({ offlineMode }: { offlineMode: ReaderO
                   await refresh();
                   return `${label} API key deleted.`;
                 })}>Delete</button>
-                <button type="button" onClick={() => setConfirmDelete(null)}>Cancel</button>
+                <button type="button" autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>
               </span>
             ) : <button type="button" disabled={busy} onClick={() => setConfirmDelete(provider)}>Delete key…</button>)}
             <label>

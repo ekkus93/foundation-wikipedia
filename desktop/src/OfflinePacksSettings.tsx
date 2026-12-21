@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
 import PackNoticesView from "./PackNoticesView";
+import { focusOnMount } from "./focus";
 import { parseOfficialCatalog } from "./packBuilderData";
 import {
   actionLabel, actionNote, packAvailabilityLines, parseRepairActions, parseVolumes,
@@ -212,6 +213,8 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
   const [review, setReview] = useState<SetReview | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [confirmLegacy, setConfirmLegacy] = useState(false);
+  /** The "Remove…" button to focus again after its confirmation is cancelled. */
+  const [returnTo, setReturnTo] = useState<string | null>(null);
   const [noticesFor, setNoticesFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -419,7 +422,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
       {message && <p role="status">{message}</p>}
       {downloading !== null && <button type="button" onClick={() => void invoke("builder_cancel_download")}>Cancel download</button>}
       {confirmDownload !== null && (
-        <div className="pack-review" role="dialog" aria-label="Download image volume?">
+        <div className="pack-review" role="dialog" aria-label="Download image volume?" ref={focusOnMount}>
           <h3>Download this image volume?</h3>
           <p>{confirmDownload} is published by the project. It downloads from the project's release host on GitHub, so it needs a connection, and installs only after its publisher signature and every byte verify. You can instead import its file with no connection.</p>
           <button type="button" disabled={busy} onClick={() => void downloadVolume(confirmDownload)}>Download</button>
@@ -428,7 +431,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
       )}
 
       {review && (
-        <div className="pack-review" role="dialog" aria-label={review.packs.length === 1 ? "Install pack?" : "Install packs?"}>
+        <div className="pack-review" role="dialog" aria-label={review.packs.length === 1 ? "Install pack?" : "Install packs?"} ref={focusOnMount}>
           <h3>{review.packs.length === 1 ? "Install this pack?" : `Install these ${review.packs.length} packs?`}</h3>
           {review.packs.length > 1 && (
             <p>All of them are installed, image volumes first; article packs show their images from the volumes.
@@ -475,11 +478,12 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
                     <span>Remove {pack.packId}? </span>
                     <button type="button" disabled={busy} aria-label={`Remove ${pack.packId}`}
                       onClick={() => void remove(pack)}>Remove</button>
-                    <button type="button" disabled={busy} onClick={() => setConfirmRemove(null)}>Cancel</button>
+                    <button type="button" disabled={busy} autoFocus onClick={() => { setConfirmRemove(null); setReturnTo(pack.digest); }}>Cancel</button>
                   </>
                 ) : (
                   <button type="button" disabled={busy} aria-label={`Remove ${pack.packId}…`}
-                    onClick={() => setConfirmRemove(pack.digest)}>Remove…</button>
+                    autoFocus={returnTo === pack.digest}
+                    onClick={() => { setReturnTo(null); setConfirmRemove(pack.digest); }}>Remove…</button>
                 )}
               </div>
               {noticesFor === pack.digest && <PackNoticesView digest={pack.digest} name={pack.packId} onClose={() => setNoticesFor(null)} />}
@@ -517,10 +521,10 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
             <>
               <span>Remove every pack in the old format? Installed packs and saved articles, with their images, are kept. </span>
               <button type="button" disabled={busy} onClick={() => void removeLegacy()}>Remove</button>
-              <button type="button" disabled={busy} onClick={() => setConfirmLegacy(false)}>Cancel</button>
+              <button type="button" disabled={busy} autoFocus onClick={() => { setConfirmLegacy(false); setReturnTo("legacy"); }}>Cancel</button>
             </>
           ) : (
-            <button type="button" disabled={busy} onClick={() => setConfirmLegacy(true)}>Remove old packs…</button>
+            <button type="button" disabled={busy} autoFocus={returnTo === "legacy"} onClick={() => { setReturnTo(null); setConfirmLegacy(true); }}>Remove old packs…</button>
           )}
         </div>
       )}
