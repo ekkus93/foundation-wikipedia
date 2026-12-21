@@ -39,9 +39,37 @@ images"), or says the cache was kept, from the job's saved receipt. Tests
 
 ## Not done (still open)
 
-A series-input job has no export step, so it is cleaned only by
-`wiki-pack job clean`; having `convert-v2` clean the jobs it consumed needs
-those job directories to be known to it and is left for REM-013.4.
+A series-input job has no export step, so it was cleaned only by
+`wiki-pack job clean`. See the design below: `convert-v2` now cleans the jobs
+it consumed.
+
+## Design: convert-v2 cleans the jobs it consumed
+
+`convert_v2::convert` (shared by `wiki-pack convert-v2` and any desktop
+caller) cleans the image cache of the series-input jobs whose built packs it
+just converted. Rules:
+
+* **Identification.** An input counts as a job's pack only when it is named
+  `pack.wpack`, its directory holds a readable `job.json`
+  (`BuildJob::open`), and that record says `series_input`. A bare `.wpack`
+  anywhere else, a job's `output/*.wpack`, or a non-series job's `pack.wpack`
+  (the build-output path converts that one mid-job) is not attributed and is
+  never touched. Jobs are de-duplicated by directory.
+* **When.** Only after every subject converted, the registry was saved and
+  every v2 pack in the report re-verifies in full (`verify_container`). Any
+  error returns before this step, so a failed or cancelled convert cleans
+  nothing.
+* **How.** Each attributed job goes through the existing
+  `BuildJob::clean_images`: it skips a job marked keep, a job that is not
+  `Succeeded`, and one whose `pack.wpack` no longer verifies, and removes
+  only `images/` (crash-safe, link-count-1 bytes only). `pack.wpack`,
+  `registry.json` and `--registry-dir` are never opened for writing. A
+  cleanup that errors does not fail the convert: it is reported as skipped
+  with the reason.
+* **Report.** `ConvertReport.job_image_cleanups` lists the job directory and
+  what happened; `reclaimed_bytes()` totals it. The CLI prints
+  "image caches of N jobs cleaned: B bytes reclaimed (K kept, S skipped)".
+* `ConvertOptions.clean_job_images` (default on) turns it off.
 
 ## Measurement
 
