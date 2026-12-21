@@ -44,3 +44,17 @@ The owner accepted every recommendation in the [omission categories proposal](RE
 | # | Item | Question | Decision |
 | --- | --- | --- | --- |
 | D-AV | REM-014.4 connected playback | Does desktop need a metered-connection rule for audio/video streaming, like Android's Wi-Fi-only setting? | **No.** The metered-connection warning is Android only. On desktop the one-time stream disclosure is the whole policy. |
+| D-BACKUP | REM-018.2 Android backup | Should app data go into Google backup and device-to-device transfer? | **No.** All app data is excluded from both (`cf171340`). |
+| D-SERIES | REM-013.1 durable copies | Where should the only copies of the series selections and the four A54-only subjects live? | **Commit** the manifests and definitions to `data/science-series/` (`ff7e2657`). **Back up** the A54's official maths, physics, CS and biology packs to the development computer. |
+
+## v0.1 scope (2026-12-20)
+
+The owner set a target of a v0.1 release by New Year's Eve 2026. These items are **deferred past v0.1**. Each stays open in the remediation TODO, and v0.1's qualification report must list them as open, not as satisfied:
+
+| Item | What v0.1 does instead |
+| --- | --- |
+| REM-012 (in-app Source Data) | Packs are built from dumps downloaded and verified with the `wiki-pack` CLI. The in-app discover, download, resume, verify and import workflow comes after v0.1. |
+| REM-011.1, REM-011.3 (adapter guarantees, extra fixtures) | Kept to today's evidence. The guarantees write-up and the extra maths, infobox, figure, table, reference and non-English fixtures come after v0.1. |
+| REM-015.2, REM-015.3 (AI quality fixes, on-device model failures) | v0.1 ships with the owner's answer review (REM-015.1) recorded as measured. Fixing demonstrated quality failures and qualifying model-failure behaviour on the device come after v0.1. |
+
+**Not deferred:** REM-009.5, real power-loss qualification, stays in v0.1's scope. REM-011.4 (Wikimedia Enterprise) stays open, as already recorded.
