@@ -122,7 +122,10 @@ Release build, same setup as above, a small library (2 packs, 5 articles), warm 
 | Desktop: two of three citations fell back to "exact place could not be found" | Fixed, `a4bb64d8`: paragraphs with math, sub- and superscripts are now found. Of Pi's 166 paragraph blocks, all are located; the 4 fallbacks left are image captions and a side box. CI passed |
 | Desktop: pack builder checkbox layout, "1 categories", a stale "five files" footer, a stale "Saved definition" notice | Open |
 | Desktop: Settings opens at the article's scroll offset; Ctrl+plus does not zoom | Open |
-| Android: "Ask about this" only in the ⋮ overflow; landscape chrome takes about 45% of the height; the image viewer is white in dark mode | Open |
+| Android: "Ask about this" only in the ⋮ overflow | Fixed, `700d4236`: the reader shows its own "Ask about this" button while text is selected. Checked on the A54 test app (2026-12-21): the button appears with the selection, opens the chat with "Asking about: …" and hides when the selection is cleared. Samsung's bar ignored the request to show the menu item on the bar (`3104b541`) |
+| Android: landscape chrome takes about 45% of the height | Fixed, `3104b541` and `f4fbd71d` (the search field keeps its own height; a 48 dp field clipped the query). Checked on the A54 test app: about 27% of the height in landscape; portrait unchanged. CI passed on both |
+| Android: the image viewer is white in dark mode | Fixed, `392a85b5` and `86a944e4` |
+| Android: Back with the chat sheet open leaves the article and keeps the sheet open; the sheet header clips its text at font scale 1.1; a white first frame at launch in dark mode | Open (found 2026-12-21, see `REM_016_3_CONTRAST_AND_MOTION_2026-12-20.md`) |
 | Android: a start from the app icon after the system closed the app opens the empty home page | Open, by design so far |
 
 ## Qualification

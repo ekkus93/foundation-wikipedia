@@ -69,3 +69,10 @@ Rebuilding a chemistry pack from the real enwiki 2026-11-01 member `p80168734p84
 | 7a | REM-011.2 duplicate title | Two page IDs share the title "Trial by Treatment": redirect 84632708 (2026-10-27 16:25) and article 84632589 (21:09, moved onto the title while the dump was written). Decision 7 failed the member closed. | **Keep the newer page.** The page whose revision is newer held the title last and is kept; the other is passed over, and a pack that selected the title names it in a notice. Equally recent pages still fail closed (decision 7). |
 
 Titles are identified by the dump's exact spelling, so titles MediaWiki keeps apart (pages 82393296 and 83119200, Unicode 16 U+A7CC and U+A7CD) are two pages, not a duplicate (`2c43bab2`).
+
+## Follow-up (2026-12-21)
+
+| # | Item | Question | Decision |
+| --- | --- | --- | --- |
+| 17a | REM-017.3 search index merge | Merging the full-text index into fewer segments roughly halved cold first-search time on the host (60 → 30 ms for "photosynthesis" on a 109,613-article library) and changes no results, but took 22 s on that library. Merge after installs? | **Yes: merge the index after installs.** The extra install time is accepted. |
+| 16a | REM-016.5 Android "Ask about this" | Samsung's selection bar keeps the reader's action in ⋮ and ignores the app's request to show it on the bar. | **Show the reader's own "Ask about this" button while text is selected** (`700d4236`). |
