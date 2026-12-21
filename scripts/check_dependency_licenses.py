@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
-"""Fail closed when a root Rust dependency has no approved SPDX license."""
+"""Fail closed when a Rust dependency has no approved SPDX license."""
 import json
 import subprocess
 import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+# The workspace and the desktop app, which has its own lockfile.
+MANIFESTS = ("Cargo.toml", "desktop/src-tauri/Cargo.toml")
+# Our own desktop crate states no licence yet (an owner decision, REM-019.4).
+OWN_UNLICENSED = {"foundation-library-desktop"}
 
 ALLOWED = {
     "MIT",
@@ -45,6 +52,16 @@ ALLOWED = {
     # PACK-005 photos as JPEG (image -> zune-jpeg decoder): a choice that
     # includes MIT, which is allowed individually.
     "MIT OR Apache-2.0 OR Zlib",  # zune-jpeg, zune-core
+    # REM-019.4, desktop (Tauri) graph: choices and combinations of licences
+    # already allowed here or for npm (BSD-2-Clause, CC0-1.0).
+    "BSD-3-Clause AND MIT",  # brotli
+    "BSD-3-Clause/MIT",  # brotli-decompressor
+    "Apache-2.0 AND MIT",  # dpi
+    "CC0-1.0 OR MIT-0 OR Apache-2.0",  # dunce
+    "Apache-2.0 / MIT",  # fnv
+    "BSD-3-Clause OR MIT OR Apache-2.0",  # num_enum
+    "Apache-2.0 WITH LLVM-exception",  # target-lexicon (build only)
+    "BSD-3-Clause AND BSD-2-Clause",  # zstd-sys
 }
 
 
@@ -52,19 +69,27 @@ def check(packages):
     return [
         f"{pkg['name']} {pkg['version']}: unapproved license {pkg.get('license')!r}"
         for pkg in packages
-        if pkg.get("license") not in ALLOWED
+        if pkg.get("license") not in ALLOWED and pkg["name"] not in OWN_UNLICENSED
     ]
 
 
-if __name__ == "__main__":
+def graph(manifest):
     result = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked"],
+        ["cargo", "metadata", "--format-version", "1", "--locked",
+         "--manifest-path", str(ROOT / manifest)],
         capture_output=True, text=True, check=True,
     )
-    packages = json.loads(result.stdout)["packages"]
-    errors = check(packages)
-    for error in errors:
-        print(error, file=sys.stderr)
-    if errors:
-        sys.exit(1)
-    print(f"Rust dependency licenses verified: {len(packages)} packages")
+    return json.loads(result.stdout)["packages"]
+
+
+if __name__ == "__main__":
+    failed = False
+    for manifest in MANIFESTS:
+        packages = graph(manifest)
+        errors = check(packages)
+        for error in errors:
+            print(f"{manifest}: {error}", file=sys.stderr)
+        failed = failed or bool(errors)
+        if not errors:
+            print(f"{manifest}: dependency licenses verified: {len(packages)} packages")
+    sys.exit(1 if failed else 0)

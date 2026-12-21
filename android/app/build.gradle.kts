@@ -1,5 +1,8 @@
 import java.security.MessageDigest
 import java.util.Properties
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
 // REL-002: the release signing key lives outside the repository. The
 // properties file named by FOUNDATION_ANDROID_SIGNING gives `storeFile`,
@@ -158,3 +161,37 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+// REM-019.4: the shipped third-party notices are generated from
+// android/runtime-dependencies.txt; fail if it no longer names exactly the
+// libraries of the release classpath.
+val checkThirdPartyNotices = tasks.register("checkThirdPartyNotices") {
+    val listFile = rootProject.file("runtime-dependencies.txt")
+    val resolved = configurations.named("releaseRuntimeClasspath")
+        .flatMap { it.incoming.resolutionResult.rootComponent }
+        .map { root ->
+            val seen = mutableSetOf<ResolvedComponentResult>()
+            val pending = mutableListOf(root)
+            while (pending.isNotEmpty()) {
+                val next = pending.removeAt(pending.lastIndex)
+                if (seen.add(next)) {
+                    next.dependencies.filterIsInstance<ResolvedDependencyResult>()
+                        .filterNot { it.isConstraint }
+                        .forEach { pending.add(it.selected) }
+                }
+            }
+            seen.map { it.id }.filterIsInstance<ModuleComponentIdentifier>()
+                .map { "${it.group}:${it.module}:${it.version}" }.sorted()
+        }
+    inputs.file(listFile)
+    doLast {
+        val listed = listFile.readLines().filter { it.isNotBlank() }.sorted()
+        val actual = resolved.get()
+        check(listed == actual) {
+            "android/runtime-dependencies.txt is out of date.\n" +
+                "Missing: ${actual - listed.toSet()}\nExtra: ${listed - actual.toSet()}\n" +
+                "Update it, then run python3 scripts/generate_third_party_notices.py"
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkThirdPartyNotices) }

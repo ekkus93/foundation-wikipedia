@@ -363,3 +363,7 @@ not be bundled by default.
 Do not mark canonical TODO tasks complete until their tests and platform acceptance have been recorded at the exact commit SHA.
 
 Partial implementation and CI receipts for the current development session are in [IMPLEMENTATION_EVIDENCE_2026-10-09.md](IMPLEMENTATION_EVIDENCE_2026-10-09.md). The canonical TODO remains authoritative.
+
+## Third-party notices
+
+Both apps ship `android/app/src/main/assets/third_party_notices.txt` and show it in Settings › About › Open-source licences. After any dependency change, run `npm install` in `desktop/`, update `android/runtime-dependencies.txt` if an Android library changed (the Gradle task `checkThirdPartyNotices` names what differs), then run `python3 scripts/generate_third_party_notices.py`. `python3 scripts/check_dependency_licenses.py` checks the licences of both Cargo lockfiles.

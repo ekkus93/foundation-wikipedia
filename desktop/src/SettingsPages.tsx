@@ -123,6 +123,25 @@ export function AdvancedSettings() {
   </section>;
 }
 
+/** REM-019.4: the generated notices of everything the app is built from, bundled with the app. */
+function OpenSourceLicences() {
+  const [notices, setNotices] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const toggle = () => {
+    setOpen(!open);
+    if (notices === null) {
+      void import("../../android/app/src/main/assets/third_party_notices.txt?raw")
+        .then((file) => setNotices(file.default))
+        .catch(() => setNotices("The licence notices could not be read."));
+    }
+  };
+  return <>
+    <button type="button" aria-expanded={open} onClick={toggle}>Open-source licences</button>
+    {open && <pre className="third-party-notices" tabIndex={0} aria-label="Open-source licences">
+      {notices ?? "Reading…"}</pre>}
+  </>;
+}
+
 export function AboutSettings() {
   const [version, setVersion] = useState<string | null>(null);
   useEffect(() => {
@@ -138,5 +157,6 @@ export function AboutSettings() {
       run by llama.cpp (MIT License, copyright the ggml authors).</p>
     <p>Formulas use the STIX Two Math font (copyright the STIX Fonts Project Authors, SIL Open Font License 1.1);
       its licence text ships with the app.</p>
+    <OpenSourceLicences />
   </section>;
 }

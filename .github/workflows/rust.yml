@@ -33,6 +33,8 @@ jobs:
           key: test-chat-model-270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
       - name: Fetch and verify on-device runtime test model (LOCAL-002)
         run: python3 scripts/fetch_test_chat_model.py
+      - name: Dependency licences (workspace and desktop)
+        run: python3 scripts/check_dependency_licenses.py
       - name: Format
         run: cargo fmt --all -- --check
       - name: Lint

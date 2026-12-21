@@ -35,6 +35,7 @@ fun AboutSection() {
     )
     Text(ON_DEVICE_SEARCH_CREDITS)
     Text(FONT_CREDITS)
+    OpenSourceLicences()
 }
 
 /** ADR 0010: the on-device passage search model and runtime the app ships. */

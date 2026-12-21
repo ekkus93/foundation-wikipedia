@@ -12,7 +12,9 @@ class OpenSourceNoticesTest {
     @Test
     fun theWholeFileIsShownInListSizedBlocks() {
         val blocks = noticeBlocks(notices)
-        assertEquals(notices.trimEnd(), blocks.joinToString("\n\n").trimEnd())
+        // Long paragraphs are split, so compare the lines, not the blank ones.
+        fun lines(text: String) = text.split('\n').filter { it.isNotEmpty() }
+        assertEquals(lines(notices), lines(blocks.joinToString("\n")))
         assertTrue(blocks.size > 100)
         assertTrue(blocks.all { it.length <= MAX_NOTICE_BLOCK })
     }
