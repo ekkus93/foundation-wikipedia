@@ -11,10 +11,12 @@ import androidx.compose.ui.text.font.FontWeight
  * The light Markdown that chat models write, as styled text: `**bold**`,
  * `__bold__`, `*italic*`, `_italic_`, `` `code` ``, `#` headings (bold) and
  * `-`/`*`/`+` bullets (•). Anything else, including an unclosed marker,
- * stays as written. Only styles are produced: never links or HTML.
+ * stays as written. TeX math (`$\pi$`, `\(x^2\)`) is written as plain text
+ * first (see [chatTextWithMath]). Only styles are produced: never links or HTML.
  */
 fun chatMarkdown(text: String): AnnotatedString = buildAnnotatedString {
-    val lines = text.split('\n')
+    // TeX math first (`$\pi$` becomes `π`), so the markers below see plain text.
+    val lines = chatTextWithMath(text).split('\n')
     lines.forEachIndexed { index, line ->
         val heading = HEADING.matchEntire(line)
         val bullet = BULLET.matchEntire(line)

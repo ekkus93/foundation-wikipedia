@@ -9,11 +9,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -24,6 +25,9 @@ import androidx.compose.ui.window.DialogProperties
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 
 internal const val IMAGE_VIEWER_TAG = "image-viewer"
+
+/** The viewer page's CSS background for a theme colour (opaque, `#rrggbb`). */
+internal fun viewerBackgroundCss(argb: Int): String = "#%06x".format(argb and 0xFFFFFF)
 
 /**
  * MOB-002 full-screen image: one pack image, alone on the screen, that the
@@ -38,14 +42,15 @@ fun ImageViewer(
     library: RustOfflineLibrary?,
     onClose: () -> Unit,
 ) {
+    // The app's own paper colour, so the viewer follows the light or dark theme.
+    val backgroundColor = MaterialTheme.colorScheme.background
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
             modifier = Modifier.fillMaxSize()
-                // White in both themes: diagrams are often black on transparency.
-                .background(Color.White)
+                .background(backgroundColor)
                 .safeDrawingPadding()
                 .testTag(IMAGE_VIEWER_TAG)
                 .semantics { paneTitle = "Image, full screen. Pinch to zoom." },
@@ -61,11 +66,12 @@ fun ImageViewer(
                         settings.displayZoomControls = false
                         settings.useWideViewPort = true
                         contentDescription = "Image"
+                        setBackgroundColor(backgroundColor.toArgb())
                     }
                 },
                 update = { view ->
                     val url = ReaderLinks.viewerUrl(digest)
-                    val html = ReaderLinks.viewerDocument(digest)
+                    val html = ReaderLinks.viewerDocument(digest, viewerBackgroundCss(backgroundColor.toArgb()))
                     view.webViewClient = object : WebViewClient() {
                         // Nothing in the viewer leads anywhere.
                         override fun shouldOverrideUrlLoading(
@@ -88,6 +94,7 @@ fun ImageViewer(
                             return imageResponse(library, digest)
                         }
                     }
+                    view.setBackgroundColor(backgroundColor.toArgb())
                     if (view.tag != html) {
                         view.tag = html
                         view.loadUrl(url)

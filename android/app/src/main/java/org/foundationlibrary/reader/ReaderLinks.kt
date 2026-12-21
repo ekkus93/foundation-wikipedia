@@ -114,14 +114,15 @@ object ReaderLinks {
      * white in both themes (diagrams are often black lines on transparency),
      * and allowed to load nothing but images of the reserved origin.
      */
-    fun viewerDocument(digest: String): String {
+    fun viewerDocument(digest: String, background: String = "#fff"): String {
         require(digest.length == 64 && digest.all { it in '0'..'9' || it in 'a'..'f' })
+        require(Regex("#[0-9a-f]{3}|#[0-9a-f]{6}").matches(background))
         return """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=10">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $ORIGIN; style-src 'unsafe-inline'">
 <title>Image</title>
 <style>
-html,body{margin:0;background:#fff}
+html,body{margin:0;background:$background}
 img{display:block;width:100%;height:auto}
 </style></head><body><img src="$ORIGIN$MEDIA_PATH$digest" alt="Image"></body></html>
 """
