@@ -52,8 +52,25 @@ All fast (about 1 s together). `cargo test -p wiki-store --locked`: 398 lib test
 - a merge after a removal keeps the rest searchable and identical;
 - a settled library's merge call writes nothing to the index.
 
+## A54 (owner-approved update of the everyday app)
+
+Release APK built from a clean worktree at `a11f63ee` (SHA-256 `c9b64e9546d273d7aff9448a53de47535e6928055528a8bf837d5ef62e6988fa`, release certificate `4b4687ed…`), installed with `adb install -r` over the 86a944e4 build. `firstInstallTime` unchanged (2026-12-04). The library's 49 article packs and 26 image volumes were listed before and after; the sorted file lists match exactly.
+
+First search after `force-stop` and a fresh launch, from the app's own "Offline search found" log line (ms):
+
+| Query | Old app (86a944e4) | New app, before the merge | New app, merged |
+| --- | --- | --- | --- |
+| photosynthesis | 4,071 / 3,695 / 3,579 | 980 | 869 / 858 / 759 |
+| prime number | 4,397 (REM-017.2) | – | 1,297 |
+| speed of light | 4,757 (REM-017.2) | – | 5,121 |
+
+- **Catch-up merge** on the existing library (75 packs): about 16 minutes after the first open, about 4 min 40 s of app CPU at 30 to 50 % of one core. Battery temperature stayed at 34.4 to 34.6 °C. The app stayed in front and a search during it returned normally (980 ms). `library.sqlite` grew from 1,364,488,192 to 1,367,474,176 bytes. After it the app idles at 0 % CPU and later opens trigger no further work.
+- **What helped:** most of the gain on single-word and rare-term queries comes from ranking inside the index (`ca95bc3e`), about 4×. The merge adds roughly 10 to 20 % more on top.
+- **What didn't:** "speed of light" is no faster (about 5 s cold, and a second search for it in the same process was also 5.5 s once before dropping to 0.5 s). The cost is the very common term "of", whose posting list must be read whatever the segment count. This needs its own fix (for example ranking phrase queries without reading common-term postings first) and is recorded as open below.
+
 ## What remains
 
-- **A54.** Measure on the device: (1) the one-time catch-up merge on 75 packs / 233k articles (expect two to four times the host's 21 s of background I/O; check heat, battery and that scrolling and typing in search stay smooth during it), (2) the cold first search before and after, which the host only moved by 5 to 27 %. The earlier 4.2 s per launch is not explained by segment count alone; if the A54 gain is also small, the call can be limited to after installs (drop the open-time call) or removed, with no format consequence.
-- The merge schedule on Android is untested on a device; the Kotlin compiles (`gradle :app:compileDebugKotlin`).
+- **Common-word queries.** Cold "speed of light" still takes about 5 s on the A54 (see above).
+- **Owner decision:** whether to keep the open-time merge. Its cost is one-time per existing library (16 minutes of background work on the A54) and it bought about 10 to 20 %; after it the call writes nothing.
+- Scrolling smoothness during the catch-up merge was not measured.
 - REM-017.3's other open items (see the profile doc) are unchanged.
