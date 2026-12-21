@@ -1,7 +1,10 @@
 package org.foundationlibrary.reader
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -87,6 +90,14 @@ class SavedContentUiTest {
             compose.onAllNodesWithContentDescription("Open reader actions").fetchSemanticsNodes().isNotEmpty() &&
                 compose.onAllNodesWithContentDescription("Search results").fetchSemanticsNodes().isEmpty()
         }
+        // The article loads after the results close. The bar's bookmark button
+        // is enabled only once a page is shown (from the welcome page: this one;
+        // after another article: possibly still that one, so wait further).
+        compose.waitUntil(timeoutMillis = 30_000) {
+            compose.onAllNodes(
+                (hasContentDescription("Bookmark") or hasContentDescription("Remove bookmark")) and isEnabled(),
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
     }
 
@@ -112,6 +123,8 @@ class SavedContentUiTest {
 
     @Test
     fun bookmarkingAndOpeningHistoryReturnToTheReader(): Unit = runBlocking {
+        // With no article shown there is nothing to bookmark.
+        compose.onNodeWithContentDescription("Bookmark").assertIsNotEnabled()
         open("tide", "Tide")
         compose.onNodeWithContentDescription("Bookmark").performClick()
         // The bookmark is a library write: allow a slow CI emulator the same 30 s as other writes.
