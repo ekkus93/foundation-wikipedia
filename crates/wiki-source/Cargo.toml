@@ -26,3 +26,7 @@ html5ever = "0.40"
 # The root Cargo.lock keeps url 2.4.1 for Rust 1.85.1, while the separate
 # Tauri workspace requires url ^2.5 through Wry. Keep this compatible with both.
 url = "2"
+
+[dev-dependencies]
+# Reads the pinned (zstd) real-article fixtures in the citation tests.
+zstd = "0.13"

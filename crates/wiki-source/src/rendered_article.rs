@@ -36,7 +36,7 @@ const MAX_IMAGES: usize = 2_000;
 const MAX_DEPTH: usize = 512;
 
 /// Classes whose whole element is page furniture, not article content.
-const SKIPPED_CLASSES: [&str; 22] = [
+pub(crate) const SKIPPED_CLASSES: [&str; 22] = [
     "mw-editsection",
     "navbox",
     "navbox-styles",
@@ -62,12 +62,12 @@ const SKIPPED_CLASSES: [&str; 22] = [
 ];
 
 /// Elements that never contain article text.
-const SKIPPED_TAGS: [&str; 8] = [
+pub(crate) const SKIPPED_TAGS: [&str; 8] = [
     "style", "script", "link", "meta", "noscript", "template", "svg", "button",
 ];
 
 /// Elements that have no end tag.
-const VOID_TAGS: [&str; 12] = [
+pub(crate) const VOID_TAGS: [&str; 12] = [
     "img", "br", "hr", "meta", "link", "wbr", "input", "source", "track", "area", "col", "embed",
 ];
 
@@ -186,6 +186,60 @@ struct MathFrame {
     children: usize,
 }
 
+/// Linearizes MathML to the plain text a reading block holds for it
+/// (`(x^5)/(120)`). The reader document uses the same walk on the MathML it
+/// shows, so a cited paragraph can be found there by its text.
+#[derive(Default)]
+pub(crate) struct MathText {
+    frames: Vec<MathFrame>,
+    pub(crate) text: String,
+}
+
+impl MathText {
+    pub(crate) fn start(&mut self, name: &str, self_closing: bool) {
+        if let Some(parent) = self.frames.last_mut() {
+            let index = parent.children;
+            parent.children += 1;
+            let prefix = match (parent.name.as_str(), index) {
+                ("msup", 1) | ("msubsup", 2) | ("mover", 1) => "^",
+                ("msub", 1) | ("msubsup", 1) | ("munder", 1) => "_",
+                ("munderover", 1) => "_",
+                ("munderover", 2) => "^",
+                ("mfrac", 0) => "(",
+                ("mfrac", 1) => ")/(",
+                ("mroot", 1) => ")^(1/",
+                _ => "",
+            };
+            self.text.push_str(prefix);
+        }
+        if matches!(name, "msqrt" | "mroot") {
+            self.text.push_str("√(");
+        }
+        if !self_closing {
+            self.frames.push(MathFrame {
+                name: name.to_owned(),
+                children: 0,
+            });
+        }
+    }
+
+    /// `true` if `name` closed an element opened inside this math.
+    pub(crate) fn end(&mut self, name: &str) -> bool {
+        let Some(position) = self.frames.iter().rposition(|f| f.name == name) else {
+            return false;
+        };
+        self.frames.truncate(position);
+        if matches!(name, "msqrt" | "mroot" | "mfrac") {
+            self.text.push(')');
+        }
+        true
+    }
+
+    pub(crate) fn characters(&mut self, text: &str) {
+        self.text.push_str(text);
+    }
+}
+
 #[derive(Default)]
 struct Walker {
     stack: Vec<Element>,
@@ -203,8 +257,7 @@ struct Walker {
     rows: Vec<Vec<String>>,
     row: Vec<(bool, String)>,
     /// Text of the current math element: (linear text, MathML).
-    math: Option<(String, String)>,
-    math_frames: Vec<MathFrame>,
+    math: Option<(MathText, String)>,
     /// The last finished math element, to detect math-only paragraphs.
     last_math: Option<(String, String)>,
     math_only: bool,
@@ -224,7 +277,7 @@ fn attr<'a>(tag: &'a Tag, name: &str) -> Option<&'a str> {
         .map(|attr| &*attr.value)
 }
 
-fn collapse(text: &str) -> String {
+pub(crate) fn collapse(text: &str) -> String {
     // Invisible MathML operators (function application, invisible times,
     // separator, plus) carry no reading text.
     let text: String = text
@@ -533,8 +586,7 @@ impl Walker {
             }
         }
         if kind == Kind::Math {
-            self.math = Some((String::new(), String::from("<math>")));
-            self.math_frames.clear();
+            self.math = Some((MathText::default(), String::from("<math>")));
             self.stack.push(Element { name, kind });
             return TokenSinkResult::Continue;
         }
@@ -549,26 +601,7 @@ impl Walker {
 
     fn math_start(&mut self, tag: &Tag, name: &str) {
         let (linear, mathml) = self.math.as_mut().expect("in math");
-        if let Some(parent) = self.math_frames.last_mut() {
-            let index = parent.children;
-            parent.children += 1;
-            let prefix = match (parent.name.as_str(), index) {
-                ("msup", 1) | ("msubsup", 2) | ("mover", 1) => "^",
-                ("msub", 1) | ("msubsup", 1) | ("munder", 1) => "_",
-                ("munderover", 1) => "_",
-                ("munderover", 2) => "^",
-                ("mfrac", 0) => "(",
-                ("mfrac", 1) => ")/(",
-                ("mroot", 1) => ")^(1/",
-                _ => "",
-            };
-            linear.push_str(prefix);
-        }
-        match name {
-            "msqrt" => linear.push_str("√("),
-            "mroot" => linear.push_str("√("),
-            _ => {}
-        }
+        linear.start(name, tag.self_closing);
         if MATHML_TAGS.contains(&name) {
             mathml.push('<');
             mathml.push_str(name);
@@ -585,27 +618,13 @@ impl Walker {
                 mathml.push_str(&format!("</{name}>"));
             }
         }
-        if !tag.self_closing {
-            self.math_frames.push(MathFrame {
-                name: name.to_owned(),
-                children: 0,
-            });
-        }
     }
 
     fn end(&mut self, name: &str) {
         if self.math.is_some() && name != "math" {
-            if let Some(position) = self.math_frames.iter().rposition(|f| f.name == name) {
-                self.math_frames.truncate(position);
-                let (linear, mathml) = self.math.as_mut().expect("in math");
-                match name {
-                    "msqrt" | "mroot" | "mfrac" => linear.push(')'),
-                    "mo" => {}
-                    _ => {}
-                }
-                if MATHML_TAGS.contains(&name) {
-                    mathml.push_str(&format!("</{name}>"));
-                }
+            let (linear, mathml) = self.math.as_mut().expect("in math");
+            if linear.end(name) && MATHML_TAGS.contains(&name) {
+                mathml.push_str(&format!("</{name}>"));
             }
             return;
         }
@@ -628,7 +647,7 @@ impl Walker {
             }
             Kind::Math => {
                 let (linear, mathml) = self.math.take().unwrap_or_default();
-                let linear = collapse(&linear);
+                let linear = collapse(&linear.text);
                 let mathml = format!("{mathml}</math>");
                 if self.inside_cell() || self.inside(Kind::Item) || self.inside(Kind::Caption) {
                     self.text.push_str(&linear);
@@ -758,7 +777,7 @@ impl Walker {
             return;
         }
         if let Some((linear, _)) = self.math.as_mut() {
-            linear.push_str(text);
+            linear.characters(text);
             let (_, mathml) = self.math.as_mut().expect("in math");
             mathml.push_str(&escape(text));
             return;

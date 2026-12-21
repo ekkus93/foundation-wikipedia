@@ -2593,6 +2593,7 @@ dependencies = [
  "url",
  "wiki-core",
  "wiki-model",
+ "zstd",
 ]
 
 [[package]]

@@ -23,6 +23,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+use crate::rendered_article::{collapse, MathText, SKIPPED_CLASSES, SKIPPED_TAGS, VOID_TAGS};
 use ammonia::{Builder, UrlRelative};
 use wiki_model::{Article, MediaDerivation};
 
@@ -965,39 +966,92 @@ fn tag_name(tag: &str) -> (bool, &str) {
     (closing, &inner[..end])
 }
 
-/// Byte range of the one `<p>` element of sanitized `html` whose text (with
-/// or without superscripts such as reference markers) is exactly `text`.
+/// Whether the start tag `tag` (`<span class="a b">`) has class `wanted`.
+fn tag_has_class(tag: &str, wanted: &str) -> bool {
+    let Some(at) = tag.find(" class=\"") else {
+        return false;
+    };
+    let value = &tag[at + " class=\"".len()..];
+    value
+        .split('"')
+        .next()
+        .is_some_and(|classes| classes.split_ascii_whitespace().any(|c| c == wanted))
+}
+
+/// Byte range of the one `<p>` element of sanitized `html` whose text is
+/// exactly `text`, the text the stored block holds. That text is read the
+/// way the extractor reads the rendered article (see `rendered_article`):
+/// page furniture such as reference markers is left out, `<sup>`/`<sub>`
+/// are written as `^`/`_`, MathML is linearized (`(x^5)/(120)`), and
+/// invisible characters and whitespace are collapsed.
 fn locate_paragraph(html: &str, text: &str) -> Option<(usize, usize)> {
     let mut found = None;
     let mut at = 0;
-    // (start, full text, text without <sup> content, sup depth)
-    let mut open: Option<(usize, String, String, usize)> = None;
+    // (start, text so far)
+    let mut open: Option<(usize, String)> = None;
+    // Element depth inside page furniture whose text is not article text.
+    let mut skipped = 0usize;
+    let mut math: Option<MathText> = None;
     while at < html.len() {
         let Some(lt) = html[at..].find('<').map(|offset| at + offset) else {
             break;
         };
-        if let Some((_, full, bare, sup)) = open.as_mut() {
-            decode_text(&html[at..lt], full);
-            if *sup == 0 {
-                decode_text(&html[at..lt], bare);
+        if skipped == 0 {
+            let mut decoded = String::new();
+            decode_text(&html[at..lt], &mut decoded);
+            if let Some(math) = math.as_mut() {
+                math.characters(&decoded);
+            } else if let Some((_, paragraph)) = open.as_mut() {
+                paragraph.push_str(&decoded);
             }
         }
         let end = tag_end(html, lt)?;
-        let (closing, name) = tag_name(&html[lt..end]);
-        match (closing, name, open.as_mut()) {
-            (false, "p", _) => open = Some((lt, String::new(), String::new(), 0)),
-            (false, "sup", Some((_, _, _, sup))) => *sup += 1,
-            (true, "sup", Some((_, _, _, sup))) => *sup = sup.saturating_sub(1),
-            (true, "p", Some(_)) => {
-                let (start, full, bare, _) = open.take()?;
-                if normalize(&full) == text || normalize(&bare) == text {
-                    if found.is_some() {
-                        return None; // ambiguous: never guess
-                    }
-                    found = Some((start, end));
-                }
+        let tag = &html[lt..end];
+        let (closing, name) = tag_name(tag);
+        let void = VOID_TAGS.contains(&name) || tag.ends_with("/>");
+        if skipped > 0 {
+            if closing {
+                skipped -= 1;
+            } else if !void {
+                skipped += 1;
             }
-            _ => {}
+        } else if let Some(inside) = math.as_mut() {
+            if closing && name == "math" {
+                let linear = collapse(&inside.text);
+                math = None;
+                if let Some((_, paragraph)) = open.as_mut() {
+                    paragraph.push_str(&linear);
+                }
+            } else if closing {
+                inside.end(name);
+            } else {
+                inside.start(name, void);
+            }
+        } else if !closing
+            && !void
+            && (SKIPPED_TAGS.contains(&name)
+                || SKIPPED_CLASSES
+                    .iter()
+                    .any(|class| tag_has_class(tag, class)))
+        {
+            skipped = 1;
+        } else {
+            match (closing, name, open.as_mut()) {
+                (false, "p", _) => open = Some((lt, String::new())),
+                (false, "math", Some(_)) => math = Some(MathText::default()),
+                (false, "sup", Some((_, paragraph))) => paragraph.push('^'),
+                (false, "sub", Some((_, paragraph))) => paragraph.push('_'),
+                (true, "p", Some(_)) => {
+                    let (start, paragraph) = open.take()?;
+                    if collapse(&paragraph) == text {
+                        if found.is_some() {
+                            return None; // ambiguous: never guess
+                        }
+                        found = Some((start, end));
+                    }
+                }
+                _ => {}
+            }
         }
         at = end;
     }
