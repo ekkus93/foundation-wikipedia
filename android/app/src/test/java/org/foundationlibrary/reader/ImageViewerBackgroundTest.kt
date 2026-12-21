@@ -18,6 +18,8 @@ class ImageViewerBackgroundTest {
     fun theViewerPageUsesTheGivenBackgroundAndRejectsAnythingElse() {
         assertTrue("background:#1a1c20}" in ReaderLinks.viewerDocument(digest, "#1a1c20"))
         assertTrue("background:#fff}" in ReaderLinks.viewerDocument(digest))
+        // A transparent diagram stays legible on a dark viewer page.
+        assertTrue("img{display:block;width:100%;height:auto;background:#fff}" in ReaderLinks.viewerDocument(digest, "#1a1c20"))
         for (bad in listOf("red", "#fff;}</style>", "url(x)")) {
             val failed = runCatching { ReaderLinks.viewerDocument(digest, bad) }.isFailure
             assertTrue(bad, failed)

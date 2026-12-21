@@ -110,9 +110,9 @@ object ReaderLinks {
     /**
      * The full-screen viewer page: one pack image at the full width of the
      * screen (sized by width only: heights in percent or `vh` resolve to
-     * nothing in this WebView, which left the image unseen), on
-     * white in both themes (diagrams are often black lines on transparency),
-     * and allowed to load nothing but images of the reserved origin.
+     * nothing in this WebView, which left the image unseen), on a page of
+     * the theme's [background] with a white backing behind the image itself
+     * (diagrams are often black lines on transparency), and allowed to load nothing but images of the reserved origin.
      */
     fun viewerDocument(digest: String, background: String = "#fff"): String {
         require(digest.length == 64 && digest.all { it in '0'..'9' || it in 'a'..'f' })
@@ -123,7 +123,7 @@ object ReaderLinks {
 <title>Image</title>
 <style>
 html,body{margin:0;background:$background}
-img{display:block;width:100%;height:auto}
+img{display:block;width:100%;height:auto;background:#fff}
 </style></head><body><img src="$ORIGIN$MEDIA_PATH$digest" alt="Image"></body></html>
 """
     }

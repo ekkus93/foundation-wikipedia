@@ -789,6 +789,7 @@ a{color:var(--link);text-decoration:none}\
 table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}\
 td,th{border:1px solid var(--rule);padding:.2em .4em}\
 img{max-width:100%;height:auto}\
+:root.dark img{background:#fff}\
 blockquote,pre{background:var(--box);padding:.5em .8em;overflow-x:auto}\
 sup{line-height:1}\
 math{font-family:\"STIX Two Math\",math}\
@@ -1665,6 +1666,13 @@ mod tests {
         assert!(!light.contains("class=\"dark\""));
         let dark = reader_document(&article("<p>Body</p>"), ReaderTheme::Dark);
         assert!(dark.contains("<html lang=\"en\" class=\"dark\">"));
+        // Diagrams are often black lines on a transparent background: in
+        // the dark theme every image sits on a light backing so it stays
+        // legible, while the light theme leaves images as they are.
+        assert!(dark.contains(":root.dark img{background:#fff}"));
+        assert!(!light
+            .replace(":root.dark img{background:#fff}", "")
+            .contains("img{background"));
         let mut odd = article("<p>Body</p>");
         odd.language = "en\"><script>".into();
         assert!(reader_document(&odd, ReaderTheme::Light).contains("<html lang=\"en\">"));
