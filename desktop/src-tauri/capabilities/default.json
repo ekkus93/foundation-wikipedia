@@ -2,5 +2,5 @@
   "identifier": "default",
   "description": "Minimal window privileges while the reader is in bootstrap",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:webview:allow-set-webview-zoom"]
 }
