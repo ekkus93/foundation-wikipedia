@@ -27,7 +27,7 @@ main a { color: #36c; }
 .speed-dial button:hover { background: #dcd0ff; }
 .fab:focus-visible, .speed-dial button:focus-visible { outline: 3px solid var(--reader-text); outline-offset: 4px; }
 .notice { position: fixed; left: 24px; bottom: 28px; max-width: 480px; border-radius: 18px; background: #f1ebff; padding: 16px; font-size: 14px; }
-.notice button { border: 0; background: transparent; cursor: pointer; margin-left: 14px; }
+.notice button { border: 0; background: transparent; color: inherit; cursor: pointer; margin-left: 14px; }
 @media (max-width: 800px) { .contents, .status { display: none; } .columns { display: block; padding: 20px 112px 110px 24px; } .topbar { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 
@@ -196,7 +196,7 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .pack-builder-view .builder-tile:focus-visible { outline: 3px solid var(--reader-link); outline-offset: 2px; }
 .builder-form { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
 .builder-form label { display: flex; flex-direction: column; gap: 4px; }
-.builder-form input, .builder-form textarea { min-height: 40px; padding: 6px 10px; border: 1px solid var(--reader-border); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+.builder-form input, .builder-form textarea { min-height: 40px; padding: 6px 10px; border: 1px solid var(--reader-muted); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
 .builder-form fieldset { border: 1px solid var(--reader-border); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; }
 .builder-roots { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .builder-roots li { display: flex; align-items: center; gap: 4px; padding-left: 12px; border-radius: 18px; background: var(--reader-surface); }
