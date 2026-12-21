@@ -89,6 +89,17 @@ by `du -sb`), one of them hard-linked to a file outside the job, and
 The real-world figure for a representative series job is still for
 REM-013.4 to record.
 
+## Result (convert-v2)
+
+Tests committed first (`public_dump_pack` tests: a converted series job's
+cache is freed to the byte and its `pack.wpack` stays; a repeat reports the
+receipt; bare/renamed packs, keep-marked jobs and `clean_job_images: false`
+free nothing; a failed convert or damaged input frees nothing) failed to
+compile (`job_image_cleanups`, `clean_job_images` missing). With the change:
+`cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -D
+warnings`, `cargo test -p wiki-pack-builder -p wiki-pack --locked` all pass.
+Desktop code is unchanged.
+
 ## CI
 
 Recorded after the push.
