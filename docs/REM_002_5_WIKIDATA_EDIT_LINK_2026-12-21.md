@@ -14,3 +14,11 @@ The step runs on the output of the sanitiser in all three shared sanitisers in `
 
 - `reader_document::tests::editing_affordances_and_their_icons_are_removed_by_every_sanitiser` (committed failing first): the infobox pencil, the section `[edit]` link and the icon are gone from the online, plain and pack sanitisers; the value, heading and text stay.
 - `edit_links::tests`: the pencil goes with its icon while the neighbouring cell and logo image stay; nested section-edit and "Edit links" spans are removed whole; a bare edit anchor goes while an ordinary Wikidata link, `noprint` and a look-alike class stay; an unclosed element removes nothing.
+
+## CI
+
+Exact head `87d8a03bc0e8cabea225eb863d21a26b56f3643d`: Rust workspace 50881968168, Android FFI bridge 50881968231 and Platform shells 50881968105 all succeeded.
+
+## On the A54
+
+A debug build of the side-by-side test app (`org.foundationlibrary.reader.remtest`) made from `87d8a03b` (native library rebuilt; APK SHA-256 starts `c03acd09e0de7eda`) was installed over the earlier one, keeping its library. The cs-24 pack was not reinstalled or rebuilt. Opening "KeePassDX" (revision 1359376000, offline copy) now shows the infobox with no broken image or white box: Developer, Release, Available in, License, Website and Repository rows are intact. The real app was not touched; it gets the fix with its next release build.
