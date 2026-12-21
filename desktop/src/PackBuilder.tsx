@@ -4,6 +4,7 @@ import { invokeChanging } from "./libraryChanges";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import OfflinePacksSettings from "./OfflinePacksSettings";
+import TabList, { panelId, tabId } from "./TabList";
 import { formatBytes } from "./offlineArticle";
 import {
   BUILDER_DESTINATIONS,
@@ -110,15 +111,11 @@ export default function PackBuilder({ onClose }: { onClose: () => void }) {
         <h1 id="pack-builder-title">Pack Builder</h1>
         <button type="button" onClick={onClose}>← Reader</button>
       </header>
-      <nav className="pack-builder-tabs" role="tablist" aria-label="Pack Builder">
-        {BUILDER_DESTINATIONS.map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={destination === name}
-            onClick={() => { setDestination(name); setNotice(null); setReviewPaths(null); }}>{name}</button>
-        ))}
-      </nav>
+      <TabList id="builder" label="Pack Builder" names={BUILDER_DESTINATIONS} selected={destination}
+        onSelect={(name) => { setDestination(name); setNotice(null); setReviewPaths(null); }} />
       {notice && <p role="status" className="pack-builder-notice">{notice}</p>}
       {error && <p role="alert">{error}</p>}
-      <div role="tabpanel" aria-label={destination}>
+      <div role="tabpanel" id={panelId("builder")} aria-labelledby={tabId("builder", destination)}>
         {destination === "Installed" && <OfflinePacksSettings reviewPaths={reviewPaths} />}
         {destination === "Official Packs" && <OfficialPacks />}
         {destination === "My Packs" && <MyPacks overview={overview} busy={busy} run={run} onReload={load}
@@ -695,13 +692,9 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
   return (
     <div className="pack-builder-view builder-wizard">
       <h3>{editing ? `Edit ${editing}` : "New pack definition"}</h3>
-      <nav className="pack-builder-tabs" role="tablist" aria-label="Definition steps">
-        {WIZARD_STEPS.map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={step === name} onClick={() => setStep(name)}>{name}</button>
-        ))}
-      </nav>
+      <TabList id="wizard" label="Definition steps" names={WIZARD_STEPS} selected={step} onSelect={setStep} />
       {step === "Basics" && (
-        <div role="tabpanel" aria-label="Basics" className="builder-form">
+        <div role="tabpanel" id={panelId("wizard")} aria-labelledby={tabId("wizard", "Basics")} className="builder-form">
           <label>Name<input value={draft.name} onChange={(e) => set({ name: e.target.value })} /></label>
           <label>Definition ID<input value={draft.definitionId} readOnly={editing !== null}
             onChange={(e) => set({ definitionId: e.target.value, packId: draft.packId === draft.definitionId ? e.target.value : draft.packId })} /></label>
@@ -710,7 +703,7 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
         </div>
       )}
       {step === "Content" && (
-        <div role="tabpanel" aria-label="Content" className="builder-form">
+        <div role="tabpanel" id={panelId("wizard")} aria-labelledby={tabId("wizard", "Content")} className="builder-form">
           <fieldset>
             <legend>Categories</legend>
             {topic === null ? (
@@ -762,7 +755,7 @@ function DefinitionWizard({ draft, editing, busy, taken, onChange, onCancel, onS
         </div>
       )}
       {step === "Advanced" && (
-        <div role="tabpanel" aria-label="Advanced" className="builder-form">
+        <div role="tabpanel" id={panelId("wizard")} aria-labelledby={tabId("wizard", "Advanced")} className="builder-form">
           <label>Wiki<input value={draft.project} onChange={(e) => set({ project: e.target.value })} /></label>
           <label>Language<input value={draft.language} onChange={(e) => set({ language: e.target.value })} /></label>
           <label>Dump date<input value={draft.source.generation} onChange={(e) => set({ source: { ...draft.source, generation: e.target.value } })} /></label>
