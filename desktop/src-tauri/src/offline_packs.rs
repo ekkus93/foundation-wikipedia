@@ -1017,6 +1017,7 @@ pub async fn open_offline_title(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wiki_ffi::android::{pack_trust_label, PackTrust};
 
     /// REM-002.5: a build's output set (an article-pack folder as `wiki-pack`
     /// and the Pack Builder make it), driven through the functions the
@@ -1351,6 +1352,87 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         assert_eq!(pack_path(&file.to_string_lossy()).unwrap(), file);
         std::fs::remove_file(file).unwrap();
+    }
+
+    fn listed(trust: PackTrust, trust_label: &str, condition: PackCondition) -> wiki_ffi::android::LibraryPack {
+        wiki_ffi::android::LibraryPack {
+            digest: "a".repeat(64),
+            pack_id: "enwiki-test-01".to_owned(),
+            kind: PackKind::Articles,
+            project: "enwiki".to_owned(),
+            snapshot: "20261201".to_owned(),
+            lineage: "enwiki/test/01".to_owned(),
+            version: 1,
+            trust,
+            trust_label: trust_label.to_owned(),
+            articles: 3,
+            images: 0,
+            bytes: 1024,
+            missing_volumes: Vec::new(),
+            volumes: Vec::new(),
+            text_installed: condition == PackCondition::Ready,
+            images_complete: true,
+            repair_actions: Vec::new(),
+            available: condition == PackCondition::Ready,
+            condition,
+        }
+    }
+
+    fn reviewed(trust: PackTrust, trust_label: &str) -> PackReview {
+        PackReview {
+            digest: "b".repeat(64),
+            pack_id: "enwiki-test-01".to_owned(),
+            kind: PackKind::Articles,
+            project: "enwiki".to_owned(),
+            lineage: "enwiki/test/01".to_owned(),
+            version: 1,
+            trust,
+            trust_label: trust_label.to_owned(),
+            articles: 3,
+            images: 0,
+            declared_bytes: 1024,
+            license_notice: "CC BY-SA 4.0".to_owned(),
+            restores: false,
+        }
+    }
+
+    /// TRUST-002: a pack that failed verification is listed in Settings
+    /// with the shared "Verification failed" label and description, and
+    /// nothing else's.
+    #[test]
+    fn a_pack_that_failed_verification_shows_the_shared_failed_status() {
+        let failed = PackTrust::VerificationFailed;
+        let dto = installed_pack_dto(listed(failed, &pack_trust_label(failed), PackCondition::FailedVerification));
+        assert_eq!(dto.trust_label, pack_trust_label(failed));
+        assert_eq!(dto.trust_description, pack_trust_description(failed));
+        assert_eq!(dto.condition, "failed-verification");
+        assert!(!dto.available);
+        for other in [PackTrust::VerifiedPublisher, PackTrust::CustomIntegrityVerified, PackTrust::NotYetChecked] {
+            assert_ne!(dto.trust_label, pack_trust_label(other));
+            assert_ne!(dto.trust_description, pack_trust_description(other));
+        }
+    }
+
+    /// TRUST-002: a custom pack never shows the publisher status, in the
+    /// import review or the Settings list, even if the label text it comes
+    /// with says otherwise: both texts follow the trust status itself.
+    #[test]
+    fn a_custom_pack_never_shows_the_publisher_status() {
+        let custom = PackTrust::CustomIntegrityVerified;
+        let publisher = pack_trust_label(PackTrust::VerifiedPublisher);
+        for label in [pack_trust_label(custom), publisher.clone()] {
+            let review = review_dto(reviewed(custom, &label));
+            let installed = installed_pack_dto(listed(custom, &label, PackCondition::Ready));
+            for (shown, description) in [
+                (&review.trust_label, &review.trust_description),
+                (&installed.trust_label, &installed.trust_description),
+            ] {
+                assert_eq!(shown, &pack_trust_label(custom));
+                assert_ne!(shown, &publisher);
+                assert_eq!(description, &pack_trust_description(custom));
+                assert!(!description.starts_with("Signed by the official publisher"));
+            }
+        }
     }
 
     #[test]
