@@ -232,14 +232,14 @@ fn sanitize_with_images(html: &str, images: Option<&PackImageSources>) -> String
             Some(value.into())
         })
         .link_rel(Some("noopener noreferrer nofollow"));
-    let clean = with_empty_alt(
-        builder
+    let clean = with_empty_alt(crate::edit_links::without_edit_affordances(
+        &builder
             .clean(&without_interactive_maps(
                 &crate::av_preview::with_av_previews(html),
                 label.as_ref(),
             ))
             .to_string(),
-    );
+    ));
     let clean = match &label {
         Some(_) => without_left_out_frames(clean),
         None => clean,
@@ -735,14 +735,14 @@ pub fn sanitize_online_article_html(html: &str) -> String {
             _ => Some(value.into()),
         })
         .link_rel(Some("noopener noreferrer nofollow"));
-    with_empty_alt(
-        builder
+    with_empty_alt(crate::edit_links::without_edit_affordances(
+        &builder
             .clean(&without_interactive_maps(
                 &crate::av_preview::with_av_previews(html),
                 None,
             ))
             .to_string(),
-    )
+    ))
 }
 
 pub(crate) fn escape_text(text: &str) -> String {
