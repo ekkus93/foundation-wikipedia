@@ -177,7 +177,7 @@ function formatBytes(bytes: number): string {
 /** The trust status with its explanation (shared text from Rust). */
 function TrustStatus({ label, description }: { label: string; description: string }) {
   return (
-    <div className="pack-trust" aria-label={`Trust status: ${label}. ${description}`}>
+    <div className="pack-trust" role="group" aria-label="Trust status">
       <strong>{label}</strong>
       <span>{description}</span>
     </div>

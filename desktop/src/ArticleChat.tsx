@@ -172,7 +172,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
             : <sup key={part}>[{segment.number}]</sup>)}</p>
           <div className="article-chat-citations">
             {citations.map(({ number, passage }) => <button type="button" key={number}
-              aria-label={`Show cited passage ${number}: ${passage.excerpt.slice(0, 80)}`}
+              aria-label={`[${number}] ${passage.headingPath.join(" › ") || "Introduction"}: show cited passage, ${passage.excerpt.slice(0, 80)}`}
               onClick={() => onCitation(passage)}>[{number}] {passage.headingPath.join(" › ") || "Introduction"}</button>)}
           </div>
         </li>;

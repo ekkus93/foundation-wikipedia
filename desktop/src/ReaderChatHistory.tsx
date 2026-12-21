@@ -212,7 +212,8 @@ export default function ReaderChatHistory({ article, onClose, chat, historyVersi
   }
 
   return <aside ref={panelRef} className="reader-chat-history" role="dialog"
-    aria-label="Article chat" data-minimized={minimized}
+    aria-label="Article chat" data-minimized={minimized} tabIndex={-1}
+    onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) onClose(); }}
     style={position ? { left: position.left, top: position.top, right: "auto" } : undefined}>
     <header>
       <div className="reader-chat-drag-handle" role="button" tabIndex={0}

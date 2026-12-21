@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { trapTab } from "./focus";
 import { AV_START_TIMEOUT_MS, formatClock, nextCandidate, type AvStreamInfo } from "./avStream";
 
 /**
@@ -18,6 +19,12 @@ export function AvPlayer({ info, onClose, onOpenInBrowser }: {
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
+  // Read before the Close button takes focus; focus goes back on closing.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => () => {
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+  }, []);
   const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   const count = info.candidates.length;
 
@@ -73,8 +80,9 @@ export function AvPlayer({ info, onClose, onOpenInBrowser }: {
   };
 
   return (
-    <div className="av-player" role="dialog" aria-modal="true" aria-label={`Playing ${info.title}`}>
-      <div className="av-player-body">
+    <div className="av-player" role="dialog" aria-modal="true" aria-label={`Playing ${info.title}`}
+      onKeyDown={(event) => trapTab(event, body.current)}>
+      <div ref={body} className="av-player-body">
         <h2 className="av-player-title">{info.title}</h2>
         {index === null ? (
           <div>
@@ -104,7 +112,7 @@ export function AvPlayer({ info, onClose, onOpenInBrowser }: {
                   setPosition(to);
                 }}
               />
-              <span aria-label="Elapsed and total time">{formatClock(position)} / {formatClock(duration)}</span>
+              <span role="group" aria-label="Elapsed and total time">{formatClock(position)} / {formatClock(duration)}</span>
               <button type="button" autoFocus onClick={onClose}>Close</button>
             </div>
           </>

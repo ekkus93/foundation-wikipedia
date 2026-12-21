@@ -30,6 +30,8 @@ export default function App() {
   const [expanded, setExpanded] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [offlinePanelOpen, setOfflinePanelOpen] = useState(false);
+  /** Counts requests to open the chat, so each one moves focus into it. */
+  const [chatFocus, setChatFocus] = useState(0);
   // UX-002: each article's conversation is kept while the chat is closed.
   const [conversations, setConversations] = useState<Map<string, { exchanges: ChatExchange[]; threadId: number | null }>>(() => new Map());
   const [chatHistoryVersion, setChatHistoryVersion] = useState(0);
@@ -276,6 +278,10 @@ export default function App() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    if (chatFocus > 0) document.querySelector<HTMLElement>(".reader-chat-history")?.focus();
+  }, [chatFocus]);
+
   // A closed tab may contain the focused Close button. Move focus to a
   // surviving article tab after React commits the replacement DOM.
   useLayoutEffect(() => {
@@ -468,6 +474,7 @@ export default function App() {
       } else {
         setMessage(null);
         setChatOpen(true);
+        setChatFocus((count) => count + 1);
       }
     } else if (action === "Settings") {
       rememberTabScroll();

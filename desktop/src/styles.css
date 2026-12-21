@@ -232,7 +232,7 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .offline-packs .pack-volume-lines { margin: 4px 0; padding-left: 20px; }
 
 /* REM-016.3: where focus lands when the focused control is removed or disabled. */
-[data-focus-home]:focus-visible, .pack-review:focus-visible, .article-chat-review:focus-visible { outline: 3px solid var(--reader-link); outline-offset: 2px; }
+[data-focus-home]:focus-visible, .reader-chat-history:focus-visible, .pack-review:focus-visible, .article-chat-review:focus-visible { outline: 3px solid var(--reader-link); outline-offset: 2px; }
 
 /* REM-014.3: article image viewer (zoom and pan for diagram labels). */
 .image-viewer-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, .72); display: flex; align-items: stretch; justify-content: stretch; padding: 16px; }

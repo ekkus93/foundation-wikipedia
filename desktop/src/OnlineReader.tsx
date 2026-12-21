@@ -541,7 +541,8 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
       </p>
       {notice && <p role="status">{notice}</p>}
       {externalLink && (
-        <div className="external-link-confirm" role="alertdialog" aria-label="Open link in your browser">
+        <div className="external-link-confirm" role="alertdialog" aria-label="Open link in your browser"
+          onKeyDown={(event) => { if (event.key === "Escape") setExternalLink(null); }}>
           <p>Open this link in your web browser?</p>
           <p className="external-link-url">{externalLink}</p>
           <button type="button" onClick={() => void openExternalLink(externalLink)}>Open in browser</button>
@@ -549,7 +550,8 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         </div>
       )}
       {av && !av.accepted && (
-        <div className="external-link-confirm" role="alertdialog" aria-label="Connect to Wikimedia to play this">
+        <div className="external-link-confirm" role="alertdialog" aria-label="Connect to Wikimedia to play this"
+          onKeyDown={(event) => { if (event.key === "Escape") setAv(null); }}>
           <p>{AV_STREAM_DISCLOSURE}</p>
           <button type="button" onClick={acceptAvDisclosure}>Accept and play</button>
           <button type="button" autoFocus onClick={() => setAv(null)}>Cancel</button>

@@ -424,7 +424,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
         disabled={saving} autoComplete="off" onChange={(event) => { invalidate(); setProfileName(event.target.value); }} />
       <p>Up to eight named local profiles. Disable leaves saved profiles intact but selects no active provider; selecting a saved profile reactivates it. Switching or restoring never contacts its server. Deleting the active profile leaves no provider selected; it never falls back to another saved server. Delete removes saved configuration, not installed models.</p>
     </div>
-    <div className="ai-local-inventory" aria-label="Saved AI destination disclosure">
+    <div className="ai-local-inventory" role="group" aria-label="Saved AI destination disclosure">
       {activeDestination ? <>
         <p>Active saved profile: <strong>{activeDestination.name}</strong> · {activeDestination.protocol === "ollama" ? "Ollama" : "OpenAI-compatible"} · <code>{activeDestination.endpoint}</code>.</p>
         <p>{aiLocalityDisclosure(activeDestination.locality)} This saved selection is not a connection or permission to send article passages.</p>
