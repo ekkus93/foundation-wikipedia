@@ -85,7 +85,7 @@ A second job (`enwiki-chemistry-71-resume`) was made from the same definition an
 
 ## Still open for REM-013.4
 
-- Kill and resume on the real dump: done for cs-24 and earthspace-159 (above). Restoring the notices of articles finished before an interruption is still open.
+- Kill and resume on the real dump: done for cs-24 and earthspace-159, and the lost-notices defect is fixed and checked on the real dump (below).
 - Recording a notice receipt for every series member is still REM-013.1's work.
 
 ### Fix (2026-12-21)
@@ -113,3 +113,18 @@ finished articles.
 Commits: b7a50332 (failing test
 `a_resumed_build_keeps_the_notices_of_articles_finished_before_the_stop`),
 and ea4dee68 (the fix).
+
+CI on `52d3277b` (which contains both): Rust workspace 50864647737, Android FFI bridge 50864647670, Platform shells 50864647593, Pack inputs on Windows and macOS 50864647563, all success.
+
+### The fix on the real dump (2026-12-21)
+
+**Run:** a new job, `enwiki-earthspace-159-kill2`, from the same definition and member, with `wiki-pack` built from `52d3277b`.
+1. Prepared.
+2. Killed with SIGKILL at article 201 of 454.
+3. Resumed at once with `job run --takeover`.
+
+**Result:** the resumed report lists 32 notices. They are the clean build's 31 in the same order (`diff` shows nothing removed or moved), plus one line that only this run produced:
+
+> File:Flag of Spain.svg: kept as its 500 px rendering, not as a vector (its original did not match the size and SHA-1 the wiki states)
+
+That notice comes from the build's own check of a live download. It appears in the resumed run's log (`run2`), not in the clean build's. It is outside variation, like the thumbnail difference above, not something the resume caused.
