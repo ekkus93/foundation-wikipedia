@@ -23,5 +23,5 @@ No partial library ever appeared as the chosen one, and nothing outside the move
 ## Not covered on the device
 
 - **Killed after the switch, before the old copy is removed.** The window is the `deleteOld` call right after one `commit()`, too short to hit by hand. `LibraryMoveRecoveryTest.killedWhileRemovingTheOldCopyIsFinished` covers it on the emulator through the `deleteOld` hook (and `killedAfterTheCopyButBeforeTheSwitchIsUndoneAndCanMoveAgain` the moment just before the switch).
-- **Card removed or remounted.** Unmounting the card would also take away the real app's library, which lives on the same card, so it was not done without the owner's say.
+- **Card removed or remounted.** Unmounting the card would also take away the real app's library, which lives on the same card, so it was not done without the owner's say. Owner decision 2026-12-21: skip this test on the device.
 - Power loss (REM-009.5).

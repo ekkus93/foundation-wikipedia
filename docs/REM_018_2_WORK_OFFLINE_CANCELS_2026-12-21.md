@@ -78,3 +78,7 @@ The desktop starts exactly one public-dump transfer: `builder_rebase_definition`
 ## CI
 
 Exact head `2ee94da5de9c8964ac61d9a666a5f79c05d2f531` (test `d1ef79a6`, fix `7281e9e0`, this doc): Rust workspace 50903504029, Desktop launch smoke 50903504228, Desktop Windows and macOS 50903504113 and Platform shells 50903504010 succeeded. Android FFI bridge 50903504063 failed on its first attempt in one emulator UI test, `SavedContentUiTest.bookmarkingAndOpeningHistoryReturnToTheReader` (a 30 s Compose timeout); the change touches no Android code and the curl transport is not used on Android. The same job, re-run on the same head, succeeded.
+
+Pack Builder follow-up, exact head `0ae81539a9639775710bbb7c9cccc98f1820d9ad` (test `72a5f859`, fix): Rust workspace 50911444526, Android FFI bridge 50911444370, Desktop launch smoke 50911444233, Desktop Windows and macOS 50911444456, Platform shells 50911444368, all succeeded.
+
+Review fix, exact head `05735d859d5e462c17ac047733c2fe6e75c6bb5c` (fix `89166b97` and the docs commit): Rust workspace 50911843130, Desktop launch smoke 50911843452, Desktop Windows and macOS 50911843121, Platform shells 50911843149, all succeeded.
