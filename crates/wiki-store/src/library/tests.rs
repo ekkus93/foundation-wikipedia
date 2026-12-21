@@ -13,7 +13,7 @@ use wiki_pack_format::v2::manifest::{
 use wiki_pack_format::v2::records::{Record, RecordTable, TitleEntry};
 use wiki_pack_format::v2::signature::{sign, Trust};
 
-use super::{InstalledTrust, Library, LibraryError, DATABASE, SCHEMA_VERSION};
+use super::{InstalledTrust, Library, LibraryError, DATABASE, RANKED_SQL, SCHEMA_VERSION};
 use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
@@ -3366,4 +3366,95 @@ fn bounded_search_leaves_out_far_more_common_words_but_keeps_the_rarest() {
     // A common word on its own is still searched.
     assert_eq!(bounded_titles(&library, "the", 7, TermMatch::All).len(), 7);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The statement `ranked` used before REM-017.3 ranked first with the
+/// joins: the reference for what the search must still return.
+const JOINED_BEFORE_RANKING: &str = "SELECT a.project, a.page_id, a.revision_id, a.title,
+                    bm25(article_fts, 8.0, 1.0) AS rank
+             FROM article_fts JOIN articles a ON a.fts_rowid = article_fts.rowid
+             JOIN packs p ON p.digest = a.pack
+             WHERE article_fts MATCH ?1 AND p.state = 'ready'
+             ORDER BY rank, a.project, a.page_id LIMIT ?2";
+
+/// REM-017.3 (first search after open): on a cold page cache every article
+/// row a statement touches is a random read, and the first search after a
+/// launch is always cold. The ranking statement must rank in the full-text
+/// index alone and look up `articles` and `packs` only for the best
+/// matches, not for every match, and must still return exactly what the
+/// joined statement returns, ties at the cut included. (Statement steps
+/// do not show the saving, which is page reads, so the plan is checked.)
+#[test]
+fn ranking_looks_up_article_rows_only_for_the_best_matches() {
+    use rusqlite::params;
+
+    let root = temp_root("rank-first");
+    let library = open(&root);
+    // 600 matches. Pages 0..14 rank apart, pages 14..24 are identical and
+    // tie across the cut at 20, and the rest are weaker matches.
+    let mut articles = Vec::new();
+    for page in 0..600u64 {
+        let text = if page < 14 {
+            format!("{} cell", "enzyme ".repeat(20 - page as usize))
+        } else if page < 24 {
+            "enzyme enzyme enzyme cell".to_owned()
+        } else {
+            format!("enzyme {}", "filler ".repeat(30 + (page % 7) as usize))
+        };
+        articles.push((
+            article(1000 + page, &format!("Entry {page}"), 1, &text),
+            vec![],
+        ));
+    }
+    install(
+        &library,
+        &ArticlePack::new("enwiki/enzymes/01", articles).bytes(),
+    )
+    .unwrap();
+
+    let conn = library.conn.lock().unwrap();
+    let run = |sql: &str| {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows: Vec<(String, i64, i64, String, u64)> = stmt
+            .query_map(params!["enzyme", 20], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get::<_, f64>(4)?.to_bits(),
+                ))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        rows
+    };
+    let wanted = run(JOINED_BEFORE_RANKING);
+    assert_eq!(wanted.len(), 20);
+    assert_eq!(run(RANKED_SQL), wanted, "same hits, same order, same ranks");
+
+    // The full-text scan must feed a materialised ranking that is joined
+    // afterwards, not drive a join per match.
+    let plan = |sql: &str| -> Vec<(i64, i64, String)> {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        stmt.query_map(params!["enzyme", 20], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(3)?))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    };
+    let ranks_before_joining = |sql: &str| {
+        let plan = plan(sql);
+        plan.iter()
+            .find(|(_, _, detail)| detail.starts_with("SCAN article_fts"))
+            .and_then(|(_, parent, _)| plan.iter().find(|(id, _, _)| id == parent))
+            .is_some_and(|(_, _, detail)| detail.starts_with("MATERIALIZE"))
+    };
+    assert!(!ranks_before_joining(JOINED_BEFORE_RANKING));
+    assert!(
+        ranks_before_joining(RANKED_SQL),
+        "rank in the index first and join the best matches after"
+    );
 }

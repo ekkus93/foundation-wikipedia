@@ -656,6 +656,30 @@ fn image_bytes_are(mime: &str, bytes: &[u8]) -> bool {
     }
 }
 
+/// The ranking statement behind [`Library::search`] and
+/// [`Library::search_bounded`]. Parameters: the match expression, the limit
+/// (at least 1).
+///
+/// REM-017.3: matches are ranked in the full-text index alone. `articles`
+/// and `packs` are then looked up only for the matches that rank no worse
+/// than the `limit`-th (so ties at the cut are all kept and the final order,
+/// by rank then project and page, is exactly the joined statement's). A
+/// lookup per match was a random read per match on a cold page cache, and
+/// the first search after a launch is always cold. Every search entry
+/// belongs to a ready pack (the open-time check rebuilds the index
+/// otherwise), so the `ready` test only guards the returned rows.
+const RANKED_SQL: &str = "WITH ranked AS MATERIALIZED (
+               SELECT rowid AS entry, bm25(article_fts, 8.0, 1.0) AS rank
+               FROM article_fts WHERE article_fts MATCH ?1 ORDER BY rank)
+             SELECT a.project, a.page_id, a.revision_id, a.title, ranked.rank
+             FROM ranked JOIN articles a ON a.fts_rowid = ranked.entry
+             JOIN packs p ON p.digest = a.pack
+             WHERE p.state = 'ready'
+               AND ranked.rank <= COALESCE(
+                   (SELECT rank FROM ranked ORDER BY rank LIMIT 1 OFFSET ?2 - 1),
+                   ranked.rank)
+             ORDER BY ranked.rank, a.project, a.page_id LIMIT ?2";
+
 impl Library {
     /// Open (creating if needed) the library at `root`, trusting `keyring`
     /// for official packs, and clear anything an interrupted install or
@@ -2365,14 +2389,7 @@ impl Library {
         limit: usize,
     ) -> Result<Vec<(SearchHit, f64)>, LibraryError> {
         let conn = lock(&self.conn);
-        let mut stmt = conn.prepare(
-            "SELECT a.project, a.page_id, a.revision_id, a.title,
-                    bm25(article_fts, 8.0, 1.0) AS rank
-             FROM article_fts JOIN articles a ON a.fts_rowid = article_fts.rowid
-             JOIN packs p ON p.digest = a.pack
-             WHERE article_fts MATCH ?1 AND p.state = 'ready'
-             ORDER BY rank, a.project, a.page_id LIMIT ?2",
-        )?;
+        let mut stmt = conn.prepare(RANKED_SQL)?;
         let rows = stmt.query_map(params![expression, limit.min(100) as i64], |row| {
             Ok((
                 row.get::<_, String>(0)?,
