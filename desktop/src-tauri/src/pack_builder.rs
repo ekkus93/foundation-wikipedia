@@ -906,6 +906,22 @@ mod build_tests {
     use super::*;
 
     #[test]
+    fn export_message_reports_the_freed_image_cache() {
+        let freed = wiki_pack_builder::build_job::ImageCleanup {
+            reclaimed_bytes: 12_300_000,
+            files_removed: 4,
+            ..Default::default()
+        };
+        let message = export_message(Path::new("out/pack"), 2_000_000, Some(freed), false);
+        assert!(message.contains("2.0 MB"), "{message}");
+        assert!(message.contains("Freed 12.3 MB"), "{message}");
+        let kept = export_message(Path::new("out/pack"), 2_000_000, None, true);
+        assert!(kept.contains("kept"), "{kept}");
+        let unknown = export_message(Path::new("out/pack"), 2_000_000, None, false);
+        assert!(!unknown.contains("Freed"), "{unknown}");
+    }
+
+    #[test]
     fn a_build_without_room_says_how_much_it_needs() {
         let problem = space_problem(Some(3_200_000_000), Some(1_500_000_000)).unwrap();
         assert!(
