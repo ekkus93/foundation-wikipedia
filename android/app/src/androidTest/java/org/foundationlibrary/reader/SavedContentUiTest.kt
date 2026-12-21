@@ -114,7 +114,8 @@ class SavedContentUiTest {
     fun bookmarkingAndOpeningHistoryReturnToTheReader(): Unit = runBlocking {
         open("tide", "Tide")
         compose.onNodeWithContentDescription("Bookmark").performClick()
-        compose.waitUntil(timeoutMillis = 10_000) { shown("Bookmarked “Tide”.") }
+        // The bookmark is a library write: allow a slow CI emulator the same 30 s as other writes.
+        compose.waitUntil(timeoutMillis = 30_000) { shown("Bookmarked “Tide”.") }
         assertTrue("the button now removes it", bookmarkedNow())
 
         // History is off: opening an article records nothing.

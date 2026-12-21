@@ -59,7 +59,8 @@ class PackLibraryTrustUiTest {
     fun theLibraryCardShowsCustomIntegrityVerified() {
         compose.onNode(hasSetTextAction()).performTextInput("tide")
         compose.onNodeWithContentDescription("Search").performClick()
-        compose.waitUntil(timeoutMillis = 15_000) { shown("Tide") }
+        // The first search after the activity is recreated opens the library: allow 30 s on CI.
+        compose.waitUntil(timeoutMillis = 30_000) { shown("Tide") }
         compose.onAllNodesWithText("Tide").onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) {
             compose.onAllNodesWithContentDescription("Open reader actions").fetchSemanticsNodes().isNotEmpty()
