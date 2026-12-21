@@ -42,8 +42,34 @@
 ## Left open
 
 - No packet capture or real-network run was done; cancellation is shown with fake curl and fake flags.
-- Pack Builder dump-member and inventory downloads (`public_dump_https`) are not run by the build commands above and were not wired; they sit behind UI actions already gated on Work offline. Not audited further here.
+- Pack Builder dump downloads: closed in the section below.
 - Cancel is best effort for downloads done inside `wiki-ffi`: they stop at their next cancel check.
+
+## Pack Builder dump downloads (follow-up)
+
+### Audit
+
+The desktop starts exactly one public-dump transfer: `builder_rebase_definition` fetches the SHA256SUMS checksum list (`InventoryCurl::fetch_verified_inventory`). Dump members are never downloaded by the desktop (`builder_import_source` reads a file the user already has; the build commands read local files). Member and byte-range downloads (`stage_verified_member`, `fetch_member_range`) are used only by the `wiki-pack` command line tool.
+
+### Design
+
+- `crates/wiki-source/src/public_dump_https.rs`: `InventoryCurl::with_cancel(CancelCheck)`, the same check type as `CurlTransport`. All three transfers (checksum list, member stream, byte range) read it before curl starts (no process is spawned when cancelled), while curl runs (a watcher thread polls every 25 ms and kills curl, so a blocked read ends at once, also in the middle of a large member), and after curl exits (a finished reply is dropped). New `Cancelled` variants on `InventoryFetchError`, `MemberFetchError` and `RangeFetchError`.
+- Partial downloads: a cancelled member stream ends as a failed read, so the staging writer publishes nothing and the member is not reported complete; the next run downloads it again (member downloads were already not resumable; the byte-range resume path keeps its verified shard prefix and only returns no bytes for the cancelled chunk).
+- The command line is unchanged: without `with_cancel` there is no check and no watcher thread.
+- `desktop/src-tauri/src/pack_builder.rs`: `builder_rebase_definition` takes a gate request before it can start (refused while Work offline is on), passes `request.check()` to `InventoryCurl::with_cancel`, reports a stopped download as "The checksum list download was stopped. Nothing was changed." and drops a late result with `request.deliver`.
+
+### Tests
+
+- Failing first (`test(rem-018)` commit): `desktop/scripts/workOfflineNative.test.mjs` requires `builder_rebase_definition` to take a gate request and every `InventoryCurl::new()` in desktop sources to be followed by `with_cancel`.
+- `workOfflineNative.test.mjs` was missing from the `npm test` list in `package.json`, so the build never ran it; it is added.
+- Rust, `wiki-source` (fake curl script, no network): a transfer started after cancel never spawns curl (checksum list, member, range); cancelling kills a checksum download that would take 10 s; cancelling a member download that stalls after part of the body stops it, publishes no member file, and the same download succeeds afterwards; cancelling a range request returns no bytes.
+- Rust, desktop `network_gate`: a checksum download of a cancelled request makes no request.
+- As before, the Rust tests need the new API, so they are in the fix commit.
+
+### Local results
+
+- `cargo test -p wiki-source --locked` 464 unit tests pass (plus integration tests); `cargo test -p wiki-pack --locked` pass; `cargo fmt --all -- --check` clean; `cargo clippy --workspace --all-targets --locked -- -D warnings` clean.
+- `desktop`: `npm run lint` clean; `npm run build` 232 Node tests pass, 0 fail. `desktop/src-tauri`: `cargo +1.90.0 test --locked` 81 passed. Desktop Rust was not run through rustfmt.
 
 ## CI
 

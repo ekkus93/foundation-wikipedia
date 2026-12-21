@@ -60,10 +60,10 @@ test("every Rust command that can reach the network takes a network gate request
 });
 
 test("a dump checksum list download is gated and uses a cancellable transfer", () => {
-  const text = read("src-tauri/src/pack_builder.rs").replace(/#\[cfg\(test\)\][\s\S]*$/, "");
+  const text = read("src-tauri/src/pack_builder.rs");
   const at = text.search(/fn builder_rebase_definition\b/);
   const body = text.slice(at, at + 3500);
-  assert.match(body, /\.begin\(/, "the rebase command takes a gate request");
+  assert.match(body, /\.begin(_plain)?\(/, "the rebase command takes a gate request");
   assert.match(body, /InventoryCurl::new\(\)\s*\.with_cancel\(/, "its transfer is cancellable");
   // No other desktop file may start a dump transfer without a cancel check.
   for (const f of readdirSync(new URL("src-tauri/src/", root)).filter((n) => n.endsWith(".rs"))) {

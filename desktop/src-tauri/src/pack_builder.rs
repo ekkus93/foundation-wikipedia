@@ -1027,8 +1027,13 @@ pub async fn builder_rebase_definition(
     generation: String,
     inventory_sha256: String,
     member: Option<String>,
+    gate: tauri::State<'_, crate::network_gate::NetworkGate>,
 ) -> Result<Option<RebaseDto>, String> {
-    blocking(move || {
+    // The checksum list download is a network request: refused while Work
+    // offline is on, and killed the moment it is switched on.
+    let request = gate.begin_plain()?;
+    let cancel = request.check();
+    let result = blocking(move || {
         let workspace = workspace(&app)?;
         let definition = saved_definition(&workspace, &definition_id)?;
         let tables = if definition.categories.is_some() {
@@ -1048,11 +1053,15 @@ pub async fn builder_rebase_definition(
             None
         };
         let inventory = wiki_source::public_dump_https::InventoryCurl::new()
+            .with_cancel(cancel)
             .fetch_verified_inventory(&definition.project, &generation, inventory_sha256.trim())
-            .map_err(|e| {
-                format!(
+            .map_err(|e| match e {
+                wiki_source::public_dump_https::InventoryFetchError::Cancelled => {
+                    "The checksum list download was stopped. Nothing was changed.".to_owned()
+                }
+                e => format!(
                     "The {generation} checksum list was not accepted: {e:?}. Nothing was changed."
-                )
+                ),
             })?;
         let emitter = app.clone();
         let rebase = workspace
@@ -1078,7 +1087,8 @@ pub async fn builder_rebase_definition(
             previous_generation: rebase.previous.source.generation,
         }))
     })
-    .await
+    .await;
+    request.deliver(result)
 }
 
 /// UPD-003: job `job_id`'s pack compared with the latest earlier build of

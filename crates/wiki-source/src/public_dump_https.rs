@@ -11,6 +11,10 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use crate::online_curl::CancelCheck;
 
 use crate::public_dump_origin::is_official_checksum_url;
 use crate::public_dump_pinned::{
@@ -78,6 +82,8 @@ pub enum RangeFetchError {
     ResponseTooLarge,
     HttpStatus(u16),
     InvalidContentRange,
+    /// Stopped by the cancel check; no bytes were returned.
+    Cancelled,
 }
 
 /// Require exactly one canonical RFC 7233 byte range for this request.
@@ -136,12 +142,58 @@ pub enum InventoryFetchError {
     HttpStatus(u16),
     ProcessFailed,
     Inventory(PinnedInventoryError),
+    /// Stopped by the cancel check; nothing was returned.
+    Cancelled,
+}
+
+/// How often a running transfer looks at its cancel check.
+const CANCEL_POLL: std::time::Duration = std::time::Duration::from_millis(25);
+
+/// Kills curl the moment the cancel check turns true, so a blocked read
+/// ends at once. Ending the guard ends the thread.
+struct CancelWatch {
+    finished: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl CancelWatch {
+    fn start(cancel: CancelCheck, child: Arc<Mutex<Child>>) -> Self {
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        let thread = std::thread::spawn(move || {
+            while !done.load(Ordering::SeqCst) {
+                if cancel.is_cancelled() {
+                    if let Ok(mut child) = child.lock() {
+                        let _ = child.kill();
+                    }
+                    return;
+                }
+                std::thread::sleep(CANCEL_POLL);
+            }
+        });
+        Self {
+            finished,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for CancelWatch {
+    fn drop(&mut self) {
+        self.finished.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// Explicit executable path is a test seam, not part of public CLI input.
 /// Production uses the system curl and system certificate trust store.
 pub struct InventoryCurl {
     executable: PathBuf,
+    /// When it turns true every transfer of this client stops: a watcher
+    /// kills curl, nothing is published and the call returns `Cancelled`.
+    cancel: Option<CancelCheck>,
 }
 
 impl Default for InventoryCurl {
@@ -160,13 +212,16 @@ pub enum MemberFetchError {
     SpawnFailed,
     Stage(StageWriteError),
     Existing(DumpVerifyError),
+    /// Stopped by the cancel check; nothing was published.
+    Cancelled,
 }
 
 /// The entire HTTP process must exit successfully with status 200 before
 /// this reader returns EOF. A failed HTTPS transfer becomes an I/O error
 /// instead, so stage_pinned_member cannot publish a successful partial body.
 struct MemberCurlStream {
-    child: Child,
+    child: Arc<Mutex<Child>>,
+    _watch: Option<CancelWatch>,
     stdout: ChildStdout,
     stderr_reader: Option<std::thread::JoinHandle<io::Result<Vec<u8>>>>,
     done: bool,
@@ -182,7 +237,11 @@ impl Read for MemberCurlStream {
             return Ok(n);
         }
         self.done = true;
-        let status = self.child.wait()?;
+        let status = self
+            .child
+            .lock()
+            .map_err(|_| io::Error::other("curl process state unavailable"))?
+            .wait()?;
         let stderr_bytes = self
             .stderr_reader
             .take()
@@ -201,8 +260,10 @@ impl Read for MemberCurlStream {
 impl Drop for MemberCurlStream {
     fn drop(&mut self) {
         if !self.done {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+            if let Ok(mut child) = self.child.lock() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
         }
         if let Some(reader) = self.stderr_reader.take() {
             let _ = reader.join();
@@ -315,7 +376,27 @@ impl InventoryCurl {
     pub fn new() -> Self {
         Self {
             executable: "curl".into(),
+            cancel: None,
         }
+    }
+
+    /// Stop every transfer of this client as soon as `cancel` turns true:
+    /// before it starts, while curl runs (polled, not only between
+    /// chunks), and before a finished body is returned or published.
+    pub fn with_cancel(mut self, cancel: CancelCheck) -> Self {
+        self.cancel = Some(cancel);
+        self
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(CancelCheck::is_cancelled)
+    }
+
+    /// Start watching a spawned curl. The guard kills it when cancelled.
+    fn watch(&self, child: &Arc<Mutex<Child>>) -> Option<CancelWatch> {
+        self.cancel
+            .clone()
+            .map(|cancel| CancelWatch::start(cancel, child.clone()))
     }
 
     /// Return the exact raw publication bytes only if certificate-verified
@@ -385,6 +466,9 @@ impl InventoryCurl {
         if let Some(bytes) = verified_existing_member(inventory, member_index, root, max_bytes)? {
             return Ok(bytes);
         }
+        if self.cancelled() {
+            return Err(MemberFetchError::Cancelled);
+        }
         // -q first disables .curlrc; never use -k, -L or user-supplied URLs.
         let mut command = Command::new(&self.executable);
         command
@@ -426,14 +510,21 @@ impl InventoryCurl {
         })?;
         let stdout = child.stdout.take().ok_or(MemberFetchError::SpawnFailed)?;
         let stderr = child.stderr.take().ok_or(MemberFetchError::SpawnFailed)?;
+        let child = Arc::new(Mutex::new(child));
         let mut stream = MemberCurlStream {
+            _watch: self.watch(&child),
             child,
             stdout,
             stderr_reader: Some(drain_member_stderr(stderr)),
             done: false,
         };
-        stage_pinned_member(root, inventory, member_index, &mut stream, max_bytes)
-            .map_err(MemberFetchError::Stage)
+        // A cancelled transfer ends as a failed read: the staging writer
+        // discards its partial file and publishes nothing.
+        let staged = stage_pinned_member(root, inventory, member_index, &mut stream, max_bytes);
+        if self.cancelled() {
+            return Err(MemberFetchError::Cancelled);
+        }
+        staged.map_err(MemberFetchError::Stage)
     }
 
     /// Fetch one bounded, explicit HTTP byte range for a checksum-declared
@@ -465,6 +556,9 @@ impl InventoryCurl {
             .filter(|end| *end < byte_budget)
             .ok_or(RangeFetchError::InvalidRange)?;
         let range = format!("{start}-{end}");
+        if self.cancelled() {
+            return Err(RangeFetchError::Cancelled);
+        }
         let mut command = Command::new(&self.executable);
         command
             .args([
@@ -510,31 +604,53 @@ impl InventoryCurl {
         let stderr = child.stderr.take().ok_or(RangeFetchError::IoFailure)?;
         let reader = drain_member_stderr(stderr);
         let mut stdout = child.stdout.take().ok_or(RangeFetchError::IoFailure)?;
+        let child = Arc::new(Mutex::new(child));
+        let watch = self.watch(&child);
+        let stop = |child: &Mutex<Child>| {
+            if let Ok(mut child) = child.lock() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        };
         let mut bytes = Vec::new();
         let mut buffer = [0u8; 8192];
         loop {
             let n = match stdout.read(&mut buffer) {
                 Ok(n) => n,
                 Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    stop(&child);
                     let _ = reader.join();
-                    return Err(RangeFetchError::IoFailure);
+                    drop(watch);
+                    return Err(if self.cancelled() {
+                        RangeFetchError::Cancelled
+                    } else {
+                        RangeFetchError::IoFailure
+                    });
                 }
             };
             if n == 0 {
                 break;
             }
             if n > chunk_bytes.saturating_sub(bytes.len()) {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&child);
                 let _ = reader.join();
                 return Err(RangeFetchError::ResponseTooLarge);
             }
             bytes.extend_from_slice(&buffer[..n]);
         }
         drop(stdout);
-        let status = child.wait().map_err(|_| RangeFetchError::IoFailure)?;
+        let waited = child
+            .lock()
+            .map_err(|_| RangeFetchError::IoFailure)
+            .and_then(|mut child| child.wait().map_err(|_| RangeFetchError::IoFailure));
+        drop(watch);
+        let status = waited?;
+        // A transfer cancelled meanwhile, even one that just finished,
+        // returns nothing.
+        if self.cancelled() {
+            let _ = reader.join();
+            return Err(RangeFetchError::Cancelled);
+        }
         let diagnostics = reader
             .join()
             .map_err(|_| RangeFetchError::IoFailure)?
@@ -561,6 +677,9 @@ impl InventoryCurl {
     fn fetch_raw(&self, url: &str, max_bytes: usize) -> Result<Vec<u8>, InventoryFetchError> {
         if max_bytes == 0 || max_bytes > MAX_INVENTORY_BYTES {
             return Err(InventoryFetchError::InvalidLimit);
+        }
+        if self.cancelled() {
+            return Err(InventoryFetchError::Cancelled);
         }
         // -q first suppresses ~/.curlrc. Do not use -L, -k or --insecure.
         // Curl verifies the TLS certificate with the installed system CA roots.
@@ -605,6 +724,15 @@ impl InventoryCurl {
         })?;
 
         let mut stderr = child.stderr.take().ok_or(InventoryFetchError::IoFailure)?;
+        let mut stdout = child.stdout.take().ok_or(InventoryFetchError::IoFailure)?;
+        let child = Arc::new(Mutex::new(child));
+        let watch = self.watch(&child);
+        let stop = |child: &Mutex<Child>| {
+            if let Ok(mut child) = child.lock() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        };
         let drain_stderr = std::thread::spawn(move || -> std::io::Result<Vec<u8>> {
             let mut tail = VecDeque::with_capacity(MAX_DIAGNOSTIC_BYTES);
             let mut overflowed = false;
@@ -629,7 +757,6 @@ impl InventoryCurl {
             }
         });
 
-        let mut stdout = child.stdout.take().ok_or(InventoryFetchError::IoFailure)?;
         let mut raw = Vec::new();
         let mut buffer = [0u8; 8192];
         loop {
@@ -637,25 +764,37 @@ impl InventoryCurl {
             let n = match read {
                 Ok(n) => n,
                 Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    stop(&child);
                     let _ = drain_stderr.join();
-                    return Err(InventoryFetchError::IoFailure);
+                    drop(watch);
+                    return Err(if self.cancelled() {
+                        InventoryFetchError::Cancelled
+                    } else {
+                        InventoryFetchError::IoFailure
+                    });
                 }
             };
             if n == 0 {
                 break;
             }
             if n > max_bytes.saturating_sub(raw.len()) {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&child);
                 let _ = drain_stderr.join();
                 return Err(InventoryFetchError::ResponseTooLarge);
             }
             raw.extend_from_slice(&buffer[..n]);
         }
         drop(stdout);
-        let status = child.wait().map_err(|_| InventoryFetchError::IoFailure)?;
+        let waited = child
+            .lock()
+            .map_err(|_| InventoryFetchError::IoFailure)
+            .and_then(|mut child| child.wait().map_err(|_| InventoryFetchError::IoFailure));
+        drop(watch);
+        let status = waited?;
+        if self.cancelled() {
+            let _ = drain_stderr.join();
+            return Err(InventoryFetchError::Cancelled);
+        }
         let stderr_bytes = drain_stderr
             .join()
             .map_err(|_| InventoryFetchError::IoFailure)?
@@ -695,6 +834,7 @@ mod tests {
         (
             InventoryCurl {
                 executable: path.clone(),
+                cancel: None,
             },
             path,
         )
@@ -814,6 +954,143 @@ mod tests {
             ))
         ));
         fs::remove_file(executable).unwrap();
+    }
+
+    fn cancellable(client: InventoryCurl, flag: &Arc<AtomicBool>) -> InventoryCurl {
+        let flag = flag.clone();
+        client.with_cancel(CancelCheck::new(move || flag.load(Ordering::SeqCst)))
+    }
+
+    fn cancel_after(flag: &Arc<AtomicBool>, millis: u64) {
+        let flag = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(millis));
+            flag.store(true, Ordering::SeqCst);
+        });
+    }
+
+    fn member_fixture(body: &[u8]) -> (PinnedInventory, String, PathBuf) {
+        let name = "enwiki-2026-10-01-p1p100.xml.bz2".to_owned();
+        let sums = format!("{:x}  {name}\n", Sha256::digest(body));
+        let pin = format!("{:x}", Sha256::digest(sums.as_bytes()));
+        let inventory = parse_origin_checked_pinned_inventory(
+            sums.as_bytes(),
+            "enwiki",
+            "2026-10-01",
+            "https://dumps.wikimedia.org/other/mediawiki_content_current/enwiki/2026-10-01/xml/bzip2/SHA256SUMS",
+            &pin,
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!(
+            "wiki-cancel-member-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        (inventory, name, root)
+    }
+
+    #[test]
+    fn a_transfer_started_after_cancel_never_spawns_curl() {
+        let marker = std::env::temp_dir().join(format!(
+            "wiki-cancel-marker-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let (client, exe) = fake_curl(&format!("touch '{}'\nexit 0", marker.display()));
+        let flag = Arc::new(AtomicBool::new(true));
+        let client = cancellable(client, &flag);
+        let raw = inventory_bytes();
+        let sha256 = format!("{:x}", Sha256::digest(raw.as_bytes()));
+        assert_eq!(
+            client.fetch_verified_inventory("enwiki", "2026-10-01", &sha256),
+            Err(InventoryFetchError::Cancelled)
+        );
+        let (inventory, _, root) = member_fixture(b"body");
+        assert!(matches!(
+            client.stage_verified_member(&inventory, 0, &root, 256),
+            Err(MemberFetchError::Cancelled)
+        ));
+        assert_eq!(
+            client.fetch_member_range(&inventory, 0, 0, 2, 100),
+            Err(RangeFetchError::Cancelled)
+        );
+        assert!(!marker.exists(), "curl was never started");
+        fs::remove_file(exe).unwrap();
+    }
+
+    #[test]
+    fn cancelling_kills_a_running_inventory_download_at_once() {
+        let (client, exe) = fake_curl("exec sleep 10\nprintf 'FW_DUMP_HTTP_CODE:200\\n' >&2");
+        let flag = Arc::new(AtomicBool::new(false));
+        let client = cancellable(client, &flag);
+        cancel_after(&flag, 150);
+        let raw = inventory_bytes();
+        let sha256 = format!("{:x}", Sha256::digest(raw.as_bytes()));
+        let started = std::time::Instant::now();
+        assert_eq!(
+            client.fetch_verified_inventory("enwiki", "2026-10-01", &sha256),
+            Err(InventoryFetchError::Cancelled)
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        fs::remove_file(exe).unwrap();
+    }
+
+    #[test]
+    fn cancelling_a_member_download_stops_it_and_publishes_nothing() {
+        let body = b"compressed fixture member bytes";
+        let (inventory, name, root) = member_fixture(body);
+        // Sends a good part of the member, then stalls as a slow link would.
+        let (client, exe) = fake_curl(
+            "printf 'compressed fixture'\nexec sleep 10\nprintf ' member bytes'\nprintf 'FW_DUMP_HTTP_CODE:200\\n' >&2",
+        );
+        let flag = Arc::new(AtomicBool::new(false));
+        let client = cancellable(client, &flag);
+        cancel_after(&flag, 200);
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            client.stage_verified_member(&inventory, 0, &root, 256),
+            Err(MemberFetchError::Cancelled)
+        ));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert!(
+            !root.join(&name).exists(),
+            "a partial member is never published"
+        );
+        // After the switch is off again the same download completes.
+        flag.store(false, Ordering::SeqCst);
+        let (client, exe2) = fake_curl(
+            "printf 'compressed fixture member bytes'; printf 'FW_DUMP_HTTP_CODE:200\n' >&2",
+        );
+        let client = cancellable(client, &flag);
+        assert_eq!(
+            client
+                .stage_verified_member(&inventory, 0, &root, 256)
+                .unwrap(),
+            body.len() as u64
+        );
+        assert_eq!(fs::read(root.join(&name)).unwrap(), body);
+        fs::remove_file(exe).unwrap();
+        fs::remove_file(exe2).unwrap();
+    }
+
+    #[test]
+    fn cancelling_a_range_request_stops_it_and_returns_no_bytes() {
+        let (inventory, _, _) = member_fixture(b"abcd");
+        let (client, exe) = fake_curl(
+            "printf 'ab'\nexec sleep 10\nprintf 'FW_DUMP_HTTP_CODE:206\\nFW_DUMP_CONTENT_RANGE:bytes 0-1/4\\n' >&2",
+        );
+        let flag = Arc::new(AtomicBool::new(false));
+        let client = cancellable(client, &flag);
+        cancel_after(&flag, 200);
+        let started = std::time::Instant::now();
+        assert_eq!(
+            client.fetch_member_range(&inventory, 0, 0, 2, 100),
+            Err(RangeFetchError::Cancelled)
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        fs::remove_file(exe).unwrap();
     }
 
     #[test]

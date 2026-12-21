@@ -196,4 +196,19 @@ mod tests {
         // Refused before curl is started: nothing is sent.
         assert_eq!(transport.get(&url, 1024), Err(CurlTransportError::Cancelled));
     }
+
+    #[test]
+    fn a_dump_checksum_download_of_a_cancelled_request_makes_no_request() {
+        use wiki_source::public_dump_https::{InventoryCurl, InventoryFetchError};
+        let gate = NetworkGate::default();
+        let request = gate.begin_plain().unwrap();
+        gate.set_offline(true);
+        let digest = "0".repeat(64);
+        assert_eq!(
+            InventoryCurl::new()
+                .with_cancel(request.check())
+                .fetch_verified_inventory("enwiki", "2026-10-01", &digest),
+            Err(InventoryFetchError::Cancelled)
+        );
+    }
 }
