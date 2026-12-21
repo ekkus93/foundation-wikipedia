@@ -1480,8 +1480,9 @@ mod resume {
     }
 
     /// An article an earlier attempt rendered from exactly this revision,
-    /// if it still validates and every image it names is in the image
-    /// cache with that SHA-256. Anything else is rendered again.
+    /// if it still validates, every image it names is in the image cache
+    /// with that SHA-256, and its notices file reads. Anything else is
+    /// rendered again.
     pub(super) fn saved_article(
         dir: &Path,
         selection: &DumpSelection,
@@ -1505,14 +1506,15 @@ mod resume {
         if !(same && images_intact) {
             return None;
         }
-        // Records from older builds have no notices file: none.
+        // No notices file (lost, or a record from before they were saved)
+        // means this article's notices are unknown, not empty: render it
+        // again so they are regenerated. A file saying none is trusted.
         let notices = read_saved(&notices_path(
             dir,
             selection.page.page_id,
             selection.page.revision_id,
         ))
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())?;
         Some((article, notices))
     }
 

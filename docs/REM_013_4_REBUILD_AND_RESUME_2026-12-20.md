@@ -128,3 +128,13 @@ CI on `52d3277b` (which contains both): Rust workspace 50864647737, Android FFI 
 > File:Flag of Spain.svg: kept as its 500 px rendering, not as a vector (its original did not match the size and SHA-1 the wiki states)
 
 That notice comes from the build's own check of a live download. It appears in the resumed run's log (`run2`), not in the clean build's. It is outside variation, like the thumbnail difference above, not something the resume caused.
+
+### A record with no notices file is rendered again (2026-12-21)
+
+**What:** a resume record `<page>-<rev>.json` whose `<page>-<rev>.notices.json` is missing or unreadable is no longer reused. That article is rendered again, and its record and notices are written afresh.
+
+**Why:** the old code read a missing sidecar as "no notices". A sidecar lost, or a record written before sidecars existed, then made the resumed build reuse the article and list nothing for it, so the final report could under-report. A sidecar that exists and says none is still trusted, so the normal case stays cheap. Images are already in the image cache, so re-rendering costs little. Older resume directories keep working: their articles are rendered once more and gain a sidecar.
+
+**Tests:** `a_resumed_build_renders_again_an_article_whose_notices_file_is_missing` stops a build, deletes the sidecars of two finished articles and checks that the resumed report equals the uninterrupted build's. It failed before the fix (the two articles' notices were missing). `a_resumed_build_keeps_the_notices_of_articles_finished_before_the_stop` shares its body and still passes.
+
+**CI:** to be recorded after the push.
