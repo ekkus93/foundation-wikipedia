@@ -55,3 +55,23 @@ test("a confirmation focuses its safe choice and Cancel gives focus back", () =>
   assert.equal(packs.match(/role="dialog"[^>]*ref=\{focusOnMount\}/g)?.length, 2);
   assert.match(src("ArticleChat.tsx"), /aria-label="Request review"[^>]*ref=\{focusOnMount\}/);
 });
+
+test("the chat takes focus when opened and closes with Escape", () => {
+  const app = src("App.tsx");
+  assert.match(app, /querySelector<HTMLElement>\("\.reader-chat-history"\)\?\.focus\(\)/);
+  const chat = src("ReaderChatHistory.tsx");
+  assert.match(chat, /tabIndex=\{-1\}/);
+  assert.match(chat, /event\.key === "Escape"[^\n]*onClose\(\)/);
+});
+
+test("the player keeps Tab inside and gives focus back", () => {
+  const player = src("AvPlayer.tsx");
+  assert.match(player, /trapTab\(/);
+  assert.match(player, /opener\.focus\(\)/);
+});
+
+test("Escape cancels the link and playback confirmations", () => {
+  const reader = src("OnlineReader.tsx");
+  assert.match(reader, /role="alertdialog" aria-label="Open link in your browser"\s+onKeyDown=\{\(event\) => \{ if \(event\.key === "Escape"\) setExternalLink\(null\)/);
+  assert.match(reader, /role="alertdialog" aria-label="Connect to Wikimedia to play this"\s+onKeyDown=\{\(event\) => \{ if \(event\.key === "Escape"\) setAv\(null\)/);
+});
