@@ -116,9 +116,15 @@ pub fn complete_with(
         return Err(format!("{} already exists", destination.display()));
     }
     let partial = destination.with_file_name(format!(".{name}.part"));
-    remove_dir(&partial).map_err(|e| e.to_string())?;
+    remove_dir(&partial).map_err(|e| format!("removing {}: {e}", partial.display()))?;
     let result = convert_into(definition, built, &partial, articles_per_pack).and_then(|outputs| {
-        fs::rename(&partial, destination).map_err(|e| e.to_string())?;
+        fs::rename(&partial, destination).map_err(|e| {
+            format!(
+                "renaming {} to {}: {e}",
+                partial.display(),
+                destination.display()
+            )
+        })?;
         if let Some(parent) = destination.parent() {
             if let Ok(dir) = File::open(parent) {
                 let _ = dir.sync_all();
@@ -130,6 +136,24 @@ pub fn complete_with(
         let _ = remove_dir(&partial);
     }
     result
+}
+
+/// Flush a finished file to disk. Windows only flushes a handle opened for
+/// writing (`FlushFileBuffers` needs `GENERIC_WRITE`), so a read-only
+/// `File::open` fails there with "Access is denied"; opening for write
+/// without truncating works on every platform.
+fn sync_file(path: &Path) -> io::Result<()> {
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
+/// Flush a folder's entries (the renames into it) to disk. Unix opens a
+/// directory like a file; Windows cannot open one without special flags and
+/// NTFS journals its metadata, so there is nothing to do there.
+fn sync_dir(path: &Path) -> io::Result<()> {
+    if cfg!(windows) {
+        return Ok(());
+    }
+    File::open(path)?.sync_all()
 }
 
 fn convert_into(
@@ -159,7 +183,9 @@ fn convert_into(
         )));
     }
     // Converter state; a self-contained build ships every image it uses.
-    fs::remove_file(partial.join(REGISTRY_FILE)).map_err(|e| failed(e.to_string()))?;
+    let registry = partial.join(REGISTRY_FILE);
+    fs::remove_file(&registry)
+        .map_err(|e| failed(format!("removing {}: {e}", registry.display())))?;
     let mut outputs: Vec<BuildOutput> = report
         .packs
         .iter()
@@ -196,13 +222,9 @@ fn convert_into(
         if output.file.is_empty() || !intact(&path, output) {
             return Err(failed(format!("{} does not verify", output.file)));
         }
-        File::open(&path)
-            .and_then(|f| f.sync_all())
-            .map_err(|e| failed(e.to_string()))?;
+        sync_file(&path).map_err(|e| failed(format!("syncing {}: {e}", path.display())))?;
     }
-    File::open(partial)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| failed(e.to_string()))?;
+    sync_dir(partial).map_err(|e| failed(format!("syncing {}: {e}", partial.display())))?;
     Ok(outputs)
 }
 

@@ -90,6 +90,28 @@ impl std::fmt::Display for ConvertError {
 
 impl std::error::Error for ConvertError {}
 
+/// Tags an I/O error with the operation and path, so a failure on a platform
+/// the author cannot reproduce (Windows sharing violations report only
+/// "Access is denied") still says what was being done to what.
+fn io_at<'a>(operation: &'a str, path: &'a Path) -> impl FnOnce(io::Error) -> ConvertError + 'a {
+    move |error| {
+        ConvertError::Io(io::Error::new(
+            error.kind(),
+            format!("{operation} {}: {error}", path.display()),
+        ))
+    }
+}
+
+/// `fs::rename` that names both ends when it fails.
+fn rename_at(from: &Path, to: &Path) -> Result<(), ConvertError> {
+    fs::rename(from, to).map_err(|error| {
+        ConvertError::Io(io::Error::new(
+            error.kind(),
+            format!("renaming {} to {}: {error}", from.display(), to.display()),
+        ))
+    })
+}
+
 impl From<io::Error> for ConvertError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
@@ -183,8 +205,9 @@ impl Registry {
                 ..Self::default()
             });
         }
-        let registry: Self = serde_json::from_slice(&fs::read(&path)?)
-            .map_err(|error| ConvertError::Input(format!("{}: {error}", path.display())))?;
+        let registry: Self =
+            serde_json::from_slice(&fs::read(&path).map_err(io_at("reading", &path))?)
+                .map_err(|error| ConvertError::Input(format!("{}: {error}", path.display())))?;
         // Version 1 registries predate the REM-007 version/content maps;
         // their absent fields deserialize as empty.
         if registry.version > 2 {
@@ -198,11 +221,14 @@ impl Registry {
         let partial = dir.join(format!("{REGISTRY_FILE}.part"));
         let bytes = serde_json::to_vec_pretty(self)
             .map_err(|error| ConvertError::Input(error.to_string()))?;
-        let mut file = File::create(&partial)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        fs::rename(partial, path)?;
-        Ok(())
+        {
+            let mut file = File::create(&partial).map_err(io_at("creating", &partial))?;
+            file.write_all(&bytes).map_err(io_at("writing", &partial))?;
+            file.sync_all().map_err(io_at("syncing", &partial))?;
+            // The handle is closed here: Windows will not rename a file
+            // that is still open for writing.
+        }
+        rename_at(&partial, &path)
     }
 }
 
@@ -277,9 +303,9 @@ pub fn convert(
             "articles per pack must be positive".into(),
         ));
     }
-    fs::create_dir_all(out_dir)?;
+    fs::create_dir_all(out_dir).map_err(io_at("creating the folder", out_dir))?;
     let registry_dir = options.registry_dir.as_deref().unwrap_or(out_dir);
-    fs::create_dir_all(registry_dir)?;
+    fs::create_dir_all(registry_dir).map_err(io_at("creating the folder", registry_dir))?;
     let mut registry = Registry::load(registry_dir)?;
     let mut report = ConvertReport::default();
     let mut identity: Option<Identity> = None;
@@ -446,7 +472,11 @@ fn convert_subject(
     let mut inputs: Vec<BufReader<File>> = subject
         .packs
         .iter()
-        .map(|path| File::open(path).map(BufReader::new))
+        .map(|path| {
+            File::open(path)
+                .map(BufReader::new)
+                .map_err(io_at("opening", path))
+        })
         .collect::<Result<_, _>>()?;
 
     // Volumes first: article packs name the volumes their images are in.
@@ -584,7 +614,8 @@ fn read_v1_pack(
     report: &mut ConvertReport,
 ) -> Result<(), ConvertError> {
     let name = path.display().to_string();
-    let mut file = BufReader::with_capacity(1 << 20, File::open(path)?);
+    let mut file =
+        BufReader::with_capacity(1 << 20, File::open(path).map_err(io_at("opening", path))?);
     let mut shards: Vec<(u64, Vec<u8>)> = Vec::new();
     let mut media: Vec<(String, u64, u64)> = Vec::new();
     let mut mimes: BTreeMap<String, String> = BTreeMap::new();
@@ -724,9 +755,15 @@ fn base_manifest(
 }
 
 fn read_at(input: &mut BufReader<File>, offset: u64, bytes: u64) -> io::Result<Vec<u8>> {
-    input.seek(SeekFrom::Start(offset))?;
+    let at = |error: io::Error| {
+        io::Error::new(
+            error.kind(),
+            format!("reading {bytes} bytes at offset {offset} of an input pack: {error}"),
+        )
+    };
+    input.seek(SeekFrom::Start(offset)).map_err(at)?;
     let mut buffer = vec![0; bytes as usize];
-    input.read_exact(&mut buffer)?;
+    input.read_exact(&mut buffer).map_err(at)?;
     Ok(buffer)
 }
 
@@ -774,17 +811,29 @@ where
         None => Vec::new(),
     };
     let partial = out_dir.join(format!("{}.wpack.part", manifest.pack_id));
-    let mut writer = BufWriter::with_capacity(1 << 20, File::create(&partial)?);
+    let mut writer = BufWriter::with_capacity(
+        1 << 20,
+        File::create(&partial).map_err(io_at("creating", &partial))?,
+    );
     let written = write_pack(&mut writer, manifest, &signatures, produce);
     if let Err(error) = written {
         drop(writer);
         let _ = fs::remove_file(&partial);
-        return Err(error.into());
+        return Err(match error {
+            ContainerError::Io(error) => io_at("writing", &partial)(error),
+            other => other.into(),
+        });
     }
-    let file = writer.into_inner().map_err(|error| error.into_error())?;
-    file.sync_all()?;
+    let file = writer
+        .into_inner()
+        .map_err(|error| io_at("flushing", &partial)(error.into_error()))?;
+    file.sync_all().map_err(io_at("syncing", &partial))?;
+    // Close the handle before the file is compared or renamed: Windows
+    // refuses to rename, or replace, a file that is still open.
+    drop(file);
     if path.exists() {
-        let identical = same_file_bytes(&partial, &path)?;
+        let identical =
+            same_file_bytes(&partial, &path).map_err(io_at("comparing against", &path))?;
         let _ = fs::remove_file(&partial);
         if !identical {
             return Err(ConvertError::Input(format!(
@@ -793,13 +842,15 @@ where
             )));
         }
     } else {
-        fs::rename(&partial, &path)?;
+        rename_at(&partial, &path)?;
     }
     let transcript = manifest
         .identity_transcript()
         .map_err(|error| ConvertError::Input(format!("{error:?}")))?;
     Ok(OutputPack {
-        bytes: fs::metadata(&path)?.len(),
+        bytes: fs::metadata(&path)
+            .map_err(io_at("reading the size of", &path))?
+            .len(),
         path,
         pack_id: manifest.pack_id.clone(),
         kind: manifest.kind,

@@ -1192,6 +1192,8 @@ mod tests {
             let library = open_library(&dir);
             assert_eq!(library.list_packs().unwrap().len(), outputs.len());
             every_article_reads(&library);
+            // Windows cannot delete the folder while the library holds its files open.
+            drop(library);
             std::fs::remove_dir_all(&dir).unwrap();
         }
 
@@ -1230,6 +1232,7 @@ mod tests {
                 review_set(&library, &["set/a.wpack".to_owned()]).unwrap_err(),
                 "Choose a .wpack file."
             );
+            drop(library);
             std::fs::remove_dir_all(&dir).unwrap();
         }
     }

@@ -1,7 +1,8 @@
 name: Pack inputs on Windows and macOS
 # TRUST-003: hostile and ordinary packs had only been installed on Linux
 # filesystems. This runs the pack format and store tests and the hostile-pack
-# suite on Windows (NTFS: case-insensitive names, reserved device names, no
+# suite, and the build-output finish (convert and install), on Windows
+# (NTFS: case-insensitive names, reserved device names, no
 # Unix permission bits) and macOS (APFS: case-insensitive by default).
 on:
   push:
@@ -10,6 +11,7 @@ on:
       - 'crates/wiki-pack-format/**'
       - 'crates/wiki-store/**'
       - 'crates/wiki-ffi/**'
+      - 'crates/wiki-pack-builder/**'
       - 'Cargo.lock'
       - '.github/workflows/pack-inputs-windows-macos.yml'
   workflow_dispatch:
@@ -48,6 +50,6 @@ jobs:
       - name: Pack install and catalog tests
         run: cargo test --locked --no-fail-fast -p wiki-store --test offline_search --test catalog_persistence --test shard_io
       - name: Hostile packs through the shared library
-        run: cargo test --locked --no-fail-fast -p wiki-ffi --test hostile_packs --test pack_images
+        run: cargo test --locked --no-fail-fast -p wiki-ffi --test hostile_packs --test pack_images --test build_output_install
       - name: Confirm exact head
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
