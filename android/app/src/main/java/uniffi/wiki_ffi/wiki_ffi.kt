@@ -1451,13 +1451,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_page() != 56259) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_citation() != 8145) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_citation() != 56746) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_page() != 53044) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 49141) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 22774) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_is_installed() != 40646) {
@@ -4565,7 +4565,7 @@ public interface OfflineLibraryInterface {
     
     /**
      * Open the article revision a chat citation points to, with the cited
-     * passage highlighted. `None` if the active pack does not hold exactly
+     * passage highlighted. `None` if no installed pack holds exactly
      * that revision or the passage is not one of its blocks: a citation
      * is never shown against different text.
      */
@@ -4579,8 +4579,7 @@ public interface OfflineLibraryInterface {
     
     /**
      * Resolve an in-app article link (a title or installed redirect) within
-     * the installed packs (the active pack first). `None` means no
-     * installed pack has it.
+     * the installed packs. `None` means no installed pack has it.
      */
     fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage?
     
@@ -5020,7 +5019,7 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     
     /**
      * Open the article revision a chat citation points to, with the cited
-     * passage highlighted. `None` if the active pack does not hold exactly
+     * passage highlighted. `None` if no installed pack holds exactly
      * that revision or the passage is not one of its blocks: a citation
      * is never shown against different text.
      */
@@ -5058,8 +5057,7 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     
     /**
      * Resolve an in-app article link (a title or installed redirect) within
-     * the installed packs (the active pack first). `None` means no
-     * installed pack has it.
+     * the installed packs. `None` means no installed pack has it.
      */
     @Throws(LibraryException::class)override fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage? {
             return FfiConverterOptionalTypeReaderPage.lift(
@@ -7503,7 +7501,7 @@ public object FfiConverterTypeHostedAiCheck: FfiConverterRustBuffer<HostedAiChec
 
 
 /**
- * What to ask, of which article of the active pack, and where.
+ * What to ask, of which installed article, and where.
  */
 data class HostedChatRequest (
     var `project`: kotlin.String
@@ -7746,7 +7744,7 @@ public object FfiConverterTypeLibraryPack: FfiConverterRustBuffer<LibraryPack> {
 
 
 /**
- * What to ask a local server about an article of the active pack.
+ * What to ask a local server about an installed article.
  */
 data class LocalChatRequest (
     var `project`: kotlin.String

@@ -1540,7 +1540,7 @@ impl From<wiki_ai::article_destination::ArticleInferenceError> for ChatError {
     }
 }
 
-/// What to ask, of which article of the active pack, and where.
+/// What to ask, of which installed article, and where.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HostedChatRequest {
     pub project: String,
@@ -1688,7 +1688,7 @@ pub fn discover_local_ai(
     Ok(Arc::new(LocalAiServer { inventory }))
 }
 
-/// What to ask a local server about an article of the active pack.
+/// What to ask a local server about an installed article.
 #[derive(Clone, uniffi::Record)]
 pub struct LocalChatRequest {
     pub project: String,
@@ -2908,7 +2908,7 @@ pub struct CitedReaderPage {
 #[uniffi::export]
 impl OfflineLibrary {
     /// Open the article revision a chat citation points to, with the cited
-    /// passage highlighted. `None` if the active pack does not hold exactly
+    /// passage highlighted. `None` if no installed pack holds exactly
     /// that revision or the passage is not one of its blocks: a citation
     /// is never shown against different text.
     pub fn open_reader_citation(
@@ -2963,8 +2963,7 @@ impl OfflineLibrary {
     }
 
     /// Resolve an in-app article link (a title or installed redirect) within
-    /// the installed packs (the active pack first). `None` means no
-    /// installed pack has it.
+    /// the installed packs. `None` means no installed pack has it.
     pub fn open_reader_title(
         &self,
         project: String,

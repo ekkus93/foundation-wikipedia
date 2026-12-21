@@ -16,7 +16,6 @@
 //! article with a newer revision keeps the old one until the new one is in
 //! place. Every read re-hashes the frame and checks its identity.
 
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -540,25 +539,6 @@ pub(crate) fn old_saves(root: &Path, limit: usize) -> Result<Vec<ArticleKey>, Sa
     keys.sort_by(|a, b| (&a.project, a.page_id).cmp(&(&b.project, b.page_id)));
     keys.truncate(limit);
     Ok(keys)
-}
-
-/// The images every saved article lists (for size accounting).
-pub fn saved_image_digests(root: &Path) -> Result<BTreeSet<String>, SavedArticleError> {
-    let mut digests = BTreeSet::new();
-    for saved in list_saved_articles(root)? {
-        let index = saved_article_dir(root, &saved.key())?.join(MEDIA_INDEX_OBJECT);
-        match read_bounded(&index, 16 * 1024 * 1024) {
-            Ok(bytes) => digests.extend(
-                parse_media_index(&bytes)
-                    .map_err(SavedArticleError::Media)?
-                    .into_iter()
-                    .map(|image| image.sha256),
-            ),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return Err(SavedArticleError::Damaged),
-        }
-    }
-    Ok(digests)
 }
 
 #[cfg(test)]
