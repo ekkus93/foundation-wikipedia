@@ -160,10 +160,14 @@ test("saving an article for offline use is blocked while Work offline is on", ()
   assert.match(sources["OfflineArticlePanel.tsx"], /disabled=\{actions\.saveBlockedReason !== null \|\| busy\}/);
 });
 
-test("local-model discovery and test are disabled and cancelled when Work offline turns on", () => {
+test("under Work offline, discovery and tests reach only a server on this computer; a LAN one is disabled and cancelled", () => {
   const ai = sources["AiAssistantSettings.tsx"];
-  assert.match(ai, /disabled=\{saving \|\| busy \|\| testing \|\| offline\}>\{busy \? "Discovering models…"/);
-  assert.match(ai, /if \(offlineMode\.getSnapshot\(\)\) \{\s*cancelActiveDiscovery\(\);\s*cancelActiveProbe\(\);/);
+  // The same rule chat follows: localhost stays reachable, a LAN server does not.
+  assert.match(ai, /const blocked = !localServerAllowed\(offline, endpoint\);/);
+  assert.match(ai, /disabled=\{saving \|\| busy \|\| testing \|\| blocked\}>\{busy \? "Discovering models…"/);
+  assert.match(ai, /if \(!localServerAllowed\(offlineMode\.getSnapshot\(\), endpointRef\.current\)\) \{\s*cancelActiveDiscovery\(\);\s*cancelActiveProbe\(\);/);
+  // Every request re-checks the rule before and after it runs.
+  assert.doesNotMatch(ai, /(?<!localServerAllowed\()offlineMode\.getSnapshot\(\)/);
 });
 
 // ---- Claim: "visit history (off by default)" -------------------------------

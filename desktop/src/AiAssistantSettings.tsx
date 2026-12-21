@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type AiLocalInventory, type AiLocalProtocol, aiLocalityDisclosure, parseAiLocalInventory, parseAiSavedLocalProfiles, validAiLocalProfileName, type AiSavedLocalProfiles, sameAiSavedLocalProfiles, needsAiProfileReview, AiProfileRefreshGate, shouldPollAiProfiles, canSaveAiLocalChoice, canTestAiLocalChoice, canConfirmAiLocalProfileDelete, latestAiSavedLocalDraft, classifyAiLocalEndpoint, activeAiLocalProfileDestination } from "./aiLocalModels";
 import { RequestEpoch } from "./requestEpoch";
-import { ReaderOfflineMode } from "./readerOfflineMode";
+import { ReaderOfflineMode, localServerAllowed } from "./readerOfflineMode";
 
 /** Saved model IDs remain untrusted until the user explicitly rediscovers them. */
 export default function AiAssistantSettings({ offlineMode }: { offlineMode: ReaderOfflineMode }) {
@@ -49,6 +49,8 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
     }
   }
   const offline = useSyncExternalStore(offlineMode.subscribe, offlineMode.getSnapshot, offlineMode.getSnapshot);
+  // Under Work offline only a server on this computer may be reached.
+  const blocked = !localServerAllowed(offline, endpoint);
 
   useEffect(() => () => { epoch.current.invalidate(); profileReads.current.invalidate(); cancelActiveDiscovery(); cancelActiveProbe(); }, []);
   useEffect(() => {
@@ -124,9 +126,11 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
     };
   }, [savedProfiles, saving]);
 
+  const endpointRef = useRef(endpoint);
+  endpointRef.current = endpoint;
   // Network permission may be withdrawn during an in-flight discovery.
   useEffect(() => offlineMode.subscribe(() => {
-    if (offlineMode.getSnapshot()) {
+    if (!localServerAllowed(offlineMode.getSnapshot(), endpointRef.current)) {
       cancelActiveDiscovery();
       cancelActiveProbe();
       epoch.current.invalidate();
@@ -158,7 +162,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
 
   async function discover(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || testing || offlineMode.getSnapshot()) return;
+    if (busy || testing || !localServerAllowed(offlineMode.getSnapshot(), endpoint)) return;
     invalidate(true);
     if (!endpoint || endpoint.length > 512 || endpoint.trim() !== endpoint) {
       setError("Enter an exact localhost or private-IP URL without spaces.");
@@ -172,7 +176,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
       // A late registration is cancelled, never allowed to start a GET.
       requestId = await invoke<number>("begin_local_ai_model_discovery");
       if (!Number.isSafeInteger(requestId) || requestId <= 0) throw new Error("Invalid discovery lease");
-      if (!epoch.current.matches(request) || offlineMode.getSnapshot()) {
+      if (!epoch.current.matches(request) || !localServerAllowed(offlineMode.getSnapshot(), endpoint)) {
         void invoke<void>("cancel_local_ai_model_discovery", { requestId }).catch(() => {});
         return;
       }
@@ -180,7 +184,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
       // Native Rust is the sole networking boundary. Browser fetch is never used.
       const response = await invoke<unknown>("discover_local_ai_models", { requestId, protocol, endpoint });
       const parsed = parseAiLocalInventory(response, protocol, endpoint);
-      if (epoch.current.matches(request) && !offlineMode.getSnapshot()) {
+      if (epoch.current.matches(request) && localServerAllowed(offlineMode.getSnapshot(), endpoint)) {
         setInventory(parsed);
         if (savedModelHint && parsed.models.some((model) => model.id === savedModelHint)) {
           setSelectedModel(savedModelHint);
@@ -190,7 +194,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
         if (!parsed.models.length) setError("The selected server has no available models.");
       }
     } catch {
-      if (epoch.current.matches(request) && !offlineMode.getSnapshot()) {
+      if (epoch.current.matches(request) && localServerAllowed(offlineMode.getSnapshot(), endpoint)) {
         // Do not accidentally expose native error diagnostics or endpoint secrets.
         setError("Could not discover models. Check the endpoint, server availability, and protocol. HTTPS is not supported yet.");
       }
@@ -202,7 +206,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
 
   async function testSelectedModel() {
     if (!canTestAiLocalChoice(inventory, protocol, endpoint, selectedModel,
-      offlineMode.getSnapshot(), saving || busy || testing)) return;
+      !localServerAllowed(offlineMode.getSnapshot(), endpoint), saving || busy || testing)) return;
     // Ignore late results if the user edits the selection or enables offline mode.
     epoch.current.invalidate();
     const request = epoch.current.begin();
@@ -214,18 +218,18 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
       // request. A late registration is cancelled, never allowed to POST.
       requestId = await invoke<number>("begin_local_ai_model_test");
       if (!Number.isSafeInteger(requestId) || requestId <= 0) throw new Error("Invalid diagnostic lease");
-      if (!epoch.current.matches(request) || offlineMode.getSnapshot()) {
+      if (!epoch.current.matches(request) || !localServerAllowed(offlineMode.getSnapshot(), endpoint)) {
         void invoke<void>("cancel_local_ai_model_test", { requestId }).catch(() => {});
         return;
       }
       activeProbe.current = requestId;
       // Native Rust rediscovers the model and sends only the fixed diagnostic.
       await invoke<void>("test_local_ai_model", { requestId, protocol, endpoint, model: selectedModel });
-      if (epoch.current.matches(request) && !offlineMode.getSnapshot()) {
+      if (epoch.current.matches(request) && localServerAllowed(offlineMode.getSnapshot(), endpoint)) {
         setTestResult({ ok: true, message: "Local model responded to the fixed test prompt. This does not enable article chat." });
       }
     } catch {
-      if (epoch.current.matches(request) && !offlineMode.getSnapshot()) {
+      if (epoch.current.matches(request) && localServerAllowed(offlineMode.getSnapshot(), endpoint)) {
         setTestResult({ ok: false, message: "Local inference test failed. Check that this model can generate responses on the selected server." });
       }
     } finally {
@@ -359,7 +363,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
   }
 
   async function saveChoice() {
-    if (saving || testing || !canSaveAiLocalChoice(inventory, protocol, endpoint, selectedModel) || offlineMode.getSnapshot()) return;
+    if (saving || testing || !canSaveAiLocalChoice(inventory, protocol, endpoint, selectedModel) || !localServerAllowed(offlineMode.getSnapshot(), endpoint)) return;
     if (needsReview) {
       setSavedNotice("Review and acknowledge the newer saved profiles before saving your draft.");
       return;
@@ -375,7 +379,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
     setSavedNotice(null);
     try {
       const updated = parseAiSavedLocalProfiles(await invoke<unknown>("upsert_local_ai_profile", { profile: requested, expectedProfiles: savedProfiles }));
-      if (revision === editRevision.current && !offlineMode.getSnapshot()) {
+      if (revision === editRevision.current && localServerAllowed(offlineMode.getSnapshot(), endpoint)) {
         setSavedProfiles(updated);
         setNeedsReview(false);
         setSavedModelHint(selectedModel);
@@ -446,10 +450,10 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
           setEndpoint(event.target.value);
         }} />
       <p className="ai-local-note">Use an explicit private-LAN IP address to connect to a model running on another machine. LAN traffic is network traffic, not offline inference. This preview supports HTTP only; do not send sensitive content over untrusted networks.</p>
-      <button type="submit" disabled={saving || busy || testing || offline}>{busy ? "Discovering models…" : "Discover models"}</button>
+      <button type="submit" disabled={saving || busy || testing || blocked}>{busy ? "Discovering models…" : "Discover models"}</button>
     </form>
-    {offline && <p role="status">Work offline is enabled. Localhost and LAN connections are disabled.</p>}
-    {error && !offline && <p role="alert">{error}</p>}
+    {blocked && <p role="status">Work offline is on, so only a model server on this computer (localhost) can be reached. Turn off Work offline to use one on your local network.</p>}
+    {error && !blocked && <p role="alert">{error}</p>}
     {savedNotice && <p role="status">{savedNotice}</p>}
     {needsReview && <div className="ai-local-inventory" role="alert">
       <p>Saved profiles changed while this editor was open. Your unsaved fields were preserved, but saving them could overwrite newer work.</p>
@@ -465,7 +469,7 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
         Discard my draft and load latest saved values
       </button>
     </div>}
-    {inventory && !offline && <div className="ai-local-inventory">
+    {inventory && !blocked && <div className="ai-local-inventory">
       <p role="status">Discovered {inventory.models.length} model(s) at <code>{inventory.endpoint}</code>.</p>
       <p>{aiLocalityDisclosure(inventory.locality)}</p>
       <label htmlFor={`${id}-model`}>Selected model</label>
@@ -484,12 +488,12 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
       </select>
       {selectedModel && <>
         <p>Test selected model sends only the fixed text <strong>Reply OK.</strong> to this localhost/LAN server. No article text, bookmarks or credentials are sent. It does not save or enable a profile and may take up to two minutes. Switching offline or changing the selection cancels an active test, including a stalled model-inventory read; TCP connect and writes retain bounded timeouts.</p>
-        <button type="button" disabled={!canTestAiLocalChoice(inventory, protocol, endpoint, selectedModel, offline, saving || busy || testing)}
+        <button type="button" disabled={!canTestAiLocalChoice(inventory, protocol, endpoint, selectedModel, blocked, saving || busy || testing)}
           onClick={() => void testSelectedModel()}>{testing ? "Testing local model…" : "Test selected model"}</button>
       </>}
       {testResult && <p role={testResult.ok ? "status" : "alert"}>{testResult.message}</p>}
       {selectedModel && canSaveAiLocalChoice(inventory, protocol, endpoint, selectedModel) && <p role="status">Selected <strong>{selectedModel}</strong> on {inventory.locality === "localhost" ? "localhost" : "your LAN"}. Use Save local profile to retain this selection across restarts. Chat remains unavailable.</p>}
-      {selectedModel && <button type="button" disabled={saving || testing || offline || needsReview || !canSaveAiLocalChoice(inventory, protocol, endpoint, selectedModel)} onClick={() => void saveChoice()}>{saving ? "Saving…" : "Save local profile"}</button>}
+      {selectedModel && <button type="button" disabled={saving || testing || blocked || needsReview || !canSaveAiLocalChoice(inventory, protocol, endpoint, selectedModel)} onClick={() => void saveChoice()}>{saving ? "Saving…" : "Save local profile"}</button>}
     </div>}
     <p>A local model is never replaced by a cloud provider automatically: chat uses only the provider you choose for each question, and shows every request for review first.</p>
   </section>;
