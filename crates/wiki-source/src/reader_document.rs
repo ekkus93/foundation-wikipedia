@@ -804,7 +804,8 @@ math{font-family:\"STIX Two Math\",math}\
 .foundation-attribution{font-family:Inter,sans-serif;border-top:1px solid var(--rule);margin-top:2em;font-size:.85em;color:var(--muted)}\
 .foundation-attribution h2{font-size:1.1em}.foundation-attribution h3{font-size:1em}\
 .foundation-attribution-note{font-size:.9em}\
-.foundation-av-note{display:block;border:1px solid var(--rule);background:var(--box);padding:.4em .7em;color:var(--muted);font-size:.9em}";
+.foundation-av-note{display:block;border:1px solid var(--rule);background:var(--box);padding:.4em .7em;color:var(--muted);font-size:.9em}\
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;animation:none!important;transition:none!important}}";
 
 /// A complete, script-free document for one verified article revision.
 pub fn reader_document(article: &Article, theme: ReaderTheme) -> String {
@@ -1153,6 +1154,74 @@ mod tests {
     const TOKYO_MAP: &str = "<figure class=\"mw-halign-right\" typeof=\"mw:File/Frame\"><a class=\"mw-kartographer-map notheme noviewer mw-file-description mw-kartographer-container center\" style=\"min-width: 300px; min-height: 200px;\" data-mw-kartographer=\"mapframe\" data-style=\"osm-intl\" data-width=\"300\" data-height=\"200\" data-zoom=\"8\" data-lat=\"35.68\" data-lon=\"139.41\" data-overlays=\"[&quot;_a5ac78316acb3ce528070585824e3c65cae30b9f&quot;]\" href=\"/wiki/Special:Map/8/35.68/139.41/en\"><img class=\"mw-file-element\" src=\"https://maps.wikimedia.org/img/osm-intl,8,35.68,139.41,300x200.png?lang=en&amp;domain=en.wikipedia.org&amp;title=Tokyo&amp;revid=1386294178&amp;groups=_a5ac78316acb3ce528070585824e3c65cae30b9f&amp;parser=legacy\" width=\"300\" height=\"200\" decoding=\"async\"></a><figcaption>Map of Tokyo</figcaption></figure>";
     const EIFFEL_MAP: &str = "<a class=\"mw-kartographer-map notheme noviewer mw-file-description mw-kartographer-container center\" style=\"min-width: 250px; min-height: 200px;\" data-mw-kartographer=\"mapframe\" data-style=\"osm-intl\" data-width=\"250\" data-height=\"200\" data-zoom=\"16\" data-overlays=\"[&quot;_c391d58e02980fe061617195986043f32c6c3bcd&quot;]\"><img class=\"mw-file-element\" src=\"https://maps.wikimedia.org/img/osm-intl,16,a,a,250x200.png?lang=en&amp;domain=en.wikipedia.org&amp;title=Eiffel_Tower\" width=\"250\" height=\"200\"></a>";
     const MAPLINK: &str = "<p>Near <a class=\"mw-kartographer-maplink mw-kartographer-autostyled\" data-mw-kartographer=\"maplink\" data-style=\"osm-intl\" href=\"/wiki/Special:Map/13/-33.86/151.21/en\" data-zoom=\"13\" data-lat=\"-33.86\" data-lon=\"151.21\">33°52′S 151°13′E</a> and <a href=\"./Sydney\">Sydney</a>.</p>";
+
+    /// REM-016.3: WCAG 2.x contrast of the stylesheet's own colours, read from
+    /// the real `STYLE` rather than copied.
+    fn css_var(root: &str, name: &str) -> (u8, u8, u8) {
+        let at = STYLE.find(root).expect("root rule");
+        let rule = &STYLE[at..at + STYLE[at..].find('}').expect("rule end")];
+        let key = format!("--{name}:#");
+        let v = rule.find(&key).expect("variable") + key.len();
+        let hex = &rule[v..v + 6];
+        let n = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex");
+        (n(0), n(2), n(4))
+    }
+
+    fn luminance((r, g, b): (u8, u8, u8)) -> f64 {
+        let c = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b)
+    }
+
+    fn contrast(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn reader_text_colours_meet_wcag_contrast_in_both_themes() {
+        // (foreground, background, minimum): text is 4.5; the accent is only
+        // a 4px cited-passage bar and the dashed note border, a 3:1 UI part.
+        let text = [
+            ("fg", "bg"),
+            ("fg", "box"),
+            ("fg", "cite"),
+            ("muted", "bg"),
+            ("muted", "box"),
+            ("muted", "cite"),
+            ("link", "bg"),
+            ("link", "box"),
+            ("link", "cite"),
+        ];
+        let ui = [("accent", "bg"), ("accent", "cite")];
+        for root in [":root{", ":root.dark{"] {
+            for (fg, bg) in text {
+                let r = contrast(css_var(root, fg), css_var(root, bg));
+                assert!(r >= 4.5, "{root} {fg} on {bg} is {r:.2}, needs 4.5");
+            }
+            for (fg, bg) in ui {
+                let r = contrast(css_var(root, fg), css_var(root, bg));
+                assert!(r >= 3.0, "{root} {fg} on {bg} is {r:.2}, needs 3");
+            }
+        }
+        assert!((contrast((0, 0, 0), (255, 255, 255)) - 21.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reader_stylesheet_honours_reduced_motion() {
+        assert!(STYLE.contains("@media (prefers-reduced-motion:reduce)"));
+        let at = STYLE.find("prefers-reduced-motion").unwrap();
+        let block = &STYLE[at..];
+        for needed in ["scroll-behavior:auto", "animation:none", "transition:none"] {
+            assert!(block.contains(needed), "missing {needed}");
+        }
+    }
 
     #[test]
     fn a_live_page_ends_with_the_non_affiliation_line() {
