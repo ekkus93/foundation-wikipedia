@@ -13,7 +13,7 @@ Copy shown in `desktop/src/SettingsPages.tsx` (`PrivacySettings`, lines 92-99), 
 
 ## Left open
 
-- Work offline is a request gate, not a cancellation: a request already in flight when it is switched on is not stopped (stated in `readerOfflineMode.ts`).
+- ~~Work offline is a request gate, not a cancellation.~~ Fixed the same day: see `REM_018_2_WORK_OFFLINE_CANCELS_2026-12-21.md`.
 - The Node tests for gates inside React components read source text, because node cannot mount the components. They were mutation-checked in REM-016. The chat Send/offline gate and the hosted/catalog/build gates have no native offline parameter; enforcement there is the UI gate only (`send_pack_chat` takes no offline flag). A native guard would be a product decision and was not added.
 - "No analytics" for native code is shown by the dependency lists and the lockfile scan, not by observing traffic; no packet capture was done.
 - Android's equivalent copy is not covered here.
