@@ -248,6 +248,7 @@ pub(crate) fn save_online_article(
             redirect_target: None,
         },
         aliases: Vec::new(),
+        passed_over: Vec::new(),
     };
     let root = library.root.as_path();
     // Downloads wait in staging (reclaimed after a crash, like an install).

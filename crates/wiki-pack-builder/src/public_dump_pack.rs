@@ -149,6 +149,10 @@ pub struct DumpSelection {
     pub page: PublicDumpPage,
     /// Requested titles that are redirects to this page.
     pub aliases: Vec<String>,
+    /// Older pages the member also held under this page's title, passed
+    /// over for this one (owner decision 7a): a page moved onto the title
+    /// while the dump was written. Named in the build's notices.
+    pub passed_over: Vec<u64>,
 }
 
 /// A dump title's identity: the title as the dump spells it, with
@@ -207,6 +211,8 @@ fn check_title_count(titles: &[String]) -> Result<(), DumpPackError> {
 pub struct DumpPageIndex {
     /// By [`exact_title_key`].
     pages: HashMap<String, PublicDumpPage>,
+    /// By [`exact_title_key`]: older pages under that title, passed over.
+    passed_over: HashMap<String, Vec<u64>>,
     /// [`title_key`] to the exact key it names, or `None` when it names more
     /// than one page.
     folded: HashMap<String, Option<String>>,
@@ -222,6 +228,7 @@ pub fn index_dump_pages<R: Read>(
     max_decoded_bytes: u64,
 ) -> Result<DumpPageIndex, DumpPackError> {
     let mut pages: HashMap<String, PublicDumpPage> = HashMap::new();
+    let mut passed_over: HashMap<String, Vec<u64>> = HashMap::new();
     let mut folded: HashMap<String, Option<String>> = HashMap::new();
     // Packs take only articles, so a project page or redirect with an
     // unusable title (real dumps have a few) is passed over; articles stay
@@ -237,19 +244,32 @@ pub fn index_dump_pages<R: Read>(
                 if pages.len() >= MAX_INDEXED_PAGES {
                     return Err(io::Error::other("too many pages"));
                 }
-                // A title is unique within a namespace (owner decision 7): a
-                // second page ID under the same title means a corrupt or
-                // spliced member, so fail closed rather than pick one. The
-                // check costs nothing extra: the index already holds every
-                // namespace-0 title of this member. Identity is the dump's
+                // A title holds one page at a time. A dump is written over
+                // hours, so a page moved onto a title while it was written
+                // (real enwiki 2026-11-01: "Trial by Treatment") leaves two
+                // page IDs under it. Keep the one whose revision is newer,
+                // which held the title last, and pass over the other (owner
+                // decision 7a). Equally new pages cannot be told apart, so
+                // they still fail closed (decision 7). Identity is the dump's
                 // own spelling: titles MediaWiki keeps apart are two pages
                 // even if Rust's case tables fold them together.
                 let key = exact_title_key(&page.title);
                 if let Some(first) = pages.get(&key) {
-                    return Err(io::Error::other(format!(
-                        "pages {} and {} share the title {:?}",
-                        first.page_id, page.page_id, page.title
-                    )));
+                    // Canonical whole-second UTC, so text order is time order.
+                    let older = match page.timestamp.cmp(&first.timestamp) {
+                        std::cmp::Ordering::Greater => first.page_id,
+                        std::cmp::Ordering::Less => page.page_id,
+                        std::cmp::Ordering::Equal => {
+                            return Err(io::Error::other(format!(
+                                "pages {} and {} share the title {:?} and are equally recent",
+                                first.page_id, page.page_id, page.title
+                            )))
+                        }
+                    };
+                    passed_over.entry(key.clone()).or_default().push(older);
+                    if older == page.page_id {
+                        return Ok(());
+                    }
                 }
                 folded
                     .entry(title_key(&page.title))
@@ -266,7 +286,11 @@ pub fn index_dump_pages<R: Read>(
     )
     .map_err(|error| DumpPackError::Dump(format!("{error:?}")))?;
     // Only now, after the whole member matched its checksum, use its pages.
-    Ok(DumpPageIndex { pages, folded })
+    Ok(DumpPageIndex {
+        pages,
+        passed_over,
+        folded,
+    })
 }
 
 impl DumpPageIndex {
@@ -327,6 +351,11 @@ impl DumpPageIndex {
                         DumpSelection {
                             page: found.clone(),
                             aliases: Vec::new(),
+                            passed_over: self
+                                .passed_over
+                                .get(&exact_title_key(&found.title))
+                                .cloned()
+                                .unwrap_or_default(),
                         }
                     });
                     if let Some(alias) = alias {
@@ -3038,9 +3067,10 @@ mod tests {
     }
 
     #[test]
-    fn two_page_ids_with_one_title_in_a_member_fail_the_read() {
-        // Owner decision 7 (REM-011.2): a title is unique within a namespace,
-        // so two page IDs sharing one mean a corrupt or spliced member.
+    fn two_equally_recent_page_ids_with_one_title_in_a_member_fail_the_read() {
+        // Owner decision 7 (REM-011.2), as refined by 7a: two page IDs under
+        // one title whose revisions are equally new cannot be told apart, so
+        // the read fails closed. (Every page below has the same timestamp.)
         let member_of = |pages: &str| {
             let xml = format!(
                 "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>{pages}</mediawiki>"
@@ -3080,6 +3110,43 @@ mod tests {
         // Distinct titles are fine.
         let distinct = format!("{}{}", page("Cathetus", 300, 0), page("Triangle", 301, 0));
         assert!(read(distinct).is_ok());
+    }
+
+    #[test]
+    fn of_two_pages_with_one_title_the_newer_is_kept_and_the_older_passed_over() {
+        // enwiki 2026-11-01, member p80168734p84667105: the redirect page
+        // 84632708 (16:25) and the article page 84632589 (21:09, moved onto
+        // the title while the dump was written) are both "Trial by
+        // Treatment". Owner decision 7a: keep the newer, in either order.
+        let redirect = "<page><title>Trial by Treatment</title><ns>0</ns><id>84632708</id><redirect title=\"Trial by Treatment: Punishing Illness\" /><revision><id>1382256906</id><timestamp>2026-10-27T16:25:39Z</timestamp><text>#REDIRECT [[Trial by Treatment: Punishing Illness]]</text></revision></page>";
+        let article = "<page><title>Trial by Treatment</title><ns>0</ns><id>84632589</id><revision><id>1382293689</id><timestamp>2026-10-27T21:09:02Z</timestamp><text>A book.</text></revision></page>";
+        let other = "<page><title>Triangle</title><ns>0</ns><id>300</id><revision><id>3</id><timestamp>2026-10-02T15:48:37Z</timestamp><text>x</text></revision></page>";
+        for pages in [
+            format!("{redirect}{article}{other}"),
+            format!("{article}{other}{redirect}"),
+        ] {
+            let xml = format!(
+                "<mediawiki><siteinfo><dbname>enwiki</dbname></siteinfo>{pages}</mediawiki>"
+            );
+            let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::best());
+            encoder.write_all(xml.as_bytes()).unwrap();
+            let bytes = encoder.finish().unwrap();
+            let member = DumpChecksum {
+                relative_path: "enwiki-2026-11-01-p80168734p84667105.xml.bz2".into(),
+                sha256: format!("{:x}", Sha256::digest(&bytes)),
+            };
+            let index =
+                index_dump_pages(Cursor::new(&bytes), &member, "enwiki", 1 << 20, 1 << 20).unwrap();
+            let picked = index
+                .select(&["Trial by Treatment".to_owned(), "Triangle".to_owned()])
+                .unwrap();
+            assert_eq!(picked.len(), 2);
+            assert_eq!(picked[0].page.page_id, 84632589, "the newer page is kept");
+            assert_eq!(picked[0].page.revision_id, 1382293689);
+            assert!(picked[0].page.redirect_target.is_none());
+            assert_eq!(picked[0].passed_over, vec![84632708]);
+            assert!(picked[1].passed_over.is_empty());
+        }
     }
 
     #[test]

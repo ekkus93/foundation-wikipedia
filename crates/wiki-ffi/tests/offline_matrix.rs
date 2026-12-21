@@ -257,6 +257,7 @@ fn english_pack(dir: &Path) -> std::path::PathBuf {
                 redirect_target: None,
             },
             aliases: Vec::new(),
+            passed_over: Vec::new(),
         },
         &mut media,
         None,

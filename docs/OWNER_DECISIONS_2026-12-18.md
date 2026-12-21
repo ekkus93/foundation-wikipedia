@@ -58,3 +58,14 @@ The owner set a target of a v0.1 release by New Year's Eve 2026. These items are
 | REM-015.2, REM-015.3 (AI quality fixes, on-device model failures) | v0.1 ships with the owner's answer review (REM-015.1) recorded as measured. Fixing demonstrated quality failures and qualifying model-failure behaviour on the device come after v0.1. |
 
 **Not deferred:** REM-009.5, real power-loss qualification, stays in v0.1's scope. REM-011.4 (Wikimedia Enterprise) stays open, as already recorded.
+
+## Real-dump follow-ups (2026-12-20)
+
+Rebuilding a chemistry pack from the real enwiki 2026-11-01 member `p80168734p84667105` (REM-013.4) found two cases where today's rules rejected the whole 2.35 GB member. The owner decided:
+
+| # | Item | Question | Decision |
+| --- | --- | --- | --- |
+| 9a | REM-013 self-redirect | A redirect naming its own title (page 80196861, "Dirk Schouten (racing driver)") is malformed (decision 9). Reject the whole member? | **No: skip that page.** It is still malformed, but only it is passed over and counted; a pack that selected the title leaves it out with a named notice (`3f028182`). |
+| 7a | REM-011.2 duplicate title | Two page IDs share the title "Trial by Treatment": redirect 84632708 (2026-10-27 16:25) and article 84632589 (21:09, moved onto the title while the dump was written). Decision 7 failed the member closed. | **Keep the newer page.** The page whose revision is newer held the title last and is kept; the other is passed over, and a pack that selected the title names it in a notice. Equally recent pages still fail closed (decision 7). |
+
+Titles are identified by the dump's exact spelling, so titles MediaWiki keeps apart (pages 82393296 and 83119200, Unicode 16 U+A7CC and U+A7CD) are two pages, not a duplicate (`2c43bab2`).

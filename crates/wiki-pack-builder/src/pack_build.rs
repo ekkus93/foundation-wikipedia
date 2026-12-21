@@ -1072,6 +1072,25 @@ where
                 format!("{title}: article left out: it renders with no readable text")
             }))
             .collect();
+        // Owner decision 7a: the dump held an older page under the same title.
+        notices.extend(
+            selected
+                .iter()
+                .filter(|selection| !selection.passed_over.is_empty())
+                .map(|selection| {
+                    let older: Vec<String> = selection
+                        .passed_over
+                        .iter()
+                        .map(u64::to_string)
+                        .collect();
+                    format!(
+                        "{}: kept the newer page {}; the dump also held page {} under this title, passed over",
+                        selection.page.title,
+                        selection.page.page_id,
+                        older.join(", ")
+                    )
+                }),
+        );
         notices.extend(
             media
                 .map_notices()
@@ -1292,6 +1311,9 @@ mod resume {
         timestamp: String,
         redirect_target: Option<String>,
         aliases: Vec<String>,
+        /// Older pages under the same title, passed over (decision 7a).
+        #[serde(default)]
+        passed_over: Vec<u64>,
     }
 
     #[derive(Serialize, Deserialize)]
@@ -1411,6 +1433,7 @@ mod resume {
                         redirect_target: page.redirect_target,
                     },
                     aliases: page.aliases,
+                    passed_over: page.passed_over,
                 })
                 .collect(),
             saved.not_in_dump,
@@ -1440,6 +1463,7 @@ mod resume {
                     timestamp: selection.page.timestamp.clone(),
                     redirect_target: selection.page.redirect_target.clone(),
                     aliases: selection.aliases.clone(),
+                    passed_over: selection.passed_over.clone(),
                 })
                 .collect(),
             not_in_dump: not_in_dump.to_vec(),

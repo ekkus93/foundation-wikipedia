@@ -128,6 +128,7 @@ fn built_pack(dir: &Path) -> PathBuf {
                 redirect_target: None,
             },
             aliases: Vec::new(),
+            passed_over: Vec::new(),
         },
         &mut media,
         None,
