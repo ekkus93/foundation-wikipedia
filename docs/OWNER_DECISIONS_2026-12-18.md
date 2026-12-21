@@ -76,3 +76,9 @@ Titles are identified by the dump's exact spelling, so titles MediaWiki keeps ap
 | --- | --- | --- | --- |
 | 17a | REM-017.3 search index merge | Merging the full-text index into fewer segments roughly halved cold first-search time on the host (60 → 30 ms for "photosynthesis" on a 109,613-article library) and changes no results, but took 22 s on that library. Merge after installs? | **Yes: merge the index after installs.** The extra install time is accepted. |
 | 16a | REM-016.5 Android "Ask about this" | Samsung's selection bar keeps the reader's action in ⋮ and ignores the app's request to show it on the bar. | **Show the reader's own "Ask about this" button while text is selected** (`700d4236`). |
+
+## Follow-up (2026-12-21, index merge)
+
+| # | Item | Question | Decision |
+| --- | --- | --- | --- |
+| 17b | REM-017.3 | Keep the open-time search index merge as well as the one after installs and removals? | Keep both. The A54's one-time catch-up took about 16 minutes in the background; later calls write nothing. Fix the slow common-word query ("speed of light", about 5 s cold) separately. |
