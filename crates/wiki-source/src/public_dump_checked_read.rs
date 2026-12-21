@@ -25,7 +25,9 @@ pub enum CheckedMemberError<E> {
     ReadFailure,
     IncompleteConsumption,
     DigestMismatch,
-    OutputFailure,
+    /// The decoded-output writer failed; holds its first error's text (for
+    /// example a page the decoder rejected), so the cause is not lost.
+    OutputFailure(String),
     OutputLimitExceeded,
     InvalidXmlText,
     InvalidXmlDocument,
@@ -138,6 +140,8 @@ struct BoundedOutput<W> {
     written: u64,
     failed: bool,
     over_limit: bool,
+    /// The first error the inner writer returned.
+    first_error: Option<String>,
 }
 
 impl<W: Write> Write for BoundedOutput<W> {
@@ -173,6 +177,7 @@ impl<W: Write> Write for BoundedOutput<W> {
             }
             Err(error) => {
                 self.failed = true;
+                self.first_error.get_or_insert_with(|| error.to_string());
                 Err(error)
             }
         }
@@ -185,7 +190,10 @@ impl<W: Write> Write for BoundedOutput<W> {
                 "previous decoded output failure",
             ));
         }
-        self.output.flush().inspect_err(|_| self.failed = true)
+        self.output.flush().inspect_err(|error| {
+            self.failed = true;
+            self.first_error.get_or_insert_with(|| error.to_string());
+        })
     }
 }
 
@@ -221,6 +229,7 @@ where
         written: 0,
         failed: false,
         over_limit: false,
+        first_error: None,
     };
     let result = decode_checked_member(input, member, max_compressed_bytes, |reader| {
         decoder(reader, &mut bounded)
@@ -229,12 +238,14 @@ where
         return Err(CheckedMemberError::OutputLimitExceeded);
     }
     if bounded.failed {
-        return Err(CheckedMemberError::OutputFailure);
+        return Err(CheckedMemberError::OutputFailure(
+            bounded.first_error.take().unwrap_or_default(),
+        ));
     }
     let decoded = result?;
     bounded
         .flush()
-        .map_err(|_| CheckedMemberError::OutputFailure)?;
+        .map_err(|error| CheckedMemberError::OutputFailure(error.to_string()))?;
     Ok((bounded.output, bounded.written, decoded))
 }
 
@@ -436,7 +447,12 @@ mod tests {
                 Ok::<_, io::Error>(())
             },
         );
-        assert!(matches!(result, Err(CheckedMemberError::OutputFailure)));
+        // The writer's own error is kept, so a caller can say what failed.
+        match result {
+            Err(CheckedMemberError::OutputFailure(cause)) => assert_eq!(cause, "write failed"),
+            Err(other) => panic!("expected an output failure, got {other:?}"),
+            Ok(_) => panic!("a failed writer was reported as success"),
+        }
     }
 
     #[test]
