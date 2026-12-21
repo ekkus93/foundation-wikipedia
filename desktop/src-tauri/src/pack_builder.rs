@@ -1088,7 +1088,11 @@ pub async fn builder_rebase_definition(
         }))
     })
     .await;
-    request.deliver(result)
+    // Not `request.deliver`: the download already drops a reply that ends
+    // after the switch, and the rest is local work that has been saved by
+    // now, so reporting it as stopped would be wrong.
+    drop(request);
+    result
 }
 
 /// UPD-003: job `job_id`'s pack compared with the latest earlier build of

@@ -86,8 +86,24 @@ by `du -sb`), one of them hard-linked to a file outside the job, and
 * second run: "already cleaned", same receipt; the job's packs were
   untouched and `images/` is gone.
 
-The real-world figure for a representative series job is still for
-REM-013.4 to record.
+### Real job (2026-12-21)
+
+A copy of a real finished job, `enwiki-chemistry-71` from the REM-013.4
+rebuild on the 2026-11-01 dump (436 articles, 2 verified packs: articles
+6,260,042 bytes, images 11,851,248 bytes), was cleaned with `wiki-pack job
+clean` built from `2ee94da5`. The original job was not touched.
+
+| | Bytes |
+|---|---|
+| `images/` before (522 files, none hard-linked) | 11,827,797 |
+| Reported reclaimed | 11,827,797 from 522 files, 0 shared entries |
+| Job folder before / after | 29,955,122 / 18,127,325 |
+
+The job folder shrank by 39%. Both packs had the same SHA-256 before and
+after, `job status` shows the receipt, and a second `job clean` answered "The
+image cache was already cleaned" with the same receipt. For a series this
+size, the cache is about the size of the image volume it fed (11.83 MB of
+cache for an 11.85 MB volume).
 
 ## Result (convert-v2)
 
@@ -102,4 +118,6 @@ Desktop code is unchanged.
 
 ## CI
 
-Recorded after the push.
+Desktop export message, exact head `971e4cb507082cf6bcaebd9bbe0a0aa7e4f91fa8` (docs `9d65cb96`, test `1e611891`, fix), all succeeded: Rust workspace 50902072690, Desktop launch smoke 50902072835, Desktop Windows and macOS 50902072711, Platform shells 50902072764.
+
+convert-v2 cleanup (`61d7de06`..`482a5d78`) and the real-job measurement: recorded after the push.

@@ -73,4 +73,4 @@ The desktop starts exactly one public-dump transfer: `builder_rebase_definition`
 
 ## CI
 
-Recorded after the push.
+Exact head `2ee94da5de9c8964ac61d9a666a5f79c05d2f531` (test `d1ef79a6`, fix `7281e9e0`, this doc): Rust workspace 50903504029, Desktop launch smoke 50903504228, Desktop Windows and macOS 50903504113 and Platform shells 50903504010 succeeded. Android FFI bridge 50903504063 failed on its first attempt in one emulator UI test, `SavedContentUiTest.bookmarkingAndOpeningHistoryReturnToTheReader` (a 30 s Compose timeout); the change touches no Android code and the curl transport is not used on Android. The same job, re-run on the same head, succeeded.

@@ -137,4 +137,4 @@ That notice comes from the build's own check of a live download. It appears in t
 
 **Tests:** `a_resumed_build_renders_again_an_article_whose_notices_file_is_missing` stops a build, deletes the sidecars of two finished articles and checks that the resumed report equals the uninterrupted build's. It failed before the fix (the two articles' notices were missing). `a_resumed_build_keeps_the_notices_of_articles_finished_before_the_stop` shares its body and still passes.
 
-**CI:** to be recorded after the push.
+**CI:** exact head `1376d638785a5f3adf7648cd55f56917ec8369d3` (test `d59436ee`, fix and this section), all succeeded: Rust workspace 50901898516, Android FFI bridge 50901898353, Pack inputs on Windows and macOS 50901898357, Platform shells 50901898439.
