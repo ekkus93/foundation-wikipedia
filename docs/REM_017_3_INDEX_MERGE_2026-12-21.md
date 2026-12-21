@@ -68,9 +68,38 @@ First search after `force-stop` and a fresh launch, from the app's own "Offline 
 - **What helped:** most of the gain on single-word and rare-term queries comes from ranking inside the index (`ca95bc3e`), about 4×. The merge adds roughly 10 to 20 % more on top.
 - **What didn't:** "speed of light" is no faster (about 5 s cold, and a second search for it in the same process was also 5.5 s once before dropping to 0.5 s). The cost is the very common term "of", whose posting list must be read whatever the segment count. This needs its own fix (for example ranking phrase queries without reading common-term postings first) and is recorded as open below.
 
+## Common-word queries (`f25ae342`)
+
+**Cause.** bm25 weighs each query word by how many articles hold it, and FTS5 counts that by reading the word's whole index entry. On a copy of the A54's `library.sqlite` (233,145 articles, pulled with the app stopped), "of" is in 230,705 articles and "the" in 230,584. Each search for "speed of light" read about 23 MB for the title search and again for the body search (Python `sqlite3`, bytes read from `/proc/self/io`):
+
+| Expression | Hits | Read |
+| --- | --- | --- |
+| `title : ("light" AND "of" AND "speed")` | 9 | 22.7 MB |
+| `"light" AND "of" AND "speed"` | 20 | 25.7 MB |
+| `"light" AND "speed"` | 20 | 4.0 MB |
+
+The top five titles are the same with and without "of".
+
+**Fix.** `Library::search_bounded` now leaves out a query word that a sample of the index finds in at least 80 % of articles, because such a word neither filters nor ranks. The sample is 8 rowid windows of 250 rowids spread over the index. Counting one word in it reads about 0.2 to 0.4 MB, and the result agrees with the full count:
+
+| Word | Sample share | Real share |
+| --- | --- | --- |
+| of | 1.00 | 0.99 |
+| the | 0.99 | 0.99 |
+| in | 0.97 | – |
+| light | 0.17 | 0.15 |
+| speed | 0.04 | 0.06 |
+
+Every word is kept when:
+- all the query's words are that common;
+- the sample holds fewer than 400 articles (a small library is fast anyway);
+- in the any-word search, the other words match nothing.
+
+Test: `bounded_search_leaves_out_words_in_nearly_every_article`.
+
 ## What remains
 
-- **Common-word queries.** Cold "speed of light" still takes about 5 s on the A54 (see above).
+- **Common-word queries.** Fixed in `f25ae342` (above). Not yet measured on the A54: it needs a new build on the device.
 - **Owner decision:** whether to keep the open-time merge. Its cost is one-time per existing library (16 minutes of background work on the A54) and it bought about 10 to 20 %; after it the call writes nothing.
 - Scrolling smoothness during the catch-up merge was not measured.
 - REM-017.3's other open items (see the profile doc) are unchanged.
