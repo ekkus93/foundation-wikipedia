@@ -250,6 +250,9 @@ fun ArticleChatSheet(
     onClose: () -> Unit,
     compact: Boolean = false,
     active: Boolean = true,
+    // Asks for the full-height sheet: at half height there is no room
+    // to show the expanded "About this chat" text (A54, 2026-12-21).
+    onNeedRoom: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -567,7 +570,10 @@ fun ArticleChatSheet(
                 var aboutOpen by rememberSaveable { mutableStateOf(false) }
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(role = Role.Button) { aboutOpen = !aboutOpen }
+                        .clickable(role = Role.Button) {
+                            aboutOpen = !aboutOpen
+                            if (aboutOpen) onNeedRoom()
+                        }
                         .semantics {
                             contentDescription = "About this chat"
                             stateDescription = if (aboutOpen) "Expanded" else "Collapsed"

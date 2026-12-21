@@ -522,6 +522,7 @@ private fun FoundationApp() {
                                     .openSettingsCategory(ReaderSettingsCategory.AI_ASSISTANT)
                             },
                             onClose = { shell = shell.closeChat() },
+                            onNeedRoom = { shell = shell.resizeChat(ChatSheetHeight.FULL) },
                             compact = compact,
                             active = !shell.settingsOpen,
                         )
