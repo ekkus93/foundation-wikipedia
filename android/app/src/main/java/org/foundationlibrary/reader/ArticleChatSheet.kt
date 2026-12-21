@@ -1,6 +1,12 @@
 package org.foundationlibrary.reader
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material.icons.automirrored.filled.Send
 import android.content.Context
 import android.os.SystemClock
@@ -515,7 +521,7 @@ fun ArticleChatSheet(
             scroll.animateScrollTo(scroll.maxValue)
         }
         Column(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 96.dp).verticalScroll(scroll)
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(scroll)
                 .semantics { contentDescription = "Conversation" },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -558,15 +564,33 @@ fun ArticleChatSheet(
             }
             val exchanges = conversation?.takeIf { it.target == target }?.exchanges.orEmpty()
             if (exchanges.isEmpty()) {
-                Text(
-                    "Answers use only passages from this article and cite them. " +
-                        "To ask about specific text, select it in the article and choose " +
-                        "“Ask about this”. " +
-                        if (saveHistory) "Chats are saved on this device." else
-                            "Chats are not saved (History & Saved Content is off), so " +
-                                "earlier questions are not sent with new ones.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                var aboutOpen by rememberSaveable { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { aboutOpen = !aboutOpen }
+                        .semantics {
+                            contentDescription = "About this chat"
+                            stateDescription = if (aboutOpen) "Expanded" else "Collapsed"
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("About this chat", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    Icon(
+                        if (aboutOpen) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = null,
+                    )
+                }
+                if (aboutOpen) {
+                    Text(
+                        "Answers use only passages from this article and cite them. " +
+                            "To ask about specific text, select it in the article and choose " +
+                            "“Ask about this”. " +
+                            if (saveHistory) "Chats are saved on this device." else
+                                "Chats are not saved (History & Saved Content is off), so " +
+                                    "earlier questions are not sent with new ones.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             for (exchange in exchanges) ExchangeView(exchange, target, onCitation)
             val threadSaved = conversation?.takeIf { it.target == target }?.threadId != null
