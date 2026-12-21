@@ -73,6 +73,8 @@ object ReaderChrome {
 fun ReaderBottomBar(
     controls: ReaderControls,
     bookmarked: Boolean,
+    /** Whether an article is shown: with none there is nothing to bookmark. */
+    pageShown: Boolean,
     actionsOpen: Boolean,
     onBookmark: () -> Unit,
     onActions: () -> Unit,
@@ -95,7 +97,7 @@ fun ReaderBottomBar(
                 IconButton(enabled = controls.canGoForward, onClick = { controls.goForward() }) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
                 }
-                IconButton(onClick = onBookmark) {
+                IconButton(enabled = pageShown, onClick = onBookmark) {
                     Icon(
                         if (bookmarked) BookmarkFilled else BookmarkOutline,
                         contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark",

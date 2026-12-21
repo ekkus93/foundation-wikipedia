@@ -221,24 +221,21 @@ private fun FoundationApp() {
 
     fun toggleBookmark() {
         shell = shell.copy(actionsOpen = false)
-        val article = shownPage
+        // The bar's button is disabled while no page is shown.
+        val article = shownPage ?: return
         scope.launch {
-            val note = if (article == null) {
-                "Open an article to bookmark it."
-            } else {
-                try {
-                    bookmarked = ReaderStateHolder.get(context).toggleBookmark(
-                        article.project, article.pageId, article.revisionId,
-                        article.liveTitle,
-                    )
-                    if (bookmarked) "Bookmarked “${article.title}”."
-                    else "Removed the bookmark for “${article.title}”."
-                } catch (error: Exception) {
-                    error.rethrowIfCancelled()
-                    readerStateErrorMessage(error)
-                } catch (error: LinkageError) {
-                    readerStateErrorMessage(error)
-                }
+            val note = try {
+                bookmarked = ReaderStateHolder.get(context).toggleBookmark(
+                    article.project, article.pageId, article.revisionId,
+                    article.liveTitle,
+                )
+                if (bookmarked) "Bookmarked “${article.title}”."
+                else "Removed the bookmark for “${article.title}”."
+            } catch (error: Exception) {
+                error.rethrowIfCancelled()
+                readerStateErrorMessage(error)
+            } catch (error: LinkageError) {
+                readerStateErrorMessage(error)
             }
             snackbarHostState.showSnackbar(note)
         }
@@ -323,6 +320,7 @@ private fun FoundationApp() {
                     ReaderBottomBar(
                         controls = readerControls,
                         bookmarked = bookmarked,
+                        pageShown = shownPage != null,
                         actionsOpen = shell.actionsOpen,
                         onBookmark = { toggleBookmark() },
                         onActions = {
