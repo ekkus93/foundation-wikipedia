@@ -942,12 +942,14 @@ where
                 title: selection.page.title.clone(),
                 downloaded_bytes: counting.bytes,
             });
-            if let Some(article) =
+            if let Some((article, notices)) =
                 reuse.and_then(|dir| resume::saved_article(dir, selection, &media))
             {
+                media.restore_notices(notices);
                 articles.push(article);
                 continue;
             }
+            let mark = media.notice_mark();
             let article = match render_dump_article(
                 &mut counting,
                 &definition.project,
@@ -1007,7 +1009,7 @@ where
                 rendered => rendered?,
             };
             if let Some(dir) = reuse {
-                resume::save_article(dir, &article)?;
+                resume::save_article(dir, &article, &media.notices_since(mark))?;
             }
             articles.push(article);
         }
@@ -1293,7 +1295,7 @@ fn svg_fallback_notice(file: &str, why: &str, width: u32) -> String {
 /// What a build keeps between attempts (`BuildControl::resume`).
 mod resume {
     use super::*;
-    use crate::public_dump_pack::DumpSelection;
+    use crate::public_dump_pack::{ArticleNotices, DumpSelection};
     use wiki_model::Article;
     use wiki_source::public_dump_page_meta::PublicDumpPage;
 
@@ -1484,7 +1486,7 @@ mod resume {
         dir: &Path,
         selection: &DumpSelection,
         media: &DumpMediaStore,
-    ) -> Option<Article> {
+    ) -> Option<(Article, ArticleNotices)> {
         let bytes = read_saved(&article_path(
             dir,
             selection.page.page_id,
@@ -1500,14 +1502,42 @@ mod resume {
                     .is_ok_and(|bytes| format!("{:x}", Sha256::digest(&bytes)) == digest)
             })
         });
-        (same && images_intact).then_some(article)
+        if !(same && images_intact) {
+            return None;
+        }
+        // Records from older builds have no notices file: none.
+        let notices = read_saved(&notices_path(
+            dir,
+            selection.page.page_id,
+            selection.page.revision_id,
+        ))
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+        Some((article, notices))
     }
 
-    pub(super) fn save_article(dir: &Path, article: &Article) -> Result<(), DumpPackError> {
+    fn notices_path(dir: &Path, page_id: u64, revision_id: u64) -> PathBuf {
+        dir.join(ARTICLES_DIR)
+            .join(format!("{page_id}-{revision_id}.notices.json"))
+    }
+
+    /// Keep a finished article with the notices its rendering produced.
+    /// The notices are written first and the article, which is what makes
+    /// the record count, last: a stop between the two leaves no record.
+    pub(super) fn save_article(
+        dir: &Path,
+        article: &Article,
+        notices: &ArticleNotices,
+    ) -> Result<(), DumpPackError> {
         let path = article_path(dir, article.key.page_id, article.revision.revision_id);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| DumpPackError::Write(format!("resume: {e}")))?;
         }
+        let saved = serde_json::to_vec(notices).map_err(|e| DumpPackError::Write(e.to_string()))?;
+        write_atomically(
+            &notices_path(dir, article.key.page_id, article.revision.revision_id),
+            &saved,
+        )?;
         let bytes = serde_json::to_vec(article).map_err(|e| DumpPackError::Write(e.to_string()))?;
         write_atomically(&path, &bytes)
     }

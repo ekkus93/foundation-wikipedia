@@ -433,6 +433,32 @@ pub struct DumpMediaStore {
     image_width: u32,
 }
 
+/// The notice-producing facts one article added to a [`DumpMediaStore`],
+/// kept with the article's resume record so that a resumed build reports
+/// what an uninterrupted one would. Absent fields (records from older
+/// builds) read as none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ArticleNotices {
+    #[serde(default)]
+    left_out: Vec<(String, String)>,
+    #[serde(default)]
+    unverified: Vec<(String, String)>,
+    #[serde(default)]
+    too_large: Vec<(String, String)>,
+    #[serde(default)]
+    unrendered: Vec<(String, String)>,
+    #[serde(default)]
+    original_fallbacks: Vec<(String, String)>,
+    #[serde(default)]
+    svg_fallbacks: Vec<(String, String)>,
+    #[serde(default)]
+    renamed: Vec<(String, String)>,
+}
+
+/// How many notices a [`DumpMediaStore`] held at one moment.
+#[derive(Clone, Copy, Debug)]
+pub struct NoticeMark([usize; 7]);
+
 /// The download cache's index in a persistent image directory.
 const DOWNLOADS_FILE: &str = "downloads.json";
 
@@ -550,6 +576,54 @@ impl DumpMediaStore {
             }
         }
         Ok(store)
+    }
+
+    /// Where the notice lists stand now; see [`Self::notices_since`].
+    pub fn notice_mark(&self) -> NoticeMark {
+        NoticeMark([
+            self.left_out.len(),
+            self.unverified.len(),
+            self.too_large.len(),
+            self.unrendered.len(),
+            self.original_fallbacks.len(),
+            self.svg_fallbacks.len(),
+            self.renamed.len(),
+        ])
+    }
+
+    /// The notices added since `mark`, to keep with the article rendered
+    /// meanwhile.
+    pub fn notices_since(&self, mark: NoticeMark) -> ArticleNotices {
+        let NoticeMark(m) = mark;
+        ArticleNotices {
+            left_out: self.left_out[m[0]..].to_vec(),
+            unverified: self.unverified[m[1]..].to_vec(),
+            too_large: self.too_large[m[2]..].to_vec(),
+            unrendered: self.unrendered[m[3]..].to_vec(),
+            original_fallbacks: self.original_fallbacks[m[4]..].to_vec(),
+            svg_fallbacks: self.svg_fallbacks[m[5]..].to_vec(),
+            renamed: self.renamed[m[6]..].to_vec(),
+        }
+    }
+
+    /// Add the notices of an article an earlier attempt finished, as that
+    /// article's rendering would have. An entry already listed is not
+    /// listed twice.
+    pub fn restore_notices(&mut self, saved: ArticleNotices) {
+        fn add(list: &mut Vec<(String, String)>, new: Vec<(String, String)>) {
+            for entry in new {
+                if !list.contains(&entry) {
+                    list.push(entry);
+                }
+            }
+        }
+        add(&mut self.left_out, saved.left_out);
+        add(&mut self.unverified, saved.unverified);
+        add(&mut self.too_large, saved.too_large);
+        add(&mut self.unrendered, saved.unrendered);
+        add(&mut self.original_fallbacks, saved.original_fallbacks);
+        add(&mut self.svg_fallbacks, saved.svg_fallbacks);
+        add(&mut self.renamed, saved.renamed);
     }
 
     /// Downloads this store can reuse without fetching.
@@ -2835,6 +2909,21 @@ mod tests {
         .unwrap();
         assert_eq!(resumed.articles, 4);
         assert_eq!(resumed.notices, whole.notices);
+    }
+
+    #[test]
+    fn saved_article_notices_read_older_records_as_none_and_never_list_twice() {
+        let none: ArticleNotices = serde_json::from_str("{}").unwrap();
+        assert_eq!(none, ArticleNotices::default());
+        let dir = tempfile::tempdir().unwrap();
+        let mut media = DumpMediaStore::create(&dir.path().join("images")).unwrap();
+        let saved: ArticleNotices =
+            serde_json::from_str(r#"{"renamed":[["A","B"]],"svg_fallbacks":[["File:X.svg","y"]]}"#)
+                .unwrap();
+        media.restore_notices(saved.clone());
+        media.restore_notices(saved);
+        assert_eq!(media.renamed_since_dump().len(), 1);
+        assert_eq!(media.svg_fallbacks().len(), 1);
     }
 
     #[test]
