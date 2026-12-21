@@ -35,7 +35,7 @@ reclaimed space was invisible in the desktop app.
 
 The desktop export result names the freed space ("Freed 12.3 MB of downloaded
 images"), or says the cache was kept, from the job's saved receipt. Tests
-(desktop, `export_message_*`) were committed first and failed to compile.
+(desktop, `export_message_reports_the_freed_image_cache`) were committed first and failed to compile (`export_message` unresolved); with the change `cargo +1.90.0 test --locked pack_builder` passes (4 tests). The shared builder code is unchanged; its tests are listed in the 2026-12-18 note.
 
 ## Not done (still open)
 
@@ -45,7 +45,21 @@ those job directories to be known to it and is left for REM-013.4.
 
 ## Measurement
 
-See below; filled in after the change.
+No real non-empty image cache exists locally (the only real finished job's
+`images/` was emptied by hand earlier), so this is a synthetic cache, not a
+real-world saving. A copy of that real finished job (2 verified packs) was
+given an `images/sub/` of 40 random files of 250,000 bytes (10,000,000 bytes
+by `du -sb`), one of them hard-linked to a file outside the job, and
+`wiki-pack job clean` was run:
+
+* first run: "9750000 bytes reclaimed from 39 files (1 shared entries left in
+  place)": the 39 private files were freed, the hard-linked file's bytes stay
+  with its other name;
+* second run: "already cleaned", same receipt; the job's packs were
+  untouched and `images/` is gone.
+
+The real-world figure for a representative series job is still for
+REM-013.4 to record.
 
 ## CI
 

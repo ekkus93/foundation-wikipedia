@@ -892,13 +892,38 @@ pub async fn builder_export_job(
         let bytes = workspace
             .export_job(&job_id, &destination)
             .map_err(|e| format!("Not exported: {e}"))?;
-        Ok(Some(format!(
-            "{} ({})",
-            destination.display(),
-            human_bytes(bytes)
-        )))
+        // The export removed the job's image cache unless it is marked to be
+        // kept (REM-013.3); the receipt is in the job's record.
+        let record = workspace.job(&job_id).and_then(|job| {
+            job.record()
+                .map_err(|e| wiki_pack_builder::workspace::WorkspaceError::Invalid(e.to_string()))
+        });
+        let (cleanup, kept) = record
+            .map(|record| (record.image_cleanup, record.keep_images))
+            .unwrap_or((None, false));
+        Ok(Some(export_message(&destination, bytes, cleanup, kept)))
     })
     .await
+}
+
+/// The export result: where the set went, and what happened to the job's
+/// downloaded-image cache (freed, kept on request, or nothing to say).
+fn export_message(
+    destination: &Path,
+    bytes: u64,
+    cleanup: Option<wiki_pack_builder::build_job::ImageCleanup>,
+    keep_images: bool,
+) -> String {
+    let mut message = format!("{} ({})", destination.display(), human_bytes(bytes));
+    if keep_images {
+        message.push_str(". The job's downloaded images were kept as you asked");
+    } else if let Some(done) = cleanup {
+        message.push_str(&format!(
+            ". Freed {} of downloaded images",
+            human_bytes(done.reclaimed_bytes)
+        ));
+    }
+    message
 }
 
 #[cfg(test)]
