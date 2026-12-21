@@ -117,9 +117,9 @@ Release build, same setup as above, a small library (2 packs, 5 articles), warm 
 | Android: a screen rebuild (font size) showed a pack error | Fixed, `caa4fdf4`, CI passed |
 | Desktop: Work offline reset on restart | Fixed, `4565dbdc`, CI passed |
 | Desktop: AI Settings blocked localhost under Work offline | Fixed, `1cfb1099` |
-| Desktop: ✦ button covers "Open exact title" at 700×500 with Large text | Open |
-| Desktop: raw LaTeX (`$\pi$`) in chat answers; "refused or stopped" shown for a cut-off answer | Open |
-| Desktop: two of three citations fell back to "exact place could not be found" | Open |
+| Desktop: ✦ button covers "Open exact title" at 700×500 with Large text | Fixed, `56a176d3` (the page keeps a right gutter; stylesheet test), CI passed; not yet seen in the running app |
+| Desktop: raw LaTeX (`$\pi$`) in chat answers; "refused or stopped" shown for a cut-off answer | Fixed: TeX shown as readable text on desktop (`df16265f`; Android not yet); a cut-off answer now says it ran out of room on both apps (`3fbf67b8`). CI passed |
+| Desktop: two of three citations fell back to "exact place could not be found" | Fixed, `a4bb64d8`: paragraphs with math, sub- and superscripts are now found. Of Pi's 166 paragraph blocks, all are located; the 4 fallbacks left are image captions and a side box. CI passed |
 | Desktop: pack builder checkbox layout, "1 categories", a stale "five files" footer, a stale "Saved definition" notice | Open |
 | Desktop: Settings opens at the article's scroll offset; Ctrl+plus does not zoom | Open |
 | Android: "Ask about this" only in the ⋮ overflow; landscape chrome takes about 45% of the height; the image viewer is white in dark mode | Open |
