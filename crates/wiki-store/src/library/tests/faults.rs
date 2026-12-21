@@ -322,6 +322,42 @@ fn a_failed_migration_keeps_every_save_readable() {
     assert!(points >= 1, "no failure points");
 }
 
+/// REM-008.4: a full disk (ENOSPC) during a migration. The migration writes
+/// no file bytes: it moves saved content and images in by rename and its
+/// other writes are SQLite transactions, so the disk-full points are the
+/// renames and the commits, which `a_failed_migration_keeps_every_save_readable`
+/// sweeps with ENOSPC. This pins that the migration reaches no file write or
+/// file sync, so the sweep's Write and Sync passes are not silently empty
+/// for a path that does write: if a copy fallback is ever added to the
+/// migration, this fails until that path is swept too.
+#[test]
+fn a_migration_makes_no_file_writes_so_a_full_disk_only_reaches_renames_and_commits() {
+    for (op, errno) in [(Op::Write, ENOSPC), (Op::Sync, EIO)] {
+        let base = temp_root("fault-migrate-no-writes");
+        let dir = downloads(&base);
+        for page in 1..=3 {
+            crate::saved_articles::save_article(&base, &old_page(page), &dir, page).unwrap();
+        }
+        let library = open(&root(&base));
+        library.use_old_saves(&base);
+        fault::arm(op, 0, errno);
+        let result = library.migrate_saved(&|| false, &mut |_| {});
+        let fired = fault::disarm();
+        assert!(!fired, "{op:?}: the migration reached a file {op:?}");
+        result.unwrap();
+        assert!(!library.old_saves_remain().unwrap());
+        assert_settled(&library, &root(&base));
+        for page in 1..=3 {
+            assert_eq!(
+                library.open_saved_article(&key(page)).unwrap(),
+                Some(old_page(page))
+            );
+        }
+        drop(library);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
 /// REM-008.4: the storage goes away partway through a migration (a removed
 /// card): after the first `nth` operations, every write, sync, rename,
 /// commit and removal fails with EIO for the rest of the batch. When the
