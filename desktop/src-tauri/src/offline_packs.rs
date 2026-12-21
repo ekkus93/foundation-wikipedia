@@ -84,6 +84,8 @@ pub(crate) fn prepare_vectors_in_background(app: &tauri::AppHandle, project: Str
 
 /// UPD-004: a pack another app version made, in plain words.
 const NEEDS_NEWER_APP: &str = "This pack was made for a newer version of Foundation Library. Update the app to use it. Nothing was changed.";
+/// UPD-004: the whole library was written by a later app version.
+const LIBRARY_NEEDS_NEWER_APP: &str = "Your offline library was saved by a newer version of Foundation Library. Update the app to open it. Nothing was changed.";
 const NO_LONGER_SUPPORTED: &str = "This pack uses an older format this version of Foundation Library no longer reads. Install a current copy of it. Nothing was changed.";
 
 /// Plain-language text for a failed pack operation.
@@ -112,6 +114,7 @@ fn message(error: LibraryError) -> String {
         LibraryError::NotInstalled => "This pack is not installed.",
         LibraryError::Storage => "Storage error. Check free space and try again.",
         LibraryError::NeedsNewerApp => NEEDS_NEWER_APP,
+        LibraryError::LibraryNeedsNewerApp => LIBRARY_NEEDS_NEWER_APP,
         LibraryError::FormatNoLongerSupported => NO_LONGER_SUPPORTED,
         LibraryError::SearchNeedsRebuild => SEARCH_NEEDS_REBUILD,
         LibraryError::Cancelled => "Stopped. Nothing was changed.",
@@ -1074,6 +1077,9 @@ mod tests {
         // UPD-004: another format is named, never called damage.
         assert!(message(LibraryError::NeedsNewerApp).contains("newer version"));
         assert!(message(LibraryError::FormatNoLongerSupported).contains("older format"));
+        let library = message(LibraryError::LibraryNeedsNewerApp);
+        assert!(library.contains("newer version") && library.contains("Update the app"));
+        assert!(!library.contains("damaged") && !library.contains("not valid"));
         for text in [
             message(LibraryError::NeedsNewerApp),
             message(LibraryError::FormatNoLongerSupported),

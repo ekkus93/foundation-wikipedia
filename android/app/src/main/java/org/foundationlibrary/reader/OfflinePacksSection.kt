@@ -170,6 +170,9 @@ fun packErrorMessage(
     is LibraryException.NeedsNewerApp ->
         "This pack was made for a newer version of Foundation Library. Update the app to use " +
             "it. Nothing was changed."
+    is LibraryException.LibraryNeedsNewerApp ->
+        "Your offline library was saved by a newer version of Foundation Library. Update the " +
+            "app to open it. Nothing was changed."
     is LibraryException.FormatNoLongerSupported ->
         "This pack uses an older format this version of Foundation Library no longer reads. " +
             "Install a current copy of it. Nothing was changed."

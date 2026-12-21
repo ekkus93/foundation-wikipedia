@@ -117,6 +117,11 @@ pub enum LibraryError {
     ArticleTooComplex(String),
     /// A stored file no longer matches what was installed.
     Corrupt(String),
+    /// The library database was written by a later app version (UPD-004):
+    /// it is not opened and nothing in it is changed.
+    NewerLibrary {
+        version: i64,
+    },
     /// A volume still used by installed article packs.
     VolumeInUse(Vec<String>),
     /// The search index is missing, stale, incomplete or damaged
@@ -158,6 +163,12 @@ impl std::fmt::Display for LibraryError {
                 write!(f, "article {title} is too complex to display safely")
             }
             Self::Corrupt(what) => write!(f, "stored pack is damaged: {what}"),
+            Self::NewerLibrary { version } => {
+                write!(
+                    f,
+                    "the library was written by a newer app version (format {version})"
+                )
+            }
             Self::VolumeInUse(packs) => {
                 write!(f, "images still used by {} installed pack(s)", packs.len())
             }
@@ -707,9 +718,7 @@ impl Library {
     fn create_schema(conn: &Connection) -> Result<(), LibraryError> {
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > SCHEMA_VERSION {
-            return Err(LibraryError::Corrupt(
-                "library made by a newer version of the app".into(),
-            ));
+            return Err(LibraryError::NewerLibrary { version });
         }
         if (1..=3).contains(&version) {
             Self::migrate_packs_table(conn)?;

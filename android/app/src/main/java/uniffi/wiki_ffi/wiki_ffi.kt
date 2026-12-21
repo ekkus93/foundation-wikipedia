@@ -10280,6 +10280,16 @@ sealed class LibraryException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * UPD-004: the offline library was written by a later app version.
+     * It is not opened and nothing in it is changed.
+     */
+    class LibraryNeedsNewerApp(
+        ) : LibraryException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -10317,6 +10327,7 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             16 -> LibraryException.NeedsNewerApp()
             17 -> LibraryException.FormatNoLongerSupported()
             18 -> LibraryException.SearchNeedsRebuild()
+            19 -> LibraryException.LibraryNeedsNewerApp()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -10395,6 +10406,10 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is LibraryException.LibraryNeedsNewerApp -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -10470,6 +10485,10 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             }
             is LibraryException.SearchNeedsRebuild -> {
                 buf.putInt(18)
+                Unit
+            }
+            is LibraryException.LibraryNeedsNewerApp -> {
+                buf.putInt(19)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

@@ -34,6 +34,11 @@ class PackErrorMessageTest {
         for (text in listOf(newer, older)) assertTrue(text, !text.contains("damaged"))
         val newerVersion = packErrorMessage(uniffi.wiki_ffi.LibraryException.NewerVersionInstalled())
         assertTrue(newerVersion, newerVersion.contains("newer version") && newerVersion.contains("Nothing was changed"))
+        val reported = mutableListOf<Throwable>()
+        val library = packErrorMessage(uniffi.wiki_ffi.LibraryException.LibraryNeedsNewerApp()) { reported += it }
+        assertTrue(library, library.contains("newer version") && library.contains("Update the app"))
+        assertTrue(library, !library.contains("damaged"))
+        assertTrue("named, not reported as unexpected", reported.isEmpty())
         val inUse = packErrorMessage(uniffi.wiki_ffi.LibraryException.ImagesInUse())
         assertTrue(inUse, inUse.contains("Remove those packs first"))
     }

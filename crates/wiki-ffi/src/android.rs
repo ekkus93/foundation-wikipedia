@@ -81,6 +81,9 @@ pub enum LibraryError {
     /// so search would miss articles. Reading still works; rebuild it with
     /// `rebuild_search`.
     SearchNeedsRebuild,
+    /// UPD-004: the offline library was written by a later app version.
+    /// It is not opened and nothing in it is changed.
+    LibraryNeedsNewerApp,
 }
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for LibraryError {
@@ -120,6 +123,7 @@ impl From<store::LibraryError> for LibraryError {
             E::ArticleTooComplex(_) => Self::ArticleTooComplex,
             E::VolumeInUse(_) => Self::ImagesInUse,
             E::NotInstalled => Self::NotInstalled,
+            E::NewerLibrary { .. } => Self::LibraryNeedsNewerApp,
             E::Saved(error) => error.into(),
             E::Container(_)
             | E::Signature(_)
@@ -3445,6 +3449,12 @@ mod official_pack_tests {
                 store::SearchProblem::Missing
             )),
             LibraryError::SearchNeedsRebuild
+        );
+        // UPD-004: a library a later app wrote asks for an update; it is
+        // never reported as a failed verification.
+        assert_eq!(
+            LibraryError::from(store::LibraryError::NewerLibrary { version: 7 }),
+            LibraryError::LibraryNeedsNewerApp
         );
         assert_eq!(
             SearchIndexState::from(store::SearchHealth::NeedsRebuild(

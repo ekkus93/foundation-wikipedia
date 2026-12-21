@@ -13,7 +13,7 @@ use wiki_pack_format::v2::manifest::{
 use wiki_pack_format::v2::records::{Record, RecordTable, TitleEntry};
 use wiki_pack_format::v2::signature::{sign, Trust};
 
-use super::{InstalledTrust, Library, LibraryError};
+use super::{InstalledTrust, Library, LibraryError, DATABASE, SCHEMA_VERSION};
 use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
@@ -1065,6 +1065,31 @@ fn a_pack_with_an_article_too_complex_to_display_is_refused() {
     ));
     assert!(library.packs().unwrap().is_empty());
     assert!(files_in(&root.join("packs")).is_empty());
+}
+
+/// UPD-004 / REM-019.1: a library a later app version wrote is named as
+/// such, never called damaged, and is left exactly as it was.
+#[test]
+fn a_library_from_a_newer_app_is_named_and_left_untouched() {
+    let root = temp_root("newer-library");
+    drop(Library::open(&root, &keyring()).unwrap());
+    let newer = SCHEMA_VERSION + 1;
+    let database = root.join(DATABASE);
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .pragma_update(None, "user_version", newer)
+        .unwrap();
+    let before = std::fs::read(&database).unwrap();
+    match Library::open(&root, &keyring()) {
+        Err(LibraryError::NewerLibrary { version }) => assert_eq!(version, newer),
+        Err(other) => panic!("expected NewerLibrary, got {other}"),
+        Ok(_) => panic!("a newer library opened"),
+    }
+    assert_eq!(
+        std::fs::read(&database).unwrap(),
+        before,
+        "nothing was changed"
+    );
 }
 
 #[cfg(unix)]
