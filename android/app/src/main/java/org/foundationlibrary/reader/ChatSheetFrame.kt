@@ -75,9 +75,10 @@ data class ChatSheetAnchors(val peek: Float, val half: Float, val full: Float) {
         /** Larger text needs a taller lowered sheet to show its title and status. */
         fun peekHeight(fontScale: Float): Dp = PEEK_HEIGHT + 96.dp * (fontScale - 1f).coerceAtLeast(0f)
 
-        fun forSpace(spacePx: Float, peekPx: Float): ChatSheetAnchors {
+        /** "Half" grows with the text size, so the question and buttons still fit. */
+        fun forSpace(spacePx: Float, peekPx: Float, fontScale: Float = 1f): ChatSheetAnchors {
             val peek = peekPx.coerceAtMost(spacePx)
-            return ChatSheetAnchors(peek, (spacePx / 2).coerceAtLeast(peek), spacePx.coerceAtLeast(peek))
+            return ChatSheetAnchors(peek, (spacePx * (fontScale / 2).coerceIn(0.5f, 0.85f)).coerceAtLeast(peek), spacePx.coerceAtLeast(peek))
         }
     }
 }
@@ -130,7 +131,7 @@ fun ChatSheetFrame(
         contentAlignment = Alignment.BottomCenter,
     ) {
         val space = constraints.maxHeight.toFloat()
-        val anchors = ChatSheetAnchors.forSpace(space, with(density) { ChatSheetAnchors.peekHeight(fontScale).toPx() })
+        val anchors = ChatSheetAnchors.forSpace(space, with(density) { ChatSheetAnchors.peekHeight(fontScale).toPx() }, fontScale)
         var dragging by remember { mutableStateOf(false) }
         var dragged by remember { mutableFloatStateOf(0f) }
         // Typing at half height would leave too little room above the
