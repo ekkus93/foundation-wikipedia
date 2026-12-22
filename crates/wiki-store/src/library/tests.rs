@@ -22,6 +22,7 @@ mod availability;
 mod faults;
 mod kill;
 mod merge;
+mod pack_saves;
 
 /// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
 const SECRET: [u8; 32] = [7; 32];
@@ -1525,8 +1526,8 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     // Schema 5 adds the saved store (REM-008), 6 the image-volume map
-    // (REM-014).
-    assert_eq!(version, 6);
+    // (REM-014), 7 the text licence of saves made from packs.
+    assert_eq!(version, 7);
 }
 
 /// REM-004 (F04): an unsigned custom pack claiming an official family's

@@ -7,7 +7,13 @@
 //! (rustls, no redirects, Wikimedia hosts only), renders it and downloads
 //! its images with the pack builder's pipeline (sanitised SVG, verified
 //! rasters), then stores it with [`wiki_store::saved_articles`]. Nothing is
-//! saved unless all of it arrived and verified. Interactive maps are not
+//! saved unless all of it arrived and verified.
+//!
+//! A page an installed pack holds is saved from the pack instead, with no
+//! request ([`OfflineLibrary::save_pack_article_offline`], owner decision
+//! 18b): the pack's revision, with the images that are on the device.
+//!
+//! In a save from Wikipedia, interactive maps are not
 //! loaded; a map an installed pack (or the copy being updated) holds drawn
 //! for the same place is copied into the save, with its credits (REM-014.3).
 
@@ -115,8 +121,9 @@ pub fn offline_availability_label(availability: OfflineAvailability) -> String {
 pub fn offline_availability_description(availability: OfflineAvailability) -> String {
     match availability {
         OfflineAvailability::PackOwned => {
-            "This article and its images are part of an installed pack and work offline. \
-             Manage it with the pack in Wikipedia & Offline Data."
+            "This article is in an installed pack and works offline. Save it to keep it \
+             even if the pack is removed. Manage packs in \
+             Wikipedia & Offline Data."
         }
         OfflineAvailability::Saved => {
             "You saved this article with its images; it works offline until you remove it."
@@ -429,8 +436,28 @@ impl OfflineLibrary {
         project: String,
         page_id: u64,
     ) -> Result<Option<SaveOutcome>, LibraryError> {
-        let _ = ArticleKey { project, page_id };
-        Err(LibraryError::NotInstalled)
+        let key = ArticleKey { project, page_id };
+        key.validate().map_err(|_| LibraryError::InvalidInput)?;
+        // Move an earlier version's saves in first, so the copy replaced
+        // here is the library's own and its images can be listed.
+        if self.library.old_saves_remain()? {
+            self.library.migrate_saved(&|| false, &mut |_| {})?;
+        }
+        let Some(mut report) = self.library.save_pack_article(&key, now())? else {
+            return Ok(None);
+        };
+        if report.replaced_revision.is_none() && self.library.old_saves_remain()? {
+            report.replaced_revision =
+                saved_articles::saved_article(&self.root, &key)?.map(|old| old.revision_id);
+        }
+        saved_articles::remove_saved_article(&self.root, &key)?;
+        Ok(Some(SaveOutcome {
+            saved: report.saved.into(),
+            downloaded_bytes: 0,
+            shared_image_bytes: report.shared_image_bytes,
+            replaced_revision: report.replaced_revision,
+            missing_images: report.missing_images,
+        }))
     }
 
     /// Remove a saved article. Images an installed pack or another saved

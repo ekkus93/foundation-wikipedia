@@ -4,9 +4,16 @@
 //!
 //! Records are rows of `saved` and `saved_images`; the bytes (record frames
 //! and images) are files `saved-objects/<aa>/<sha256>`, one per distinct
-//! content, listed in `saved_objects` and re-hashed on every read. Saves own
-//! their bytes: no pack or image volume has to stay installed for a save to
-//! read, and two saves listing the same image store it once.
+//! content, listed in `saved_objects` and re-hashed on every read. No pack or
+//! image volume has to stay installed for a save to read, and two saves
+//! listing the same image store it once.
+//!
+//! A save made from an installed pack ([`Library::save_pack_article`], owner
+//! decision 18b) does not copy images an installed volume holds: it lists
+//! them, and they are read from the volume. Before a volume is removed or
+//! replaced, the images a save lists are copied into the saved store
+//! ([`Library::keep_saved_images`]), so the save keeps them. A listed image
+//! that was not on the device has a `saved_images` row and no object.
 //!
 //! Files a save is writing are recorded `pending`, and files a removal
 //! released are recorded `reclaim`, in `saved_files`, so a crash never
@@ -20,6 +27,8 @@
 //! files have moved, so every save stays readable at every step.
 
 use super::*;
+use crate::pack_media::required_images;
+use crate::record_codec::append_record_frame;
 use crate::saved_articles::{
     self, stage_save, SaveReport, SavedArticle, SavedArticleError, StagedSave, MAX_SAVED_ARTICLES,
 };
@@ -54,6 +63,9 @@ pub(super) const SAVED_SCHEMA_SQL: &str = "
       saved_at INTEGER NOT NULL,
       record_sha256 BLOB NOT NULL,
       record_bytes INTEGER NOT NULL,
+      -- The pack's text licence of a save made from a pack; NULL for
+      -- Wikipedia's own (version 7).
+      text_license TEXT,
       PRIMARY KEY (project, page_id)
     );
     CREATE INDEX IF NOT EXISTS saved_by_record ON saved(record_sha256);
@@ -92,6 +104,53 @@ struct Object {
     sha256: [u8; 32],
     mime: Option<String>,
     bytes: u64,
+}
+
+/// What a save writes: its description, each object with the staged file it
+/// comes from (`None`: read from an installed volume, not copied), every
+/// image the article lists and, for a save from a pack, its text licence.
+struct NewSave {
+    description: SavedArticle,
+    objects: Vec<(Object, Option<PathBuf>)>,
+    listed: Vec<[u8; 32]>,
+    text_license: Option<String>,
+}
+
+/// An image read from whichever volume holds it, ready or not.
+enum Borrowed {
+    Found(Vec<u8>),
+    /// A volume lists it, but none of those can be read.
+    Unreadable,
+    /// No volume lists it.
+    No,
+}
+
+/// Version 7: saves from packs keep the pack's text licence. An older app
+/// must not open such a library: it would remove a volume without copying
+/// the images saves list from it.
+pub(super) fn add_text_license_column(conn: &Connection) -> Result<(), LibraryError> {
+    let present: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('saved') WHERE name='text_license')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !present {
+        conn.execute("ALTER TABLE saved ADD COLUMN text_license TEXT", [])?;
+    }
+    Ok(())
+}
+
+/// Whether a read failed because the bytes are not there or not right (and
+/// not because the storage could not be read).
+fn is_lost(error: &LibraryError) -> bool {
+    match error {
+        LibraryError::Corrupt(_) => true,
+        LibraryError::Io(error) => matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    }
 }
 
 impl From<SavedArticleError> for LibraryError {
@@ -222,8 +281,202 @@ impl Library {
         let Some((mime, bytes)) = found else {
             return Ok(None);
         };
-        let bytes = self.read_object(sha256, bytes as u64, || self.old_image_paths(sha256))?;
-        Ok(Some((mime, bytes)))
+        match self.read_object(sha256, bytes as u64, || self.old_image_paths(sha256)) {
+            Ok(bytes) => Ok(Some((mime, bytes))),
+            Err(error) if is_missing(&self.object_path(sha256))? => {
+                match self.borrowed_image(sha256)? {
+                    Borrowed::Found(bytes) => Ok(Some((mime, bytes))),
+                    Borrowed::Unreadable => Ok(None),
+                    Borrowed::No => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// An image a save lists and holds no copy of, from a volume that is not
+    /// ready (damaged, say): its hash says whether these bytes are good.
+    fn borrowed_image(&self, sha256: &[u8; 32]) -> Result<Borrowed, LibraryError> {
+        let held: Vec<(String, i64, i64)> = {
+            let conn = lock(&self.conn);
+            let mut stmt =
+                conn.prepare("SELECT pack, offset, bytes FROM images WHERE sha256=?1")?;
+            let rows = stmt.query_map(params![sha256.to_vec()], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for (pack, offset, bytes) in &held {
+            let path = self.pack_path(PackKind::Images, pack);
+            if let Ok(found) = read_range(&path, *offset as u64, *bytes as u64) {
+                if sha_of(&found) == *sha256 {
+                    return Ok(Borrowed::Found(found));
+                }
+            }
+        }
+        Ok(if held.is_empty() {
+            Borrowed::No
+        } else {
+            Borrowed::Unreadable
+        })
+    }
+
+    /// Whether the save's image `sha256`, in no ready volume, can still be
+    /// read: its own copy (or the old place it is moving from), or a volume
+    /// file that is still there. Reads no image bytes.
+    pub(super) fn saved_image_present(&self, sha256: &[u8; 32]) -> Result<bool, LibraryError> {
+        let volumes: Vec<String> = {
+            let conn = lock(&self.conn);
+            let listed: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM saved_objects WHERE sha256=?1 AND mime IS NOT NULL)",
+                params![sha256.to_vec()],
+                |row| row.get(0),
+            )?;
+            if !listed {
+                return Ok(false);
+            }
+            let mut stmt = conn.prepare("SELECT pack FROM images WHERE sha256=?1")?;
+            let rows = stmt.query_map(params![sha256.to_vec()], |row| row.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        Ok(self.object_path(sha256).is_file()
+            || volumes
+                .iter()
+                .any(|pack| self.pack_path(PackKind::Images, pack).is_file())
+            || self
+                .old_image_paths(sha256)
+                .iter()
+                .any(|path| path.is_file()))
+    }
+
+    /// Before volume `digest` goes: copy into the saved store every image a
+    /// save lists that no other ready volume holds. An image the volume can
+    /// no longer give (its file gone or damaged) is skipped; any other
+    /// failure, such as a full disk, is returned and the volume must stay.
+    /// The caller holds the writer lock (or is opening).
+    pub(super) fn keep_saved_images(&self, digest: &str) -> Result<(), LibraryError> {
+        let listed: Vec<(Vec<u8>, String, i64, i64)> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare(
+                "SELECT i.sha256, i.mime, i.offset, i.bytes FROM images i
+                 WHERE i.pack=?1
+                   AND EXISTS(SELECT 1 FROM saved_images s WHERE s.sha256=i.sha256)
+                   AND NOT EXISTS(SELECT 1 FROM images j JOIN packs q ON q.digest=j.pack
+                                  WHERE j.sha256=i.sha256 AND j.pack<>?1 AND q.state='ready')",
+            )?;
+            let rows = stmt.query_map(params![digest], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut wanted = Vec::new();
+        for (sha256, mime, offset, bytes) in listed {
+            let Ok(sha256) = <[u8; 32]>::try_from(sha256.as_slice()) else {
+                continue;
+            };
+            if is_missing(&self.object_path(&sha256))? {
+                wanted.push((sha256, mime, offset as u64, bytes as u64));
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        // Listed first: a crash before a file is in place leaves the image
+        // read from the volume, which is still installed.
+        {
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            for (sha256, mime, _, bytes) in &wanted {
+                tx.execute(
+                    "INSERT OR IGNORE INTO saved_objects (sha256, mime, bytes) VALUES (?1, ?2, ?3)",
+                    params![sha256.to_vec(), mime, as_i64(*bytes)?],
+                )?;
+            }
+            super::commit(tx)?;
+        }
+        let volume = self.pack_path(PackKind::Images, digest);
+        let lost = self.with_staging(|staged| {
+            let mut lost = Vec::new();
+            let mut dirs = BTreeSet::new();
+            for (sha256, _, offset, bytes) in &wanted {
+                let found = match read_range(&volume, *offset, *bytes) {
+                    Ok(found) if sha_of(&found) == *sha256 => found,
+                    Ok(_) => {
+                        lost.push(*sha256);
+                        continue;
+                    }
+                    Err(error) if is_lost(&error) => {
+                        lost.push(*sha256);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                let file = staged.join(hex32(sha256));
+                saved_articles::write_synced(&file, &found)?;
+                dirs.insert(self.place_object(sha256, &file)?);
+            }
+            self.sync_object_dirs(&dirs)?;
+            Ok(lost)
+        })?;
+        for sha256 in lost {
+            lock(&self.conn).execute(
+                "DELETE FROM saved_objects WHERE sha256=?1",
+                params![sha256.to_vec()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Run `work` with an empty staging directory, removed afterwards.
+    fn with_staging<T>(
+        &self,
+        work: impl FnOnce(&Path) -> Result<T, LibraryError>,
+    ) -> Result<T, LibraryError> {
+        let staged = self.root.join(INCOMING_DIR).join(format!(
+            "{SAVE_STAGING_PREFIX}{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        fs::create_dir(&staged)?;
+        let result = work(&staged);
+        let _ = fs::remove_dir_all(&staged);
+        result
+    }
+
+    /// Move the staged `file` into the saved store; returns its directory.
+    fn place_object(&self, sha256: &[u8; 32], file: &Path) -> Result<PathBuf, LibraryError> {
+        let target = self.object_path(sha256);
+        let parent = target
+            .parent()
+            .expect("object path has a parent")
+            .to_path_buf();
+        private_dir(&parent)?;
+        super::rename(file, &target)?;
+        Ok(parent)
+    }
+
+    fn sync_object_dirs(&self, dirs: &BTreeSet<PathBuf>) -> Result<(), LibraryError> {
+        for dir in dirs {
+            super::sync_dir(dir)?;
+        }
+        if !dirs.is_empty() {
+            super::sync_dir(&self.root.join(SAVED_OBJECTS_DIR))?;
+        }
+        Ok(())
+    }
+
+    /// The text licence of a save made from a pack; `None` for Wikipedia's.
+    pub fn saved_text_license(&self, key: &ArticleKey) -> Result<Option<String>, LibraryError> {
+        Ok(lock(&self.conn)
+            .query_row(
+                "SELECT text_license FROM saved WHERE project=?1 AND page_id=?2",
+                params![key.project, as_i64(key.page_id)?],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
     }
 
     fn saved_row(
@@ -340,14 +593,96 @@ impl Library {
         }
     }
 
-    /// Save the installed copy of `key` from its pack, with no connection.
-    /// `None` if no installed pack holds the page.
+    /// Save the installed copy of `key` from its pack: its revision, text,
+    /// references, credits and every image it uses that is on this device,
+    /// with no connection (owner decision 18b). Images an installed volume
+    /// holds are not copied while it stays. `None` if no installed pack
+    /// holds the page. An earlier save of the page is replaced.
     pub fn save_pack_article(
         &self,
-        _key: &ArticleKey,
-        _saved_at: u64,
+        key: &ArticleKey,
+        saved_at: u64,
     ) -> Result<Option<SaveReport>, LibraryError> {
-        Err(LibraryError::NotInstalled)
+        let _writer = lock(&self.writer);
+        let Some(found) = self.article_with_source(&key.project, key.page_id)? else {
+            return Ok(None);
+        };
+        let article = found.article;
+        let invalid = || LibraryError::Saved(SavedArticleError::InvalidArticle);
+        if article.key != *key || article.revision.revision_id == 0 {
+            return Err(invalid());
+        }
+        if !wiki_model::html_within_display_limits(&article.rendered_html) {
+            return Err(LibraryError::Saved(SavedArticleError::ArticleTooComplex));
+        }
+        let record = PageRecord::Article(Box::new(article.clone()));
+        record.validate().map_err(|_| invalid())?;
+        let mut frame = Vec::new();
+        append_record_frame(&mut frame, &record).map_err(|_| invalid())?;
+        let (required, _) = required_images([&article])
+            .map_err(|error| LibraryError::Saved(SavedArticleError::Media(error)))?;
+        let mut images = Vec::new();
+        let mut listed = Vec::new();
+        let mut image_bytes = 0u64;
+        for sha256 in required.keys() {
+            let raw = decode_sha(sha256).ok_or_else(invalid)?;
+            listed.push(raw);
+            match self.image(sha256) {
+                Ok(Some((mime, bytes))) => {
+                    image_bytes += bytes.len() as u64;
+                    images.push(Object {
+                        sha256: raw,
+                        mime: Some(mime),
+                        bytes: bytes.len() as u64,
+                    });
+                }
+                Ok(None) => {}
+                Err(error) if is_lost(&error) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let record_sha = sha_of(&frame);
+        let missing_images = (listed.len() - images.len()) as u64;
+        let description = SavedArticle {
+            schema: SAVED_SCHEMA,
+            project: key.project.clone(),
+            page_id: key.page_id,
+            revision_id: article.revision.revision_id,
+            title: article.title.clone(),
+            saved_at,
+            record_sha256: hex32(&record_sha),
+            record_bytes: frame.len() as u64,
+            images: listed.len() as u64,
+            image_bytes,
+        };
+        let result = self.with_staging(|staged| {
+            let file = staged.join("article.rec");
+            saved_articles::write_synced(&file, &frame)?;
+            let mut objects = vec![(
+                Object {
+                    sha256: record_sha,
+                    mime: None,
+                    bytes: frame.len() as u64,
+                },
+                Some(file),
+            )];
+            objects.extend(images.into_iter().map(|image| (image, None)));
+            self.publish_save(NewSave {
+                description,
+                objects,
+                listed,
+                text_license: Some(found.text_license),
+            })
+        });
+        if result.is_err() {
+            let _ = self.settle_saved_files();
+        }
+        result.map(|report| {
+            Some(SaveReport {
+                missing_images,
+                ..report
+            })
+        })
     }
 
     /// Save `article` with the images it lists, read from
@@ -361,16 +696,43 @@ impl Library {
         saved_at: u64,
     ) -> Result<SaveReport, LibraryError> {
         let _writer = lock(&self.writer);
-        let staged = self.root.join(INCOMING_DIR).join(format!(
-            "{SAVE_STAGING_PREFIX}{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        fs::create_dir(&staged)?;
-        let result = self.save_staged(&staged, article, image_dir, saved_at);
-        let _ = fs::remove_dir_all(&staged);
+        let result = self.with_staging(|staged| {
+            let StagedSave {
+                frame,
+                mut description,
+                images,
+                ..
+            } = stage_save(staged, article, image_dir, saved_at)?;
+            description.schema = SAVED_SCHEMA;
+            let mut objects = vec![(
+                Object {
+                    sha256: sha_of(&frame),
+                    mime: None,
+                    bytes: frame.len() as u64,
+                },
+                Some(staged.join("article.rec")),
+            )];
+            let mut listed = Vec::new();
+            for image in &images {
+                let raw = decode_sha(&image.sha256)
+                    .ok_or(LibraryError::Saved(SavedArticleError::InvalidArticle))?;
+                listed.push(raw);
+                objects.push((
+                    Object {
+                        sha256: raw,
+                        mime: Some(image.mime.clone()),
+                        bytes: image.bytes,
+                    },
+                    Some(staged.join(crate::pack_media::media_object_path(&image.sha256))),
+                ));
+            }
+            self.publish_save(NewSave {
+                description,
+                objects,
+                listed,
+                text_license: None,
+            })
+        });
         if result.is_err() {
             // Delete what this save wrote but never listed.
             let _ = self.settle_saved_files();
@@ -378,43 +740,19 @@ impl Library {
         result
     }
 
-    fn save_staged(
-        &self,
-        staged: &Path,
-        article: &Article,
-        image_dir: &Path,
-        saved_at: u64,
-    ) -> Result<SaveReport, LibraryError> {
-        let StagedSave {
-            frame,
-            mut description,
-            images,
-            ..
-        } = stage_save(staged, article, image_dir, saved_at)?;
-        description.schema = SAVED_SCHEMA;
-        let key = article.key.clone();
-        let mut objects = vec![(
-            Object {
-                sha256: sha_of(&frame),
-                mime: None,
-                bytes: frame.len() as u64,
-            },
-            staged.join("article.rec"),
-        )];
-        for image in &images {
-            let raw = decode_sha(&image.sha256)
-                .ok_or(LibraryError::Saved(SavedArticleError::InvalidArticle))?;
-            objects.push((
-                Object {
-                    sha256: raw,
-                    mime: Some(image.mime.clone()),
-                    bytes: image.bytes,
-                },
-                staged.join(crate::pack_media::media_object_path(&image.sha256)),
-            ));
-        }
-        // Which are stored already (another save lists the same bytes).
-        let mut fresh = Vec::new();
+    /// Put a staged save's files in place and list it, replacing an earlier
+    /// save of the page. The record is the first object. The caller holds
+    /// the writer lock.
+    fn publish_save(&self, save: NewSave) -> Result<SaveReport, LibraryError> {
+        let NewSave {
+            description,
+            objects,
+            listed,
+            text_license,
+        } = save;
+        let key = description.key();
+        // Which are stored already (another save holds the same bytes).
+        let mut fresh: Vec<(&Object, &PathBuf)> = Vec::new();
         let mut shared_image_bytes = 0u64;
         {
             let conn = lock(&self.conn);
@@ -424,15 +762,14 @@ impl Library {
                     params![object.sha256.to_vec()],
                     |row| row.get(0),
                 )?;
-                if known {
-                    if object.mime.is_some() {
-                        shared_image_bytes += object.bytes;
+                match path {
+                    Some(path) if !known || !self.object_path(&object.sha256).is_file() => {
+                        if !fresh.iter().any(|(o, _)| o.sha256 == object.sha256) {
+                            fresh.push((object, path));
+                        }
                     }
-                } else if !fresh
-                    .iter()
-                    .any(|(o, _): &(&Object, &PathBuf)| o.sha256 == object.sha256)
-                {
-                    fresh.push((object, path));
+                    _ if object.mime.is_some() => shared_image_bytes += object.bytes,
+                    _ => {}
                 }
             }
         }
@@ -449,21 +786,9 @@ impl Library {
         }
         let mut dirs = BTreeSet::new();
         for (object, path) in &fresh {
-            let target = self.object_path(&object.sha256);
-            let parent = target
-                .parent()
-                .expect("object path has a parent")
-                .to_path_buf();
-            private_dir(&parent)?;
-            super::rename(path, &target)?;
-            dirs.insert(parent);
+            dirs.insert(self.place_object(&object.sha256, path)?);
         }
-        for dir in &dirs {
-            super::sync_dir(dir)?;
-        }
-        if !dirs.is_empty() {
-            super::sync_dir(&self.root.join(SAVED_OBJECTS_DIR))?;
-        }
+        self.sync_object_dirs(&dirs)?;
 
         let replaced_revision;
         {
@@ -479,10 +804,14 @@ impl Library {
                 )?;
             }
             Self::insert_save(&tx, &description, &objects[0].0.sha256)?;
-            for (object, _) in &objects[1..] {
+            tx.execute(
+                "UPDATE saved SET text_license=?3 WHERE project=?1 AND page_id=?2",
+                params![key.project, as_i64(key.page_id)?, text_license],
+            )?;
+            for sha256 in &listed {
                 tx.execute(
                     "INSERT OR IGNORE INTO saved_images (project, page_id, sha256) VALUES (?1, ?2, ?3)",
-                    params![key.project, as_i64(key.page_id)?, object.sha256.to_vec()],
+                    params![key.project, as_i64(key.page_id)?, sha256.to_vec()],
                 )?;
             }
             Self::release_unowned(&tx, released)?;

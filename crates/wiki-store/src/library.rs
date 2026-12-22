@@ -61,7 +61,7 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 /// Bump when what a search row holds or how it is tokenized changes: an
 /// index made under another format is rebuilt (REM-006).
 const SEARCH_FORMAT: i64 = 1;
@@ -853,6 +853,7 @@ impl Library {
              DROP TABLE IF EXISTS search_rebuild;",
         )?;
         conn.execute_batch(saved::SAVED_SCHEMA_SQL)?;
+        saved::add_text_license_column(conn)?;
         // REM-017: whether search coverage was counted and found complete
         // since the last change to articles or packs. Each such change
         // clears it in its own transaction, so opening an unchanged library
@@ -1089,7 +1090,7 @@ impl Library {
             rows.collect::<Result<_, _>>()?
         };
         for digest in superseded {
-            self.remove_unchecked(&digest)?;
+            self.retire(&digest)?;
         }
         Ok(())
     }
@@ -1480,7 +1481,7 @@ impl Library {
         // What it replaces goes once it is ready (recovery finishes this
         // after a crash: the replacements are recorded).
         for old in replaces {
-            self.remove_unchecked(&old)?;
+            self.retire(&old)?;
         }
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
     }
@@ -1519,7 +1520,7 @@ impl Library {
         };
         self.set_state(&digest, "ready", key_id.as_deref(), replaces)?;
         for old in replaces {
-            self.remove_unchecked(old)?;
+            self.retire(old)?;
         }
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
     }
@@ -1915,6 +1916,17 @@ impl Library {
                 }
             }
         }
+        // Saves that read images from this volume get their own copies first.
+        self.keep_saved_images(digest)?;
+        self.remove_unchecked(digest)
+    }
+
+    /// Remove a pack another has replaced. One whose images saves list and
+    /// cannot be copied now (a full disk) stays, and the next open retries.
+    fn retire(&self, digest: &str) -> Result<(), LibraryError> {
+        if self.keep_saved_images(digest).is_err() {
+            return Ok(());
+        }
         self.remove_unchecked(digest)
     }
 
@@ -2213,12 +2225,9 @@ impl Library {
             .unwrap_or_default();
         let mut shown = conn.prepare_cached(
             "SELECT EXISTS(SELECT 1 FROM images i JOIN packs p ON p.digest=i.pack
-                            WHERE i.sha256=?1 AND p.state='ready')
-                 OR EXISTS(SELECT 1 FROM saved_objects
-                            WHERE sha256=?1 AND mime IS NOT NULL)",
+                            WHERE i.sha256=?1 AND p.state='ready')",
         )?;
-        let mut mapped =
-            conn.prepare_cached("SELECT volume FROM image_volume_of WHERE pack=?1 AND sha256=?2")?;
+        let mut candidates = Vec::new();
         let mut missing = Vec::new();
         let mut seen = BTreeSet::new();
         for sha in images {
@@ -2228,8 +2237,20 @@ impl Library {
             if !seen.insert(raw) || shown.query_row(params![raw.to_vec()], |row| row.get(0))? {
                 continue;
             }
-            let index: Option<i64> = mapped
-                .query_row(params![pack, raw.to_vec()], |row| row.get(0))
+            candidates.push((sha, raw));
+        }
+        drop(shown);
+        drop(conn);
+        for (sha, raw) in candidates {
+            if self.saved_image_present(&raw)? {
+                continue;
+            }
+            let index: Option<i64> = lock(&self.conn)
+                .query_row(
+                    "SELECT volume FROM image_volume_of WHERE pack=?1 AND sha256=?2",
+                    params![pack, raw.to_vec()],
+                    |row| row.get(0),
+                )
                 .optional()?;
             let volume = match (index, volumes.as_slice()) {
                 (Some(index), _) => usize::try_from(index)

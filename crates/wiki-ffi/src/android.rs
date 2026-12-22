@@ -1170,10 +1170,8 @@ impl OfflineLibrary {
             &article.rendered_html,
             &sources,
         );
-        let unavailable_images = match &pack {
-            Some(pack) => self.unavailable_images(pack, &sources.by_file)?,
-            None => Vec::new(),
-        };
+        let unavailable_images =
+            self.unavailable_images(&article.key, pack.as_deref(), &sources.by_file)?;
         let notes: std::collections::HashMap<String, String> = unavailable_images
             .iter()
             .map(|image| {
@@ -1214,9 +1212,15 @@ impl OfflineLibrary {
         if let Some((article, license, pack)) = self.find_pack_article(key)? {
             return Ok(Some((article, license, Some(pack))));
         }
-        Ok(self
-            .saved_copy(key)?
-            .map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()), None)))
+        let Some(article) = self.saved_copy(key)? else {
+            return Ok(None);
+        };
+        // A save made from a pack keeps that pack's text licence.
+        let license = self
+            .library
+            .saved_text_license(key)?
+            .unwrap_or_else(|| SAVED_TEXT_LICENSE.to_owned());
+        Ok(Some((article, Some(license), None)))
     }
 
     /// Of an article's images (`by_file`: file name → SHA-256), those no
@@ -1224,9 +1228,17 @@ impl OfflineLibrary {
     /// that should hold each (REM-014).
     fn unavailable_images(
         &self,
-        pack: &str,
+        key: &ArticleKey,
+        pack: Option<&str>,
         by_file: &std::collections::HashMap<String, String>,
     ) -> Result<Vec<UnavailableImage>, LibraryError> {
+        // A saved copy can miss images too: ones that were not on the device
+        // when it was saved from a pack. (An earlier version's copy not yet
+        // moved in holds all of its own.)
+        if pack.is_none() && self.library.saved_article(key)?.is_none() {
+            return Ok(Vec::new());
+        }
+        let pack = pack.unwrap_or_default();
         let mut digests: Vec<String> = by_file.values().cloned().collect();
         digests.sort();
         digests.dedup();
@@ -3097,11 +3109,8 @@ impl OfflineLibrary {
         use wiki_source::reader_document::{
             mark_unavailable_images, PackImageSources, READER_IMAGE_BASE,
         };
-        let Some(pack) = pack else {
-            return Ok(reader_page_with(article, document));
-        };
         let sources = PackImageSources::for_article(&article, READER_IMAGE_BASE);
-        let unavailable = self.unavailable_images(pack, &sources.by_file)?;
+        let unavailable = self.unavailable_images(&article.key, pack, &sources.by_file)?;
         let notes: std::collections::HashMap<String, String> = unavailable
             .iter()
             .map(|image| {
