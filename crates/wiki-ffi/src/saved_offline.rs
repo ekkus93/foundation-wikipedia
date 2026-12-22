@@ -81,6 +81,9 @@ pub struct SaveOutcome {
     pub shared_image_bytes: u64,
     /// The older saved revision this replaced, if any.
     pub replaced_revision: Option<u64>,
+    /// Images the article uses that were not on this device, so are not in
+    /// the saved copy (a save from a pack whose image volume is missing).
+    pub missing_images: u64,
 }
 
 /// An article's offline status for the Offline action.
@@ -419,6 +422,17 @@ impl OfflineLibrary {
         self.save_article_offline_with(Arc::new(connector), project, page_id, observer)
     }
 
+    /// Save the installed pack's copy of an article, with no connection
+    /// (owner decision 18b). `None` if no installed pack holds the page.
+    pub fn save_pack_article_offline(
+        &self,
+        project: String,
+        page_id: u64,
+    ) -> Result<Option<SaveOutcome>, LibraryError> {
+        let _ = ArticleKey { project, page_id };
+        Err(LibraryError::NotInstalled)
+    }
+
     /// Remove a saved article. Images an installed pack or another saved
     /// article lists are kept. Returns whether it was saved.
     pub fn remove_saved_article(
@@ -502,6 +516,7 @@ impl OfflineLibrary {
             downloaded_bytes,
             shared_image_bytes: report.shared_image_bytes,
             replaced_revision: report.replaced_revision,
+            missing_images: report.missing_images,
         }))
     }
 }
@@ -1480,7 +1495,7 @@ mod tests {
                 manifest_sha256: "0".repeat(64),
             },
             definition_sha256: "0".repeat(64),
-            text_spdx: "CC-BY-SA-4.0".into(),
+            text_spdx: "CC-BY-SA-3.0".into(),
         };
         let volume = image_volume(&label("maps-images", "enwiki/images/maps"), images).unwrap();
         let pack = article_pack(
@@ -1608,5 +1623,194 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    /// Owner decision 18b: the save from a pack. No connector exists here, so
+    /// no request can be made.
+    fn save_from_pack(library: &OfflineLibrary) -> SaveOutcome {
+        library
+            .save_pack_article_offline("enwiki".into(), PAGE)
+            .unwrap()
+            .expect("a pack holds the page")
+    }
+
+    /// Files in the library's saved store: the bytes saves hold themselves.
+    fn saved_files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.join("library").join("saved-objects"))
+            .unwrap()
+            .flat_map(|prefix| std::fs::read_dir(prefix.unwrap().path()).unwrap())
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Everything a reader sees of the page: its reader document, display
+    /// page, credits and every image's bytes.
+    fn read_whole(library: &OfflineLibrary) -> (String, ArticlePageView, Vec<(String, Vec<u8>)>) {
+        let reader = library
+            .open_reader_page("enwiki".into(), PAGE, false)
+            .unwrap()
+            .unwrap();
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        let mut images: Vec<(String, Vec<u8>)> = page
+            .images
+            .values()
+            .map(|sha| {
+                let found = library.read_image(sha.clone()).unwrap().unwrap();
+                (sha.clone(), found.bytes)
+            })
+            .collect();
+        images.sort();
+        images.dedup();
+        (
+            reader.document,
+            (
+                page.html,
+                page.attribution_html,
+                page.revision_id,
+                page.title,
+            ),
+            images,
+        )
+    }
+
+    type ArticlePageView = (String, String, u64, String);
+
+    #[test]
+    fn a_pack_article_saves_with_no_connection_and_reads_the_same_after_the_pack_is_removed() {
+        let (dir, library) = library("pack-save");
+        let parse = parse_with_maps(TOKYO_MAP);
+        assert_eq!(
+            library.save_pack_article_offline("enwiki".into(), PAGE),
+            Ok(None),
+            "no pack holds the page yet"
+        );
+        let packs = install_map_pack(&dir, &library, &parse, None);
+        let installed = read_whole(&library);
+        assert!(installed.2.len() >= 4, "figures and the drawn map");
+
+        let outcome = save_from_pack(&library);
+        assert_eq!(outcome.saved.revision_id, 1383416967);
+        assert_eq!(outcome.saved.images, installed.2.len() as u64);
+        let image_bytes: u64 = installed.2.iter().map(|(_, b)| b.len() as u64).sum();
+        assert!(outcome.saved.total_bytes > image_bytes);
+        assert_eq!(outcome.shared_image_bytes, image_bytes);
+        assert_eq!(outcome.downloaded_bytes, 0);
+        assert_eq!(outcome.missing_images, 0);
+        assert_eq!(outcome.replaced_revision, None);
+        // While the volume is installed the images are stored once: the
+        // save wrote its article record alone.
+        assert_eq!(saved_files(&dir).len(), 1);
+        assert_eq!(status(&library, false).saved, Some(outcome.saved.clone()));
+        // Saving again changes nothing on disk.
+        let files = saved_files(&dir);
+        assert_eq!(save_from_pack(&library).replaced_revision, Some(1383416967));
+        assert_eq!(saved_files(&dir), files);
+
+        remove_packs(&library, packs);
+        assert_eq!(saved_files(&dir).len(), 1 + installed.2.len());
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(
+            status(&library, false).availability,
+            OfflineAvailability::Saved
+        );
+        assert_eq!(read_whole(&library), installed);
+        assert!(
+            installed.1 .1.contains("CC BY-SA 3.0"),
+            "the pack's licence"
+        );
+        assert_keeps_the_map(&library);
+
+        assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        assert!(saved_files(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Removing the save while its pack is installed frees only what the
+    /// save alone holds; the pack reads as before.
+    #[test]
+    fn removing_a_save_of_an_installed_pack_article_leaves_the_pack_whole() {
+        let (dir, library) = library("pack-save-remove");
+        let parse = parse_with_maps(TOKYO_MAP);
+        install_map_pack(&dir, &library, &parse, None);
+        let installed = read_whole(&library);
+        save_from_pack(&library);
+        assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        assert!(saved_files(&dir).is_empty());
+        assert_eq!(read_whole(&library), installed);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The image volume is not installed: the text is saved, the missing
+    /// images are counted and noted as the reader notes them, and images
+    /// that arrive later are kept when their volume goes.
+    #[test]
+    fn a_pack_article_saves_without_its_missing_image_volume() {
+        let (dir, library) = library("pack-save-no-volume");
+        let parse = parse_with_maps(TOKYO_MAP);
+        let (other_dir, other) = self::library("pack-save-no-volume-build");
+        install_map_pack(&other_dir, &other, &parse, None);
+        let install = |name: &str| {
+            library
+                .library
+                .install(
+                    std::fs::File::open(other_dir.join(name)).unwrap(),
+                    u64::MAX,
+                    |_| true,
+                )
+                .unwrap()
+                .digest
+        };
+        let pack = install("pack.wpack");
+
+        let outcome = save_from_pack(&library);
+        assert_eq!(outcome.missing_images, outcome.saved.images);
+        assert!(outcome.missing_images >= 4);
+        assert_eq!(saved_files(&dir).len(), 1);
+        library.remove_pack(pack).unwrap();
+        let note = "Image not installed";
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert!(page.html.contains(note), "{}", page.html);
+        assert_eq!(page.unavailable_images.len() as u64, outcome.saved.images);
+        let reader = library
+            .open_reader_page("enwiki".into(), PAGE, false)
+            .unwrap()
+            .unwrap();
+        assert!(reader.document.contains(note));
+
+        // The volume arrives, then goes again: the save keeps what it now has.
+        let volume = install("volume.wpack");
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert!(!page.html.contains(note));
+        library.remove_pack(volume).unwrap();
+        assert_keeps_the_map(&library);
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert!(page.unavailable_images.is_empty(), "{page:?}");
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(other_dir);
+    }
+
+    /// The existing update rule: the newest save replaces the saved copy,
+    /// and says which revision it replaced.
+    #[test]
+    fn saving_from_a_pack_replaces_a_saved_copy_of_another_revision() {
+        let (dir, library) = library("pack-save-replace");
+        let parse = parse_with_maps(TOKYO_MAP);
+        save(&library, &parse);
+        let packs = install_map_pack(&dir, &library, &parse, Some(1_000_000));
+        let outcome = save_from_pack(&library);
+        assert_eq!(outcome.saved.revision_id, 1_000_000);
+        assert_eq!(outcome.replaced_revision, Some(1383416967));
+        remove_packs(&library, packs);
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert_eq!(page.revision_id, 1_000_000);
+        assert_keeps_the_map(&library);
+        // An online save over it is Wikipedia's text under its licence.
+        save(&library, &parse);
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert!(page.attribution_html.contains("CC BY-SA 4.0"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

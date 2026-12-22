@@ -132,6 +132,9 @@ pub struct SaveReport {
     pub shared_image_bytes: u64,
     /// The revision this save replaced, if one was saved before.
     pub replaced_revision: Option<u64>,
+    /// Images the article lists that were not on this device, so are not
+    /// in the saved copy. Always 0 for a save from Wikipedia.
+    pub missing_images: u64,
 }
 
 fn directory_name(key: &ArticleKey) -> Result<String, SavedArticleError> {
@@ -343,6 +346,7 @@ pub fn save_article(
             saved: description,
             shared_image_bytes,
             replaced_revision,
+            missing_images: 0,
         })
     })();
     if result.is_err() {

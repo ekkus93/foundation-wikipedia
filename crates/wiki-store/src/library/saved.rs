@@ -340,6 +340,16 @@ impl Library {
         }
     }
 
+    /// Save the installed copy of `key` from its pack, with no connection.
+    /// `None` if no installed pack holds the page.
+    pub fn save_pack_article(
+        &self,
+        _key: &ArticleKey,
+        _saved_at: u64,
+    ) -> Result<Option<SaveReport>, LibraryError> {
+        Err(LibraryError::NotInstalled)
+    }
+
     /// Save `article` with the images it lists, read from
     /// `image_dir/<sha256>` and checked like a pack's. An earlier save of
     /// the same page is replaced in the same transaction that lists the new
@@ -489,6 +499,7 @@ impl Library {
             saved: description,
             shared_image_bytes,
             replaced_revision,
+            missing_images: 0,
         })
     }
 
