@@ -121,6 +121,12 @@ class ReaderRestoreUiTest {
                 val restored = place()
                 throw AssertionError("not restored to half way: $restored", error)
             }
+            // The place is reached before the restore ends: it keeps putting
+            // the page back until its height has settled, and a scroll that
+            // is not a touch is the layout's until then.
+            compose.waitUntil(timeoutMillis = 10_000) {
+                onWebView { (it as? SelectionWebView)?.place?.restoring == false } == true
+            }
             // Scrolling elsewhere is stored once it stops.
             onWebView { it.scrollTo(0, contentPx(it) / 4) }
             compose.waitUntil(timeoutMillis = 10_000) {
