@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -223,7 +227,8 @@ internal fun packsStillRead(readBefore: Set<String>?, copied: List<LibraryPack>)
 /** One place offline data can be kept, and the button that moves it there. */
 @Composable
 internal fun StorageChoiceRow(line: String, canMove: Boolean, onMove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // The button goes under the name when they do not fit side by side (REM-016.3).
+    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
         Text(line, modifier = Modifier.weight(1f))
         if (canMove) {
             InkButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onMove) { Text("Move here") }

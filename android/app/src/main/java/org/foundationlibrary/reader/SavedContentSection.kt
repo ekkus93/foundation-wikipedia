@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -184,7 +188,8 @@ fun SavedContentSection(
 
 @Composable
 internal fun BookmarkRow(page: SavedPage, onOpen: (ReaderEntry) -> Unit, onRemove: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Remove goes under the title when they do not fit side by side (REM-016.3).
+    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
         PageRow(page, Modifier.weight(1f), onOpen)
         TextButton(
             onClick = onRemove,
