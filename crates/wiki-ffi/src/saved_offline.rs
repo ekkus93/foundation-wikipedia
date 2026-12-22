@@ -424,8 +424,14 @@ impl OfflineLibrary {
 mod tests {
     use super::*;
     use crate::pack_download::tests::{fake_server, ok};
+    use sha2::Digest;
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use wiki_model::{MediaAsset, MediaDerivation};
+    use wiki_pack_builder::map_render::{MAP_CREATOR_OSM, MAP_LICENSE_OSM};
+    use wiki_pack_builder::public_dump_pack::attach_maps;
+    use wiki_pack_builder::v2_pack::{article_pack, image_volume, PackLabel};
+    use wiki_pack_format::manifest::{Origin, SourceKind, SourceSnapshot};
 
     const PARSE: &str =
         include_str!("../../../fixtures/wikimedia/enwiki/hypotenuse-1383416967.parse.json");
@@ -453,6 +459,11 @@ mod tests {
     /// 1×1 PNG headers made unique by their URL. `media_status` other
     /// than 200 answers every media request with that status.
     fn wikipedia(media_status: u16) -> Arc<dyn Connector> {
+        wikipedia_serving(media_status, PARSE.to_owned())
+    }
+
+    /// [`wikipedia`] answering `parse` for the rendered article.
+    fn wikipedia_serving(media_status: u16, parse: String) -> Arc<dyn Connector> {
         let server = fake_server(
             vec![
                 "en.wikipedia.org".into(),
@@ -465,7 +476,7 @@ mod tests {
                     return ok(if path.contains("prop=revisions") {
                         METADATA.as_bytes()
                     } else if path.contains("action=parse") {
-                        PARSE.as_bytes()
+                        parse.as_bytes()
                     } else if path.contains("prop=imageinfo") {
                         IMAGES.as_bytes()
                     } else {
@@ -1282,5 +1293,215 @@ mod tests {
             Err(LibraryError::InvalidInput)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An interactive map at 35.68 N, 139.41 E, as Wikipedia renders one.
+    const TOKYO_MAP: &str = "<figure typeof=\"mw:File/Frame\"><a class=\"mw-kartographer-map mw-kartographer-container\" data-mw-kartographer=\"mapframe\" data-zoom=\"8\" data-lat=\"35.68\" data-lon=\"139.41\" href=\"/wiki/Special:Map/8/35.68/139.41/en\"><img class=\"mw-file-element\" src=\"https://maps.wikimedia.org/img/osm-intl,8,35.68,139.41,300x200.png\" width=\"300\" height=\"200\"></a><figcaption>Map of Tokyo</figcaption></figure>";
+
+    /// The recorded Hypotenuse rendering with `maps` added before its first
+    /// figure.
+    fn parse_with_maps(maps: &str) -> String {
+        let escaped = serde_json::to_string(maps).unwrap();
+        let parse = PARSE.replacen(
+            "<figure ",
+            &format!("{}<figure ", &escaped[1..escaped.len() - 1]),
+            1,
+        );
+        assert_ne!(parse, PARSE);
+        parse
+    }
+
+    /// The map the pack builder drew: a clean SVG with its own credits.
+    fn drawn_map() -> (MediaAsset, Vec<u8>) {
+        let svg = wiki_store::pack_svg::sanitize_svg(
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\" \
+              viewBox=\"0 0 300 200\"><rect width=\"300\" height=\"200\" fill=\"#dde\"/></svg>",
+        )
+        .unwrap();
+        let asset = MediaAsset {
+            source_url: "https://www.openstreetmap.org/?mlat=35.68000&mlon=139.41000#map=8/35.68000/139.41000".into(),
+            mime_type: "image/svg+xml".into(),
+            sha256: Some(sha_hex(&svg)),
+            license: MAP_LICENSE_OSM.into(),
+            creator: MAP_CREATOR_OSM.into(),
+            attribution: format!("{MAP_CREATOR_OSM}. {MAP_LICENSE_OSM}"),
+            is_av_preview: false,
+            derivation: Some(MediaDerivation::RenderedMap),
+        };
+        (asset, svg)
+    }
+
+    fn sha_hex(bytes: &[u8]) -> String {
+        format!("{:x}", sha2::Sha256::digest(bytes))
+    }
+
+    /// Install a pack of Hypotenuse as Wikipedia rendered it (`parse`),
+    /// with the builder's drawn map, its images in a volume. `revision`
+    /// replaces the pack copy's revision ID. Returns the pack digests.
+    fn install_map_pack(
+        dir: &Path,
+        library: &OfflineLibrary,
+        parse: &str,
+        revision: Option<u64>,
+    ) -> Vec<String> {
+        // The builder's article: what a save renders, plus the drawn map.
+        let (_, scratch) = self::library("map-pack-build");
+        scratch
+            .save_article_offline_with(
+                wikipedia_serving(200, parse.to_owned()),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let key = ArticleKey {
+            project: "enwiki".into(),
+            page_id: PAGE,
+        };
+        let mut article = scratch.library.open_saved_article(&key).unwrap().unwrap();
+        let mut images: Vec<(String, Vec<u8>)> = article
+            .media
+            .iter()
+            .map(|asset| {
+                let found = scratch
+                    .read_image(asset.sha256.clone().unwrap())
+                    .unwrap()
+                    .unwrap();
+                (found.mime, found.bytes)
+            })
+            .collect();
+        let (map, svg) = drawn_map();
+        images.push((map.mime_type.clone(), svg));
+        images.sort();
+        images.dedup();
+        if let Some(revision) = revision {
+            article.revision.revision_id = revision;
+        }
+        attach_maps(&mut article, vec![map]).unwrap();
+        let label = |pack_id: &str, lineage: &str| PackLabel {
+            pack_id: pack_id.into(),
+            project: "enwiki".into(),
+            snapshot: "20261101".into(),
+            origin: Origin::Custom {
+                definition_id: "maps".into(),
+            },
+            lineage: lineage.into(),
+            version: 1,
+            source: SourceSnapshot {
+                kind: SourceKind::PublicDump,
+                snapshot_id: "enwiki-20261101".into(),
+                manifest_sha256: "0".repeat(64),
+            },
+            definition_sha256: "0".repeat(64),
+            text_spdx: "CC-BY-SA-4.0".into(),
+        };
+        let volume = image_volume(&label("maps-images", "enwiki/images/maps"), images).unwrap();
+        let pack = article_pack(
+            &label("maps", "enwiki/maps"),
+            vec![(article, vec![])],
+            vec!["enwiki/images/maps".into()],
+        )
+        .unwrap();
+        [("volume", volume), ("pack", pack)]
+            .into_iter()
+            .map(|(name, built)| {
+                let path = dir.join(format!("{name}.wpack"));
+                std::fs::write(&path, built.bytes(None).unwrap()).unwrap();
+                library
+                    .library
+                    .install(std::fs::File::open(&path).unwrap(), u64::MAX, |_| true)
+                    .unwrap()
+                    .digest
+            })
+            .collect()
+    }
+
+    fn save(library: &OfflineLibrary, parse: &str) -> SaveOutcome {
+        library
+            .save_article_offline_with(
+                wikipedia_serving(200, parse.to_owned()),
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap()
+    }
+
+    fn remove_packs(library: &OfflineLibrary, digests: Vec<String>) {
+        for digest in digests.into_iter().rev() {
+            library.remove_pack(digest).unwrap();
+        }
+    }
+
+    /// The saved page shows the drawn map from its own store, credited.
+    fn assert_keeps_the_map(library: &OfflineLibrary) {
+        let (map, svg) = drawn_map();
+        let digest = map.sha256.unwrap();
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        let shown = format!("src=\"https://foundation.invalid/media/{digest}\"");
+        assert!(page.html.contains(&shown), "no drawn map in the saved page");
+        assert!(!page.html.contains("Map (online only)"));
+        assert!(page.attribution_html.contains("OpenStreetMap contributors"));
+        assert!(page.attribution_html.contains("ODbL"));
+        let image = library.read_image(digest).unwrap().unwrap();
+        assert_eq!(image.mime, "image/svg+xml");
+        assert_eq!(image.bytes, svg);
+    }
+
+    fn assert_has_no_map(library: &OfflineLibrary) {
+        let digest = drawn_map().0.sha256.unwrap();
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        assert!(page.html.contains("Map (online only)"));
+        assert!(!page.html.contains(&digest));
+        assert_eq!(library.read_image(digest).unwrap(), None);
+    }
+
+    /// REM-014.3, owner decision 18a: a pack article's drawn map is kept by
+    /// the saved copy, so it shows after the pack is removed. A later
+    /// update, with the pack gone, keeps it too.
+    #[test]
+    fn a_saved_pack_article_keeps_its_drawn_map_after_the_pack_is_removed() {
+        let (dir, library) = library("drawn-map");
+        let parse = parse_with_maps(TOKYO_MAP);
+        let packs = install_map_pack(&dir, &library, &parse, None);
+        let first = save(&library, &parse);
+        remove_packs(&library, packs);
+        assert_keeps_the_map(&library);
+
+        let again = save(&library, &parse);
+        assert_eq!(again.saved.images, first.saved.images);
+        assert_keeps_the_map(&library);
+        assert!(library.remove_saved_article("enwiki".into(), PAGE).unwrap());
+        assert_eq!(
+            library.read_image(drawn_map().0.sha256.unwrap()).unwrap(),
+            None
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The pack is often of an older revision than the one saved: the map
+    /// is kept where the saved text still has the same map.
+    #[test]
+    fn a_newer_revision_keeps_the_drawn_map_only_for_the_same_map() {
+        for (moved, label) in [(false, "drawn-map-newer"), (true, "drawn-map-moved")] {
+            let (dir, library) = library(label);
+            let parse = parse_with_maps(TOKYO_MAP);
+            let packs = install_map_pack(&dir, &library, &parse, Some(1_000_000));
+            let now = if moved {
+                parse_with_maps(&TOKYO_MAP.replace("35.68", "34.69"))
+            } else {
+                parse
+            };
+            save(&library, &now);
+            remove_packs(&library, packs);
+            if moved {
+                assert_has_no_map(&library);
+            } else {
+                assert_keeps_the_map(&library);
+            }
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
