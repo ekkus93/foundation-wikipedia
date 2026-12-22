@@ -33,4 +33,17 @@ class AppPolicyTest {
         }
         assertEquals(emptyList<File>(), using)
     }
+
+    /** A dialog, menu or sheet is its own window, so each draws the focus outline itself. */
+    @Test
+    fun everyWindowOutlinesKeyboardFocus() {
+        val opening = Regex("""(?<![A-Za-z.])(AlertDialog|Dialog|DropdownMenu|ModalBottomSheet|Scaffold)\(""")
+        val missing = File("src/main/java/org/foundationlibrary").walk().filter { it.extension == "kt" }
+            .filter { source ->
+                val text = source.readText()
+                opening.findAll(text).count() > Regex("""\.focusRing\(\)""").findAll(text).count()
+            }
+            .map { it.name }.sorted().toList()
+        assertEquals(emptyList<String>(), missing)
+    }
 }

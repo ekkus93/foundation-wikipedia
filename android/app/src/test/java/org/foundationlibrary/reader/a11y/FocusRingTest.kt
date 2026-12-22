@@ -1,0 +1,94 @@
+package org.foundationlibrary.reader.a11y
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import org.foundationlibrary.reader.InkAndPaperDark
+import org.foundationlibrary.reader.InkAndPaperLight
+import org.foundationlibrary.reader.InkButton
+import org.foundationlibrary.reader.focusRing
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * REM-016.3, WCAG 2.4.7: the focused control is outlined. The outline lies
+ * outside the control, and differs by at least 3:1 from what was there.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
+class FocusRingTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private fun changedPixelsLeftOfTheButton(scheme: ColorScheme, mode: InputMode): List<Double> {
+        val requester = FocusRequester()
+        lateinit var request: () -> Unit
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            val input = LocalInputModeManager.current
+            request = { input.requestInputMode(mode) }
+            AppTheme(scheme = scheme) {
+                Box(Modifier.size(240.dp, 120.dp).focusRing(), Alignment.Center) {
+                    InkButton(onClick = {}, modifier = Modifier.size(120.dp, 48.dp).focusRequester(requester)) {
+                        Text("Send")
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { request() }
+        fun strip(): List<Color> {
+            // Drawn by hand: captureToImage waits for a frame that
+            // Robolectric does not deliver. The page is at the top left.
+            val drawn = compose.runOnIdle {
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    .also { view.draw(Canvas(it)) }
+            }
+            val y = with(compose.density) { 60.dp.roundToPx() }
+            // From the page's edge to just short of the button (60 dp in).
+            val end = with(compose.density) { 60.dp.roundToPx() }
+            return (0 until end).map { Color(drawn.getPixel(it, y)) }
+        }
+        val before = strip()
+        compose.runOnIdle { requester.requestFocus() }
+        compose.waitForIdle()
+        return before.zip(strip()) { a, b -> contrast(a, b) }.filter { it > 1.0 }
+    }
+
+    private fun assertRing(changed: List<Double>) {
+        // At least 2 dp of the strip, at 3:1.
+        val wide = with(compose.density) { 2.dp.roundToPx() }
+        assertTrue("$changed", changed.count { it >= 3.0 } >= wide)
+    }
+
+    @Test
+    fun aFocusedButtonIsOutlinedInTheLightTheme() =
+        assertRing(changedPixelsLeftOfTheButton(InkAndPaperLight, InputMode.Keyboard))
+
+    @Test
+    fun aFocusedButtonIsOutlinedInTheDarkTheme() =
+        assertRing(changedPixelsLeftOfTheButton(InkAndPaperDark, InputMode.Keyboard))
+}
