@@ -88,3 +88,4 @@ Titles are identified by the dump's exact spelling, so titles MediaWiki keeps ap
 | # | Item | Question | Decision |
 | --- | --- | --- | --- |
 | 18a | REM-014.3 | When an article whose pack version has a map drawn offline is saved, does the saved copy keep the drawn map? | Keep it, so the saved copy shows the map offline even after the pack is removed. |
+| 18b | REM-014.3 / offline-first | Saving downloads the article again from Wikipedia, so a pack article cannot be saved offline and neither app offers Save on an article read from a pack. Should saving work straight from installed packs? | Yes. Both apps offer Save on every article read from an installed pack and save it with no connection: the pack's own revision, with its images and drawn maps. Online saving stays for articles read online. |
