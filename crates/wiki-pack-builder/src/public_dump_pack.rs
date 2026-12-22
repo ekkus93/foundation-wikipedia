@@ -2473,30 +2473,19 @@ mod tests {
         let manifest =
             wiki_pack_format::container::verify_container(&mut Cursor::new(&pack)).unwrap();
         assert_eq!(manifest.pack_id, "triangles");
-        let root = dir.join("library");
-        fs::create_dir(&root).unwrap();
-        let installed = wiki_store::pack_install::install_custom_pack(
-            &root,
-            &mut Cursor::new(&pack),
-            pack.len() as u64,
-            |_| true,
-        )
-        .unwrap();
-        let catalog =
-            SnapshotCatalog::open_read_only(&installed.path.join("catalog.sqlite")).unwrap();
+        let staged = staged_pack(&dir.join("library"), &pack);
+        let catalog = SnapshotCatalog::open_read_only(&staged.join("catalog.sqlite")).unwrap();
         let found = catalog
-            .search_title_prefix(&installed.path, "enwiki", "Hypot", 10)
+            .search_title_prefix(&staged, "enwiki", "Hypot", 10)
             .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].key.page_id, 251366);
         assert!(!found[0].media.is_empty());
         for asset in &found[0].media {
             let digest = asset.sha256.as_deref().unwrap();
-            assert!(
-                wiki_store::pack_media::read_pack_image(&installed.path, digest)
-                    .unwrap()
-                    .is_some()
-            );
+            assert!(wiki_store::pack_media::read_pack_image(&staged, digest)
+                .unwrap()
+                .is_some());
         }
 
         // A table that is not the pinned one stops the build before any
@@ -2608,25 +2597,16 @@ mod tests {
             wiki_pack_format::container::verify_container(&mut Cursor::new(&pack)).unwrap();
         assert_eq!(manifest.pack_id, "geometry-basics");
         assert_eq!(manifest.metadata.source.kind, SourceKind::PublicDump);
-        let root = dir.join("library");
-        fs::create_dir(&root).unwrap();
-        let installed = wiki_store::pack_install::install_custom_pack(
-            &root,
-            &mut Cursor::new(&pack),
-            pack.len() as u64,
-            |_| true,
-        )
-        .unwrap();
+        let staged = staged_pack(&dir.join("library"), &pack);
         // Offline search finds it by a prefix and by its redirect.
-        let catalog =
-            SnapshotCatalog::open_read_only(&installed.path.join("catalog.sqlite")).unwrap();
+        let catalog = SnapshotCatalog::open_read_only(&staged.join("catalog.sqlite")).unwrap();
         let found = catalog
-            .search_title_prefix(&installed.path, "enwiki", "Hypot", 10)
+            .search_title_prefix(&staged, "enwiki", "Hypot", 10)
             .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].revision.revision_id, 1383416967);
         assert!(catalog
-            .resolve_title(&installed.path, "enwiki", "Hypotenuses")
+            .resolve_title(&staged, "enwiki", "Hypotenuses")
             .unwrap()
             .is_some());
         // It renders with every image served from the installed pack.
@@ -2637,11 +2617,9 @@ mod tests {
         for asset in &found[0].media {
             let digest = asset.sha256.as_deref().unwrap();
             assert!(document.contains(&format!("https://foundation.invalid/media/{digest}")));
-            assert!(
-                wiki_store::pack_media::read_pack_image(&installed.path, digest)
-                    .unwrap()
-                    .is_some()
-            );
+            assert!(wiki_store::pack_media::read_pack_image(&staged, digest)
+                .unwrap()
+                .is_some());
         }
 
         // A rebuild into a used output is refused and leaves it intact.
@@ -4189,15 +4167,7 @@ mod tests {
         );
 
         // The pack installs, and each image reads back by its digest.
-        let root = dir.join("library");
-        fs::create_dir(&root).unwrap();
-        let installed = wiki_store::pack_install::install_custom_pack(
-            &root,
-            &mut Cursor::new(&pack),
-            pack.len() as u64,
-            |_| true,
-        )
-        .unwrap();
+        let staged = staged_pack(&dir.join("library"), &pack);
         // Every required figure of the real revision is served locally, and
         // nothing else in the document loads: the other images are page
         // furniture (sister-project and portal icons) the extractor skips.
@@ -4235,15 +4205,9 @@ mod tests {
         );
         assert_eq!(document.matches("<img").count(), 6, "3 figures, 3 icons");
 
-        // Reopening the installed snapshot (activation) sees the same article
-        // shards as the installer: images are not shards.
-        assert_eq!(
-            wiki_store::pack_install::installed_shard_inventory(&installed.path).unwrap(),
-            installed.shards
-        );
         for asset in &article.media {
             let digest = asset.sha256.as_deref().unwrap();
-            let (mime, bytes) = wiki_store::pack_media::read_pack_image(&installed.path, digest)
+            let (mime, bytes) = wiki_store::pack_media::read_pack_image(&staged, digest)
                 .unwrap()
                 .unwrap();
             assert_eq!(mime, "image/svg+xml");
@@ -4324,21 +4288,12 @@ mod tests {
             &mut pack,
         )
         .unwrap();
-        let root = dir.join("library");
-        fs::create_dir(&root).unwrap();
-        let installed = wiki_store::pack_install::install_custom_pack(
-            &root,
-            &mut Cursor::new(&pack),
-            pack.len() as u64,
-            |_| true,
-        )
-        .unwrap();
+        let staged = staged_pack(&dir.join("library"), &pack);
         // The installed record keeps the derivation, for attribution.
-        let catalog =
-            SnapshotCatalog::open_read_only(&installed.path.join("catalog.sqlite")).unwrap();
+        let catalog = SnapshotCatalog::open_read_only(&staged.join("catalog.sqlite")).unwrap();
         let mut stored = Vec::new();
         catalog
-            .visit_records(&installed.path, |record| {
+            .visit_records(&staged, |record| {
                 if let PageRecord::Article(article) = record {
                     stored.push(*article);
                 }
@@ -4347,12 +4302,10 @@ mod tests {
             .unwrap();
         assert_eq!(stored, [article.clone()]);
         for asset in &article.media {
-            let (mime, bytes) = wiki_store::pack_media::read_pack_image(
-                &installed.path,
-                asset.sha256.as_deref().unwrap(),
-            )
-            .unwrap()
-            .unwrap();
+            let (mime, bytes) =
+                wiki_store::pack_media::read_pack_image(&staged, asset.sha256.as_deref().unwrap())
+                    .unwrap()
+                    .unwrap();
             assert_eq!(mime, "image/webp");
             assert!(bytes.starts_with(b"RIFF"));
         }
@@ -4921,6 +4874,71 @@ mod tests {
         gaps
     }
 
+    /// The built pack unpacked into `parent`, with what its format promises
+    /// checked: every object against the manifest, the article shards
+    /// against the catalog, the images against the articles and the
+    /// declared counts against the records.
+    fn staged_pack(parent: &Path, pack: &[u8]) -> PathBuf {
+        // Staging accepts only a private directory.
+        let mut private = fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+        private.create(parent).unwrap();
+        let (manifest, staged) =
+            wiki_pack_format::stage::stage_container(&mut Cursor::new(pack), parent, "staged")
+                .unwrap();
+        let attribution = manifest.metadata.license.attribution_object.as_deref();
+        let shards = manifest
+            .objects
+            .iter()
+            .filter(|object| {
+                let path = object.path.as_str();
+                path != "catalog.sqlite"
+                    && path != "search.sqlite"
+                    && Some(path) != attribution
+                    && !wiki_store::pack_media::is_media_object(path)
+            })
+            .map(|object| {
+                (
+                    object.path.clone(),
+                    (object.bytes, object.sha256.to_ascii_lowercase()),
+                )
+            })
+            .collect();
+        let catalog = SnapshotCatalog::open_read_only(&staged.join("catalog.sqlite")).unwrap();
+        catalog
+            .verify_manifest_shard_hashes(&staged, &shards)
+            .unwrap();
+        let mut articles = Vec::new();
+        catalog
+            .visit_records(&staged, |record| {
+                if let PageRecord::Article(article) = record {
+                    articles.push(*article);
+                }
+                Ok::<(), wiki_store::catalog::CatalogError>(())
+            })
+            .unwrap();
+        let (required, without_bytes) = required_images(&articles).unwrap();
+        wiki_store::pack_media::check_pack_media(
+            &staged,
+            &manifest.objects,
+            attribution,
+            manifest.metadata.counts.media,
+            &required,
+            &without_bytes,
+        )
+        .unwrap();
+        let metadata = snapshot_pack_metadata(
+            &staged,
+            manifest.metadata.source.clone(),
+            &manifest.metadata.definition_sha256,
+            &manifest.metadata.license.text_spdx,
+        )
+        .unwrap();
+        assert_eq!(metadata.counts, manifest.metadata.counts);
+        staged
+    }
+
     /// Install `pack` as the app would and read back what it stored.
     fn exported_articles(
         pack: &[u8],
@@ -4928,26 +4946,18 @@ mod tests {
     ) -> (wiki_pack_format::manifest::Manifest, Vec<Article>, PathBuf) {
         let manifest =
             wiki_pack_format::container::verify_container(&mut Cursor::new(pack)).unwrap();
-        fs::create_dir(root).unwrap();
-        let installed = wiki_store::pack_install::install_custom_pack(
-            root,
-            &mut Cursor::new(pack),
-            pack.len() as u64,
-            |_| true,
-        )
-        .unwrap();
-        let catalog =
-            SnapshotCatalog::open_read_only(&installed.path.join("catalog.sqlite")).unwrap();
+        let staged = staged_pack(root, pack);
+        let catalog = SnapshotCatalog::open_read_only(&staged.join("catalog.sqlite")).unwrap();
         let mut stored = Vec::new();
         catalog
-            .visit_records(&installed.path, |record| {
+            .visit_records(&staged, |record| {
                 if let PageRecord::Article(article) = record {
                     stored.push(*article);
                 }
                 Ok::<(), wiki_store::catalog::CatalogError>(())
             })
             .unwrap();
-        (manifest, stored, installed.path)
+        (manifest, stored, staged)
     }
 
     /// Draw two maps, one from the base map alone and one with

@@ -1,6 +1,6 @@
 //! REM-008.4: a data directory holding what an upgraded install really has
-//! — a pack in the format before ADR 0012 (installed by that format's own
-//! installer), a save in the old per-folder layout, and packs in the v2
+//! — a pack in the format before ADR 0012 (laid out as that format's
+//! installer left it), a save in the old per-folder layout, and packs in the v2
 //! format that overlap. Old packs and v2 packs are removed in either order,
 //! the directory is moved, and everything kept still reads offline.
 
@@ -13,7 +13,6 @@ use support::{article, build_pack_of, install, test_dir};
 use wiki_ffi::android::OfflineLibrary;
 use wiki_model::{Article, MediaAsset};
 use wiki_pack_builder::public_dump_pack::{write_dump_pack, DumpMediaStore, DumpPackIdentity};
-use wiki_store::pack_install::install_custom_pack;
 use wiki_store::saved_articles;
 
 fn image(seed: u8) -> Vec<u8> {
@@ -96,6 +95,34 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// Lay out a built pack as the installer of the format before ADR 0012 left
+/// it: its objects under `snapshots/<pack_id>/`, its images moved into the
+/// shared directory, and the installer's record beside them. The apps only
+/// offer such a pack for removal, so nothing writes this layout any more.
+fn install_old_format(data: &Path, pack: &Path) {
+    let snapshots = data.join("snapshots");
+    let mut private = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+    private.create(&snapshots).unwrap();
+    let mut input = std::fs::File::open(pack).unwrap();
+    let (manifest, staged) =
+        wiki_pack_format::stage::stage_container(&mut input, &snapshots, "old-format").unwrap();
+    let images: Vec<_> = manifest
+        .objects
+        .iter()
+        .filter(|object| object.path.starts_with("media/") && object.path != "media/index.json")
+        .collect();
+    assert!(!images.is_empty());
+    for object in images {
+        let name = &object.sha256;
+        let shared = data.join("shared-images").join(&name[..2]);
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::rename(staged.join(&object.path), shared.join(name)).unwrap();
+    }
+    std::fs::write(staged.join("manifest.json"), b"{}").unwrap();
+}
+
 /// Lay out the upgraded data directory: the old pack and the old save.
 fn old_install(work: &Path, data: &Path, shared: &[u8], old_only: &[u8]) {
     let media = media_store(&work.join("old-media"), &[shared, old_only]);
@@ -119,8 +146,7 @@ fn old_install(work: &Path, data: &Path, shared: &[u8], old_only: &[u8]) {
         &mut std::fs::File::create(&path).unwrap(),
     )
     .unwrap();
-    let mut input = std::fs::File::open(&path).unwrap();
-    install_custom_pack(data, &mut input, u64::MAX, |_| true).unwrap();
+    install_old_format(data, &path);
     saved_articles::save_article(
         data,
         &with_image(article(100, "Keepsake", "Keepsake text."), shared),
