@@ -231,6 +231,9 @@ private fun FoundationApp(session: ChatSession) {
         }
     }
     val chatActionFocus = remember { FocusRequester() }
+    // Set while the menu, the chat or Settings covers the reader; the menu
+    // button then takes keyboard focus back (no effect while touching).
+    var returnFocus by remember { mutableStateOf(false) }
     val readerControls = remember { ReaderControls() }
 
     fun toggleBookmark() {
@@ -301,8 +304,12 @@ private fun FoundationApp(session: ChatSession) {
         if (shell.actionsOpen) chatActionFocus.requestFocus()
     }
 
+    val covered = shell.actionsOpen || shell.chatOpen || shell.settingsOpen
+    SideEffect { if (covered) returnFocus = true }
+
     MaterialTheme(colorScheme = scheme, typography = ReaderTypography) {
         Scaffold(
+            modifier = Modifier.focusRing(),
             // Reading needs no title bar: the search bar is at the top.
             topBar = {
                 if (shell.settingsOpen) TopAppBar(
@@ -335,6 +342,8 @@ private fun FoundationApp(session: ChatSession) {
                         bookmarked = bookmarked,
                         pageShown = shownPage != null,
                         actionsOpen = shell.actionsOpen,
+                        takeFocus = returnFocus && !covered,
+                        onFocusTaken = { returnFocus = false },
                         onBookmark = { toggleBookmark() },
                         onActions = {
                             // A message would cover the menu above the bar.
@@ -460,6 +469,7 @@ private fun FoundationApp(session: ChatSession) {
                 }
                 askToStream?.let { media ->
                     AlertDialog(
+                        modifier = Modifier.focusRing(),
                         onDismissRequest = { askToStream = null },
                         title = { Text("Play from Wikimedia?") },
                         text = { Text(AV_STREAM_DISCLOSURE) },

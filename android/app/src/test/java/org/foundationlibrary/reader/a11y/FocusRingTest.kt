@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ColorScheme
@@ -47,12 +48,14 @@ class FocusRingTest {
         val requester = FocusRequester()
         lateinit var request: () -> Unit
         lateinit var view: View
+        val elsewhere = FocusRequester()
         compose.setContent {
             view = LocalView.current
             val input = LocalInputModeManager.current
             request = { input.requestInputMode(mode) }
             AppTheme(scheme = scheme) {
                 Box(Modifier.size(240.dp, 120.dp).focusRing(), Alignment.Center) {
+                    Box(Modifier.align(Alignment.TopEnd).size(16.dp).focusRequester(elsewhere).focusable())
                     InkButton(onClick = {}, modifier = Modifier.size(120.dp, 48.dp).focusRequester(requester)) {
                         Text("Send")
                     }
@@ -60,6 +63,9 @@ class FocusRingTest {
             }
         }
         compose.runOnIdle { request() }
+        // Start with focus elsewhere: something always has it with a keyboard.
+        compose.runOnIdle { elsewhere.requestFocus() }
+        compose.waitForIdle()
         fun strip(): List<Color> {
             // Drawn by hand: captureToImage waits for a frame that
             // Robolectric does not deliver. The page is at the top left.
@@ -91,4 +97,20 @@ class FocusRingTest {
     @Test
     fun aFocusedButtonIsOutlinedInTheDarkTheme() =
         assertRing(changedPixelsLeftOfTheButton(InkAndPaperDark, InputMode.Keyboard))
+
+    @Test
+    fun theOutlineColourStandsOutFromEverySurfaceInBothThemes() {
+        for (scheme in listOf(InkAndPaperLight, InkAndPaperDark)) {
+            val under = listOf(
+                scheme.background, scheme.surface, scheme.surfaceVariant, scheme.surfaceContainerLowest,
+                scheme.surfaceContainerLow, scheme.surfaceContainer, scheme.surfaceContainerHigh,
+                scheme.surfaceContainerHighest, scheme.secondaryContainer,
+            )
+            for (surface in under) {
+                assertTrue("$surface: ${contrast(scheme.primary, surface)}", contrast(scheme.primary, surface) >= 3.0)
+            }
+        }
+        // The player is black in both themes and uses the dark palette.
+        assertTrue(contrast(InkAndPaperDark.primary, Color.Black) >= 3.0)
+    }
 }

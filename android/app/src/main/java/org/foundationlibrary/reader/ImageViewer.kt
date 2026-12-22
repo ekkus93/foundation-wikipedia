@@ -5,6 +5,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,8 +13,15 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.paneTitle
@@ -44,6 +52,8 @@ fun ImageViewer(
 ) {
     // The app's own paper colour, so the viewer follows the light or dark theme.
     val backgroundColor = MaterialTheme.colorScheme.background
+    var web by remember { mutableStateOf<WebView?>(null) }
+    val focus = remember { FocusRequester() }
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -52,9 +62,20 @@ fun ImageViewer(
             modifier = Modifier.fillMaxSize()
                 .background(backgroundColor)
                 .safeDrawingPadding()
+                .focusRing()
+                // The keys reach here from the image and from Close.
+                .zoomKeys { web?.let(::WebImageZoom) }
                 .testTag(IMAGE_VIEWER_TAG)
-                .semantics { paneTitle = "Image, full screen. Pinch to zoom." },
+                .semantics { paneTitle = "Image, full screen. Pinch, or press plus, minus or 0, to zoom." },
         ) {
+            // The image takes focus when the viewer opens, so the keys work at once.
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .focusRequester(focus)
+                    .testTag(IMAGE_AREA_TAG)
+                    .focusable(),
+            )
+            LaunchedEffect(Unit) { focus.requestFocus() }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
@@ -66,6 +87,10 @@ fun ImageViewer(
                         settings.displayZoomControls = false
                         settings.useWideViewPort = true
                         contentDescription = "Image"
+                        // Focus stays with the viewer, which handles the keys.
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        web = this
                         setBackgroundColor(backgroundColor.toArgb())
                     }
                 },
@@ -106,5 +131,26 @@ fun ImageViewer(
                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
             ) { Text("Close") }
         }
+    }
+}
+
+/** The keyboard's zooming and moving, done by the viewer's WebView. */
+private class WebImageZoom(private val view: WebView) : ZoomTarget {
+    override fun zoomIn() {
+        view.zoomIn()
+    }
+
+    override fun zoomOut() {
+        view.zoomOut()
+    }
+
+    // The smallest factor WebView takes: it stops at the fitted size.
+    override fun reset() = view.zoomBy(0.01f)
+
+    override fun pan(right: Int, down: Int): Boolean {
+        val can = (right != 0 && view.canScrollHorizontally(right)) ||
+            (down != 0 && view.canScrollVertically(down))
+        if (can) view.scrollBy(right * view.width / 5, down * view.height / 5)
+        return can
     }
 }

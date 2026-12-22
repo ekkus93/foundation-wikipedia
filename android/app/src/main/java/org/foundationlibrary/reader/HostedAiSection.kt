@@ -182,6 +182,7 @@ fun HostedAiSection() {
     if (confirmDelete) {
         val chosen = provider
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete the ${chosen.title()} key?") },
             text = {

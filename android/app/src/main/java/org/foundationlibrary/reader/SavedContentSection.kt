@@ -173,6 +173,7 @@ fun SavedContentSection(
     }
     if (confirmClear) {
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear history?") },
             text = { Text("This deletes the list of articles you opened on this device. Bookmarks are kept.") },

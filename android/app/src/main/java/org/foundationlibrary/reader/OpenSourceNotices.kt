@@ -75,7 +75,7 @@ fun OpenSourceLicences() {
         onDismissRequest = { open = false },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(modifier = Modifier.fillMaxSize()) {
+        Surface(modifier = Modifier.fillMaxSize().focusRing()) {
             Column(modifier = Modifier.safeDrawingPadding().padding(16.dp)) {
                 Text(
                     "Open-source licences",

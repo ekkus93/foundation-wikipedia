@@ -630,6 +630,7 @@ fun OfflinePacksSection(
     }
     if (confirmLegacy) {
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { confirmLegacy = false },
             title = { Text("Remove the old packs?") },
             text = {
@@ -663,6 +664,7 @@ fun OfflinePacksSection(
 
     confirmRemove?.let { pack ->
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { confirmRemove = null },
             title = { Text("Remove ${pack.packId}?") },
             text = {
@@ -704,6 +706,7 @@ fun OfflinePacksSection(
     val filesToConfirm = folderFiles
     if (folderToConfirm != null && filesToConfirm != null) {
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { forgetFolder() },
             title = {
                 Text(
@@ -752,6 +755,7 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
     val installable = review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
         review.trust == PackTrust.VERIFIED_PUBLISHER
     AlertDialog(
+        modifier = Modifier.focusRing(),
         onDismissRequest = { onDecision(false) },
         title = {
             Text(

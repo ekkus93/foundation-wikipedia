@@ -386,6 +386,7 @@ fun OfficialPacksSection(
 
     askDisclosure?.let { proceed ->
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { askDisclosure = null },
             title = { Text("Download from GitHub?") },
             text = { Text(OFFICIAL_PACK_DISCLOSURE) },

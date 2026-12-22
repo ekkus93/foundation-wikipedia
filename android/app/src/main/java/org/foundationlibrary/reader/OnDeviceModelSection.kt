@@ -319,6 +319,7 @@ fun OnDeviceModelSection() {
 
     askDisclosure?.let { proceed ->
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { askDisclosure = null },
             title = { Text("Download from Hugging Face?") },
             text = { Text(ON_DEVICE_MODEL_DISCLOSURE) },
@@ -337,6 +338,7 @@ fun OnDeviceModelSection() {
     }
     confirmRemove?.let { model ->
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { confirmRemove = null },
             title = { Text("Remove ${model.name}?") },
             text = {

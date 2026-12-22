@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,7 +88,17 @@ fun ReaderBottomBar(
     actionsOpen: Boolean,
     onBookmark: () -> Unit,
     onActions: () -> Unit,
+    /** Give the menu button keyboard focus: what it opened has closed. */
+    takeFocus: Boolean = false,
+    onFocusTaken: () -> Unit = {},
 ) {
+    val menuFocus = remember { FocusRequester() }
+    LaunchedEffect(takeFocus) {
+        if (takeFocus) {
+            menuFocus.requestFocus()
+            onFocusTaken()
+        }
+    }
     val compact = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
@@ -112,7 +124,7 @@ fun ReaderBottomBar(
                         tint = if (bookmarked) MaterialTheme.colorScheme.secondary else LocalIconTint(),
                     )
                 }
-                IconButton(onClick = onActions) {
+                IconButton(onClick = onActions, modifier = Modifier.focusRequester(menuFocus)) {
                     Icon(
                         Icons.Filled.MoreVert,
                         contentDescription = if (actionsOpen) "Close reader actions" else "Open reader actions",

@@ -114,6 +114,7 @@ fun AvPlayer(
                 modifier = Modifier.fillMaxSize()
                     .background(Color.Black)
                     .safeDrawingPadding()
+                    .focusRing()
                     .testTag(AV_PLAYER_TAG)
                     .semantics { paneTitle = if (video) "Video player" else "Audio player" },
             ) {

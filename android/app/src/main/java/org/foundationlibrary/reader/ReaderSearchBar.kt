@@ -146,7 +146,11 @@ private fun SourceButton(online: Boolean, workingOffline: Boolean, onChooseSourc
             Text(shown, style = MaterialTheme.typography.labelLarge)
             Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            modifier = Modifier.focusRing(),
+        ) {
             DropdownMenuItem(
                 text = { Text("Offline packs") },
                 onClick = {

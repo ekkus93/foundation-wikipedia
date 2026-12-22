@@ -155,7 +155,7 @@ fun OfflineArticleSheet(
     // Opens fully: half expanded, the lower controls ran off the screen under
     // three-button navigation, where a tap pressed Home instead.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = { if (saving == null) onDismiss() }, sheetState = sheetState) {
+    ModalBottomSheet(modifier = Modifier.focusRing(), onDismissRequest = { if (saving == null) onDismiss() }, sheetState = sheetState) {
         OfflineSheetContent(
             title = page.title,
             status = status,

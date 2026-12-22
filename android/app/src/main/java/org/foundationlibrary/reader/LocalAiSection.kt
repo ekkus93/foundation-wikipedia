@@ -286,6 +286,7 @@ fun LocalAiSection() {
 
     confirmRemove?.let { profile ->
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { confirmRemove = null },
             title = { Text("Remove ${profile.model}?") },
             text = {

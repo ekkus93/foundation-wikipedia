@@ -200,6 +200,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
 
     confirm?.let { target ->
         AlertDialog(
+            modifier = Modifier.focusRing(),
             onDismissRequest = { confirm = null },
             title = { Text("Move offline data to ${target.name}?") },
             text = {
