@@ -61,13 +61,66 @@ Scope: the Android part of REM-016.3. The desktop part is in [REM_016_3_DESKTOP_
 | `test(rem-016): raise the chat sheet when the request review opens` | Failing first |
 | `fix(rem-016): raise the chat sheet for the request review` | Fix 9 |
 
+## Second pass: the gaps left open (2026-12-22)
+
+Each fix has a test that failed first. All of them were checked on the JVM (unit tests, lint, debug and instrumented APKs build). **The instrumented tests were not run, and no phone or emulator was used.**
+
+### 10. The same passage after rotation
+
+- The place is now the fraction of the **page** above the view, not of the length that can be scrolled. The latter changes meaning when the view's height changes.
+- `ReaderPlace` puts it back whenever the WebView's width changes, and after loading. While the page is laid out again, scroll reports are not recorded; a touch stops the restoring; a place the turned view cannot reach (near the end) is kept for turning back.
+- **This is approximate.** The article runs no scripts (SEC-001), so no element can be asked where it is. The passage holds where text reflows evenly and can drift where images above it scale differently from the text. Not measured on a device.
+- Positions already stored (bookmarks, history) were written as the older fraction and reopen less than one screen off, once.
+- Online pages keep their place across rotation, but not across activity recreation (as before).
+- Tests: `ReaderPlaceTest`, `ReaderScrollTest`; instrumented `rotationKeepsTheArticleAndTheOpenChat` now requires the place to stay within 0.03.
+
+### 11. The chat survives activity recreation
+
+- A font size, language or display size change keeps the chat sheet, its height, the conversation, the selected text and the typed question (`ChatSession`, a `ViewModel`).
+- **Process death is deliberately not covered.** The session is in memory only, never in saved instance state or on disk, so no chat content is written without the history choice. After process death the chat is closed, as before.
+- A reviewed request is reviewed again, and a request in flight is stopped (the sheet then says so): consent stays tied to one request on one screen.
+- Tests: `RecreationTest`, `ChatDraftTest`, `ReaderShellStateTest`; instrumented `recreationKeepsTheOpenChatAndItsQuestion` (CI count 93 → 94).
+
+### 12. Keyboard and D-pad
+
+- **Focus outline** (WCAG 2.4.7): 3 dp of the theme's `primary`, 2 dp outside the focused control, drawn once per window (screen, every dialog, the source menu, the Offline sheet, player, image viewer, licences). Only in keyboard mode. No palette colour changed. Contrast against the app's surfaces: at least 5.4:1 light, 4.6:1 dark, 10.6:1 on the player's black.
+- Links in articles get a 3 px outline in the link colour (shared with the desktop's article stylesheet).
+- Closing the menu, the chat or Settings returns focus to the reader-menu button.
+- The image viewer takes focus on opening; `+`/`=`, `-` and `0` zoom, and the arrows move a zoomed image (at its edge they move focus as usual).
+- Tests: `FocusRingTest` (pixels, both themes), `MenuFocusTest`, `ImageZoomKeysTest`, `AppPolicyTest.everyWindowOutlinesKeyboardFocus`, `reader_document` link outline test.
+
+### 13. Settings with text at 2.0 (320 dp wide)
+
+- The title bar no longer cuts page names: a name that does not fit beside the back button goes below it and wraps.
+- The Settings menu broke "Appearance" mid-word; its decorative icons and chevrons are left out with large text on a narrow screen.
+- The storage-place and bookmark rows broke words beside their buttons; the button now wraps below.
+- Tests: `SettingsLargeTextTest` (the menu and every page), `SettingsRowsLargeTextTest`. A hyphenated compound wider than a line (for example "OpenAI-compatible") may still break inside.
+- **Limit:** on the JVM the Rust library is absent, so what a page shows only with data (installed and official packs, on-device models, saved AI servers) was not rendered; only the two rows above were tested with data.
+
+### Commits (second pass)
+
+| Commit subject | Content |
+|---|---|
+| `test(rem-016): keep an open chat across activity recreation` | Failing first |
+| `fix(rem-016): keep the open chat and unsent question across activity recreation` | Fix 11 |
+| `test(rem-016): check the focus outline, menu focus return and keyboard image zoom` | Failing first |
+| `fix(rem-016): outline keyboard focus, return it to the menu button and zoom images with keys` | Fix 12 |
+| `test(rem-016): outline article links with keyboard focus` | Failing first |
+| `fix(rem-016): outline article links with keyboard focus` | Fix 12 |
+| `test(rem-016): check every settings page with large text on a narrow phone` | Failing first |
+| `fix(rem-016): keep settings titles and menu words whole with large text` | Fix 13 |
+| `refactor(rem-016): extract the storage and bookmark rows so tests can reach them` | No behaviour change |
+| `test(rem-016): keep the storage and bookmark rows whole with large text` | Failing first |
+| `fix(rem-016): wrap the storage and bookmark rows instead of squeezing their text` | Fix 13 |
+| `test(rem-016): keep the same passage at the top when the article is laid out again` | Failing first |
+| `fix(rem-016): keep the same passage at the top across rotation and recreation` | Fix 10 |
+
 ## Open
 
-- **Run the instrumented tests** (CI, then a phone): the new rotation test, the changed source button and the new chat sheet heights have only been compiled.
-- **Reading position across rotation:** the WebView is not reloaded, but the text reflows and nothing restores the same passage. The new test only asserts the place is not lost to the top.
-- **Activity recreation** (system font size, language or display size changed, or the process killed) still closes the chat sheet; this is the existing choice in `ReaderShellState.restore`.
-- **Keyboard and D-pad on a device:** focus is shown only by Material's faint state layer (not measured); closing the reader menu does not return focus to its button; opening a linked article image from the keyboard was not verified; the image viewer zooms by touch gestures only.
-- **Large text:** Settings pages were not examined one by one at 2.0; the Settings title bar may shorten a long page name. Article text size under the system setting was not checked.
+- **Run the instrumented tests** (CI, then a phone), including the new recreation test and the stricter rotation test.
+- **On a device:** how close the passage stays after rotating a long article with images; the focus outline and D-pad order with a real keyboard; zoom keys in the image viewer.
+- **Images from the keyboard:** an image that is not a link cannot take focus in the article, so it cannot be opened full screen without touch; opening a linked image with Enter was not verified. A D-pad without `+`/`-` keys cannot zoom.
+- **Large text:** Settings content shown only with data (see 13); article text size under the system setting.
 - **Live TalkBack:** REM-016.4.
 
 ## CI and the one failure (2026-12-22)
