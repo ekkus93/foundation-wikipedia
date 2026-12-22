@@ -63,3 +63,7 @@ source text, because the Node tests have no DOM.
   are sent but not listed in the review.
 - The desktop chat panel does not reload its model choices after Settings; the
   review shows the destination actually used.
+
+## CI
+
+Exact head `4e787433b168c860deeb5e915b79c7b8e1f151a8`, all eight workflows passed: Rust workspace 51037538567, Android FFI bridge 51037538936, Android Rust ABI qualification 51037538632, Android install smoke 51037538852, Desktop launch smoke 51037538843, Desktop Windows and macOS 51037538797, Pack inputs on Windows and macOS 51037538698, Platform shells 51037538828. The instrumented Android tests are not among them on this head (no Android UI workflow ran).

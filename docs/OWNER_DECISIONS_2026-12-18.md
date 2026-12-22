@@ -82,3 +82,9 @@ Titles are identified by the dump's exact spelling, so titles MediaWiki keeps ap
 | # | Item | Question | Decision |
 | --- | --- | --- | --- |
 | 17b | REM-017.3 | Keep the open-time search index merge as well as the one after installs and removals? | Keep both. The A54's one-time catch-up took about 16 minutes in the background; later calls write nothing. Fix the slow common-word query ("speed of light", about 5 s cold) separately. |
+
+## Follow-up (2026-12-22)
+
+| # | Item | Question | Decision |
+| --- | --- | --- | --- |
+| 18a | REM-014.3 | When an article whose pack version has a map drawn offline is saved, does the saved copy keep the drawn map? | Keep it, so the saved copy shows the map offline even after the pack is removed. |

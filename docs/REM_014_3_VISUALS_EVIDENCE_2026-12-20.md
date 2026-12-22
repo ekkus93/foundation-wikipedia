@@ -93,3 +93,7 @@ The owner chose to bundle STIX Two Math (2026-12-20). Commit `7e22db9d`, exact-h
 - **Desktop (Linux, WebKitGTK, throwaway data folders):** the same article renders in STIX. The only other math font installed, DejaVu Math TeX Gyre, has visibly different letterforms.
 
 **Status.** The formula-font gap is closed. REM-014.3 stays open only for the owner's decision on drawn maps in saved copies.
+
+## Owner decision (2026-12-22): drawn maps in saved copies
+
+Saving an article whose pack version has a map drawn offline by the builder keeps that drawn map in the saved copy, so it still shows offline after the pack is removed (owner, 2026-12-22, choosing it over showing the map as online-only like the online rendering). Implementation and test to follow under REM-014.3.

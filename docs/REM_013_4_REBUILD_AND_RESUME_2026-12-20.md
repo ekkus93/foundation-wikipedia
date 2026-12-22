@@ -52,6 +52,7 @@ A second job (`enwiki-chemistry-71-resume`) was made from the same definition an
 - Test (committed first, failed): `an_interrupted_build_job_resumes_and_never_offers_a_partial_pack` now installs the job's set into an empty library and requires the reported figure to equal that library's growth. Before the fix the small test build reported 55,575 bytes against 41,264 really added (here the old figure over-counted; on the real chemistry build it under-counted). `ae8ae0d3`.
 - `the_cli_and_the_app_build_the_same_verified_pack` follows the CLI's new step, so both paths still give the same report.
 - On the real chemistry outputs the same measurement by hand gave 19,999,546 bytes (above), which is what a job now reports for them.
+**CI (2026-12-22):** exact head `232723a25947275359d08c74d757cf785876a87a` (test `c8ef3d13`, fix `a574a078`), all passed: Rust workspace 51034742674, Android FFI bridge 51034742705, Pack inputs on Windows and macOS 51034742689, Platform shells 51034742779.
 
 ## Killed builds, two more series (2026-12-21)
 

@@ -48,3 +48,7 @@ Added at `451b788b`. All passed on first run, so they are evidence of behaviour 
 ## Local checks
 
 `cargo fmt --all`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` passed on the tested code. No UniFFI export changed. Exact-head CI had not been checked when this was written.
+
+## CI
+
+Exact head `232723a25947275359d08c74d757cf785876a87a` (contains `76bcd641`, `69dfb9d1`, `451b788b`, `ca3fbf3a`), all passed: Rust workspace 51034742674, Android FFI bridge 51034742705, Pack inputs on Windows and macOS 51034742689, Platform shells 51034742779. Later head `4e787433` also passed (8/8, see `REM_015_5_AI_CONSENT_AND_CITATIONS_2026-12-22.md`).
