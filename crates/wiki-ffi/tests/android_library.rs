@@ -1161,6 +1161,11 @@ mod local_chat {
         assert_eq!(summarised + kept.len(), 6);
         assert_eq!(kept.last().unwrap().question, "Old question 5?");
         assert_eq!(chat.summary(), None);
+        // What the summary will be written from is disclosed as well.
+        let disclosed = chat.turns_to_summarise();
+        assert_eq!(disclosed.len(), summarised);
+        assert_eq!(disclosed[0].question, "Old question 0?");
+        assert!(!disclosed[0].answer.contains("cite:"));
 
         let reply = chat.send(true, None).unwrap();
         assert!(matches!(reply.answer, ChatAnswer::Supported { .. }));

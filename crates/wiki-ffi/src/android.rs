@@ -2145,6 +2145,20 @@ impl ArticleChat {
         u32::try_from(self.preview.summarise_turns()).unwrap_or(u32::MAX)
     }
 
+    /// The `summarise_turns` exchanges the model reads to write that summary,
+    /// oldest first (citation markers removed). Disclose them too.
+    pub fn turns_to_summarise(&self) -> Vec<ChatTurn> {
+        self.thread
+            .turns
+            .iter()
+            .take(self.preview.summarise_turns())
+            .map(|(question, answer)| ChatTurn {
+                question: question.clone(),
+                answer: wiki_ai::rag::strip_citation_markers(answer),
+            })
+            .collect()
+    }
+
     /// The thread's saved summary of earlier exchanges that will be sent.
     pub fn summary(&self) -> Option<String> {
         self.preview.summary().map(str::to_owned)
@@ -2316,6 +2330,20 @@ impl ArticleChat {
             .iter()
             .map(|(question, answer)| wiki_ai::rag::PriorTurn { question, answer })
             .collect();
+        // Consent was for the history as reviewed: send none of it once it
+        // was cleared, turned off, deleted or changed.
+        {
+            let state = history.open()?;
+            // A deleted thread cannot be read; it has changed all the same.
+            if state.personal_generation().map_err(store_error)? != self.generation
+                || crate::article_chat::prior_turns_for_thread(&state, &self.article, thread_id)
+                    .ok()
+                    .as_ref()
+                    != Some(&self.thread)
+            {
+                return Err(ChatError::PreviewChanged);
+            }
+        }
         let provider = self.selected.connect().map_err(ChatError::from)?;
         let summary = wiki_ai::rag::summarise_conversation(
             provider.as_ref(),

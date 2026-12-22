@@ -877,7 +877,7 @@ pub fn summarise_conversation(
 
 /// Remove `[[cite:...]]` markers: earlier evidence IDs are not resupplied,
 /// so a model must not be invited to reuse them.
-fn strip_citation_markers(text: &str) -> String {
+pub fn strip_citation_markers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find(CITE_OPEN) {

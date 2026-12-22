@@ -802,6 +802,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_articlechat_summary(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_articlechat_turns_to_summarise(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_chathistory_clear_all(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_chathistory_delete_thread(
@@ -998,6 +1000,8 @@ external fun uniffi_wiki_ffi_fn_method_articlechat_send(`ptr`: Long,`shareArticl
 external fun uniffi_wiki_ffi_fn_method_articlechat_summarise_turns(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Int
 external fun uniffi_wiki_ffi_fn_method_articlechat_summary(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_articlechat_turns_to_summarise(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_clone_chathistory(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -1394,6 +1398,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_articlechat_summary() != 62214) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_articlechat_turns_to_summarise() != 31734) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_chathistory_clear_all() != 23943) {
@@ -2105,6 +2112,12 @@ public interface ArticleChatInterface {
      */
     fun `summary`(): kotlin.String?
     
+    /**
+     * The `summarise_turns` exchanges the model reads to write that summary,
+     * oldest first (citation markers removed). Disclose them too.
+     */
+    fun `turnsToSummarise`(): List<ChatTurn>
+    
     companion object
 }
 
@@ -2419,6 +2432,23 @@ open class ArticleChat: Disposable, AutoCloseable, ArticleChatInterface
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_wiki_ffi_fn_method_articlechat_summary(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The `summarise_turns` exchanges the model reads to write that summary,
+     * oldest first (citation markers removed). Disclose them too.
+     */override fun `turnsToSummarise`(): List<ChatTurn> {
+            return FfiConverterSequenceTypeChatTurn.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_articlechat_turns_to_summarise(
         it,
         _status)
 }
