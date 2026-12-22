@@ -69,3 +69,9 @@ Scope: the Android part of REM-016.3. The desktop part is in [REM_016_3_DESKTOP_
 - **Keyboard and D-pad on a device:** focus is shown only by Material's faint state layer (not measured); closing the reader menu does not return focus to its button; opening a linked article image from the keyboard was not verified; the image viewer zooms by touch gestures only.
 - **Large text:** Settings pages were not examined one by one at 2.0; the Settings title bar may shorten a long page name. Article text size under the system setting was not checked.
 - **Live TalkBack:** REM-016.4.
+
+## CI and the one failure (2026-12-22)
+
+On `7f021adb` the instrumented run had 90 of 91 passing (Android FFI bridge 51047263740). `StreamedDraftUiTest.theChatSheetPassesAccessibilityChecksAtEveryHeightAndWhileDrafting` failed the touch-target check: "This item's height is 46dp" for a full-width view at the top of the conversation while an answer was being drafted at full height. Reproduced on a local API 36 emulator at 420 dpi. Cause: the "About this chat" row (`heightIn(min = 48.dp)`) stays in an empty chat while the first question is in flight, and the conversation scrolls to the draft, leaving the row cut off by 5 px at the top. Fix `5573bd4c`: the introduction is hidden while a question is in flight (it is for an empty chat). The failing test is the regression test; all 8 `StreamedDraftUiTest` tests pass locally.
+
+Exact head `5573bd4ca797a74d267bcda70dfd5d480d3aba07`, all passed: Android FFI bridge 51054759787 (OK, 91 tests), Android install smoke 51054759824, Rust workspace 51054759763, Platform shells 51054759755.
