@@ -31,7 +31,17 @@ Both apps call it on a background thread right after opening the library, before
 
 ## On the A54
 
-To be measured with a release build that contains this change: the first "speed of light" after a launch, against about 1.5 s before.
+Measured on 2026-12-22 on the real app's library (49 article packs, 26 image volumes, on the SD card). Method for each run: force-stop the app; read 8 GB of image volumes with `cat` to push the library out of the operating system's file cache (`Cached` fell to about 1.3 GB of 5.4 GB RAM); launch; wait; search "speed of light" and take the app's own "Offline search found … in … ms" log line.
+
+| Build | Wait after launch | First search (ms) |
+|---|---|---|
+| Release of `3e2919de` (no warm-up) | 20 s | 1,555 / 1,390 / 1,512 |
+| Release of `52ce49e4` (warm-up), installed over it with data kept | 20 s | 329 / 327 / 332 |
+| Same | 3 s | 311 |
+
+The first search went from about 1.5 s to about 0.33 s. With only a 3 s wait it was just as fast, so the warm-up finishes within 3 s of launch on this library. The release was signed with the release key (certificate SHA-256 `4b4687ed…8889`); APK SHA-256 `02c307ea9dec0aeb234593753a99a5a38f3d0c88d4c15c240f8ebd2e1431d5e3`.
+
+Not measured: a search typed before the warm-up has finished (under 3 s after launch), battery cost of the warm-up, and the first launch after a reboot.
 
 ## CI
 
