@@ -738,6 +738,8 @@ impl Library {
         conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
+        // macOS: a plain fsync stops at the drive's cache. Ignored elsewhere.
+        conn.pragma_update(None, "fullfsync", "ON")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         Self::create_schema(&conn)?;
@@ -1014,10 +1016,13 @@ impl Library {
         for digest in &staged {
             self.discard_staged(digest)?;
         }
+        // Nothing refers to what is removed here, so a removal that fails
+        // (another program holds the file, a device error) waits for a later
+        // open rather than keeping the library shut (REM-009.5).
         for entry in fs::read_dir(self.root.join(INCOMING_DIR))? {
             let path = entry?.path();
             if path.is_file() {
-                remove_file(&path)?;
+                let _ = remove_file(&path);
             } else if path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -1025,7 +1030,7 @@ impl Library {
                 && fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir())
             {
                 // A save a crash interrupted (REM-008).
-                remove_dir_all(&path)?;
+                let _ = remove_dir_all(&path);
             }
         }
         self.settle_saved_files()?;
@@ -1054,7 +1059,7 @@ impl Library {
                 if !ours && path.is_file() {
                     // Renamed into place but never published, or removed
                     // from the database but not yet deleted.
-                    remove_file(&path)?;
+                    let _ = remove_file(&path);
                 }
             }
         }

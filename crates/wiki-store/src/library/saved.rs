@@ -803,7 +803,8 @@ impl Library {
                     match super::remove_file(&self.object_path(&raw)) {
                         Ok(()) => {}
                         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                        Err(error) => return Err(error.into()),
+                        // Left listed, to be removed by a later settle.
+                        Err(_) => continue,
                     }
                 }
             }

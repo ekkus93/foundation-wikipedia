@@ -728,6 +728,10 @@ impl UserState {
         // A second process may hold a short write transaction. Retry rather
         // than treating ordinary concurrent state updates as database errors.
         conn.busy_timeout(Duration::from_secs(5))?;
+        // A committed bookmark or history entry is on the disk, not only in
+        // the drive's cache (`fullfsync` matters on macOS; REM-009.5).
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "fullfsync", "ON")?;
         let state = Self::initialize(conn)?;
         // Disk-backed personal state supports concurrent readers while another
         // process writes. Query first: setting journal_mode=WAL on every open
@@ -2586,6 +2590,28 @@ mod tests {
             project: "enwiki".into(),
             page_id: 42,
         }
+    }
+
+    /// REM-009.5: bookmarks and history are flushed through to the disk as
+    /// they commit, on macOS too.
+    #[test]
+    fn personal_state_commits_are_flushed_through_to_the_disk() {
+        let path = std::env::temp_dir().join(format!(
+            "wiki-user-state-durability-{}.sqlite",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let state = UserState::open(&path).unwrap();
+        let number = |name: &str| -> i64 {
+            state
+                .conn
+                .query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(number("synchronous"), 2, "FULL");
+        assert_eq!(number("fullfsync"), 1);
+        drop(state);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
