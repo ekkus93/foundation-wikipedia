@@ -24,4 +24,8 @@ No partial library ever appeared as the chosen one, and nothing outside the move
 
 - **Killed after the switch, before the old copy is removed.** The window is the `deleteOld` call right after one `commit()`, too short to hit by hand. `LibraryMoveRecoveryTest.killedWhileRemovingTheOldCopyIsFinished` covers it on the emulator through the `deleteOld` hook (and `killedAfterTheCopyButBeforeTheSwitchIsUndoneAndCanMoveAgain` the moment just before the switch).
 - **Card removed or remounted.** Unmounting the card would also take away the real app's library, which lives on the same card, so it was not done without the owner's say. Owner decision 2026-12-21: skip this test on the device.
+  Host check instead (2026-12-22), `LibraryLocationAbsentCardTest` (Robolectric, 3 tests, written after the behaviour and passing on first run):
+  - a move to a card interrupted while copying, with the card then out: the journal is kept and nothing is touched; once the card folder is back, the partial and renamed copies are removed, the journal cleared and the phone-storage library left intact;
+  - a move off a card interrupted after the switch, with the card out: the new library is kept, the journal waits; with the card back, only the old copy on it is removed;
+  - a chosen card that is out: opening the library throws `LibraryUnavailableException` naming the card, the choice stays the card, and no library is created on phone storage in its place.
 - Power loss (REM-009.5).
