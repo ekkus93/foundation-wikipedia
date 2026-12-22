@@ -13,6 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -151,7 +152,10 @@ fun OfflineArticleSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { if (saving == null) onDismiss() }) {
+    // Opens fully: half expanded, the lower controls ran off the screen under
+    // three-button navigation, where a tap pressed Home instead.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = { if (saving == null) onDismiss() }, sheetState = sheetState) {
         OfflineSheetContent(
             title = page.title,
             status = status,
