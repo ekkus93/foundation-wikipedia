@@ -34,6 +34,7 @@ export const LIBRARY_CHANGING_COMMANDS = [
   "remove_legacy_offline_packs",
   "builder_install_official",
   "save_offline_article",
+  "save_pack_offline_article",
   "remove_saved_offline_article",
 ] as const;
 export type LibraryChangingCommand = typeof LIBRARY_CHANGING_COMMANDS[number];

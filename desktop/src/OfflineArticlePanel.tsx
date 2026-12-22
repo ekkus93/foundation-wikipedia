@@ -92,6 +92,26 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
     }
   }
 
+  // Owner decision 18b: from the installed pack, so no connection is used.
+  async function saveFromPack() {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const outcome = await invokeChanging<unknown>("save_pack_offline_article", {
+        project: article.project,
+        pageId: article.pageId,
+      });
+      if (outcome === null) setError("No installed pack holds this article any more.");
+      else setResult(savedMessage(parseSaveOutcome(outcome)));
+    } catch (problem) {
+      setError(typeof problem === "string" ? problem : "The article could not be saved.");
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  }
+
   async function remove() {
     setBusy(true);
     setError(null);
@@ -112,7 +132,7 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
     }
   }
 
-  const actions = status ? offlineActions(status, workOffline) : null;
+  const actions = status ? offlineActions(status, workOffline, article.source) : null;
   return (
     <section className="offline-article" role="dialog" aria-modal="false" aria-labelledby={headingId}
       tabIndex={-1} ref={panelRef}>
@@ -126,6 +146,9 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
         <strong>{status.label}</strong>
         <span>{status.description}</span>
         {status.saved && <span>Saved copy: {savedSummary(status.saved)}</span>}
+        {article.source === "pack" && status.saved && status.packRevision !== null
+          && status.saved.revisionId !== status.packRevision
+          && <span>This pack has revision {status.packRevision}; updating replaces the saved copy with it.</span>}
         {status.availability === "saved" && status.saved && status.saved.revisionId !== article.revisionId
           && article.source === "online" && <span>Wikipedia now shows revision {article.revisionId}; update the saved copy to keep it.</span>}
       </div>}
@@ -136,8 +159,8 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
       {result && <p role="status">{result}</p>}
       {error && <p role="alert" className="offline-error">{error}</p>}
       {actions && !saving && <div className="offline-actions">
-        {actions.save && <button type="button" disabled={actions.saveBlockedReason !== null || busy}
-          onClick={() => void save()}>{actions.save}</button>}
+        <button type="button" disabled={actions.done || actions.saveBlockedReason !== null || busy}
+          onClick={() => void (actions.from === "pack" ? saveFromPack() : save())}>{actions.save}</button>
         {actions.remove && <button type="button" disabled={busy} onClick={() => void remove()}>Remove saved copy</button>}
         <button type="button" onClick={onManagePacks}>Manage packs</button>
       </div>}

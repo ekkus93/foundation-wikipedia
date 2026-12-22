@@ -89,6 +89,7 @@ pub struct SaveOutcomeDto {
     downloaded_bytes: u64,
     shared_image_bytes: u64,
     replaced_revision: Option<u64>,
+    missing_images: u64,
 }
 
 impl From<SaveOutcome> for SaveOutcomeDto {
@@ -98,6 +99,7 @@ impl From<SaveOutcome> for SaveOutcomeDto {
             downloaded_bytes: outcome.downloaded_bytes,
             shared_image_bytes: outcome.shared_image_bytes,
             replaced_revision: outcome.replaced_revision,
+            missing_images: outcome.missing_images,
         }
     }
 }
@@ -206,6 +208,24 @@ pub async fn save_offline_article(
     request.deliver(result)
 }
 
+/// Save the installed pack's copy of an article, with no network request, so
+/// it is not held back by Work offline (owner decision 18b). `None` if no
+/// installed pack holds the page.
+#[tauri::command]
+pub async fn save_pack_offline_article(
+    app: tauri::AppHandle,
+    project: String,
+    page_id: u64,
+) -> Result<Option<SaveOutcomeDto>, String> {
+    blocking(move || {
+        library(&app)?
+            .save_pack_article_offline(project, page_id)
+            .map(|outcome| outcome.map(SaveOutcomeDto::from))
+            .map_err(save_message)
+    })
+    .await
+}
+
 #[tauri::command]
 pub fn cancel_offline_save(state: tauri::State<'_, OfflineSaveState>) {
     state.cancel.store(true, Ordering::SeqCst);
@@ -265,6 +285,28 @@ mod tests {
         ] {
             assert!(save_message(error.clone()).contains("not saved"), "{error:?}");
         }
+    }
+
+    #[test]
+    fn the_pack_save_command_is_registered_and_the_reply_carries_missing_images() {
+        assert!(include_str!("lib.rs").contains("saved_offline::save_pack_offline_article,"));
+        let reply = serde_json::to_value(SaveOutcomeDto::from(SaveOutcome {
+            saved: SavedArticleInfo {
+                project: "enwiki".into(),
+                page_id: 1,
+                revision_id: 2,
+                title: "T".into(),
+                saved_at: 3,
+                images: 4,
+                total_bytes: 5,
+            },
+            downloaded_bytes: 0,
+            shared_image_bytes: 0,
+            replaced_revision: None,
+            missing_images: 4,
+        }))
+        .unwrap();
+        assert_eq!(reply["missingImages"], 4);
     }
 
     #[test]

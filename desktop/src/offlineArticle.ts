@@ -27,6 +27,9 @@ export interface OfflineSaveOutcome {
   downloadedBytes: number;
   sharedImageBytes: number;
   replacedRevision: number | null;
+  /** Images of the article that were not on this device when it was saved
+   * from a pack, so are not in the saved copy. */
+  missingImages: number;
 }
 
 const AVAILABILITIES: readonly OfflineAvailability[] = ["pack", "saved", "cached", "online"];
@@ -88,6 +91,7 @@ export function parseSaveOutcome(value: unknown): OfflineSaveOutcome {
     downloadedBytes: count(outcome.downloadedBytes),
     sharedImageBytes: count(outcome.sharedImageBytes),
     replacedRevision: optionalCount(outcome.replacedRevision),
+    missingImages: count(outcome.missingImages),
   };
 }
 
@@ -115,19 +119,25 @@ export function savedSummary(saved: SavedOfflineArticle): string {
   return `${formatBytes(saved.totalBytes)} with ${images} · revision ${saved.revisionId}`;
 }
 
-/** What the panel offers for an article, given the status and whether the
- * reader is in Work offline mode. */
+/** What the panel offers for an article, given the status, whether the
+ * reader is in Work offline mode, and where the article shown came from. */
 export function offlineActions(
   status: OfflineArticleStatus,
   workOffline: boolean,
-): { save: string | null; remove: boolean; saveBlockedReason: string | null } {
+  source: "online" | "pack",
+): { save: string; from: "pack" | "online"; done: boolean; remove: boolean; saveBlockedReason: string | null } {
   const remove = status.saved !== null;
-  if (status.availability === "pack" && status.saved === null) {
-    return { save: null, remove, saveBlockedReason: null };
+  const update = status.saved === null ? "Save offline" : "Update saved copy";
+  // An article read from an installed pack is saved from the pack, with no
+  // connection; one read online (or from a saved copy) from Wikipedia.
+  if (source === "pack" && status.packRevision !== null) {
+    const done = status.saved?.revisionId === status.packRevision;
+    return { save: done ? "Saved" : update, from: "pack", done, remove, saveBlockedReason: null };
   }
-  const save = status.saved === null ? "Save offline" : "Update saved copy";
   return {
-    save,
+    save: update,
+    from: "online",
+    done: false,
     remove,
     saveBlockedReason: workOffline ? "Turn off Work offline to download it." : null,
   };
@@ -139,5 +149,11 @@ export function savedMessage(outcome: OfflineSaveOutcome): string {
     ? ` ${formatBytes(outcome.sharedImageBytes)} of images were already stored and not saved twice.`
     : "";
   const verb = outcome.replacedRevision === null ? "Saved" : "Updated";
-  return `${verb} offline: ${savedSummary(outcome.saved)}.${shared}`;
+  const replaced = outcome.replacedRevision !== null && outcome.replacedRevision !== outcome.saved.revisionId
+    ? ` It replaced revision ${outcome.replacedRevision}.`
+    : "";
+  const missing = outcome.missingImages === 0 ? ""
+    : outcome.missingImages === 1 ? " 1 image is not on this device and was not saved."
+      : ` ${outcome.missingImages} images are not on this device and were not saved.`;
+  return `${verb} offline: ${savedSummary(outcome.saved)}.${replaced}${shared}${missing}`;
 }

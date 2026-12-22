@@ -1850,6 +1850,7 @@ pub fn run() {
             offline_packs::app_data_location,
             saved_offline::offline_article_status,
             saved_offline::save_offline_article,
+            saved_offline::save_pack_offline_article,
             saved_offline::cancel_offline_save,
             network_gate::set_work_offline,
             saved_offline::remove_saved_offline_article,
