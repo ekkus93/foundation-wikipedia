@@ -199,8 +199,13 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("wpack-objects-{}-{stamp}", std::process::id()));
+        // macOS clocks stop at microseconds, so two tests can read the same.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let nonce = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "wpack-objects-{}-{stamp}-{nonce}",
+            std::process::id()
+        ));
         fs::create_dir(&root).unwrap();
         root
     }
