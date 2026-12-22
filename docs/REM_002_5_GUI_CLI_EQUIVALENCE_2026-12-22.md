@@ -42,3 +42,9 @@ Linux. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --l
 ## Still open
 
 - Device install of an exported set of the multi-pack kind on the A54.
+
+## CI and two Windows fixes
+
+- Exact head `134c77c6`: Rust workspace, Android FFI bridge, Android Rust ABI, Platform shells, Pack inputs on Windows and macOS and Desktop launch smoke passed. **Desktop Windows and macOS failed on Windows** (51069740331): the desktop test binary would not start (`STATUS_ENTRYPOINT_NOT_FOUND`). The Common Controls v6 manifest that Tauri needs was embedded only in the app binary, and the mock-runtime tests are the first to need it in a test binary.
+- `b46449ef` embeds that manifest (tauri-build's own, now `desktop/src-tauri/windows-app-manifest.xml`) through the linker into every Windows binary. On Windows the tests then started: 86 of 87 passed (51075275207). The failure was `a_finished_jobs_set_installs_from_the_builder_and_from_an_export`: `Workspace::export_job` synced the finished folder with `File::open(folder)`, which Windows always refuses ("Access is denied"). **Exporting a build to a folder had never worked on Windows.**
+- `55d4dcf8` makes export use the builder's existing `sync_dir`, which skips the folder sync on Windows. Exact head `55d4dcf8`: Rust workspace 51079430099, Android FFI bridge 51079430401, Platform shells 51079430024, Pack inputs on Windows and macOS 51079430057 passed; Desktop Windows and macOS was started by hand on the same head because its path filter does not include `crates/` (51084471952): Windows 87 passed, macOS 88 passed, both packages built.

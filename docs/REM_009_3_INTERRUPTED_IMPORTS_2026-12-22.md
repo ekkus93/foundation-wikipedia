@@ -39,3 +39,8 @@ Test first, then fix:
 - **A54:** remove or unmount the card holding the import folder during a copy, and revoke the folder permission; check the message, **Try the import again** and **Forget this import**. A system-initiated stop (memory or quota) is also unobserved. Card removal runs with REM-009.4.
 - The two new buttons have no UI test.
 - A blocked import is shown in the offline packs section only; no notification is posted for one that blocks in the background.
+
+## CI
+
+- Exact head `f13bec03`: Android FFI bridge (instrumented, 93 tests), Android install smoke, Android Rust ABI, Platform shells and Pack inputs on Windows and macOS passed. Rust workspace failed (51072513675) on `scripts/test_android_junit_signatures.py`: two new JUnit tests used `= runBlocking` without `: Unit`.
+- `8ffb079d` declares `: Unit` on both. Exact head `8ffb079d`: Rust workspace 51076727810, Android FFI bridge 51076727932, Android install smoke 51076727770, Platform shells 51076727898 passed.
