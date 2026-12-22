@@ -9,7 +9,8 @@ use std::sync::Arc;
 use std::thread;
 use wiki_ai::hosted_http::hosted_connection_attempts;
 use wiki_ffi::android::{
-    discover_local_ai, ChatAnswer, ChatError, LocalAiProtocol, LocalChatRequest, OfflineLibrary,
+    discover_local_ai, ChatAnswer, ChatError, HostedAiProvider, HostedChatRequest, LocalAiProtocol,
+    LocalChatRequest, OfflineLibrary,
 };
 
 mod support;
@@ -126,4 +127,39 @@ fn a_local_only_provider_never_contacts_a_hosted_provider() {
     assert!(ask(&library, &local, "What do tides follow?").is_err());
 
     assert_eq!(hosted_connection_attempts(), 0, "no hosted-AI connection");
+}
+
+/// REM-015.5: preparing a hosted question, refusing it or stopping it before
+/// sending opens no connection.
+#[test]
+fn a_hosted_question_without_consent_opens_no_connection() {
+    let dir = support::test_dir("hosted-no-consent");
+    let library = support::library(&dir.0);
+    let pack = support::build_pack(&dir.0, "moon-pack");
+    support::install(&library, &pack).unwrap();
+    let prepare = || {
+        library
+            .prepare_hosted_chat(
+                HostedChatRequest {
+                    project: "enwiki".into(),
+                    page_id: 2,
+                    question: "What do tides follow?".into(),
+                    provider: HostedAiProvider::Anthropic,
+                    model: "claude-haiku-5-5".into(),
+                    thread_id: None,
+                    selection: None,
+                    compact_history: false,
+                },
+                "sk-test-not-a-key".into(),
+                None,
+            )
+            .unwrap()
+    };
+    let refused = prepare();
+    assert!(!refused.passages().is_empty());
+    assert_eq!(refused.send(false, None), Err(ChatError::ConsentRequired));
+    let stopped = prepare();
+    stopped.cancel();
+    assert_eq!(stopped.send(true, None), Err(ChatError::Cancelled));
+    assert_eq!(hosted_connection_attempts(), 0);
 }
