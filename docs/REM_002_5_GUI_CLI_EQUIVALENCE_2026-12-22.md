@@ -39,9 +39,18 @@ Desktop journey tests are in `desktop/src-tauri/src/pack_set_journey_tests.rs`. 
 
 Linux. `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace --locked` (1840 passed) passed. Desktop: `npm run lint`, `npm run build` (254 Node tests) and `cargo +1.90.0 test --locked` (88 passed). Fixture provenance verified. Python tests: 686 run, with the known local failures (3) and errors (26, `jsonschema` not installed). CI had not run when this was written; the mock-runtime tests have not run on Windows or macOS before.
 
+## A54: a multi-pack set (2026-12-22)
+
+Test app `.remtest` (debug build of `2a503810`) on the owner's SM-A546E, Android 17, with Work offline on. The real app was not touched.
+
+- **Set:** a real kept build pack from the build card (`enwiki-chemistry-71`, 18.2 MB) converted with `wiki-pack convert-v2 --per-pack 20` (the route a several-pack set takes, see Limits) into 22 article packs (8 to 25 articles each) and one image volume of 11.8 MB, plus `registry.json`: 24 files, 17 MB. Not signed.
+- **Import:** copied to `Download/foundation-import-rem0025`; Settings › Wikipedia & Offline Data › Import a folder of packs, the system picker's "Use this folder" and "Allow", then "Install 23 packs?" › Install. Result: "Installed 23 packs. Their articles are now in offline search."
+- **After a force-stop and restart:** the pack list shows `enwiki-chemistry-01` to `-22` and `enwiki-images-chemistry-01`, each Custom with integrity verified; `-01` (14 articles) and `-22` (21 articles) both say "Text and images installed."
+- **Search and read:** a Packs search for "reaction" found articles from `enwiki-chemistry-05`, `-07`, `-11`, `-13`, `-16` and `-18`. *Potassium hexachloroosmate* (from `-05`) opened as "Revision 1380057466 · offline copy" with its infobox photo shown from the image volume.
+
 ## Still open
 
-- Device install of an exported set of the multi-pack kind on the A54.
+- Nothing for REM-002.5. The webview UI and native dialogs are driven only on the phone, not in tests (see Limits).
 
 ## CI and two Windows fixes
 
