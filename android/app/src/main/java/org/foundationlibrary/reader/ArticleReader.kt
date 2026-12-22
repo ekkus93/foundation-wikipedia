@@ -14,7 +14,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,23 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -54,8 +42,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -63,8 +49,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
@@ -282,7 +266,6 @@ fun ArticleReader(
     var busy by remember { mutableStateOf(false) }
     // The search bar hides while an article is scrolled down.
     var barShown by remember { mutableStateOf(true) }
-    var sourceMenu by remember { mutableStateOf(false) }
     val served = remember { AtomicReference<Pair<String, String>?>(null) }
     // A citation fragment to scroll to once its page has fully loaded.
     val pendingFragment = remember { AtomicReference<String?>(null) }
@@ -675,101 +658,21 @@ fun ArticleReader(
         // Shown or hidden at once: an animated size change here left the
         // bar undrawn beside the WebView (emulator, 2026-12-09).
         if (!hidden && (barShown || navigation.results != null)) {
-            // Compact in landscape (a short window): see ReaderChrome.
-            val compact = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = ReaderChrome.searchTopPaddingDp(compact).dp,
-                    bottom = ReaderChrome.searchBottomPaddingDp(compact).dp,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val ready = online || library != null
-                TextField(
-                    value = query,
-                    onValueChange = { query = it.take(200) },
-                    // Until the library is open the field is disabled; say
-                    // why rather than look broken (MOBPACK-002, the A54).
-                    placeholder = {
-                        Text(
-                            when {
-                                online -> "Search Wikipedia"
-                                library == null && libraryProblem == null -> "Opening your offline library…"
-                                else -> "Search offline articles"
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    leadingIcon = {
-                        // While a search runs the button turns into a
-                        // spinner, in the same place; TalkBack hears
-                        // "Searching".
-                        if (busy) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(22.dp).semantics {
-                                    contentDescription = "Searching"
-                                    liveRegion = LiveRegionMode.Polite
-                                },
-                            )
-                        } else {
-                            IconButton(enabled = ready, onClick = { search() }) {
-                                Icon(Icons.Filled.Search, contentDescription = "Search")
-                            }
-                        }
-                    },
-                    trailingIcon = {
-                        Box {
-                            TextButton(
-                                onClick = { sourceMenu = true },
-                                modifier = Modifier.semantics { contentDescription = "Choose where to search" },
-                            ) {
-                                Text(if (online) "Wikipedia" else "Packs", style = MaterialTheme.typography.labelLarge)
-                                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                            }
-                            DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Offline packs") },
-                                    onClick = {
-                                        sourceMenu = false
-                                        searchOnline = false
-                                        searchProblem = null
-                                        go { it.leaveResults() }
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
-                                    enabled = !workingOffline,
-                                    onClick = {
-                                        sourceMenu = false
-                                        searchOnline = true
-                                        searchProblem = null
-                                        go { it.leaveResults() }
-                                    },
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    enabled = ready,
-                    shape = RoundedCornerShape(28.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        disabledIndicatorColor = Color.Transparent,
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search() }),
-                    modifier = Modifier.weight(1f)
-                        .fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
-                )
-            }
+            ReaderSearchBar(
+                query = query,
+                onQueryChange = { query = it.take(200) },
+                online = online,
+                ready = online || library != null,
+                opening = library == null && libraryProblem == null,
+                busy = busy,
+                workingOffline = workingOffline,
+                onSearch = { search() },
+                onChooseSource = { chosen ->
+                    searchOnline = chosen
+                    searchProblem = null
+                    go { it.leaveResults() }
+                },
+            )
         }
         Box(modifier = Modifier.fillMaxSize()) {
             AndroidView(
@@ -998,30 +901,8 @@ fun ArticleReader(
             // REM-014.2: what the pack deliberately left out, with no action.
             val omittedLine = (content as? ReaderContent.Article)?.page?.omittedImages
                 ?.let(ImageAvailabilityText::omittedLine)
-            if (!hidden && imageBanner == null && omittedLine != null && navigation.results == null) {
-                Text(
-                    omittedLine,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .semantics { contentDescription = "Images left out of this pack" },
-                )
-            }
-            if (!hidden && imageBanner != null && navigation.results == null) {
-                Column(
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .semantics { contentDescription = "Images not available" },
-                ) {
-                    Text(imageBanner.headline, style = MaterialTheme.typography.titleSmall)
-                    for (line in imageBanner.volumeLines) {
-                        Text(line, style = MaterialTheme.typography.bodySmall)
-                    }
-                    omittedLine?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    TextButton(onClick = onManagePacks) { Text("Manage image volumes") }
-                }
+            if (!hidden && navigation.results == null) {
+                ImageNotices(imageBanner, omittedLine, onManagePacks, Modifier.align(Alignment.BottomCenter))
             }
             val shownResults = navigation.results
             if (!hidden && shownResults != null) {

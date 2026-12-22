@@ -176,38 +176,61 @@ fun AvPlayer(
                 }
             }
             if (prepared && !failed) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PaperButton(onClick = {
-                        val view = player ?: return@PaperButton
-                        if (view.isPlaying) view.pause() else view.start()
-                        playing = view.isPlaying
-                    }) { Text(if (playing) "Pause" else "Play") }
-                    val shown = seeking?.let { (it * duration).toInt() } ?: position
-                    Slider(
-                        value = seeking ?: if (duration > 0) position.toFloat() / duration else 0f,
-                        onValueChange = {
-                            seeking = it
-                            sought = it
-                        },
-                        onValueChangeFinished = {
-                            player?.seekTo((sought * duration).toInt())
-                            position = (sought * duration).toInt()
-                            seeking = null
-                        },
-                        enabled = duration > 0,
-                        modifier = Modifier.weight(1f)
-                            .semantics { contentDescription = "Position" },
-                    )
-                    Text(
-                        "${playbackClock(shown)} / ${playbackClock(duration)}",
-                        color = Color.White,
-                    )
-                }
+                val shown = seeking?.let { (it * duration).toInt() } ?: position
+                PlayerControls(
+                    playing = playing,
+                    shown = shown,
+                    duration = duration,
+                    value = seeking ?: if (duration > 0) position.toFloat() / duration else 0f,
+                    onToggle = {
+                        player?.let { view ->
+                            if (view.isPlaying) view.pause() else view.start()
+                            playing = view.isPlaying
+                        }
+                    },
+                    onSeek = {
+                        seeking = it
+                        sought = it
+                    },
+                    onSeekDone = {
+                        player?.seekTo((sought * duration).toInt())
+                        position = (sought * duration).toInt()
+                        seeking = null
+                    },
+                )
             }
         }
+    }
+}
+
+/** Play or pause, the position slider and the time, under the picture. */
+@Composable
+internal fun PlayerControls(
+    playing: Boolean,
+    shown: Int,
+    duration: Int,
+    value: Float,
+    onToggle: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onSeekDone: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PaperButton(onClick = onToggle) { Text(if (playing) "Pause" else "Play") }
+        Slider(
+            value = value,
+            onValueChange = onSeek,
+            onValueChangeFinished = onSeekDone,
+            enabled = duration > 0,
+            modifier = Modifier.weight(1f)
+                .semantics { contentDescription = "Position" },
+        )
+        Text(
+            "${playbackClock(shown)} / ${playbackClock(duration)}",
+            color = Color.White,
+        )
     }
 }

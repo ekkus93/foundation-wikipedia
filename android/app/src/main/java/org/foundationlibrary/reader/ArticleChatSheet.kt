@@ -639,21 +639,16 @@ fun ArticleChatSheet(
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().fieldName("Question"),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            when {
-                request != null -> PaperButton(onClick = { request?.cancel() }, icon = AppIcons.Stop) { Text("Stop") }
-                chat != null -> {
-                    InkButton(onClick = { send() }, icon = Icons.AutoMirrored.Filled.Send) { Text("Send") }
-                    PaperButton(onClick = { discardPreview() }) { Text("Don't send") }
-                }
-                else -> InkButton(
-                    enabled = !busy && question.isNotBlank() && choice != null &&
-                        (choice !is ChatChoice.Hosted || model.isNotBlank()),
-                    onClick = { review() },
-                    icon = AppIcons.Eye,
-                ) { Text("Review request") }
-            }
-        }
+        ChatRequestButtons(
+            running = request != null,
+            reviewed = chat != null,
+            canReview = !busy && question.isNotBlank() && choice != null &&
+                (choice !is ChatChoice.Hosted || model.isNotBlank()),
+            onStop = { request?.cancel() },
+            onSend = { send() },
+            onDiscard = { discardPreview() },
+            onReview = { review() },
+        )
         // Progress and errors sit by the buttons, always in view: drawn at the
         // end of the scrolling conversation they were out of sight on a short
         // sheet, so a failed review seemed to do nothing (A54, 2026-11-30).
@@ -669,6 +664,29 @@ fun ArticleChatSheet(
         }
         if (request != null) {
             Text("Closing the chat stops the request.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Stop while a request runs; Send or not once reviewed; otherwise Review. */
+@Composable
+internal fun ChatRequestButtons(
+    running: Boolean,
+    reviewed: Boolean,
+    canReview: Boolean,
+    onStop: () -> Unit,
+    onSend: () -> Unit,
+    onDiscard: () -> Unit,
+    onReview: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            running -> PaperButton(onClick = onStop, icon = AppIcons.Stop) { Text("Stop") }
+            reviewed -> {
+                InkButton(onClick = onSend, icon = Icons.AutoMirrored.Filled.Send) { Text("Send") }
+                PaperButton(onClick = onDiscard) { Text("Don't send") }
+            }
+            else -> InkButton(enabled = canReview, onClick = onReview, icon = AppIcons.Eye) { Text("Review request") }
         }
     }
 }

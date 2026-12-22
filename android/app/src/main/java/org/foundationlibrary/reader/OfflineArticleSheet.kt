@@ -128,106 +128,136 @@ fun OfflineArticleSheet(
     }
 
     ModalBottomSheet(onDismissRequest = { if (saving == null) onDismiss() }) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Offline", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text(page.title, style = MaterialTheme.typography.titleMedium)
-            val shown = status
-            if (shown == null && message == null) Text("Checking…")
-            if (shown != null) {
-                Column(
-                    modifier = Modifier.semantics(mergeDescendants = true) {
-                        stateDescription = shown.label
-                    },
-                ) {
-                    Text(shown.label, style = MaterialTheme.typography.titleSmall)
-                    Text(shown.description, style = MaterialTheme.typography.bodyMedium)
-                    shown.saved?.let { Text("Saved copy: ${OfflineArticleText.summary(it)}") }
-                }
-            }
-            if (saving != null) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Downloading the article and its images… ${OfflineArticleText.bytes(downloaded)} so far.",
-                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                    TextButton(onClick = { saving?.cancel() }) { Text("Cancel") }
-                }
-            }
-            message?.let {
-                Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            }
-            if (shown != null && saving == null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OfflineArticleText.saveLabel(shown)?.let { label ->
-                        InkButton(
-                            enabled = !workOffline,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            onClick = {
-                                downloaded = 0
-                                message = null
-                                saving = scope.launch {
-                                    message = try {
-                                        val outcome = OfflineLibraryHolder.get(context).saveArticleOffline(
-                                            context.applicationContext, page.project, page.pageId,
-                                        ) { done -> downloaded = done }
-                                        if (outcome == null) "This article no longer exists on Wikipedia."
-                                        else OfflineArticleText.saved(outcome)
-                                    } catch (error: kotlinx.coroutines.CancellationException) {
-                                        "Save cancelled. Nothing was saved."
-                                    } catch (error: Exception) {
-                                        error.rethrowIfCancelled()
-                                        OfflineArticleText.saveError(error)
-                                    } finally {
-                                        saving = null
-                                        refresh += 1
-                                    }
-                                }
-                            },
-                        ) { Text(label) }
-                    }
-                    if (shown.saved != null) {
-                        PaperButton(
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            onClick = {
-                                scope.launch {
-                                    message = try {
-                                        if (OfflineLibraryHolder.get(context).removeSavedArticle(page.project, page.pageId)) {
-                                            OfflineArticleText.REMOVED
-                                        } else {
-                                            "This article was not saved."
-                                        }
-                                    } catch (error: Exception) {
-                                        error.rethrowIfCancelled()
-                                        "The saved copy could not be removed."
-                                    }
-                                    refresh += 1
-                                }
-                            },
-                        ) { Text("Remove saved copy") }
-                    }
-                    LinkButton(onClick = onManagePacks) {
-                        Text("Manage packs")
+        OfflineSheetContent(
+            title = page.title,
+            status = status,
+            message = message,
+            saving = saving != null,
+            downloaded = downloaded,
+            workOffline = workOffline,
+            onWorkOffline = onWorkOffline,
+            onSave = {
+                downloaded = 0
+                message = null
+                saving = scope.launch {
+                    message = try {
+                        val outcome = OfflineLibraryHolder.get(context).saveArticleOffline(
+                            context.applicationContext, page.project, page.pageId,
+                        ) { done -> downloaded = done }
+                        if (outcome == null) "This article no longer exists on Wikipedia."
+                        else OfflineArticleText.saved(outcome)
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        "Save cancelled. Nothing was saved."
+                    } catch (error: Exception) {
+                        error.rethrowIfCancelled()
+                        OfflineArticleText.saveError(error)
+                    } finally {
+                        saving = null
+                        refresh += 1
                     }
                 }
-                if (workOffline && OfflineArticleText.saveLabel(shown) != null) {
-                    Text(OfflineArticleText.WORK_OFFLINE_BLOCKS_SAVE, style = MaterialTheme.typography.bodySmall)
+            },
+            onRemove = {
+                scope.launch {
+                    message = try {
+                        if (OfflineLibraryHolder.get(context).removeSavedArticle(page.project, page.pageId)) {
+                            OfflineArticleText.REMOVED
+                        } else {
+                            "This article was not saved."
+                        }
+                    } catch (error: Exception) {
+                        error.rethrowIfCancelled()
+                        "The saved copy could not be removed."
+                    }
+                    refresh += 1
                 }
-            }
-            Row(
-                modifier = Modifier.switchRow(
-                    checked = workOffline,
-                    enabled = saving == null,
-                    onCheckedChange = onWorkOffline,
-                ),
-                verticalAlignment = Alignment.CenterVertically,
+            },
+            onCancel = { saving?.cancel() },
+            onManagePacks = onManagePacks,
+        )
+    }
+}
+
+/** What the Offline sheet shows. */
+@Composable
+internal fun OfflineSheetContent(
+    title: String,
+    status: ArticleOfflineStatus?,
+    message: String?,
+    saving: Boolean,
+    downloaded: Long,
+    workOffline: Boolean,
+    onWorkOffline: (Boolean) -> Unit,
+    onSave: () -> Unit,
+    onRemove: () -> Unit,
+    onCancel: () -> Unit,
+    onManagePacks: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Offline", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        val shown = status
+        if (shown == null && message == null) Text("Checking…")
+        if (shown != null) {
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) {
+                    stateDescription = shown.label
+                },
             ) {
-                Text("Work offline (no network)", modifier = Modifier.weight(1f))
-                Switch(checked = workOffline, enabled = saving == null, onCheckedChange = null)
+                Text(shown.label, style = MaterialTheme.typography.titleSmall)
+                Text(shown.description, style = MaterialTheme.typography.bodyMedium)
+                shown.saved?.let { Text("Saved copy: ${OfflineArticleText.summary(it)}") }
             }
+        }
+        if (saving) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Downloading the article and its images… ${OfflineArticleText.bytes(downloaded)} so far.",
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        }
+        message?.let {
+            Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (shown != null && !saving) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OfflineArticleText.saveLabel(shown)?.let { label ->
+                    InkButton(
+                        enabled = !workOffline,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = onSave,
+                    ) { Text(label) }
+                }
+                if (shown.saved != null) {
+                    PaperButton(
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = onRemove,
+                    ) { Text("Remove saved copy") }
+                }
+                LinkButton(onClick = onManagePacks) {
+                    Text("Manage packs")
+                }
+            }
+            if (workOffline && OfflineArticleText.saveLabel(shown) != null) {
+                Text(OfflineArticleText.WORK_OFFLINE_BLOCKS_SAVE, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Row(
+            modifier = Modifier.switchRow(
+                checked = workOffline,
+                enabled = !saving,
+                onCheckedChange = onWorkOffline,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Work offline (no network)", modifier = Modifier.weight(1f))
+            Switch(checked = workOffline, enabled = !saving, onCheckedChange = null)
         }
     }
 }

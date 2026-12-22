@@ -75,6 +75,9 @@ data class ChatSheetAnchors(val peek: Float, val half: Float, val full: Float) {
     }
 }
 
+/** How strong the drag handle is drawn. */
+internal const val CHAT_HANDLE_ALPHA = 0.4f
+
 private fun ChatSheetHeight.label() = when (this) {
     ChatSheetHeight.PEEK -> "collapsed"
     ChatSheetHeight.HALF -> "half height"
@@ -182,7 +185,7 @@ fun ChatSheetFrame(
                         Modifier
                             .padding(vertical = 12.dp)
                             .size(width = 32.dp, height = 4.dp)
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = CHAT_HANDLE_ALPHA), RoundedCornerShape(2.dp)),
                     )
                 }
                 content(height == ChatSheetHeight.PEEK && !dragging)
