@@ -24,6 +24,8 @@ use crate::search_index::TermMatch;
 mod availability;
 mod faults;
 mod kill;
+#[cfg(windows)]
+mod locked;
 mod merge;
 mod pack_saves;
 
@@ -433,6 +435,33 @@ fn a_library_in_the_previous_format_upgrades_keeping_its_packs() {
         )
         .unwrap();
     assert!(has_map, "the upgrade adds the image-volume map");
+}
+
+/// REM-009.5: a committed change must be on the disk, not only handed to
+/// it. `fullfsync` matters on macOS, where a plain fsync leaves writes in
+/// the drive's cache; other platforms ignore it.
+#[test]
+fn commits_are_flushed_through_to_the_disk() {
+    let root = temp_root("durability");
+    let library = open(&root);
+    let conn = super::lock(&library.conn);
+    let pragma = |name: &str| -> String {
+        conn.query_row(&format!("PRAGMA {name}"), [], |row| {
+            row.get::<_, rusqlite::types::Value>(0)
+        })
+        .map(|value| match value {
+            rusqlite::types::Value::Text(text) => text,
+            rusqlite::types::Value::Integer(number) => number.to_string(),
+            other => panic!("{name}: {other:?}"),
+        })
+        .unwrap()
+    };
+    assert_eq!(pragma("journal_mode"), "wal");
+    assert_eq!(pragma("synchronous"), "2", "FULL");
+    assert_eq!(pragma("fullfsync"), "1");
+    drop(conn);
+    drop(library);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

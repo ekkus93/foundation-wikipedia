@@ -1,9 +1,9 @@
-//! REM-009.1: process-kill boundaries for the current v2 [`Library`] (Unix).
+//! REM-009.1: process-kill boundaries for the current v2 [`Library`].
 //!
 //! The test binary re-executes itself as a child that repeats one library
 //! operation (install and remove, supersede, restore, save and remove a
-//! saved article, migrate old saves, rebuild search). The parent SIGKILLs it
-//! at staggered points, then reopens the library as an app would at launch
+//! saved article, migrate old saves, rebuild search). The parent kills it (SIGKILL;
+//! TerminateProcess on Windows) at staggered points, then reopens the library as an app would at launch
 //! and checks what a reader sees: every pack the library lists is whole and
 //! readable or explicitly unavailable, every saved article reads, search
 //! answers, and no staging, pending or orphaned file survives the reopen.
@@ -11,8 +11,6 @@
 //! These replace nothing: `tests/pack_install_kill_harness.rs` and
 //! `tests/activation_kill_harness.rs` exercise the retired v1 snapshot
 //! store. This exercises abrupt process death only, NOT power loss.
-#![cfg(unix)]
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

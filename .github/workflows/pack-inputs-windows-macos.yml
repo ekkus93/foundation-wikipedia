@@ -4,6 +4,9 @@ name: Pack inputs on Windows and macOS
 # suite, and the build-output finish (convert and install), on Windows
 # (NTFS: case-insensitive names, reserved device names, no
 # Unix permission bits) and macOS (APFS: case-insensitive by default).
+# REM-009.5: also the failure coverage whose behaviour depends on the
+# platform (kill harness, injected write/sync/rename/removal faults, files
+# held by another program, interrupted downloads, imports and builds).
 on:
   push:
     branches: [master]
@@ -51,5 +54,9 @@ jobs:
         run: cargo test --locked --no-fail-fast -p wiki-store --test offline_search --test catalog_persistence --test shard_io
       - name: Hostile packs through the shared library
         run: cargo test --locked --no-fail-fast -p wiki-ffi --test hostile_packs --test pack_images --test build_output_install
+      - name: Downloads, interrupted imports and mixed libraries
+        run: cargo test --locked --no-fail-fast -p wiki-ffi --lib --test interrupted_import --test mixed_library --test offline_matrix
+      - name: Pack builder (interrupted, cancelled and resumed builds)
+        run: cargo test --locked --no-fail-fast -p wiki-pack-builder
       - name: Confirm exact head
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

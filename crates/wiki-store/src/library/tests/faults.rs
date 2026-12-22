@@ -8,8 +8,6 @@
 //! reopened, as an app would after the error, and must show either the old
 //! state or the new one, whole and readable, with no staging, pending or
 //! orphaned file. Retrying without the fault then reaches the new state.
-#![cfg(unix)]
-
 use std::path::{Path, PathBuf};
 
 use super::kill::{assert_settled, downloads, family, kepler, old_page, OFFICIAL_FAMILY};
@@ -17,8 +15,9 @@ use super::*;
 use crate::fault::{self, Op};
 use crate::library::{PackState, SearchHealth};
 
-const ENOSPC: i32 = 28;
-const EIO: i32 = 5;
+// The operating system's own codes: a full disk and a device error.
+const ENOSPC: i32 = if cfg!(windows) { 112 } else { 28 };
+const EIO: i32 = if cfg!(windows) { 1117 } else { 5 };
 const FAULTS: [(Op, i32); 6] = [
     (Op::Write, ENOSPC),
     (Op::Sync, EIO),
@@ -450,6 +449,54 @@ fn a_failed_search_rebuild_keeps_the_published_index() {
         },
     );
     assert!(points >= 1, "no failure points");
+}
+
+/// Opening clears what an interrupted install, save or removal left. A
+/// removal that fails there (a file another program holds, a device error)
+/// must not stop the library opening: nothing refers to the file, and a
+/// later open removes it.
+#[test]
+fn a_leftover_that_cannot_be_removed_does_not_stop_the_library_opening() {
+    let mut points = 0;
+    for nth in 0.. {
+        let base = temp_root("fault-leftovers");
+        let root = root(&base);
+        let library = with_biology(&base);
+        let image = png(4, 1);
+        let alpha = saved_with(1, "Alpha", 10, &[&image]);
+        save(&library, &base, &alpha, &[&image], 1);
+        // A removal whose files stayed behind, still recorded as released.
+        fault::arm(Op::Remove, 0, EIO);
+        let _ = library.remove_saved_article(&key(1));
+        assert!(fault::disarm(), "the removal removed no file");
+        drop(library);
+        let stray = root.join("packs").join(format!("{}.wpack", "0".repeat(64)));
+        let part = root.join("incoming").join("1-1.part");
+        let staged = root.join("incoming").join("save-1-1");
+        std::fs::write(&stray, b"stray").unwrap();
+        std::fs::write(&part, b"part").unwrap();
+        std::fs::create_dir(&staged).unwrap();
+
+        fault::arm(Op::Remove, nth, EIO);
+        let opened = Library::open(&root, &keyring());
+        let fired = fault::disarm();
+        let library = opened.unwrap_or_else(|error| panic!("Remove #{nth}: {error}"));
+        assert_eq!(
+            library.article("enwiki", 12).unwrap().unwrap().title,
+            "Cell"
+        );
+        drop(library);
+        let library = reopen(&base);
+        assert!(!stray.exists() && !part.exists() && !staged.exists());
+        packs_whole(&library, &base, "after the next open");
+        drop(library);
+        let _ = std::fs::remove_dir_all(&base);
+        if !fired {
+            break;
+        }
+        points += 1;
+    }
+    assert!(points >= 4, "only {points} removals at open");
 }
 
 /// Corrupt bytes: a stored pack or saved object altered on disk is refused
