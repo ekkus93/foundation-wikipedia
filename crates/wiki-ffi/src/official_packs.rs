@@ -111,9 +111,16 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), OfficialError> {
         .and_then(|()| file.sync_all())
         .map_err(|_| OfficialError::Storage)?;
     fs::rename(&temporary, path).map_err(|_| OfficialError::Storage)?;
-    File::open(parent)
-        .and_then(|dir| dir.sync_all())
-        .map_err(|_| OfficialError::Storage)
+    sync_dir(parent).map_err(|_| OfficialError::Storage)
+}
+
+/// Flush a folder's entries to disk. Windows cannot open a folder as a file
+/// (NTFS journals the rename), so there is nothing to do there.
+fn sync_dir(path: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        return Ok(());
+    }
+    File::open(path)?.sync_all()
 }
 
 /// Fetch and verify the current catalog. An older catalog than the one
