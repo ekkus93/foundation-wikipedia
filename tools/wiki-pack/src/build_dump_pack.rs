@@ -168,6 +168,7 @@ fn run_build(
     let _ = fs::remove_file(&built);
     let outputs = completed?;
     report.pack_bytes = outputs.iter().map(|output| output.bytes).sum();
+    report.installed_bytes = wiki_pack_builder::build_output::installed_bytes(output, &outputs)?;
     Ok((report, outputs))
 }
 

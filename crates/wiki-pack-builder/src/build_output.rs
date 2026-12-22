@@ -228,6 +228,58 @@ fn convert_into(
     Ok(outputs)
 }
 
+/// REM-013.4: what the set in `folder` takes once installed, measured by
+/// installing it: its files plus the rows the library adds for it (titles,
+/// search index, records). The set is installed, in its order, into an empty
+/// scratch library beside `folder`, which is removed again; that needs free
+/// space for one more copy of the set while it runs. Images shared with packs
+/// already installed elsewhere are counted in full.
+pub fn installed_bytes(folder: &Path, outputs: &[BuildOutput]) -> Result<u64, String> {
+    let name = folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("{} is not a folder name", folder.display()))?;
+    let scratch = folder.with_file_name(format!(".{name}.measure"));
+    let failed = |why: String| format!("measuring the installed size: {why}");
+    remove_dir(&scratch).map_err(|e| failed(format!("{}: {e}", scratch.display())))?;
+    let measured = (|| {
+        drop(wiki_store::library::Library::open(&scratch, &[]).map_err(|e| e.to_string())?);
+        let empty = tree_bytes(&scratch).map_err(|e| e.to_string())?;
+        let library =
+            wiki_store::library::Library::open(&scratch, &[]).map_err(|e| e.to_string())?;
+        for path in paths(folder, outputs) {
+            let file = File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            library
+                .install(
+                    io::BufReader::with_capacity(1 << 20, file),
+                    u64::MAX,
+                    |_| true,
+                )
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        drop(library);
+        let full = tree_bytes(&scratch).map_err(|e| e.to_string())?;
+        Ok(full.saturating_sub(empty))
+    })()
+    .map_err(failed);
+    let _ = remove_dir(&scratch);
+    measured
+}
+
+fn tree_bytes(path: &Path) -> io::Result<u64> {
+    let mut total = 0;
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let meta = fs::symlink_metadata(entry.path())?;
+        total += if meta.is_dir() {
+            tree_bytes(&entry.path())?
+        } else {
+            meta.len()
+        };
+    }
+    Ok(total)
+}
+
 /// The paths of `outputs` in `folder`, in their order.
 pub fn paths(folder: &Path, outputs: &[BuildOutput]) -> Vec<PathBuf> {
     outputs

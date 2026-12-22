@@ -766,10 +766,19 @@ impl BuildJob {
                 return Err(self.stopped(&mut record, error));
             }
         };
+        let installed = match crate::build_output::installed_bytes(&self.dir.join(OUTPUT), &outputs)
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let _ = fs::remove_dir_all(self.dir.join(OUTPUT));
+                return Err(self.stopped(&mut record, JobError::Build(error)));
+            }
+        };
         // The set is verified and published: the built pack was its input.
         fs::remove_file(self.dir.join(PACK)).map_err(io)?;
         let mut report = report;
         report.pack_bytes = outputs.iter().map(|output| output.bytes).sum();
+        report.installed_bytes = installed;
         record.state = JobState::Succeeded;
         record.stage = "done".into();
         record.downloaded_bytes = report.downloaded_bytes;

@@ -611,7 +611,10 @@ pub struct BuildReport {
     /// job, the whole current-format set it offers (REM-002).
     pub pack_bytes: u64,
     /// What the pack occupies once installed, before sharing images with
-    /// other packs.
+    /// other packs. A build job and `wiki-pack build` replace the first
+    /// figure (the size of the build's own work tree) with one measured by
+    /// installing the finished set into a scratch library
+    /// ([`crate::build_output::installed_bytes`]).
     pub installed_bytes: u64,
     /// Bytes saved by storing an image shown by several articles once.
     pub deduplicated_bytes: u64,

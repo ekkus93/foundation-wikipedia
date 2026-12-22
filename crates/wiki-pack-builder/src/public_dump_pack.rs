@@ -5806,6 +5806,8 @@ mod tests {
         let cli_files =
             crate::build_output::complete(&definition, &cli_built, &cli_folder).unwrap();
         cli_report.pack_bytes = cli_files.iter().map(|file| file.bytes).sum();
+        cli_report.installed_bytes =
+            crate::build_output::installed_bytes(&cli_folder, &cli_files).unwrap();
 
         // The app: imported into a workspace, built as a job.
         let workspace = Workspace::open(&dir.join("ws")).unwrap();
