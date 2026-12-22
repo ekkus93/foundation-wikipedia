@@ -75,13 +75,21 @@ data class ReaderShellState(
     }
 
     companion object {
-        /** Never restore transient chat or expanded actions after configuration recreation. */
+        /**
+         * The state after the activity is recreated. Expanded actions are not
+         * restored. An open chat is, from [ChatSession]: it is held in memory,
+         * so after process death it is closed.
+         */
         fun restore(
             offline: Boolean,
             settingsOpen: Boolean,
             categoryName: String? = null,
+            chatOpen: Boolean = false,
+            chatHeight: ChatSheetHeight = ChatSheetHeight.HALF,
         ): ReaderShellState = ReaderShellState(
             offline = offline,
+            chatOpen = chatOpen,
+            chatHeight = if (chatOpen) chatHeight else ChatSheetHeight.HALF,
             settingsOpen = settingsOpen,
             settingsCategory = if (settingsOpen) {
                 ReaderSettingsCategory.entries.firstOrNull { it.name == categoryName }

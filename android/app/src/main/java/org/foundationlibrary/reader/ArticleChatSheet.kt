@@ -259,23 +259,25 @@ fun ArticleChatSheet(
     // Asks for the full-height sheet: at half height there is no room for
     // the expanded "About this chat" text or the request review (A54).
     onNeedRoom: () -> Unit = {},
+    /** The unsent question, held by the caller so it outlives recreation. */
+    draft: ChatDraft = remember { ChatDraft() },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hosted = remember { RustHostedAi(context) }
     val localAi = remember { RustLocalAi() }
     var choices by remember { mutableStateOf<List<ChatChoice>?>(null) }
-    var choice by remember { mutableStateOf<ChatChoice?>(null) }
-    var model by remember { mutableStateOf("") }
-    var question by remember { mutableStateOf(if (selection != null) "What does this mean?" else "") }
+    var choice by draft::choice
+    var model by draft::model
+    var question by draft::question
     var preview by remember { mutableStateOf<ArticleChat?>(null) }
     var previewQuestion by remember { mutableStateOf("") }
     // "Summarise earlier chat": the next request first has the model
     // summarise all earlier exchanges but the newest.
-    var compactNext by remember { mutableStateOf(false) }
+    var compactNext by draft::compactNext
     var busy by remember { mutableStateOf(false) }
     var request by remember { mutableStateOf<Job?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by draft::message
     // Progress of the request in flight (written from the sending thread).
     var progress by remember { mutableStateOf<ChatProgressUpdate?>(null) }
     var startedAt by remember { mutableLongStateOf(0L) }

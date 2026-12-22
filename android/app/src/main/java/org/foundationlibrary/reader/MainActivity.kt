@@ -12,6 +12,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,16 +64,18 @@ import kotlinx.coroutines.launch
 
 /** Native Compose application shell; Wikimedia loading will be bound through Rust. */
 class MainActivity : ComponentActivity() {
+    private val chatSession: ChatSession by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { FoundationApp() }
+        setContent { FoundationApp(chatSession) }
     }
 }
 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FoundationApp() {
+private fun FoundationApp(session: ChatSession) {
     val context = LocalContext.current
     val appearancePreferences = remember(context) {
         context.getSharedPreferences(ReaderAppearancePreference.FILE, Context.MODE_PRIVATE)
@@ -189,12 +192,22 @@ private fun FoundationApp() {
                     initialOffline,
                     it[0] as Boolean,
                     it.getOrNull(1) as? String,
+                    chatOpen = session.open,
+                    chatHeight = session.height,
                 )
             },
         )
     }
     var shell by rememberSaveable(stateSaver = shellSaver) {
         mutableStateOf(ReaderShellState(offline = initialOffline))
+    }
+    SideEffect {
+        session.open = shell.chatOpen
+        session.height = shell.chatHeight
+    }
+    // Closing the chat drops an unsent question.
+    LaunchedEffect(shell.chatOpen) {
+        if (!shell.chatOpen) session.draft = ChatDraft()
     }
     // Offline changes must be durable before the shell can display "Go online".
     // A failed write retains offline mode for this session, never online.
@@ -259,10 +272,8 @@ private fun FoundationApp() {
     val focusManager = LocalFocusManager.current
     // MOB-003: the article shown in the reader, its chat and a citation to show.
     var chatTarget by remember { mutableStateOf<ArticleChatTarget?>(null) }
-    var conversation by remember { mutableStateOf<ChatConversation?>(null) }
     var citation by remember { mutableStateOf<CitationRequest?>(null) }
     // Text chosen with "Ask about this" in the reader's selection menu.
-    var selection by remember { mutableStateOf<String?>(null) }
     // UPD-002: the automatic pack update check, if the user turned it on.
     LaunchedEffect(Unit) {
         val found = runAutomaticUpdateCheck(context)
@@ -277,7 +288,7 @@ private fun FoundationApp() {
     LaunchedEffect(Unit) {
         ReaderSelection.selections.collect { offered ->
             if (offered != null) {
-                selection = ReaderSelection.take()
+                session.selection = ReaderSelection.take()
                 shell = shell.showChat()
             }
         }
@@ -504,11 +515,12 @@ private fun FoundationApp() {
                     ) { compact ->
                         ArticleChatSheet(
                             target = chatTarget,
-                            conversation = ChatConversation.forTarget(conversation, chatTarget),
-                            onConversation = { conversation = it },
+                            conversation = ChatConversation.forTarget(session.conversation, chatTarget),
+                            onConversation = { session.conversation = it },
                             saveHistory = historyEnabled,
-                            selection = selection,
-                            onClearSelection = { selection = null },
+                            selection = session.selection,
+                            onClearSelection = { session.selection = null },
+                            draft = session.draft,
                             onCitation = { request ->
                                 // Lower the sheet so the highlighted paragraph is
                                 // visible; the conversation stays open below it.

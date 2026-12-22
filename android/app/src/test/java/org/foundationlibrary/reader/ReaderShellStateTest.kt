@@ -197,4 +197,14 @@ class ReaderShellStateTest {
         assertEquals(reader, restored)
     }
 
+
+    @Test
+    fun recreationKeepsAnOpenChatAndItsHeight() {
+        val restored = ReaderShellState.restore(
+            false, false, chatOpen = true, chatHeight = ChatSheetHeight.PEEK,
+        )
+        assertEquals(true, restored.chatOpen)
+        assertEquals(ChatSheetHeight.PEEK, restored.chatHeight)
+        assertEquals(false, restored.actionsOpen)
+    }
 }
