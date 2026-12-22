@@ -1722,13 +1722,12 @@ mod tests {
         assert_eq!(outcome.saved.images, installed.2.len() as u64);
         let image_bytes: u64 = installed.2.iter().map(|(_, b)| b.len() as u64).sum();
         assert!(outcome.saved.total_bytes > image_bytes);
-        assert_eq!(outcome.shared_image_bytes, image_bytes);
+        assert_eq!(outcome.shared_image_bytes, 0);
         assert_eq!(outcome.downloaded_bytes, 0);
         assert_eq!(outcome.missing_images, 0);
         assert_eq!(outcome.replaced_revision, None);
-        // While the volume is installed the images are stored once: the
-        // save wrote its article record alone.
-        assert_eq!(saved_files(&dir).len(), 1);
+        // The save copied every image: it owns its bytes (decision 18c).
+        assert_eq!(saved_files(&dir).len(), 1 + installed.2.len());
         assert_eq!(status(&library, false).saved, Some(outcome.saved.clone()));
         // Saving again changes nothing on disk.
         let files = saved_files(&dir);
@@ -1771,8 +1770,8 @@ mod tests {
     }
 
     /// The image volume is not installed: the text is saved, the missing
-    /// images are counted and noted as the reader notes them, and images
-    /// that arrive later are kept when their volume goes.
+    /// images are counted and noted as the reader notes them, and saving
+    /// again once the volume has arrived keeps them.
     #[test]
     fn a_pack_article_saves_without_its_missing_image_volume() {
         let (dir, library) = library("pack-save-no-volume");
@@ -1807,10 +1806,13 @@ mod tests {
             .unwrap();
         assert!(reader.document.contains(note));
 
-        // The volume arrives, then goes again: the save keeps what it now has.
+        // The volume and pack arrive, the article is saved again, and both go.
         let volume = install("volume.wpack");
         let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
         assert!(!page.html.contains(note));
+        let pack = install("pack.wpack");
+        assert_eq!(save_from_pack(&library).missing_images, 0);
+        library.remove_pack(pack).unwrap();
         library.remove_pack(volume).unwrap();
         assert_keeps_the_map(&library);
         let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
