@@ -8,12 +8,19 @@ class ReaderScrollTest {
     private val tide = ReaderEntry("enwiki", 2, "Tide")
     private val moon = ReaderEntry("enwiki", 3, "Moon")
 
+    /**
+     * REM-016.3: the fraction is how far down the page the top of the view
+     * is. Turning the phone changes both the page's height and the view's;
+     * a fraction of what can be scrolled would then land on other lines.
+     */
     @Test
-    fun positionsAreFractionsOfTheScrollableLength() {
-        assertEquals(0.5f, ReaderScroll.fraction(scrollY = 500, contentPx = 2000, viewportPx = 1000), 1e-6f)
+    fun positionsAreTheFractionOfThePageAboveTheView() {
+        assertEquals(0.25f, ReaderScroll.fraction(scrollY = 500, contentPx = 2000, viewportPx = 1000), 1e-6f)
         assertEquals(0f, ReaderScroll.fraction(0, 800, 1000))
-        assertEquals(1f, ReaderScroll.fraction(5000, 2000, 1000))
-        assertEquals(1500, ReaderScroll.offset(0.5f, contentPx = 4000, viewportPx = 1000))
+        assertEquals(0f, ReaderScroll.fraction(0, 0, 1000))
+        assertEquals(2000, ReaderScroll.offset(0.5f, contentPx = 4000, viewportPx = 1000))
+        // Never past the end.
+        assertEquals(3000, ReaderScroll.offset(0.9f, contentPx = 4000, viewportPx = 1000))
         assertEquals(0, ReaderScroll.offset(0.7f, 800, 1000))
     }
 
