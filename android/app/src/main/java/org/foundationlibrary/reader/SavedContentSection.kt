@@ -148,13 +148,7 @@ fun SavedContentSection(
             style = MaterialTheme.typography.bodySmall,
         )
         else -> for (page in content.bookmarks) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PageRow(page, Modifier.weight(1f), onOpen)
-                TextButton(
-                    onClick = { act { it.removeBookmark(page.project, page.pageId.toLong()) } },
-                    modifier = Modifier.semantics { contentDescription = "Remove bookmark for ${page.label()}" },
-                ) { Text("Remove") }
-            }
+            BookmarkRow(page, onOpen) { act { it.removeBookmark(page.project, page.pageId.toLong()) } }
         }
     }
 
@@ -185,6 +179,17 @@ fun SavedContentSection(
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+internal fun BookmarkRow(page: SavedPage, onOpen: (ReaderEntry) -> Unit, onRemove: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        PageRow(page, Modifier.weight(1f), onOpen)
+        TextButton(
+            onClick = onRemove,
+            modifier = Modifier.semantics { contentDescription = "Remove bookmark for ${page.label()}" },
+        ) { Text("Remove") }
     }
 }
 

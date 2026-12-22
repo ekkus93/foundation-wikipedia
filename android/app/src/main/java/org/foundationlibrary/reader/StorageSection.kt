@@ -155,19 +155,12 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
         }
         for (choice in choices) {
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        (if (choice.id == chosen) "✓ " else "") + StorageText.choiceLine(choice),
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (choice.id != chosen && choice.available && current?.available == true &&
-                        progress == null
-                    ) {
-                        InkButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { confirm = choice }) {
-                            Text("Move here")
-                        }
-                    }
-                }
+                StorageChoiceRow(
+                    line = (if (choice.id == chosen) "✓ " else "") + StorageText.choiceLine(choice),
+                    canMove = choice.id != chosen && choice.available && current?.available == true &&
+                        progress == null,
+                    onMove = { confirm = choice },
+                )
                 if (choice.id == chosen && choice.available) {
                     val size = used
                     if (size != null) {
@@ -225,4 +218,15 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
 internal fun packsStillRead(readBefore: Set<String>?, copied: List<LibraryPack>): Boolean {
     val read = copied.filter { it.available }.map { it.digest }.toSet()
     return readBefore?.let { read.containsAll(it) } ?: copied.all { it.available }
+}
+
+/** One place offline data can be kept, and the button that moves it there. */
+@Composable
+internal fun StorageChoiceRow(line: String, canMove: Boolean, onMove: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(line, modifier = Modifier.weight(1f))
+        if (canMove) {
+            InkButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onMove) { Text("Move here") }
+        }
+    }
 }
