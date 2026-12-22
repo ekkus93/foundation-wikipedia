@@ -11,6 +11,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -340,7 +345,19 @@ private fun FoundationApp(session: ChatSession) {
         ) { padding ->
             // Consumed so the chat sheet's keyboard padding does not add the
             // navigation bar a second time.
-            Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                    // REM-016.3: Escape closes the reader menu, as Back does.
+                    .onPreviewKeyEvent { event ->
+                        val escape = event.key == Key.Escape && event.type == KeyEventType.KeyDown
+                        if (escape && shell.actionsOpen && !shell.settingsOpen) {
+                            shell = shell.dismissActions()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+            ) {
                 if (SelectionMenu.showAskButton(
                         selecting = readerControls.selecting,
                         offlineArticleShown = chatTarget != null,

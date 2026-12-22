@@ -1,7 +1,11 @@
 package org.foundationlibrary.reader.a11y
 
 import android.app.Application
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -17,6 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** REM-016.3: with a keyboard, focus goes back to the button that opened the menu. */
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
@@ -40,6 +45,17 @@ class MenuFocusTest {
         compose.onNodeWithContentDescription("Open reader actions").performClick()
         compose.waitForIdle()
         back()
+        compose.onNodeWithContentDescription("Open reader actions").assertIsFocused()
+    }
+
+    @Test
+    fun escapeClosesTheMenuAndFocusesItsButton() {
+        compose.onNodeWithContentDescription("Open reader actions").performClick()
+        compose.waitForIdle()
+        // Opening the menu puts focus on its first item, as on the A54.
+        compose.onNodeWithText("Chat").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Chat").assertDoesNotExist()
         compose.onNodeWithContentDescription("Open reader actions").assertIsFocused()
     }
 
