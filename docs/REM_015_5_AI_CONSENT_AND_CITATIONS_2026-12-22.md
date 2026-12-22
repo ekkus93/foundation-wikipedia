@@ -67,3 +67,17 @@ source text, because the Node tests have no DOM.
 ## CI
 
 Exact head `4e787433b168c860deeb5e915b79c7b8e1f151a8`, all eight workflows passed: Rust workspace 51037538567, Android FFI bridge 51037538936, Android Rust ABI qualification 51037538632, Android install smoke 51037538852, Desktop launch smoke 51037538843, Desktop Windows and macOS 51037538797, Pack inputs on Windows and macOS 51037538698, Platform shells 51037538828. The instrumented Android tests are not among them on this head (no Android UI workflow ran).
+
+## On the A54 (2026-12-22)
+
+The side-by-side test app (`org.foundationlibrary.reader.remtest`, a debug build of `8cd977f0`, its own library with one CS pack; the real app was not touched) was pointed at a fake OpenAI-compatible model server run on the development computer for this check (`127.0.0.1:11435`, reached from the phone through `adb reverse`; it listed one model and logged every request). No hosted provider, no API key and no Internet were used.
+
+- **Settings › AI Assistant › Find models** asked only `GET /api/tags`, as its note says.
+- Asking "What does this algorithm find?" on *Reeds–Sloane algorithm* and pressing **Review request** opened the review: "This will be sent to http://127.0.0.1:11435, a server on this device (model fake-model:1b)", the question, "1 passage from “Reeds–Sloane algorithm”, revision 1379968995" and the passage, cut with "…". Nothing was sent while the review was open (the server's log held only the model-list reads).
+- **Show the full text that is sent** showed the whole passage and changed to **Hide the full text**.
+- After **Send**, the one request (`POST /v1/chat/completions`, model `fake-model:1b`) carried exactly the reviewed question and the passage in full, plus the fixed instructions and the project, page ID and revision (already listed above as sent but not shown in the review).
+- The fake server's reply was not in the format the app expects; the app said "The provider sent an unexpected response." and showed no answer.
+
+**Finding:** the review opens inside the half-height chat sheet, so the destination, question and passages sit in a scroll area about 120 px tall and only "Show the full text that is sent" is visible until the sheet is dragged up. Passed to the Android accessibility work (REM-016.3) to raise the sheet to full height when the review opens, as "About this chat" already does.
+
+Screenshots were kept outside the repository (development computer scratch).
