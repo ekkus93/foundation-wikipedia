@@ -38,6 +38,13 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
 
+[dev-dependencies]
+# REM-002.5: the commands driven over IPC on a mock runtime.
+tauri = { version = "2.8.5", features = ["test"] }
+# A small dump member and its digest for a real build job.
+bzip2 = "0.6.1"
+sha2 = "0.10"
+
 # Separate from the platform-neutral root workspace.
 [workspace]
 

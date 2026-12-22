@@ -17,7 +17,7 @@ use wiki_pack_builder::workspace::{
 
 use crate::offline_packs::library;
 
-fn workspace(app: &tauri::AppHandle) -> Result<Workspace, String> {
+fn workspace<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Workspace, String> {
     let root = app
         .path()
         .app_data_dir()
@@ -147,8 +147,8 @@ pub async fn builder_verify_source(app: tauri::AppHandle, id: String) -> Result<
 /// volumes they need), for review and install together through the
 /// `review_offline_packs` / `install_offline_packs` commands (REM-002).
 #[tauri::command]
-pub async fn builder_job_packs(
-    app: tauri::AppHandle,
+pub async fn builder_job_packs<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     job_id: String,
 ) -> Result<Vec<String>, String> {
     blocking(move || {

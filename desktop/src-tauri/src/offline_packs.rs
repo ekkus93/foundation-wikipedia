@@ -29,7 +29,23 @@ const MAX_PACK_BYTES: u64 = 8 << 30;
 #[derive(Default)]
 pub struct OfflineLibraryState(Mutex<Option<Arc<OfflineLibrary>>>);
 
-pub(crate) fn library(app: &tauri::AppHandle) -> Result<Arc<OfflineLibrary>, String> {
+#[cfg(test)]
+impl OfflineLibraryState {
+    /// As quitting the app does: close the library, once background work
+    /// that shares it has finished. A library folder opens only once.
+    pub(crate) fn close(&self) {
+        let Some(library) = self.0.lock().unwrap().take() else {
+            return;
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while Arc::strong_count(&library) > 1 {
+            assert!(std::time::Instant::now() < deadline, "the library stayed in use");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+pub(crate) fn library<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Arc<OfflineLibrary>, String> {
     let state = app.state::<OfflineLibraryState>();
     let mut slot = state.0.lock().map_err(|_| "Offline library unavailable")?;
     if let Some(library) = slot.as_ref() {
@@ -98,7 +114,7 @@ const EMBEDDING_MODEL_RESOURCE: &str = "models/all-minilm.gguf";
 
 /// Load the bundled embedding model into the library once per process.
 /// False if this build has none (chat then uses keyword search alone).
-fn ensure_embedding_model(app: &tauri::AppHandle, library: &OfflineLibrary) -> bool {
+fn ensure_embedding_model<R: tauri::Runtime>(app: &tauri::AppHandle<R>, library: &OfflineLibrary) -> bool {
     static LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *LOADED.get_or_init(|| {
         let Ok(path) = app.path().resolve(
@@ -119,7 +135,9 @@ fn ensure_embedding_model(app: &tauri::AppHandle, library: &OfflineLibrary) -> b
 /// ADR 0010: prepare an opened pack article's passage vectors in the
 /// background, so questions about it use hybrid retrieval. Seconds for a
 /// long article; kept in memory only; reading never waits for it.
-pub(crate) fn prepare_vectors_in_background(app: &tauri::AppHandle, project: String, page_id: u64) {
+pub(crate) fn prepare_vectors_in_background<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    project: String, page_id: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let Ok(library) = library(&app) else { return };
@@ -290,28 +308,33 @@ pub async fn pick_offline_pack_folder(
         else {
             return Ok(None);
         };
-        let mut files = Vec::new();
-        for entry in std::fs::read_dir(&folder).map_err(|_| "The folder could not be read.")? {
-            let entry = entry.map_err(|_| "The folder could not be read.")?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if name.starts_with('.') || !name.ends_with(".wpack") {
-                continue;
-            }
-            if entry.file_type().is_ok_and(|kind| kind.is_file()) {
-                files.push(entry.path().to_string_lossy().into_owned());
-            }
-            if files.len() > MAX_REVIEW_FILES {
-                return Err("The folder holds too many packs to import at once.".to_owned());
-            }
-        }
-        if files.is_empty() {
-            return Err("The folder holds no .wpack files.".to_owned());
-        }
-        files.sort();
-        Ok(Some(files))
+        folder_packs(&folder).map(Some)
     })
     .await
+}
+
+/// The `.wpack` files in `folder`, by name.
+pub(crate) fn folder_packs(folder: &std::path::Path) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).map_err(|_| "The folder could not be read.")? {
+        let entry = entry.map_err(|_| "The folder could not be read.")?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name.starts_with('.') || !name.ends_with(".wpack") {
+            continue;
+        }
+        if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            files.push(entry.path().to_string_lossy().into_owned());
+        }
+        if files.len() > MAX_REVIEW_FILES {
+            return Err("The folder holds too many packs to import at once.".to_owned());
+        }
+    }
+    if files.is_empty() {
+        return Err("The folder holds no .wpack files.".to_owned());
+    }
+    files.sort();
+    Ok(files)
 }
 
 #[derive(Serialize)]
@@ -384,8 +407,8 @@ fn review_set(
 /// anything (content is verified on install). Image volumes come first, so
 /// installing in order never leaves an article pack waiting for images.
 #[tauri::command]
-pub async fn review_offline_packs(
-    app: tauri::AppHandle,
+pub async fn review_offline_packs<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     paths: Vec<String>,
 ) -> Result<SetReviewDto, String> {
     blocking(move || {
@@ -457,7 +480,7 @@ fn install_reviewed(
 /// failure the packs before it stay installed and the error names the one
 /// that failed.
 #[tauri::command]
-pub async fn install_offline_packs(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn install_offline_packs<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Vec<String>, String> {
     blocking(move || {
         let reviewed = app
             .state::<ReviewedPacks>()
@@ -622,7 +645,7 @@ fn installed_pack_dto(pack: LibraryPack) -> InstalledPackDto {
 }
 
 #[tauri::command]
-pub async fn list_offline_packs(app: tauri::AppHandle) -> Result<Vec<InstalledPackDto>, String> {
+pub async fn list_offline_packs<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Vec<InstalledPackDto>, String> {
     blocking(move || {
         Ok(library(&app)?
             .list_packs()
@@ -833,8 +856,8 @@ pub async fn remove_offline_pack(app: tauri::AppHandle, digest: String) -> Resul
 
 /// Search every installed pack (no network). `(project, page ID, title)`.
 #[tauri::command]
-pub async fn search_offline_packs(
-    app: tauri::AppHandle,
+pub async fn search_offline_packs<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     query: String,
 ) -> Result<Vec<(String, u64, String)>, String> {
     blocking(move || search_installed(&*library(&app)?, query)).await
@@ -999,8 +1022,8 @@ fn display_page(
 }
 
 #[tauri::command]
-pub async fn open_offline_page(
-    app: tauri::AppHandle,
+pub async fn open_offline_page<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     project: String,
     page_id: u64,
 ) -> Result<OfflineArticle, String> {

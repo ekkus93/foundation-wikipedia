@@ -1375,11 +1375,13 @@ dependencies = [
 name = "foundation-library-desktop"
 version = "0.1.0"
 dependencies = [
+ "bzip2",
  "keyring",
  "open",
  "rustix 1.1.6",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

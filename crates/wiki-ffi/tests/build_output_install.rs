@@ -18,7 +18,7 @@ mod support;
 use std::path::{Path, PathBuf};
 
 use support::{article, test_dir};
-use wiki_ffi::android::{ArticlePage, OfflineLibrary, PackKind};
+use wiki_ffi::android::{ArticlePage, LibraryError, OfflineLibrary, PackKind, PackTrust};
 use wiki_pack_builder::build_output::{complete_with, BuildOutput};
 use wiki_pack_builder::pack_build::{DumpSource, PackDefinition, DEFINITION_SCHEMA};
 use wiki_pack_builder::public_dump_pack::{
@@ -702,4 +702,202 @@ fn a_build_jobs_pack_converted_into_several_article_packs_installs_and_reads_off
     let page = open_titled(&library, "Hypotenuse");
     assert_eq!(page.images.len(), 3);
     assert!(page.unavailable_images.is_empty());
+}
+
+// ---------------------------------------------------------------------
+// Several article packs: the job and CLI paths, and Android's calls.
+// ---------------------------------------------------------------------
+
+/// The parity dump's pack as a build job makes it (a series-input job keeps
+/// it) and as `wiki-pack build` makes it, each with its build report.
+fn job_and_cli_built(
+    dir: &Path,
+) -> (
+    PackDefinition,
+    (PathBuf, wiki_pack_builder::pack_build::BuildReport),
+    (PathBuf, wiki_pack_builder::pack_build::BuildReport),
+) {
+    use wiki_pack_builder::build_job::{BuildJob, Takeover};
+    use wiki_pack_builder::pack_build::{build_pack, MapSources};
+
+    let dump = parity_dump();
+    let definition = parity_definition(&sha256_hex(&dump));
+    let member = dir.join(MEMBER);
+    std::fs::write(&member, &dump).unwrap();
+
+    let job =
+        BuildJob::create_series_input(&dir.join("jobs"), "multi", &definition, &member).unwrap();
+    let job_report = job
+        .run(
+            &mut ParityReplay,
+            &MapSources::default(),
+            Takeover::IfStale,
+            &mut |_| {},
+        )
+        .unwrap();
+    let job_built = job.series_input_pack().unwrap().expect("the job's pack");
+
+    let cli_built = dir.join(".cli.built.wpack");
+    let cli_report = build_pack(
+        &definition,
+        &member,
+        &dir.join("cli-tree"),
+        &cli_built,
+        &mut ParityReplay,
+        &MapSources::default(),
+        &mut |_| {},
+    )
+    .unwrap();
+    (definition, (job_built, job_report), (cli_built, cli_report))
+}
+
+/// REM-002.5: with a small pack size the job's pack and the CLI's finish as
+/// the same several article packs and image volume, byte for byte, with the
+/// same report, including the installed size measured by a scratch install.
+#[test]
+fn several_article_packs_are_byte_identical_from_the_job_and_cli_paths() {
+    use wiki_pack_builder::build_output::installed_bytes;
+
+    let dir = test_dir("rem002-5-multi-parity");
+    let (definition, (job_built, job_report), (cli_built, cli_report)) = job_and_cli_built(&dir.0);
+    assert_eq!(job_report, cli_report, "the same build report");
+
+    let job_folder = dir.0.join("job-set");
+    let cli_folder = dir.0.join("cli-set");
+    let job_files = complete_with(&definition, &job_built, &job_folder, 2).unwrap();
+    let cli_files = complete_with(&definition, &cli_built, &cli_folder, 2).unwrap();
+    assert_eq!(job_files, cli_files);
+    assert!(article_files(&job_files).len() >= 2, "{job_files:?}");
+    assert!(job_files.iter().any(|output| output.kind == "images"));
+    for output in &job_files {
+        assert_eq!(
+            std::fs::read(job_folder.join(&output.file)).unwrap(),
+            std::fs::read(cli_folder.join(&output.file)).unwrap(),
+            "{}",
+            output.file
+        );
+    }
+    let installed = installed_bytes(&job_folder, &job_files).unwrap();
+    assert!(installed > 0);
+    assert_eq!(installed, installed_bytes(&cli_folder, &cli_files).unwrap());
+}
+
+/// Import `files` with the exported calls Android's folder import makes
+/// (`PackFolderImport.kt`): skip a pack `pack_is_installed` reports,
+/// otherwise copy it into a holding folder and `install_pack_file` it, one
+/// file's failure not stopping the rest. Returns each file's outcome.
+fn import_folder_as_android(
+    library: &OfflineLibrary,
+    files: &[PathBuf],
+    holding: &Path,
+) -> Vec<(String, Result<bool, LibraryError>)> {
+    std::fs::create_dir_all(holding).unwrap();
+    files
+        .iter()
+        .map(|file| {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let max = std::fs::metadata(file).unwrap().len();
+            let outcome = match library.pack_is_installed(support::source(file), max) {
+                Ok(true) => Ok(false),
+                Ok(false) => {
+                    let copy = holding.join(&name);
+                    std::fs::copy(file, &copy).unwrap();
+                    let installed = library.install_pack_file(
+                        copy.to_string_lossy().into_owned(),
+                        std::sync::Arc::new(support::Reviewer::default()),
+                        max,
+                    );
+                    let _ = std::fs::remove_file(&copy);
+                    installed.map(|_| true)
+                }
+                Err(error) => Err(error),
+            };
+            (name, outcome)
+        })
+        .collect()
+}
+
+/// REM-002.5: a set of several article packs and an image volume installs
+/// through Android's exported folder-import calls, in the folder's name
+/// order (article packs before their volume), restarts and reads offline.
+/// With the volume damaged, the article packs install, the volume is
+/// refused and its images are reported unavailable; the good volume then
+/// completes the set without reinstalling the rest.
+#[test]
+fn androids_folder_import_calls_install_a_multi_pack_set_and_refuse_a_damaged_volume() {
+    let dir = test_dir("rem002-5-android");
+    let (definition, (built, _), _) = job_and_cli_built(&dir.0);
+    let folder = dir.0.join("set");
+    let outputs = complete_with(&definition, &built, &folder, 2).unwrap();
+    let articles = article_files(&outputs).len();
+    assert!(articles >= 2, "{outputs:?}");
+    let volume = outputs.iter().find(|o| o.kind == "images").unwrap();
+    let mut files: Vec<_> = outputs.iter().map(|o| folder.join(&o.file)).collect();
+    files.sort();
+
+    // The whole set.
+    let root = dir.0.join("whole");
+    let library = support::library(&root);
+    for (name, outcome) in import_folder_as_android(&library, &files, &root.join("holding")) {
+        assert!(matches!(outcome, Ok(true)), "{name}: {outcome:?}");
+    }
+    drop(library);
+    let library = support::library(&root);
+    let packs = library.list_packs().unwrap();
+    assert_eq!(packs.len(), outputs.len());
+    assert!(packs.iter().all(|pack| pack.images_complete), "{packs:?}");
+    assert!(packs
+        .iter()
+        .all(|pack| pack.trust == PackTrust::CustomIntegrityVerified));
+    assert_every_article_reads(&library);
+    assert_eq!(open_titled(&library, "Hypotenuse").images.len(), 3);
+    // Importing the folder again changes nothing.
+    for (name, outcome) in import_folder_as_android(&library, &files, &root.join("holding")) {
+        assert!(matches!(outcome, Ok(false)), "{name}: {outcome:?}");
+    }
+
+    // A damaged volume.
+    let damaged = dir.0.join("damaged");
+    std::fs::create_dir(&damaged).unwrap();
+    for file in &files {
+        std::fs::copy(file, damaged.join(file.file_name().unwrap())).unwrap();
+    }
+    let volume_copy = damaged.join(&volume.file);
+    let mut bytes = std::fs::read(&volume_copy).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 0x01;
+    std::fs::write(&volume_copy, bytes).unwrap();
+    let damaged_files: Vec<_> = files
+        .iter()
+        .map(|file| damaged.join(file.file_name().unwrap()))
+        .collect();
+
+    let root = dir.0.join("partial");
+    let library = support::library(&root);
+    for (name, outcome) in import_folder_as_android(&library, &damaged_files, &root.join("holding"))
+    {
+        if name == volume.file {
+            assert!(outcome.is_err(), "the damaged volume installed");
+        } else {
+            assert!(matches!(outcome, Ok(true)), "{name}: {outcome:?}");
+        }
+    }
+    drop(library);
+    let library = support::library(&root);
+    assert_eq!(library.list_packs().unwrap().len(), articles);
+    assert_every_article_reads(&library);
+    assert!(!open_titled(&library, "Hypotenuse")
+        .unavailable_images
+        .is_empty());
+
+    // The good set over it: only the volume is new.
+    for (name, outcome) in import_folder_as_android(&library, &files, &root.join("holding")) {
+        assert!(
+            matches!(outcome, Ok(new) if new == (name == volume.file)),
+            "{name}: {outcome:?}"
+        );
+    }
+    let page = open_titled(&library, "Hypotenuse");
+    assert!(page.unavailable_images.is_empty());
+    assert_eq!(page.images.len(), 3);
 }

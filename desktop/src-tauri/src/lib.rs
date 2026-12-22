@@ -1987,3 +1987,6 @@ mod external_link_tests {
         assert!(!external_link_allowed(&format!("https://e.org/{}", "a".repeat(2048))));
     }
 }
+
+#[cfg(test)]
+mod pack_set_journey_tests;
