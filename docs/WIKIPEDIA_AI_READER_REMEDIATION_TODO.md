@@ -44,7 +44,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 
 **Immediate correctness and trust fixes**
 
-- [ ] **REM-001 — Preserve saved images during old-pack cleanup (F01).** Requirement: [R-001](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-001). Original: UX-004, STORE-002, UPD-004, ARCH-001. No migration prerequisite for the immediate protective fix.
+- [x] **REM-001 — Preserve saved images during old-pack cleanup (F01).** Requirement: [R-001](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-001). Original: UX-004, STORE-002, UPD-004, ARCH-001. No migration prerequisite for the immediate protective fix.
   - [x] **REM-001.1** Commit a public-API regression: create a saved-only library, save/read an image, query old-pack presence, run `remove_legacy_packs`, reopen and read the same bytes. Record baseline false legacy detection and missing-image failure.
   - [x] **REM-001.2** Correct legacy detection and cleanup ownership so live saved directories/bytes are preserved; fail safely on unknown/corrupt ownership metadata.
   - [x] **REM-001.3** Coordinate cleanup with concurrent save/removal/migration and preserve shared images across old packs and multiple saves.
@@ -61,7 +61,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - **Accept:** a newly built/exported custom artifact set installs and reads in both current apps with truthful trust, dependencies and completion state; the production journey includes every transformation the test uses.
   - Progress (2026-12-14): .1–.4 done at `325513b0` with exact-head CI ([evidence](REM_002_INSTALLABLE_BUILD_OUTPUT_2026-12-14.md)). .5 has CLI/job byte equivalence, library install/restart/search/render, missing/corrupt-volume and incomplete-job cases; open for desktop-command and Android device install of an exported set, and a multi-article-pack build.
 
-- [ ] **REM-003 — Reevaluate installed publisher trust (F03).** Requirement: [R-003](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-003). Original: TRUST-001/002, SEC-001, MOBPACK-001, REL-003.
+- [x] **REM-003 — Reevaluate installed publisher trust (F03).** Requirement: [R-003](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-003). Original: TRUST-001/002, SEC-001, MOBPACK-001, REL-003.
   - [x] **REM-003.1** Add the install → close → revoke/unpin → reopen/list regression with a throwaway key; record baseline stale Verified publisher result.
   - [x] **REM-003.2** Authenticate installed header/identity and apply current key/publisher/validity/signature policy; make cached decisions depend on pack and key-policy identity.
   - [x] **REM-003.3** Carry failed/unknown trust through DTOs, validation and every library/detail/update surface; full-file validation evaluates origin as well as object digests.
@@ -70,7 +70,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - **Accept:** revoked/unpinned/invalid installed data cannot appear publisher-verified or authorize an official update; legitimate rotation works and all surfaces agree.
   - Progress (2026-12-14): .1, .2, .4 done at `886e4729` with exact-head CI ([evidence](REM_003_INSTALLED_TRUST_REEVALUATION_2026-12-14.md)); reading policy (owner): failed packs are kept but not read until they verify again. .3 is done through the shared DTOs, update selection and full validation; it stays open for instrumented or device coverage of the apps' failed-pack wording and the Android storage-move rule.
 
-- [ ] **REM-004 — Protect replacement families and authority (F04).** Requirement: [R-004](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-004). Original: TRUST-003, SEC-001, MOBPACK-002, UPD-002, ARCH-001. Complete current trust-policy integration with REM-003.
+- [x] **REM-004 — Protect replacement families and authority (F04).** Requirement: [R-004](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-004). Original: TRUST-003, SEC-001, MOBPACK-002, UPD-002, ARCH-001. Complete current trust-policy integration with REM-003.
   - [x] **REM-004.1** Commit official family version 1 → unsigned custom version 2 collision and excessive-version blocking regressions; record the baseline deletion/blocking result.
   - [x] **REM-004.2** Define/migrate authenticated family identity across project, kind, publisher/trust domain and lineage, preserving existing ambiguous data conservatively.
   - [x] **REM-004.3** Apply the same policy to preflight/version checks, uniqueness, publish, restart recovery, catalog updates, image dependencies and removal protection.
@@ -82,7 +82,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
 
 **Recovery, versioning and storage convergence**
 
-- [ ] **REM-005 — Restore missing packs and image volumes (F05).** Requirement: [R-005](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-005). Original: STORE-001 recovery, MOBPACK-001/002, UPD-002, ARCH-001. Shares REM-004 identity policy.
+- [x] **REM-005 — Restore missing packs and image volumes (F05).** Requirement: [R-005](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-005). Original: STORE-001 recovery, MOBPACK-001/002, UPD-002, ARCH-001. Shares REM-004 identity policy.
   - [x] **REM-005.1** Commit install → remove file → reopen → reimport regressions for article packs and in-use image volumes; include header-only folder preflight.
   - [x] **REM-005.2** Distinguish ready, missing, staging and damaged states in skip/version checks; permit same-digest verified restoration without weakening newer usable-version policy.
   - [x] **REM-005.3** Restore file/index/ownership state atomically through file, stream, folder and official-download paths; expose an actionable recovery message.
@@ -91,7 +91,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - Progress (2026-12-14): .1, .2 done at `7c77948a` with exact-head CI ([evidence](REM_005_PACK_RESTORATION_2026-12-14.md)). .3 done through library/FFI (file, stream, download; folder import via the same preflight and install), open for instrumented/device coverage of the condition messages and folder import. .4 open for the untested disk-full case.
   - Progress (2026-12-15): .3, .4 done at `274d7403` with exact-head CI ([evidence](REM_005_RESTORATION_UI_AND_DISK_FULL_2026-12-15.md)): the A54 folder import and the desktop show the missing-file message, restore by re-importing the folder or file and omit the unchecked trust badge for missing packs; a filesystem disk-full run fails the copy safely, keeps the other files intact and restores byte-identically once space is freed.
 
-- [ ] **REM-006 — Detect and rebuild lost v2 search (F06).** Requirement: [R-006](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-006). Original: STORE-004, STORE-003, ARCH-001, QA-003.
+- [x] **REM-006 — Detect and rebuild lost v2 search (F06).** Requirement: [R-006](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-006). Original: STORE-004, STORE-003, ARCH-001, QA-003.
   - [x] **REM-006.1** Commit a current Library regression proving search works before controlled FTS loss and becomes silently empty on baseline reopen while article reads survive.
   - [x] **REM-006.2** Validate current FTS schema/generation/coverage and distinguish an empty library from missing/stale/corrupt search state.
   - [x] **REM-006.3** Implement bounded, cancellable, no-network reconstruction from verified winning canonical frames with correct title/redirect/Unicode tokenization and atomic publication.
@@ -101,7 +101,8 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - Progress (2026-12-14): .1–.3 done at `9e5695d8` with exact-head CI ([evidence](REM_006_SEARCH_INDEX_REBUILD_2026-12-14.md)). .4 implemented in both apps (state, reason, rebuild, Android progress/cancel, desktop deep check), open for instrumented/device coverage. .5 covers lost, incompatible, stale, incomplete, dangling and corrupt indexes, overlapping packs, CJK, redirects, cancel, interrupted rebuild and unreadable frames; open for disk-full. Open-time cost to be measured on the A54.
   - Progress (2026-12-15): .4, .5 done at `274d7403` with exact-head CI ([evidence](REM_006_SEARCH_REPAIR_UI_2026-12-15.md)): the A54 instrumented run and the desktop show the repair notice, progress and cancel (desktop gains both), and a refused reader search now shows the notice instead of nothing; `a_disk_full_rebuild_preserves_the_published_search_and_articles` covers ENOSPC. Open-time cost still to be measured on the A54.
 
-- [ ] **REM-007 — Qualify converter/rebuild identity across generations.** Requirement: [R-007](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-007). Original: UPD-003, PACK-005/006, ARCH-001. Depends for final qualification on REM-002/004; static review follow-up, not a seventh proven defect.
+- [x] **REM-007 — Qualify converter/rebuild identity across generations.** Requirement: [R-007](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-007). Original: UPD-003, PACK-005/006, ARCH-001. Depends for final qualification on REM-002/004; static review follow-up, not a seventh proven defect.
+  - Parent ticked 2026-12-22 by owner decision 18e. Exporting the production publisher key into a release remains the owner's step (REM-019.5).
   - [x] **REM-007.1** Reproduce or disprove the hardcoded converter-version concern using two pinned source generations and the public current installer; record exact supported workflow and outcome.
   - [x] **REM-007.2** Implement/document stable family partitions and durable monotonic versions for changed output; keep unchanged retries deterministic/idempotent.
   - [x] **REM-007.3** Make registry/output publication recoverable after failure; retain valid dependencies on reused image volumes and preserve conversion bytes/credits.
@@ -127,7 +128,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - **Accept:** every named boundary has a reproducible recovery outcome for current code; no partial pack appears ready and no unrelated content/committed state is damaged.
   - Progress (2026-12-18): .1 done at `4579c996` with exact-head CI ([evidence](REM_009_1_LIBRARY_KILL_HARNESS_2026-12-18.md)): SIGKILL harness for install/remove, official supersede, named custom replacement, restore, save/remove, saved migration and search rebuild; no defect found. Process death only, not power loss.
 
-- [ ] **REM-010 — Gate the actual producer/importer product contract.** Requirement: [R-010](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-010). Original: PACK-004, MOBPACK-002/003, QA-003, REL-001/003. Depends for complete qualification on fixes and REM-009.
+- [x] **REM-010 — Gate the actual producer/importer product contract.** Requirement: [R-010](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-010). Original: PACK-004, MOBPACK-002/003, QA-003, REL-001/003. Depends for complete qualification on fixes and REM-009.
   - [x] **REM-010.1** Commit all six defect regressions to appropriate test targets and CI with baseline failure/corrected behavior evidence.
   - [x] **REM-010.2** Route end-to-end tests through production build/job/export and public importer/dependency paths; separate tests specifically for legacy conversion instead of hiding conversion in ordinary product tests.
       - Done 2026-12-20: the offline matrix finishes its packs with the production `build_output::complete` (`fa673bc0`, exact-head CI 5/5); the remaining direct conversions test conversion itself or are the official series path. [Evidence](REM_010_TEST_PATHS_AND_GATE_2026-12-20.md).
@@ -209,8 +210,8 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - Progress (2026-12-18): .1 done at `48418577` with exact-head CI ([evidence](REM_017_1_SCALE_REPLAY_2026-12-18.md)): full 500-pack/100,000-image replay plus 10,000 saves; every per-request query is an index search. Open-time growth found (REM-003 header re-verification and REM-006 coverage count); the count is skipped for unchanged libraries at `b6ed0b5f`. `saved_titles_matching` is not index-driven (26 ms at 10,000 saves).
 
 - [ ] **REM-018 — Reconcile current docs, debt and completion claims.** Requirement: [R-018](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-018). Original: checklist operating rules, STATE-003, REL-003, ARCH-001. Work continuously; finalize against implemented evidence.
-  - [ ] **REM-018.1** Reconcile accepted ADR 0012 implementation/supersession, visual exceptions, signing/catalog/current CLI/build/reader semantics, development prerequisites and stale code/module overview claims.
-  - [ ] **REM-018.2** Record all governing normative requirements and their current evidence, including STORE-004, TRUST-001/002, PACK-003 and settings capability/copy claims.
+  - [x] **REM-018.1** Reconcile accepted ADR 0012 implementation/supersession, visual exceptions, signing/catalog/current CLI/build/reader semantics, development prerequisites and stale code/module overview claims.
+  - [x] **REM-018.2** Record all governing normative requirements and their current evidence, including STORE-004, TRUST-001/002, PACK-003 and settings capability/copy claims.
   - [ ] **REM-018.3** Deliberately reconcile relevant canonical parent/child statuses on exact-head evidence; retain historical failures, dates and owner decisions and avoid promoting partial work to product acceptance.
   - [ ] **REM-018.4** Preserve durable receipts, commands/results, dataset/artifact digests and the relationship between tested implementation and any documentation-only qualification commit; identify unavailable historical artifacts.
   - **Accept:** documentation describes current supported behavior accurately, every review gap is traceable and no affected completion claim rests solely on old green CI or an expired temporary artifact.
