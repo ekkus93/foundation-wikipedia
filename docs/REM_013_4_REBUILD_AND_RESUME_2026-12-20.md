@@ -48,6 +48,7 @@ A second job (`enwiki-chemistry-71-resume`) was made from the same definition an
   - `inspect` lists the article pack's payload as `articles.shard` 6,188,312, `records.bin` 53,210 and `image-volumes.bin` 17,714 bytes.
 - **Free space:** the build reported "4219.3 MB free on that disk", and `df` gave 4,219.3 MB at the same moment.
 - **Image cache:** each job's cache holds 11.8 MB (`<job>/images/`).
+- **Installed size checked against a real install (2026-12-22): the report under-counts.** The two output files of `enwiki-chemistry-71` were installed with `wiki-pack library-install` into an empty scratch library. The library then held 19,999,546 bytes: `packs/` 6,260,042, `images/` 11,851,248 and `library.sqlite` 1,888,256 (titles, search index, records). The build reported "installed 18.1 MB". `installed_bytes` is still measured as the size of the build's own work tree (`tree_bytes(work_dir)` in `pack_build.rs`), the old-format staging layout, so it leaves out the library database rows that a v2 install adds: about 1.9 MB, or 10 %, here. Open: a failing test that compares the reported figure with a real install, then a fix (count the install's database growth, or label the figure as the pack files only).
 
 ## Killed builds, two more series (2026-12-21)
 
