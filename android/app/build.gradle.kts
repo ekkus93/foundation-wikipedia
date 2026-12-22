@@ -79,6 +79,11 @@ android {
     buildFeatures {
         compose = true
     }
+    // REM-016.3: the Compose accessibility tests run on the JVM (Robolectric),
+    // with the app's resources (fonts, themes).
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 // Explicit opt-in native build (MOB-001). assembleDebug does not depend on it,
@@ -140,6 +145,11 @@ dependencies {
     // cleartext only to CA revocation-list hosts.
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
     testImplementation("junit:junit:4.13.2")
+    // REM-016.3: Compose semantics on the JVM. Robolectric downloads its
+    // Android image once, like any other test dependency.
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     // Espresso 3.7 / runner 1.7: injects input on Android 16+ (the A54's
     // Android 17 removed InputManager.getInstance, which 3.5 called).
     androidTestImplementation("androidx.test:runner:1.7.0")
