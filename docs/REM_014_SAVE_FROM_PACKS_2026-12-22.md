@@ -51,5 +51,9 @@ Commits: `test(rem-014)` then `fix(rem-014)` for each of the library, desktop an
 
 ## Remaining
 
-- Exact-head CI is not recorded here.
 - Not run by hand in either app, or on a phone with a real pack.
+
+## CI
+
+- First design (copy at removal), exact head `9d177d52261aae029f34b935ffa4bed0f2500491`: eight workflows passed on the first attempt (Rust workspace 51056299822, Android Rust ABI 51056299801, Platform shells 51056299844, Pack inputs on Windows and macOS 51056299686, Desktop launch smoke 51056299723, Desktop Windows and macOS 51056299574, Android install smoke 51056299759, Android record codec probe 51056299721). Android FFI bridge (51056299720) failed one of 92 instrumented tests on its first attempt, `SavedContentUiTest.bookmarkingAndOpeningHistoryReturnToTheReader` (timed out waiting for the bookmark message; it does not touch saving), and passed on re-run (`OK (92 tests)`, including `PackSaveUiTest`). That flake is tracked separately (`8c185069` makes the test report what was on screen).
+- Copy at save time (decision 18c), exact head `c3eb9c5bd86e271483b7a2d4bb40f64d94effe2a`: all nine workflows passed on the first attempt: Rust workspace 51063900351, Android FFI bridge 51063900329 (92 tests), Android Rust ABI 51063900282, Platform shells 51063900256, Pack inputs on Windows and macOS 51063900264, Desktop launch smoke 51063900162, Desktop Windows and macOS 51063900070, Android install smoke 51063900092, Android record codec probe 51063900081.

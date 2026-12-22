@@ -129,8 +129,15 @@ The existing saved-store tests, including old saves without maps and their migra
 - **Neither app offers Save for a page that only a pack holds.** The button appears for such a page only when a saved copy already exists ("Update saved copy"). So the map is kept through an update, not by saving a pack page for the first time. Offering Save there is a UI change.
 - Saving still needs a connection, even when a pack holds the page.
 - Not yet run in either app on a device with a real pack map.
-- No exact-head CI is recorded here yet.
+- Exact-head CI on `ffa8a478f` (contains the drawn-map test and fix): all five workflows triggered passed (51046491816, 51046491879, 51046491970, 51046491999, 51046492095).
 
 ## Saving from installed packs (2026-12-22)
 
 Owner decision 18b closes the first two gaps listed above: both apps now offer Save on an article read from an installed pack, and it needs no connection. Design, tests and what remains: [REM_014_SAVE_FROM_PACKS_2026-12-22.md](REM_014_SAVE_FROM_PACKS_2026-12-22.md).
+
+## Status (2026-12-22)
+
+REM-014.3 stays open. Closed since the list under "Still missing": formula fonts (bundled math font) and drawn maps through save (owner decisions 18a–18c, with exact-head CI). Still open:
+- **The PNG inside an SVG** is credited at build time only, not followed through conversion, save or migration.
+- **Real fixtures:** no real photo, GIF, map or reference-heavy maths article with its images in the fixtures; *Hypotenuse* is the only one.
+- **Android image zoom** is tested only on CI's emulator; it can't run on the A54 since its Android 17 update.
