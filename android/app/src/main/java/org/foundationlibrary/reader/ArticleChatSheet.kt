@@ -578,7 +578,10 @@ fun ArticleChatSheet(
                 null -> {}
             }
             val exchanges = conversation?.takeIf { it.target == target }?.exchanges.orEmpty()
-            if (exchanges.isEmpty()) {
+            // The introduction is for an empty chat: once a question is in
+            // flight the conversation scrolls to its draft, which would leave
+            // the row cut off at the top (a 46 dp touch target on CI).
+            if (exchanges.isEmpty() && !busy) {
                 var aboutOpen by rememberSaveable { mutableStateOf(false) }
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
