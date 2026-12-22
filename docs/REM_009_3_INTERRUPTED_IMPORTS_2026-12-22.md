@@ -34,9 +34,17 @@ Test first, then fix:
 - `test(rem-009): interrupted folder imports must stay owed and say why` — 9 of 11 failed.
 - `fix(rem-009): keep an unreadable or interrupted folder import owed and say why` — adds six more tests for the new retry, forget and restore behaviour.
 
+## A54 checks (2026-12-22)
+
+Test app `.remtest`, a debug build of `2a503810`, on the owner's SM-A546E (Android 17). Folder `Download/foundation-import-rem0093` holding `enwiki-cs-01`, `enwiki-images-cs-01` and `enwiki-images-maths-01`. The real app was not touched.
+
+1. **Stopped mid-import, folder gone.** Force-stopped the app while it installed file 2 of 3, then renamed the folder. On reopening, the offline packs section said: "The pack import is not finished. The folder could not be read. If it is on a card or USB drive, insert it; or choose the folder again to give the app access.", with **Try the import again** and **Forget this import**. After renaming the folder back, **Try the import again** gave "Installed 1 pack. 2 were already installed." Passed. The renamed folder stands in for a revoked permission or a removed card: the app sees the same unreadable folder.
+2. **Process killed by the system mid-import.** At 07:46:28 the process was killed with `kill -9` (as the low-memory killer does) during "Installing 3 of 3: enwiki-images-maths-01". WorkManager's job was rescheduled at once (30 s back-off, all its own constraints met) but did not run in the background: after 4 h 40 min JobScheduler still showed it not ready, with `readyNotRestrictedInBg: false` and standby bucket RARE. That is the phone holding back background work for a debug app that is rarely opened, not an app fault; the app's background restriction level is `adaptive_bucket` and no app-op denies background running. Opening the app at 12:28 ran the import straight away; it finished in 28 s with "Installed 1 pack. 2 were already installed." The pack list then showed `enwiki-images-maths-01` exactly once and no unfinished import. Passed: nothing was lost or doubled, and the import finished as soon as the app was opened.
+
 ## What remains
 
-- **A54:** remove or unmount the card holding the import folder during a copy, and revoke the folder permission; check the message, **Try the import again** and **Forget this import**. A system-initiated stop (memory or quota) is also unobserved. Card removal runs with REM-009.4.
+- **A54:** physically removing the card during a copy was skipped (owner decision, REM-009.4); revoking the folder permission in system settings was approximated by renaming the folder (check 1).
+- Whether a background-only resume happens on a phone that does not hold the app back is unobserved on the A54; CI's tests cover the resume itself.
 - The two new buttons have no UI test.
 - A blocked import is shown in the offline packs section only; no notification is posted for one that blocks in the background.
 
