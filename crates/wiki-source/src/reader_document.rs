@@ -1740,6 +1740,14 @@ mod tests {
         }
     }
 
+    /// REM-016.3, WCAG 2.4.7: a link reached with a keyboard or D-pad is
+    /// outlined in the link colour, not left to the engine's default.
+    #[test]
+    fn a_link_with_keyboard_focus_is_outlined() {
+        let document = reader_document(&article("<p>Body</p>"), ReaderTheme::Light);
+        assert!(document.contains("a:focus-visible{outline:3px solid var(--link);outline-offset:2px}"));
+    }
+
     #[test]
     fn the_document_is_escaped_themed_and_locked_down() {
         let light = reader_document(
