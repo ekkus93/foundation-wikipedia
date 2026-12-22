@@ -7,9 +7,9 @@ provider or an API key. No checklist box is ticked by this document.
 ## Behaviours and tests
 
 "Existing" tests predate this work. Commits: **T** `test(rem-015)` consent,
-drafts, history and summary fence (`bebd889d`); **F** the summary fence fix
-(`0462d852`); **D** the full-text review, the desktop gate and the app tests
-(`1f08cefc`).
+drafts, history and summary fence (`dc61aeb8`); **F** the summary fence fix
+(`67d2cbf2`); **D** the full-text review, the desktop gate and the app tests
+(`ecd527c1`).
 
 | Behaviour | Shared Rust | Android | Desktop | Status |
 |---|---|---|---|---|
