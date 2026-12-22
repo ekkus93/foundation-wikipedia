@@ -1,0 +1,65 @@
+# REM-015.5: AI consent, locality, drafts, history and citations (2026-12-22)
+
+Scope: the article chat of both apps, checked against the code and by host
+tests with loopback fake model servers. No test used the Internet, a hosted
+provider or an API key. No checklist box is ticked by this document.
+
+## Behaviours and tests
+
+"Existing" tests predate this work. Commits: **T** `test(rem-015)` consent,
+drafts, history and summary fence (`bebd889d`); **F** the summary fence fix
+(`0462d852`); **D** the full-text review, the desktop gate and the app tests
+(`1f08cefc`).
+
+| Behaviour | Shared Rust | Android | Desktop | Status |
+|---|---|---|---|---|
+| 1. The review shows what will be sent; nothing goes without Send | existing `a_preview_discloses_passages_host_and_model_and_needs_consent`, `consent_does_not_transfer_to_another_destination_or_credential`; T `nothing_is_sent_to_a_model_server_without_consent`, `a_hosted_question_without_consent_opens_no_connection`; F `turns_to_summarise` in `earlier_exchanges_that_overflow_a_local_window_are_summarised_saved_and_resent` | D `SentTextTest`; existing instrumented `aPreviewDisclosesPassagesAndDestinationAndNeedsConsent` | D `packChat.test.mjs` (earlier conversation, full text); existing `privacyClaims.test.mjs` (only Send transmits) | Fixed; host tests pass |
+| 2. No fallback to a hosted provider | existing `a_local_only_provider_never_contacts_a_hosted_provider`, `missing_evidence_blocks_dispatch_and_hosted_fallback`, `chat_says_why_the_on_device_model_cannot_answer` | existing instrumented `aFailedLocalModelNeverFallsBackToAConfiguredHostedProvider` | existing `providers_are_explicit_and_hosted_ones_need_a_model` (one explicit destination per request) | Covered for local servers; see open items for on-device |
+| 3. No telemetry or other AI traffic | existing outbound-policy tests (`outbound_policy.rs`); connection counter in `local_only_traffic.rs` | D `NoTelemetryTest` (classpath and `Cargo.lock`) | existing `privacyClaims.test.mjs` (dependencies, `Cargo.lock`, CSP); D `work_offline_refuses_to_read_a_network_servers_model_list` | Fixed (desktop); static and host evidence only |
+| 4. A draft that fails validation is not shown or saved | existing `invented_and_old_revision_citations_are_rejected`, `no_claims_or_unclosed_claims_cannot_be_displayed_as_grounded`; T `a_draft_with_a_foreign_citation_is_neither_shown_nor_saved` | existing instrumented `aDraftWhoseCitationsFailTheCheckIsRemoved`, `stoppingAStreamingAnswerDiscardsItsDraft` | D source check in `packChat.test.mjs` (draft cleared, one path adds an answer) | Covered |
+| 5. Saved history stays local and is what was shown | existing `saved_answer_is_atomic_revision_scoped_and_never_retrusted_on_replay`; T `saved_history_holds_the_question_and_answer_that_were_shown`, `a_summary_is_not_requested_after_history_was_cleared_disabled_or_deleted` | existing instrumented `chatHistoryIsPrivateAndRefusesForeignThreads`, `ManifestBackupTest` (not backed up) | existing `desktop_chat_history_reads_are_revision_scoped_and_privacy_fenced`, "saved answers never show raw citation IDs" | Fixed; host tests pass |
+| 6. A citation opens exactly the cited passage | existing `a_citation_opens_its_exact_revision_with_the_passage_highlighted`, `exact_retrieved_revision_can_be_cited` | existing instrumented `ChatCitationUiTest` | D "a citation opens only the cited page at the cited revision" | Covered |
+
+The instrumented Android tests named above were not run for this work (no
+device or emulator was used). The desktop checks of React components read
+source text, because the Node tests have no DOM.
+
+## Defects found and fixed
+
+1. **Earlier exchanges could be sent after they were deleted.** When a reviewed
+   request first had to summarise earlier exchanges, they were sent to the
+   model before the privacy generation was checked. Clearing chats, turning
+   history off or deleting the thread between Review and Send did not stop
+   that request; only saving the summary was refused. The test recorded the
+   request carrying the cleared questions. Now nothing is sent and the request
+   fails with "review the request again" (F).
+2. **The desktop review left out the earlier conversation.** A follow-up sends
+   earlier questions and answers, the saved summary and, sometimes, a
+   summarisation request; the desktop review mentioned none of them (D).
+3. **Both reviews cut each passage at 280 characters without saying so.** The
+   whole passage is sent. Cuts are now marked and "Show the full text that is
+   sent" lists the whole passages, summary and earlier exchanges. Android had
+   shown only the number of earlier exchanges (D).
+4. **Desktop Work offline could still read a LAN server's model list.** The
+   chat panel reads the model choices once; if the active profile changed
+   afterwards, preparing a question contacted a server on the local network
+   while Work offline was on. No question or article text was sent. The native
+   side now applies the switch (D).
+
+## Still open
+
+- **Live traffic evidence with real providers.** It needs the owner's API keys
+  and was not attempted. It also includes capturing traffic from the installed
+  apps during a local-only and an on-device session.
+- **Instrumented run** of the Android tests above on a device or emulator, and
+  a look at the changed review card on the phone and the desktop window. The
+  new full-text toggle has no on-screen test.
+- **On-device failure with a hosted key saved** has no test that runs the
+  failure and counts connections; the code holds one destination per request.
+- **Owner decision:** on Android, Work offline does not stop AI chat with a
+  LAN or hosted model; on the desktop it does. Android's switch text speaks of
+  the reader, and the Privacy & Network page says what chat sends.
+- The fixed instructions to the model, and the article's project and page ID,
+  are sent but not listed in the review.
+- The desktop chat panel does not reload its model choices after Settings; the
+  review shows the destination actually used.
