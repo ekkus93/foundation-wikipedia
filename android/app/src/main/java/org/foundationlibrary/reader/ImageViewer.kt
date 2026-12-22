@@ -138,7 +138,12 @@ fun ImageViewer(
 }
 
 /** The keyboard's zooming and moving, done by the viewer's WebView. */
-private class WebImageZoom(private val view: WebView) : ZoomTarget {
+internal class WebImageZoom(private val view: WebView) : ZoomTarget {
+    companion object {
+        /** A bound on reset, in case WebView never reports the fitted size. */
+        const val MAX_RESET_STEPS = 50
+    }
+
     override fun zoomIn() {
         view.zoomIn()
     }
@@ -147,8 +152,12 @@ private class WebImageZoom(private val view: WebView) : ZoomTarget {
         view.zoomOut()
     }
 
-    // The smallest factor WebView takes: it stops at the fitted size.
-    override fun reset() = view.zoomBy(0.01f)
+    // Back to the fitted size: WebView's zoomOut() returns false once it can
+    // go no further. (zoomBy() refuses factors of 0.01 or less, so it cannot
+    // jump there in one call.)
+    override fun reset() {
+        repeat(MAX_RESET_STEPS) { if (!view.zoomOut()) return }
+    }
 
     override fun pan(right: Int, down: Int): Boolean {
         val can = (right != 0 && view.canScrollHorizontally(right)) ||
