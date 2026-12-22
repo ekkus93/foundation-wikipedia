@@ -44,8 +44,8 @@ Test app `.remtest`, a debug build of `2a503810`, on the owner's SM-A546E (Andro
 ## What remains
 
 - **A54:** physically removing the card during a copy was skipped (owner decision, REM-009.4); revoking the folder permission in system settings was approximated by renaming the folder (check 1).
+- ~~The two new buttons have no UI test.~~ Covered by `UnfinishedImportButtonsTest` (Robolectric, 7 tests): **Try the import again** and **Forget this import** appear only for an unfinished import that is not running and each calls its own action; Try waits for the library, Forget does not; both wait while another install is busy; failed packs are offered by name instead of Try, with Forget still there. The buttons moved unchanged into `FolderImportControls` so they can be shown on their own. Written after the behaviour, which it confirms; no defect found.
 - Whether a background-only resume happens on a phone that does not hold the app back is unobserved on the A54; CI's tests cover the resume itself.
-- The two new buttons have no UI test.
 - A blocked import is shown in the offline packs section only; no notification is posted for one that blocks in the background.
 
 ## CI

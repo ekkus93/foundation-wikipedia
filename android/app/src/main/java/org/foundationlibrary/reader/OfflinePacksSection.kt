@@ -484,29 +484,17 @@ fun OfflinePacksSection(
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    val retryTree = folderRun.failedTree
-    if (!folderRunning && retryTree != null && folderRun.failed.isNotEmpty()) {
-        val count = folderRun.failed.size
-        PaperButton(
-            onClick = { library?.let { importFolder(it, retryTree, folderRun.failed) } },
-            enabled = library != null && !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (count == 1) "Retry the failed pack" else "Retry $count failed packs") }
-    } else if (!folderRunning && folderRun.unfinished) {
-        // REM-009.3: an import left unfinished, also by an earlier process.
-        PaperButton(
-            onClick = { FolderImportRun.retry(context) },
-            enabled = library != null && !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Try the import again") }
-    }
-    if (!folderRunning && folderRun.unfinished) {
-        PaperButton(
-            onClick = { FolderImportRun.forget(context) },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Forget this import") }
-    }
+    FolderImportControls(
+        run = folderRun,
+        libraryReady = library != null,
+        busy = busy,
+        onRetryFailed = {
+            val tree = folderRun.failedTree
+            if (tree != null) library?.let { importFolder(it, tree, folderRun.failed) }
+        },
+        onRetry = { FolderImportRun.retry(context) },
+        onForget = { FolderImportRun.forget(context) },
+    )
     Text(
         "Custom packs are checked for integrity before installing. They are never shown as " +
             "coming from a verified publisher.",
@@ -849,4 +837,42 @@ internal fun searchProblem(state: SearchIndexState): String? = when (state) {
     SearchIndexState.STALE -> "The search index was made by an earlier version of the app."
     SearchIndexState.INCOMPLETE -> "The search index is missing some articles."
     SearchIndexState.CORRUPT -> "The search index is damaged."
+}
+
+/**
+ * The buttons for a folder import that did not finish: retry the packs that
+ * failed, try an unfinished import again (REM-009.3), or forget it.
+ */
+@Composable
+internal fun FolderImportControls(
+    run: FolderImportRun.State,
+    libraryReady: Boolean,
+    busy: Boolean,
+    onRetryFailed: () -> Unit,
+    onRetry: () -> Unit,
+    onForget: () -> Unit,
+) {
+    if (run.running) return
+    if (run.failedTree != null && run.failed.isNotEmpty()) {
+        val count = run.failed.size
+        PaperButton(
+            onClick = onRetryFailed,
+            enabled = libraryReady && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (count == 1) "Retry the failed pack" else "Retry $count failed packs") }
+    } else if (run.unfinished) {
+        // An import left unfinished, also by an earlier process.
+        PaperButton(
+            onClick = onRetry,
+            enabled = libraryReady && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Try the import again") }
+    }
+    if (run.unfinished) {
+        PaperButton(
+            onClick = onForget,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Forget this import") }
+    }
 }
