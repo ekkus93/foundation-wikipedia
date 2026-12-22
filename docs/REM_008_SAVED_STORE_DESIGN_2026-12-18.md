@@ -57,7 +57,7 @@ CREATE TABLE saved_files (              -- files written or released but not set
 
 ### Ownership
 
-*Since 2026-12-22, saves made from an installed pack are an exception to "saves always own their bytes": see [saving from packs](REM_014_SAVE_FROM_PACKS_2026-12-22.md).*
+*2026-12-22, owner decision 18c ([record](OWNER_DECISIONS_2026-12-18.md)): this holds for saves made from an installed pack too. They copy their images when they are saved ([saving from packs](REM_014_SAVE_FROM_PACKS_2026-12-22.md)).*
 
 | Owner | Kind | Reclaimed when |
 | --- | --- | --- |

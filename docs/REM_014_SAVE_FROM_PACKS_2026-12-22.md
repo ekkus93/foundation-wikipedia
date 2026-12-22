@@ -13,24 +13,23 @@ No TODO box is ticked by this document.
 
 `OfflineLibrary::save_pack_article_offline` (`crates/wiki-ffi/src/saved_offline.rs`) calls `Library::save_pack_article` (`crates/wiki-store/src/library/saved.rs`). It returns nothing if no installed pack holds the page.
 
-## Images: listed while the volume is installed, copied before it goes
+## Images: copied at save time
 
-This changes the ownership rule of the [saved-store design](REM_008_SAVED_STORE_DESIGN_2026-12-18.md) and ADR 0012 §4 ("saves always own their bytes"), **for saves made from a pack only**. The task for decision 18b asked for no duplicated bytes while the pack is installed and for the images to be kept when it is removed. An image volume is one file, so the two can only both hold by copying at removal time (R-008 allows this: "materializing a protected saved copy first if needed").
+Owner decision 18c ([record](OWNER_DECISIONS_2026-12-18.md)): a saved article owns its bytes and stands on its own whatever happens to the pack, as ADR 0012 §4 and the [saved-store design](REM_008_SAVED_STORE_DESIGN_2026-12-18.md) say for every save. Images are stored twice while the pack is installed. This replaces the first design (`ea301203`), which copied them only before their volume was removed or replaced, and so lost them if the volume file was deleted or damaged outside the app.
 
-- At save time the save lists its images and copies none that a ready volume holds. Only the article record is written.
-- Before a volume is removed or replaced, every image a save lists, and no other ready volume holds, is copied into `saved-objects/`.
-- If the copy fails (a full disk, say), the volume stays. A removal by the user reports the failure. A volume a newer version replaces is left installed and retired at a later open.
-- An image the volume can no longer give (its file gone or damaged) is skipped. Removal is not blocked.
-- A listed image that was not on the device has a `saved_images` row and no object. It is shown with the reader's "Image not installed" note. If its volume is installed later, the saved copy shows it, and keeps it when that volume is removed.
+- The save copies every image that is on the device into `saved-objects/`, one file per distinct content, shared with other saves and freed with the last one.
+- A save that fails (a full disk, say) lists nothing and leaves no file. An earlier save of the page stays.
+- Removing or replacing a pack or volume does nothing to saves.
+- If a volume file is deleted or damaged, an image a save owns is read from the save's copy.
 
-**What this does not protect against.** A volume file that is deleted or damaged outside the app (not removed through it) loses the images of saves made from it that were not yet copied. The text stays, and the images show as unavailable. Saves made from Wikipedia still copy their images at once.
+**Images missing at save time** are counted, noted with "Image not installed", and listed in `saved_images` with no object. If their volume is installed later, the saved copy shows them from the volume. They become the save's own only when the article is saved again: while a pack holds the page and such images are installed, the button reads "Update saved copy" and says why. Nothing is copied in the background. With no pack holding the page, the apps offer no save from a pack, and those images last as long as their volume (or until the article is saved from Wikipedia).
 
-**Schema.** Library version 7 adds `saved.text_license`. An older app refuses a version 7 library, which matters: it would remove a volume without copying listed images.
+**Schema.** The library stays at version 6 and gains the column `saved.text_license`, added at open if absent. An older app names its columns when it writes, so it can open and write such a library; what it writes has no licence, which is right for Wikipedia saves. The one limit: an older app shows a pack save's licence as Wikipedia's current one, not the pack's. The first design used version 7 so that older apps, which would have removed a volume without copying, refused the library; that reason is gone. Builds of 2026-12-22 that wrote version 7 have the same tables, so version 7 is opened and set back to 6; the next schema version must be 8. Images such a build listed without copying are treated as missing at save time.
 
 ## Update rules
 
 - The newest save replaces the saved copy, whatever its revision. The apps say which revision was saved, and which one it replaced if different.
-- When the saved revision equals the pack's, the button reads "Saved" and is disabled.
+- When the saved revision equals the pack's, the button reads "Saved" and is disabled, unless images the saved copy lacks are now installed (`pack_adds_images` in the article's offline status).
 - When it differs, the button reads "Update saved copy", and the panel names the pack's revision (which may be the older one).
 
 ## Apps
@@ -42,16 +41,15 @@ This changes the ownership rule of the [saved-store design](REM_008_SAVED_STORE_
 
 | Where | What it checks |
 | --- | --- |
-| `crates/wiki-ffi/src/saved_offline.rs` | A pack save makes no request and writes only the record while the pack is installed. After the pack and volume are removed, the reader document, page, credits, licence, image bytes and drawn map are identical. Removing the save frees its files. Missing volume: the save succeeds, counts and notes the missing images, and keeps them once the volume has come and gone. Replacing a saved copy of another revision. |
-| `crates/wiki-store/src/library/tests/pack_saves.rs` | Injected write, sync, rename, directory-sync and commit failures while copying at volume removal. Damaged and vanished volume files. A newer volume without the saved image. Upgrade of a version 6 library. |
+| `crates/wiki-ffi/src/saved_offline.rs` | A pack save makes no request and copies every image. After the pack and volume are removed, the reader document, page, credits, licence, image bytes and drawn map are identical. Removing the save frees its files. Missing volume: the save succeeds, counts and notes the missing images, and saving again keeps them. Replacing a saved copy of another revision. |
+| `crates/wiki-store/src/library/tests/pack_saves.rs` | Images copied while installed. Volume file deleted or damaged outside the app, with and without a reopen. Injected write, sync, rename, directory-sync and commit failures during the save. Two saves sharing images. Images missing then installed. A newer volume without the saved image. A library without the licence column, and one at version 7. |
 | `desktop/scripts/offlineArticle.test.mjs`, `desktop/src-tauri/src/saved_offline.rs` | The button for a pack article, its states, and that it calls the offline command. |
 | `android/.../OfflineArticleTextTest.kt`, `a11y/PackSaveButtonTest.kt` | The same on Android, including with Work offline on. |
 | `android/app/src/androidTest/.../PackSaveUiTest.kt` | On an emulator: save from the sheet with Work offline on. Compiled locally; CI runs it (the expected count is now 92). |
 
-Commits: `test(rem-014)` then `fix(rem-014)` for each of the library, desktop and Android.
+Commits: `test(rem-014)` then `fix(rem-014)` for each of the library, desktop and Android. Decision 18c: `test(rem-014)` `e368b1a7`, then `fix(rem-014)` `ac5fbfda`.
 
 ## Remaining
 
 - Exact-head CI is not recorded here.
 - Not run by hand in either app, or on a phone with a real pack.
-- The owner has not been asked to accept the change to "saves always own their bytes" described above. The alternative is to copy the images at save time, which stores them twice while the pack is installed.
