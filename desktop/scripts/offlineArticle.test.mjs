@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   formatBytes,
   offlineActions,
@@ -63,28 +64,54 @@ test("sizes read naturally", () => {
 });
 
 test("the panel offers what fits the status", () => {
-  const online = parseOfflineStatus(status());
-  assert.deepEqual(offlineActions(online, false), { save: "Save offline", remove: false, saveBlockedReason: null });
-  assert.equal(offlineActions(online, true).saveBlockedReason, "Turn off Work offline to download it.");
-  const cached = parseOfflineStatus(status({ availability: "cached", label: "Cached only" }));
-  assert.equal(offlineActions(cached, false).save, "Save offline");
-  const savedCopy = parseOfflineStatus(status({ availability: "saved", label: "Saved offline", saved: saved() }));
-  assert.deepEqual(offlineActions(savedCopy, false), { save: "Update saved copy", remove: true, saveBlockedReason: null });
-  // A pack article is managed with its pack: nothing to save or remove here.
-  const pack = parseOfflineStatus(status({ availability: "pack", label: "In an installed pack", packRevision: 7001 }));
-  assert.deepEqual(offlineActions(pack, false), { save: null, remove: false, saveBlockedReason: null });
-  // Also saved on its own: only that copy can be removed; the pack is untouched.
-  const both = parseOfflineStatus(status({ availability: "pack", label: "In an installed pack", packRevision: 7001, saved: saved() }));
-  assert.equal(offlineActions(both, false).remove, true);
+  const offers = (value, workOffline, source = "online") => offlineActions(parseOfflineStatus(value), workOffline, source);
+  const nothingSaved = { save: "Save offline", from: "online", done: false, remove: false, saveBlockedReason: null };
+  assert.deepEqual(offers(status(), false), nothingSaved);
+  assert.equal(offers(status(), true).saveBlockedReason, "Turn off Work offline to download it.");
+  assert.equal(offers(status({ availability: "cached", label: "Cached only" }), false).save, "Save offline");
+  const savedCopy = status({ availability: "saved", label: "Saved offline", saved: saved() });
+  // A saved copy being read, with no pack: it is updated from Wikipedia.
+  assert.deepEqual(offers(savedCopy, false, "pack"),
+    { save: "Update saved copy", from: "online", done: false, remove: true, saveBlockedReason: null });
+});
+
+test("an article read from an installed pack offers Save, with no connection", () => {
+  const pack = (over = {}) => parseOfflineStatus(status({ availability: "pack", label: "In an installed pack", packRevision: 7001, ...over }));
+  // Work offline does not block it: the pack's copy is saved.
+  for (const workOffline of [false, true]) {
+    assert.deepEqual(offlineActions(pack(), workOffline, "pack"),
+      { save: "Save offline", from: "pack", done: false, remove: false, saveBlockedReason: null });
+    assert.deepEqual(offlineActions(pack({ saved: saved({ revisionId: 7001 }) }), workOffline, "pack"),
+      { save: "Saved", from: "pack", done: true, remove: true, saveBlockedReason: null });
+    assert.deepEqual(offlineActions(pack({ saved: saved({ revisionId: 6000 }) }), workOffline, "pack"),
+      { save: "Update saved copy", from: "pack", done: false, remove: true, saveBlockedReason: null });
+  }
+  // The same page read online keeps the online save.
+  assert.equal(offlineActions(pack(), false, "online").from, "online");
+  assert.equal(offlineActions(pack(), false, "online").save, "Save offline");
+});
+
+test("the panel saves a pack article through the command that needs no network", () => {
+  const source = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
+  const panel = source("OfflineArticlePanel.tsx");
+  assert.match(panel, /offlineActions\(status, workOffline, article\.source\)/);
+  assert.match(panel, /actions\.from === "pack" \? saveFromPack\(\) : save\(\)/);
+  assert.match(panel, /invokeChanging<unknown>\("save_pack_offline_article"/);
+  assert.match(source("libraryChanges.ts"), /"save_pack_offline_article"/);
 });
 
 test("the save message reports the measured size and shared images", () => {
-  const first = parseSaveOutcome({ saved: saved(), downloadedBytes: 50_000, sharedImageBytes: 0, replacedRevision: null });
+  const first = parseSaveOutcome({ saved: saved(), downloadedBytes: 50_000, sharedImageBytes: 0, replacedRevision: null, missingImages: 0 });
   assert.equal(savedMessage(first), "Saved offline: 48 KB with 3 images · revision 1383416967.");
-  const again = parseSaveOutcome({ saved: saved(), downloadedBytes: 50_000, sharedImageBytes: 40_000, replacedRevision: 1383416967 });
+  const again = parseSaveOutcome({ saved: saved(), downloadedBytes: 50_000, sharedImageBytes: 40_000, replacedRevision: 1383416967, missingImages: 0 });
   assert.equal(
     savedMessage(again),
     "Updated offline: 48 KB with 3 images · revision 1383416967. 40 KB of images were already stored and not saved twice.",
+  );
+  const partial = parseSaveOutcome({ saved: saved(), downloadedBytes: 0, sharedImageBytes: 0, replacedRevision: 1, missingImages: 2 });
+  assert.equal(
+    savedMessage(partial),
+    "Updated offline: 48 KB with 3 images · revision 1383416967. It replaced revision 1. 2 images are not on this device and were not saved.",
   );
   assert.throws(() => parseSaveOutcome({ saved: saved(), downloadedBytes: -5, sharedImageBytes: 0, replacedRevision: null }));
 });

@@ -164,8 +164,8 @@ test("audio/video and outside links do not start while Work offline is on", () =
 
 test("saving an article for offline use is blocked while Work offline is on", () => {
   const status = { availability: "online", saved: null };
-  assert.equal(offlineActions(status, true).saveBlockedReason, "Turn off Work offline to download it.");
-  assert.match(sources["OfflineArticlePanel.tsx"], /disabled=\{actions\.saveBlockedReason !== null \|\| busy\}/);
+  assert.equal(offlineActions(status, true, "online").saveBlockedReason, "Turn off Work offline to download it.");
+  assert.match(sources["OfflineArticlePanel.tsx"], /disabled=\{actions\.done \|\| actions\.saveBlockedReason !== null \|\| busy\}/);
 });
 
 test("under Work offline, discovery and tests reach only a server on this computer; a LAN one is disabled and cancelled", () => {
