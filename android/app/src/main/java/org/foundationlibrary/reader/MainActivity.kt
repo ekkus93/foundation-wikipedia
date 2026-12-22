@@ -38,7 +38,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -58,8 +57,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 
 /** Native Compose application shell; Wikimedia loading will be bound through Rust. */
@@ -73,7 +70,6 @@ class MainActivity : ComponentActivity() {
 }
 
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FoundationApp(session: ChatSession) {
     val context = LocalContext.current
@@ -312,25 +308,13 @@ private fun FoundationApp(session: ChatSession) {
             modifier = Modifier.focusRing(),
             // Reading needs no title bar: the search bar is at the top.
             topBar = {
-                if (shell.settingsOpen) TopAppBar(
-                    title = {
-                        // QA-001: one line, so large text is not cut in half;
-                        // the page repeats its full name as a heading.
-                        Text(
-                            if (shell.settingsOpen) shell.settingsCategory?.title ?: "Settings"
-                            else stringResource(R.string.app_name),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        if (shell.settingsOpen) {
-                            TextButton(onClick = { shell = shell.back() }) {
-                                Text(if (shell.settingsCategory != null) "← Settings" else "← Reader")
-                            }
-                        }
-                    },
-                )
+                if (shell.settingsOpen) {
+                    SettingsTopBar(
+                        title = shell.settingsCategory?.title ?: "Settings",
+                        backLabel = if (shell.settingsCategory != null) "← Settings" else "← Reader",
+                        onBack = { shell = shell.back() },
+                    )
+                }
             },
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {

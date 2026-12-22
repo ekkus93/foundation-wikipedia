@@ -40,7 +40,10 @@ internal fun textProblems(root: SemanticsNode): List<String> {
                 if (layout.isLineEllipsized(last) || layout.didOverflowHeight) problems += "cut off: $text"
                 for (line in 0 until last) {
                     val end = layout.getLineEnd(line)
-                    if (end in 1 until text.length && text[end - 1].isLetter() && text[end].isLetter()) {
+                    if (end in 1 until text.length && text[end - 1].isLetter() && text[end].isLetter() &&
+                        // A hyphenated compound wider than the line has to break.
+                        '-' !in text.substring(0, end).substringAfterLast(' ') + text.substring(end).substringBefore(' ')
+                    ) {
                         problems += "word broken: $text"
                         break
                     }

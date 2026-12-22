@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -230,6 +232,9 @@ class SettingsMenuEntry(
 @Composable
 fun SettingsMenu(entries: List<SettingsMenuEntry>, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    // Large text on a phone leaves too little room beside the icon and the
+    // chevron to keep words whole; both are decoration, so they go (REM-016.3).
+    val decorated = LocalDensity.current.fontScale <= 1.3f || LocalConfiguration.current.screenWidthDp >= 480
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -248,7 +253,7 @@ fun SettingsMenu(entries: List<SettingsMenuEntry>, modifier: Modifier = Modifier
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Box(
+                    if (decorated) Box(
                         modifier = Modifier
                             .size(38.dp)
                             .background(scheme.secondaryContainer, RoundedCornerShape(10.dp)),
@@ -272,7 +277,7 @@ fun SettingsMenu(entries: List<SettingsMenuEntry>, modifier: Modifier = Modifier
                             color = scheme.onSurfaceVariant,
                         )
                     }
-                    Icon(
+                    if (decorated) Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = scheme.onSurfaceVariant,
