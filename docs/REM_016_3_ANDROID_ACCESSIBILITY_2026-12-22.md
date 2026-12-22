@@ -115,8 +115,19 @@ Each fix has a test that failed first. All of them were checked on the JVM (unit
 | `test(rem-016): keep the same passage at the top when the article is laid out again` | Failing first |
 | `fix(rem-016): keep the same passage at the top across rotation and recreation` | Fix 10 |
 
+## A54 checks of the second pass (2026-12-22)
+
+Test app `.remtest`, debug builds of `60fb5478`… then `8dab20ed`, on the owner's SM-A546E (Android 17), keys sent with `adb shell input keyevent`. No settings were changed, so rotation was not tried on the phone.
+
+- **Focus outline:** Tab moves through the search field, the search button, the Packs source button, the page and the reader-menu button; the focused control has a clear outline (seen on the Packs button and on the Chat menu item and image viewer).
+- **Focus return:** Enter on the reader-menu button opens the menu; **Back** closes it and focus is back on the menu button. **Escape** does not close the menu; it moves focus into it. Open.
+- **Keyboard zoom:** in the image viewer (opened from *Hypotenuse* by touch) **+** zooms in. **0 crashed the app**: `IllegalArgumentException: zoomFactor must be greater than 0.01.`, because the reset called `WebView.zoomBy(0.01f)` and WebView takes only factors above 0.01. Test `ImageZoomResetTest` (a WebView that checks factors as the platform does) failed 3 of 3 with that message; `1ac6ef2b` resets by zooming out until WebView reports the fitted size, bounded at 50 steps. On the phone after the fix: + + 0 returns the diagram to its fitted size and the app stays open.
+- **CI failure on `13e01a39`:** Android FFI bridge 51176787661 failed 1 of 94, `ReaderRestoreUiTest.aBookmarkedPageReturnsToItsStoredPlace…`: the test scrolled as soon as the restored place was reached, while `ReaderPlace` was still restoring (it re-places the page until the height has settled and treats scrolls that are not touches as layout until then), so the scroll was undone and never stored. A touch cancels the restore, so readers are not affected; `8dab20ed` waits for the restore to end before scrolling.
+
 ## Open
 
+- Escape does not close the reader menu (Back does).
+- Rotation not yet checked on the phone (needs the auto-rotate setting changed; owner's permission).
 - **Run the instrumented tests** (CI, then a phone), including the new recreation test and the stricter rotation test.
 - **On a device:** how close the passage stays after rotating a long article with images; the focus outline and D-pad order with a real keyboard; zoom keys in the image viewer.
 - **Images from the keyboard:** an image that is not a link cannot take focus in the article, so it cannot be opened full screen without touch; opening a linked image with Enter was not verified. A D-pad without `+`/`-` keys cannot zoom.
