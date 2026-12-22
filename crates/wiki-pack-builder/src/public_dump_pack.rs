@@ -1996,7 +1996,14 @@ mod tests {
         let set = reopened.artifacts().unwrap().unwrap();
         assert_eq!(set.files.len(), 2, "an article pack and its image volume");
         assert_eq!(record.outputs.len(), 2);
+        // REM-013.4: "installed" is what the set really takes in a library:
+        // its files plus the library's own database rows for it.
+        drop(wiki_store::library::Library::open(&dir.join("library"), &[]).unwrap());
+        let empty = tree_bytes(&dir.join("library"));
         install_set(&dir.join("library"), &set);
+        let grown = tree_bytes(&dir.join("library")) - empty;
+        assert!(grown > set.files.iter().map(|f| f.output.bytes).sum::<u64>());
+        assert_eq!(report.installed_bytes, grown, "the reported installed size");
         // The log tells the story.
         let events: Vec<String> = reopened
             .log_lines()
