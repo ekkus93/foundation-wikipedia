@@ -40,6 +40,12 @@ import uniffi.wiki_ffi.OfflineAvailability
 import uniffi.wiki_ffi.SaveOutcome
 import uniffi.wiki_ffi.SavedArticleInfo
 
+/**
+ * The Offline sheet's save button: its words, whether it saves the installed
+ * pack's copy (no connection needed), and whether that copy is saved already.
+ */
+data class SaveOffer(val label: String, val fromPack: Boolean, val done: Boolean)
+
 /** UX-004: the words the Offline sheet uses, kept apart for unit tests. */
 object OfflineArticleText {
     /** Bytes as people read them: "812 bytes", "4.2 KB", "1.5 MB". */
@@ -62,11 +68,17 @@ object OfflineArticleText {
         return "${bytes(saved.totalBytes.toLong())} with $images · revision ${saved.revisionId}"
     }
 
-    /** The save button's label, or null when the pack manages the article. */
-    fun saveLabel(status: ArticleOfflineStatus): String? = when {
-        status.availability == OfflineAvailability.PACK_OWNED && status.saved == null -> null
-        status.saved == null -> "Save offline"
-        else -> "Update saved copy"
+    /**
+     * Owner decision 18b: an article read from an installed pack is saved
+     * from the pack; one read [online], or from a saved copy no pack holds,
+     * from Wikipedia.
+     */
+    fun saveOffer(status: ArticleOfflineStatus, online: Boolean): SaveOffer {
+        val update = if (status.saved == null) "Save offline" else "Update saved copy"
+        val pack = status.packRevision
+        if (online || pack == null) return SaveOffer(update, fromPack = false, done = false)
+        val done = status.saved?.revisionId == pack
+        return SaveOffer(if (done) "Saved" else update, fromPack = true, done = done)
     }
 
     fun saved(outcome: SaveOutcome): String {
@@ -76,7 +88,16 @@ object OfflineArticleText {
         } else {
             ""
         }
-        return "$verb offline: ${summary(outcome.saved)}.$shared"
+        val replaced = outcome.replacedRevision
+            ?.takeIf { it != outcome.saved.revisionId }
+            ?.let { " It replaced revision $it." }
+            .orEmpty()
+        val missing = when (outcome.missingImages) {
+            0uL -> ""
+            1uL -> " 1 image is not on this device and was not saved."
+            else -> " ${outcome.missingImages} images are not on this device and were not saved."
+        }
+        return "$verb offline: ${summary(outcome.saved)}.$replaced$shared$missing"
     }
 
     fun saveError(error: Throwable): String = when (error) {
@@ -99,8 +120,8 @@ object OfflineArticleText {
 
 /**
  * UX-004: where the shown article is available offline, saving it with all
- * its images (measured size and progress), removing the saved copy, and the
- * Work offline switch.
+ * its images (from its installed pack, or downloaded with measured size and
+ * progress), removing the saved copy, and the Work offline switch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,6 +137,7 @@ fun OfflineArticleSheet(
     var status by remember(page) { mutableStateOf<ArticleOfflineStatus?>(null) }
     var message by remember(page) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf<Job?>(null) }
+    var savingFromPack by remember { mutableStateOf(false) }
     var downloaded by remember { mutableStateOf(0L) }
     var refresh by remember { mutableStateOf(0) }
 
@@ -135,19 +157,31 @@ fun OfflineArticleSheet(
             status = status,
             message = message,
             saving = saving != null,
+            online = page.online,
+            savingFromPack = savingFromPack,
             downloaded = downloaded,
             workOffline = workOffline,
             onWorkOffline = onWorkOffline,
             onSave = {
                 downloaded = 0
                 message = null
+                val fromPack = status?.let { OfflineArticleText.saveOffer(it, page.online) }?.fromPack == true
+                savingFromPack = fromPack
                 saving = scope.launch {
                     message = try {
-                        val outcome = OfflineLibraryHolder.get(context).saveArticleOffline(
-                            context.applicationContext, page.project, page.pageId,
-                        ) { done -> downloaded = done }
-                        if (outcome == null) "This article no longer exists on Wikipedia."
-                        else OfflineArticleText.saved(outcome)
+                        val library = OfflineLibraryHolder.get(context)
+                        val outcome = if (fromPack) {
+                            library.savePackArticle(page.project, page.pageId)
+                        } else {
+                            library.saveArticleOffline(
+                                context.applicationContext, page.project, page.pageId,
+                            ) { done -> downloaded = done }
+                        }
+                        when {
+                            outcome != null -> OfflineArticleText.saved(outcome)
+                            fromPack -> "No installed pack holds this article any more."
+                            else -> "This article no longer exists on Wikipedia."
+                        }
                     } catch (error: kotlinx.coroutines.CancellationException) {
                         "Save cancelled. Nothing was saved."
                     } catch (error: Exception) {
@@ -194,6 +228,8 @@ internal fun OfflineSheetContent(
     onRemove: () -> Unit,
     onCancel: () -> Unit,
     onManagePacks: () -> Unit,
+    online: Boolean = false,
+    savingFromPack: Boolean = false,
 ) {
     Column(
         // Scrolls: with large text or sideways the sheet is taller than the screen.
@@ -216,7 +252,22 @@ internal fun OfflineSheetContent(
                 shown.saved?.let { Text("Saved copy: ${OfflineArticleText.summary(it)}") }
             }
         }
-        if (saving) {
+        val offer = shown?.let { OfflineArticleText.saveOffer(it, online) }
+        val packRevision = shown?.packRevision
+        val savedRevision = shown?.saved?.revisionId
+        if (!online && packRevision != null && savedRevision != null && savedRevision != packRevision) {
+            Text(
+                "This pack has revision $packRevision; updating replaces the saved copy with it.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (saving && savingFromPack) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text(
+                "Saving from the installed pack…",
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        } else if (saving) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -231,12 +282,12 @@ internal fun OfflineSheetContent(
         }
         if (shown != null && !saving) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OfflineArticleText.saveLabel(shown)?.let { label ->
+                if (offer != null) {
                     InkButton(
-                        enabled = !workOffline,
+                        enabled = !offer.done && (offer.fromPack || !workOffline),
                         modifier = Modifier.heightIn(min = 48.dp),
                         onClick = onSave,
-                    ) { Text(label) }
+                    ) { Text(offer.label) }
                 }
                 if (shown.saved != null) {
                     PaperButton(
@@ -248,7 +299,7 @@ internal fun OfflineSheetContent(
                     Text("Manage packs")
                 }
             }
-            if (workOffline && OfflineArticleText.saveLabel(shown) != null) {
+            if (workOffline && offer?.fromPack == false) {
                 Text(OfflineArticleText.WORK_OFFLINE_BLOCKS_SAVE, style = MaterialTheme.typography.bodySmall)
             }
         }

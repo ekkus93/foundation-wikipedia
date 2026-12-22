@@ -27,13 +27,14 @@ class PackSaveUiTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val library
-        get() = OfflineLibraryHolder.get(InstrumentationRegistry.getInstrumentation().targetContext)
+    private suspend fun library() =
+        OfflineLibraryHolder.get(InstrumentationRegistry.getInstrumentation().targetContext)
 
     private lateinit var page: ShownPage
 
     @Before
     fun installThePack(): Unit = runBlocking {
+        val library = library()
         installFixturePacks(library, IMAGE_VOLUME_FIXTURE, IMAGE_PACK_FIXTURE)
         val hit = library.search("triangle").first { it.title == "Right triangle" }
         page = ShownPage(
@@ -44,7 +45,7 @@ class PackSaveUiTest {
 
     @After
     fun removeTheSave(): Unit = runBlocking {
-        library.removeSavedArticle(page.project, page.pageId)
+        library().removeSavedArticle(page.project, page.pageId)
     }
 
     private fun waitFor(text: String) = compose.waitUntil(timeoutMillis = 30_000) {
@@ -65,7 +66,7 @@ class PackSaveUiTest {
         compose.onNodeWithText("Save offline").performScrollTo().performClick()
         waitFor("Saved")
         compose.onNodeWithText("Saved").assertIsNotEnabled()
-        val saved = runBlocking { library.savedArticles() }.single { it.pageId.toLong() == page.pageId }
+        val saved = runBlocking { library().savedArticles() }.single { it.pageId.toLong() == page.pageId }
         assertEquals(page.revisionId, saved.revisionId.toLong())
     }
 }

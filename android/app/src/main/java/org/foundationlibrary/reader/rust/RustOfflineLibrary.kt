@@ -314,6 +314,13 @@ class RustOfflineLibrary private constructor(
         }
     }
 
+    /**
+     * Owner decision 18b: save the installed pack's copy of an article, with
+     * no network request. `null` if no installed pack holds the page.
+     */
+    suspend fun savePackArticle(project: String, pageId: Long): SaveOutcome? =
+        changing { it.savePackArticleOffline(project, pageId.toULong()) }
+
     /** UX-004: remove a saved article; images a pack uses are kept. */
     suspend fun removeSavedArticle(project: String, pageId: Long): Boolean =
         changing { it.removeSavedArticle(project, pageId.toULong()) }
