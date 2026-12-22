@@ -444,41 +444,58 @@ fn install_reviewed(
     reviewed: Vec<(PathBuf, String)>,
 ) -> Result<Vec<String>, String> {
     let mut installed = Vec::new();
+    let mut failed = Vec::new();
     for (path, identity) in reviewed {
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let done = installed.len();
-        let file = std::fs::File::open(&path)
-            .map_err(|_| format!("{name} could not be read; {done} packs were installed."))?;
-        let pack = library
-            .install_pack_stream(
-                Arc::new(FileSource(Mutex::new(file))),
-                Arc::new(SamePack(identity)),
-                MAX_PACK_BYTES,
-            )
-            .map_err(|error| {
-                let why = match error {
-                    LibraryError::ConfirmationRequired => {
-                        "it changed after it was reviewed; review it again".to_owned()
-                    }
-                    other => message(other),
-                };
-                format!(
-                    "{name} was not installed: {why}. {done} packs before it were installed."
-                )
-            })?;
-        installed.push(pack.digest);
+        match install_one(library, &path, identity) {
+            Ok(digest) => installed.push(digest),
+            Err(why) => failed.push(format!("{name} was not installed: {why}")),
+        }
     }
-    Ok(installed)
+    let Some(first) = failed.first() else {
+        return Ok(installed);
+    };
+    let others = match failed.len() - 1 {
+        0 => String::new(),
+        more => format!(" {more} more were not installed."),
+    };
+    Err(format!(
+        "{first}{others} Packs installed: {}.",
+        installed.len()
+    ))
+}
+
+/// Install one reviewed pack and return its digest, or say why not.
+fn install_one(
+    library: &OfflineLibrary,
+    path: &std::path::Path,
+    identity: String,
+) -> Result<String, String> {
+    let file = std::fs::File::open(path).map_err(|_| "it could not be read.".to_owned())?;
+    library
+        .install_pack_stream(
+            Arc::new(FileSource(Mutex::new(file))),
+            Arc::new(SamePack(identity)),
+            MAX_PACK_BYTES,
+        )
+        .map(|pack| pack.digest)
+        .map_err(|error| match error {
+            LibraryError::ConfirmationRequired => {
+                "it changed after it was reviewed; review it again.".to_owned()
+            }
+            other => message(other),
+        })
 }
 
 /// Install the packs the user just reviewed and confirmed, in order (each
 /// verified in full; a newer version replaces the installed one of its
-/// lineage). Returns their digests. The files are read, never moved. On a
-/// failure the packs before it stay installed and the error names the one
-/// that failed.
+/// lineage). Returns their digests. The files are read, never moved. A pack
+/// that fails does not stop the others (a damaged image volume leaves its
+/// article packs installed, as Android's folder import does); the error
+/// then names it and counts what was installed.
 #[tauri::command]
 pub async fn install_offline_packs<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Vec<String>, String> {
     blocking(move || {
@@ -493,8 +510,8 @@ pub async fn install_offline_packs<R: tauri::Runtime>(app: tauri::AppHandle<R>) 
         };
         let library = library(&app)?;
         let installed = install_reviewed(&library, reviewed);
-        // One merge for the batch (also after a failure part way: the packs
-        // before it stay installed).
+        // One merge for the batch (also after a failure: the other packs
+        // are installed).
         merge_search_soon(library);
         installed
     })
@@ -1249,7 +1266,7 @@ mod tests {
         }
 
         #[test]
-        fn a_damaged_pack_in_the_set_stops_the_install_and_names_it() {
+        fn a_damaged_pack_in_the_set_is_refused_and_named() {
             let dir = scratch("damaged");
             let (folder, outputs) = build_set(&dir);
             let paths: Vec<String> = outputs
@@ -1271,8 +1288,9 @@ mod tests {
             let name = last.file_name().unwrap().to_string_lossy().into_owned();
             let error = install_reviewed(&library, identities).unwrap_err();
             assert!(error.contains(&name), "{error}");
-            assert!(error.contains("packs before it were installed"), "{error}");
-            // The damaged pack is not offered; the earlier ones stay.
+            let installed = format!("Packs installed: {}.", outputs.len() - 1);
+            assert!(error.contains(&installed), "{error}");
+            // The damaged pack is not offered; the others stay.
             assert_eq!(library.list_packs().unwrap().len(), outputs.len() - 1);
             // A pack file that is not a pack is refused at review.
             let garbage = dir.join("garbage.wpack");

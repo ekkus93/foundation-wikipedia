@@ -332,10 +332,15 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
 
   const install = (pending: SetReview) => run(async () => {
     setReview(null);
-    const installed = await invokeChanging<unknown>("install_offline_packs");
+    let installed: unknown;
+    try {
+      installed = await invokeChanging<unknown>("install_offline_packs");
+    } finally {
+      // A refused pack does not undo the others, so list them either way.
+      await refresh();
+    }
     if (!Array.isArray(installed)) throw new Error("Invalid offline pack data");
     installed.forEach(digest);
-    await refresh();
     const articles = pending.packs.filter((pack) => pack.kind === "articles");
     if (pending.packs.length === 1) {
       return articles.length === 1
