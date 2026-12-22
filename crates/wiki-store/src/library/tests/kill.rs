@@ -23,6 +23,7 @@ use crate::library::{PackState, SearchHealth, SAVED_OBJECTS_DIR};
 const MODE_ENV: &str = "WIKI_LIBRARY_KILL_MODE";
 const BASE_ENV: &str = "WIKI_LIBRARY_KILL_BASE";
 const READY_ENV: &str = "WIKI_LIBRARY_KILL_READY";
+const STEP_ENV: &str = "WIKI_LIBRARY_KILL_STEP";
 const KILLS: u64 = 12;
 const PACKS: u64 = 400;
 const OLD_SAVES: u64 = 800;
@@ -247,6 +248,15 @@ fn kill_child() {
                 .migrate_saved(&|| false, &mut |_| announce(&mut ready))
                 .unwrap();
             announce(&mut ready);
+        }
+        "migrate-step" => {
+            let data = base.join("data");
+            let library = open(&data.join("library"));
+            library.use_old_saves(&data);
+            crate::fault::arm_kill(std::env::var(STEP_ENV).unwrap().parse().unwrap());
+            library.migrate_saved(&|| false, &mut |_| {}).unwrap();
+            // Reached only when the migration has fewer steps than that.
+            return;
         }
         "rebuild" => {
             let library = open(&root);
@@ -577,4 +587,79 @@ fn a_killed_search_rebuild_keeps_the_published_index_answering() {
         assert_settled(&library, &root);
     });
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// REM-008.4: the process dies before each write, sync, rename, commit and
+/// removal the migration makes, one run per step (the harness above kills
+/// at whatever step the timing lands on). Three saves sharing images are
+/// one batch, so every kind of step is reached.
+#[test]
+fn a_migration_killed_before_each_step_keeps_every_save_and_finishes_later() {
+    if std::env::var_os(MODE_ENV).is_some() {
+        return;
+    }
+    const SAVES: u64 = 3;
+    let exe = std::env::current_exe().unwrap();
+    let mut kills = 0;
+    let mut finished = false;
+    for step in 0..500 {
+        let base = base("migrate-step");
+        let data = base.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let root = data.join("library");
+        let dir = downloads(&base);
+        for page in 1..=SAVES {
+            crate::saved_articles::save_article(&data, &old_page(page), &dir, page).unwrap();
+        }
+        let status = Command::new(&exe)
+            .args([
+                "--exact",
+                "library::tests::kill::kill_child",
+                "--test-threads=1",
+            ])
+            .env(MODE_ENV, "migrate-step")
+            .env(BASE_ENV, &base)
+            .env(STEP_ENV, step.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        let library = open(&root);
+        library.use_old_saves(&data);
+        let check = |library: &Library| {
+            for page in 1..=SAVES {
+                let expected = old_page(page);
+                let read = if library.saved_article(&key(page)).unwrap().is_some() {
+                    for media in &expected.media {
+                        let sha = media.sha256.as_ref().unwrap();
+                        assert!(
+                            library.image(sha).unwrap().is_some(),
+                            "step {step}: page {page} lost an image"
+                        );
+                    }
+                    library.open_saved_article(&key(page)).unwrap()
+                } else {
+                    crate::saved_articles::open_saved_article(&data, &key(page)).unwrap()
+                };
+                assert_eq!(read, Some(expected), "step {step}: page {page}");
+            }
+        };
+        check(&library);
+        assert_settled(&library, &root);
+        let outcome = library.migrate_saved(&|| false, &mut |_| {}).unwrap();
+        assert!(outcome.damaged.is_empty(), "step {step}: {outcome:?}");
+        assert!(!library.old_saves_remain().unwrap(), "step {step}");
+        check(&library);
+        assert_settled(&library, &root);
+        drop(library);
+        let _ = std::fs::remove_dir_all(&base);
+        if status.success() {
+            finished = true;
+            break;
+        }
+        kills += 1;
+    }
+    assert!(finished, "the migration never ran to its end");
+    assert!(kills >= 10, "only {kills} steps");
+    eprintln!("migration step kills: {kills}");
 }

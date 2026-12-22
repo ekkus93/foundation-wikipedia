@@ -677,6 +677,90 @@ fn one_copy_of_an_article_is_searchable_and_the_next_takes_over_when_it_goes() {
     assert!(files_in(&root.join("packs")).is_empty());
 }
 
+/// REM-008.4: two article packs holding the same article, each with its own
+/// image volume, the volumes holding one image in common, and a save of the
+/// shared article with that image. The packs are removed in either order:
+/// whatever the other pack or the save still holds reads, a volume goes only
+/// once its pack has, and the last owner's removal leaves no file.
+#[test]
+fn removing_overlapping_packs_in_either_order_keeps_what_another_owner_holds() {
+    let (shared, one_only, two_only) = (png(4, 1), png(5, 2), png(6, 3));
+    let cell = article(12, "Cell", 100, "A cell is the basic unit of life.");
+    for first in [0, 1] {
+        let root = temp_root("overlap");
+        let library = open(&root);
+        let volumes = [
+            ("enwiki/images/one/01", &one_only),
+            ("enwiki/images/two/01", &two_only),
+        ]
+        .map(|(lineage, own)| {
+            let images = [("image/png", shared.clone()), ("image/png", own.clone())];
+            install(&library, &volume(lineage, 1, &images)).unwrap()
+        });
+        let packs = [
+            (
+                "enwiki/one/01",
+                0,
+                article(13, "Amoeba", 1, "An amoeba crawls."),
+            ),
+            (
+                "enwiki/two/01",
+                1,
+                article(14, "Bacterium", 1, "A bacterium divides."),
+            ),
+        ]
+        .map(|(lineage, n, own)| {
+            let mut pack = ArticlePack::new(lineage, vec![(cell.clone(), vec![]), (own, vec![])]);
+            pack.volumes = vec![["enwiki/images/one/01", "enwiki/images/two/01"][n]];
+            install(&library, &pack.bytes()).unwrap()
+        });
+        let saved = saved_with(12, "Cell", 100, &[&shared]);
+        save(&library, &root, &saved, &[&shared], 1);
+        let titles = ["Amoeba", "Bacterium"];
+        let second = 1 - first;
+
+        assert!(matches!(
+            library.remove(&volumes[first].digest),
+            Err(LibraryError::VolumeInUse(_))
+        ));
+        library.remove(&packs[first].digest).unwrap();
+        library.remove(&volumes[first].digest).unwrap();
+        drop(library);
+        let library = open(&root);
+        assert_eq!(library.article("enwiki", 12).unwrap().unwrap(), cell);
+        assert_eq!(search_titles(&library, "basic unit"), vec!["Cell"]);
+        assert!(search_titles(&library, titles[first]).is_empty());
+        assert_eq!(
+            search_titles(&library, titles[second]),
+            vec![titles[second]]
+        );
+        assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+        let own = [&one_only, &two_only];
+        assert_eq!(library.image(&sha(own[first])).unwrap(), None);
+        assert_eq!(
+            library.image(&sha(own[second])).unwrap().unwrap().1,
+            *own[second]
+        );
+
+        library.remove(&packs[second].digest).unwrap();
+        library.remove(&volumes[second].digest).unwrap();
+        // Only the save is left, with the article and the shared image.
+        assert!(library.article("enwiki", 12).unwrap().is_none());
+        assert_eq!(
+            library.open_saved_article(&key(12)).unwrap().unwrap(),
+            saved
+        );
+        assert_eq!(library.image(&sha(&shared)).unwrap().unwrap().1, shared);
+        assert!(library.remove_saved_article(&key(12)).unwrap());
+        assert_eq!(library.image(&sha(&shared)).unwrap(), None);
+        assert!(files_in(&root.join("packs")).is_empty());
+        assert!(files_in(&root.join("images")).is_empty());
+        assert!(saved_files(&root).is_empty());
+        drop(library);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 #[test]
 fn search_ranks_the_whole_library_with_one_set_of_statistics() {
     let root = temp_root("ranking");

@@ -29,6 +29,16 @@ thread_local! {
     /// Storage gone: how many operations of any kind still pass, then every
     /// one fails with the OS error until disarmed (a removed card).
     static GONE: std::cell::Cell<Option<(u32, i32)>> = const { std::cell::Cell::new(None) };
+    /// Process death: how many operations of any kind still pass.
+    static KILL: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Let the next `nth` operations of any kind on this thread pass, then end
+/// the process before the one after, with no unwinding or cleanup (for a
+/// child process of a kill harness; REM-008.4).
+#[cfg(test)]
+pub(crate) fn arm_kill(nth: u32) {
+    KILL.with(|kill| kill.set(Some(nth)));
 }
 
 /// Fail the `nth` (from 0) next `op` on this thread with OS error `errno`.
@@ -60,6 +70,11 @@ pub(crate) fn disarm() -> bool {
 pub(crate) fn hit(op: Op) -> io::Result<()> {
     #[cfg(test)]
     {
+        KILL.with(|kill| match kill.get() {
+            Some(0) => std::process::abort(),
+            Some(n) => kill.set(Some(n - 1)),
+            None => {}
+        });
         let gone = GONE.with(|gone| match gone.get() {
             Some((0, errno)) => Some(errno),
             Some((n, errno)) => {
