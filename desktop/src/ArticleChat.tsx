@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   DRAFT_LABEL, numberCitations, parseChatPreview, parseChatProgress, parseChatReply,
-  type ChatExchange, type ChatPassage, type ChatPreview,
+  shortened, type ChatExchange, type ChatPassage, type ChatPreview, type ChatTurn,
 } from "./packChat";
 import type { ReaderArticleContext } from "./OnlineReader";
 import { HOSTED_LABELS, HOSTED_PROVIDERS, loadHostedModels, type HostedProviderId } from "./hostedModels";
@@ -51,6 +51,11 @@ async function loadChoices(): Promise<ChatChoice[]> {
     }
   }
   return choices;
+}
+
+function SentTurns({ label, turns }: { label: string; turns: ChatTurn[] }) {
+  return <>{turns.map((turn, index) => <p key={index}>
+    {label}: “{turn.question}” — {turn.answer}</p>)}</>;
 }
 
 /**
@@ -193,7 +198,21 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       {preview.selectedPassage && <p>Your selection is in the passage from {preview.selectedPassage.headingPath.join(" › ") || "Introduction"}, which is always included.</p>}
       <p>{preview.passages.length} passage{preview.passages.length === 1 ? "" : "s"} from “{preview.articleTitle}”, revision {preview.revisionId}:</p>
       <ul>{preview.passages.map((passage) => <li key={passage.blockId}>
-        {passage.headingPath.join(" › ") || "Introduction"}: {passage.excerpt.slice(0, 280)}</li>)}</ul>
+        {passage.headingPath.join(" › ") || "Introduction"}: {shortened(passage.excerpt)}</li>)}</ul>
+      {preview.turnsToSummarise.length > 0 && <p>First, the model will summarise the {preview.turnsToSummarise.length} oldest
+        earlier exchange{preview.turnsToSummarise.length === 1 ? "" : "s"} of this chat. The summary is saved with the chat and
+        sent in their place.</p>}
+      {preview.summary !== null && <p>Also a summary of the earlier conversation in this chat.</p>}
+      {preview.priorTurns.length > 0 && <p>Also {preview.priorTurns.length} earlier
+        question{preview.priorTurns.length === 1 ? " and answer" : "s and answers"} from this chat.</p>}
+      <details className="article-chat-full">
+        <summary>Show the full text that is sent</summary>
+        {preview.passages.map((passage) => <p key={passage.blockId}>
+          {passage.headingPath.join(" › ") || "Introduction"}: {passage.excerpt}</p>)}
+        {preview.summary !== null && <p>Summary of earlier conversation: {preview.summary}</p>}
+        <SentTurns label="Summarised first" turns={preview.turnsToSummarise} />
+        <SentTurns label="Sent with the question" turns={preview.priorTurns} />
+      </details>
       <p className="article-chat-note">{preview.saved
         ? "A supported answer and this question will be saved in your private history on this device."
         : "This conversation will not be saved: reading history is off (Settings › History & Saved Content)."}</p>

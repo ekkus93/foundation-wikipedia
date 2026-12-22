@@ -15,7 +15,7 @@ import { libraryChanges } from "./libraryChanges";
 import ImageViewer from "./ImageViewer";
 import { parseClickedImage, type ClickedImage } from "./imageZoom";
 import { omittedLine, parsePackArticle, type OmittedImage, type RepairAction, type UnavailableImage } from "./packAvailability";
-import { navigationTitleKey, normalizedReaderSearchQuery, parseReaderArticle, parseReaderSearchHits, validReaderTitleInput, type ReaderSearchHit } from "./readerResponse";
+import { navigationTitleKey, normalizedReaderSearchQuery, parseReaderArticle, parseReaderCitation, parseReaderSearchHits, validReaderTitleInput, type ReaderSearchHit } from "./readerResponse";
 
 
 export interface ReaderArticleContext {
@@ -260,13 +260,11 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         setNotice("The cited revision is no longer in an installed pack, so the passage cannot be shown.");
         return;
       }
-      if (!Array.isArray(result) || result.length !== 5 || typeof result[4] !== "boolean") throw new Error("invalid citation");
-      const [pageId, revisionId, title, html] = parseReaderArticle(result.slice(0, 4), request.pageId);
-      if (revisionId !== request.revisionId) throw new Error("citation revision changed");
+      const { pageId, revisionId, title, html, located } = parseReaderCitation(result, request.pageId, request.revisionId);
       setNavigation((state) => openReaderArticle(state, {
         project: request.project, frameId: nextFrameId.current++, pageId, revisionId, title, html, links: [], source: "pack",
       }));
-      setNotice(result[4] ? "The cited passage is highlighted." : "The cited passage is shown at the top: its exact place in the page could not be found.");
+      setNotice(located ? "The cited passage is highlighted." : "The cited passage is shown at the top: its exact place in the page could not be found.");
     }).catch(() => {
       if (requestEpoch.current.matches(epoch)) setNotice("The cited passage could not be opened.");
     }).finally(() => {

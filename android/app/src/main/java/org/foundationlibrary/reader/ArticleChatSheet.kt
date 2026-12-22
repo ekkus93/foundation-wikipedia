@@ -62,6 +62,8 @@ import org.foundationlibrary.reader.rust.RustHostedAi
 import uniffi.wiki_ffi.ChatAnswer
 import uniffi.wiki_ffi.ChatAnswerPart
 import uniffi.wiki_ffi.ChatException
+import uniffi.wiki_ffi.ChatPassage
+import uniffi.wiki_ffi.ChatTurn
 import uniffi.wiki_ffi.OnDeviceChatProblem
 import uniffi.wiki_ffi.ChatLocality
 import uniffi.wiki_ffi.HostedAiProvider
@@ -734,11 +736,35 @@ private fun ResponseProgress(estimate: ResponseEstimate, elapsedMs: Long) {
     )
 }
 
+/** The start of a passage, marked when more of it is sent. */
+internal fun shortened(passage: String, length: Int = 280): String =
+    if (passage.length > length) passage.take(length) + "…" else passage
+
+/**
+ * Everything of the article and the earlier conversation that goes with the
+ * question, whole, for the request review.
+ */
+internal fun fullSentText(
+    passages: List<ChatPassage>,
+    summary: String?,
+    toSummarise: List<ChatTurn>,
+    prior: List<ChatTurn>,
+): List<String> = buildList {
+    for (passage in passages) {
+        add("${passage.headingPath.joinToString(" › ").ifEmpty { "Introduction" }}: ${passage.excerpt}")
+    }
+    summary?.let { add("Summary of earlier conversation: $it") }
+    for (turn in toSummarise) add("Summarised first: “${turn.question}” — ${turn.answer}")
+    for (turn in prior) add("Sent with the question: “${turn.question}” — ${turn.answer}")
+}
+
 @Composable
 private fun DisclosureCard(chat: ArticleChat, question: String) {
     val passages = chat.passages()
     val prior = chat.priorTurns()
     val selected = chat.selectedPassage()
+    val toSummarise = chat.turnsToSummarise()
+    var showFull by remember(chat) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Request review" }) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -761,7 +787,7 @@ private fun DisclosureCard(chat: ArticleChat, question: String) {
             )
             for (passage in passages) {
                 val place = passage.headingPath.joinToString(" › ").ifEmpty { "Introduction" }
-                Text("• $place: ${passage.excerpt.take(280)}", style = MaterialTheme.typography.bodySmall)
+                Text("• $place: ${shortened(passage.excerpt)}", style = MaterialTheme.typography.bodySmall)
             }
             val summarise = chat.summariseTurns().toInt()
             if (summarise > 0) {
@@ -780,6 +806,14 @@ private fun DisclosureCard(chat: ArticleChat, question: String) {
                     "Also ${prior.size} earlier question${if (prior.size == 1) "" else "s"} " +
                         "and answer${if (prior.size == 1) "" else "s"} from this chat.",
                 )
+            }
+            LinkButton(onClick = { showFull = !showFull }) {
+                Text(if (showFull) "Hide the full text" else "Show the full text that is sent")
+            }
+            if (showFull) {
+                for (part in fullSentText(passages, chat.summary(), toSummarise, prior)) {
+                    Text(part, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }

@@ -130,7 +130,7 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .article-chat-draft { padding: 8px 12px; border-left: 4px solid var(--reader-muted); background: var(--reader-surface); }
 .article-chat-draft-label { font-size: .85em; color: var(--reader-muted); font-style: italic; margin: 0; }
 .article-chat-review { padding: 8px 12px; border: 1px solid var(--reader-border); border-radius: 6px; background: var(--reader-surface); }
-.article-chat-review ul { font-size: .85em; }
+.article-chat-review ul, .article-chat-full { font-size: .85em; }
 .article-chat-selection { font-style: italic; color: var(--reader-muted); }
 .article-chat-note { font-size: .85em; color: var(--reader-muted); }
 .article-chat-internet { font-weight: 600; color: #b32424; }

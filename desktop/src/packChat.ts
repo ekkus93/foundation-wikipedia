@@ -18,8 +18,19 @@ export interface ChatPreview {
   revisionId: number;
   passages: ChatPassage[];
   selectedPassage: ChatPassage | null;
+  /** Earlier exchanges sent with the question. */
+  priorTurns: ChatTurn[];
+  /** The saved summary of earlier exchanges, sent too. */
+  summary: string | null;
+  /** Exchanges the model reads first to write a new summary. */
+  turnsToSummarise: ChatTurn[];
   /** The exchange will be saved to the private history. */
   saved: boolean;
+}
+
+export interface ChatTurn {
+  question: string;
+  answer: string;
 }
 
 export type AnswerPart = { kind: "text"; text: string } | { kind: "citation"; passage: ChatPassage };
@@ -56,7 +67,18 @@ export function parsePassage(value: unknown): ChatPassage {
   // a passage from a section carries its section path, at most 64 deep
   // (wiki_model's MAX_SECTION_DEPTH), as does its heading path.
   if (!/^wkb:[a-z0-9_]+:\d+:\d+(?::\d+){0,64}:b\d+$/u.test(blockId)) fail();
-  return { blockId, headingPath: headings, excerpt: text(item.excerpt, 20_000) };
+  return { blockId, headingPath: headings, excerpt: text(item.excerpt, 65_536) };
+}
+
+const turns = (value: unknown): ChatTurn[] =>
+  Array.isArray(value) && value.length <= 256 ? value.map((turn) => {
+    const item = record(turn);
+    return { question: text(item.question), answer: text(item.answer) };
+  }) : fail();
+
+/** The first `length` characters, marked when more is sent. */
+export function shortened(passage: string, length = 280): string {
+  return passage.length > length ? `${passage.slice(0, length)}…` : passage;
 }
 
 export function parseChatPreview(value: unknown): ChatPreview {
@@ -74,6 +96,9 @@ export function parseChatPreview(value: unknown): ChatPreview {
     revisionId: count(item.revision_id),
     passages,
     selectedPassage: item.selected_passage == null ? null : parsePassage(item.selected_passage),
+    priorTurns: turns(item.prior_turns),
+    summary: item.summary == null ? null : text(item.summary),
+    turnsToSummarise: turns(item.turns_to_summarise),
     saved: item.saved === true,
   };
 }

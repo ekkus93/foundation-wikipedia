@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseReaderArticle, parseReaderSearchHits, parseReaderBookmarks, parseReaderVisits, parseReaderSavedPanel, validReaderTitleInput, normalizedReaderSearchQuery } from "../src/readerResponse.ts";
+import { parseReaderCitation, parseReaderArticle, parseReaderSearchHits, parseReaderBookmarks, parseReaderVisits, parseReaderSavedPanel, validReaderTitleInput, normalizedReaderSearchQuery } from "../src/readerResponse.ts";
 
 test("accepts bounded revision-scoped article and search IPC responses", () => {
   assert.deepEqual(parseReaderSearchHits([[12, "Physics"], [13, "Mathematics"]]), [[12, "Physics"], [13, "Mathematics"]]);
@@ -148,4 +148,13 @@ test("saved panel response rejects mixed or incomplete IPC tuples as a unit", ()
     [[["enwiki", 42, 0, null, null]], false, visits], [bookmarks, false, null]]) {
     assert.throws(() => parseReaderSavedPanel(invalid), /Invalid/);
   }
+});
+
+test("a citation opens only the cited page at the cited revision", () => {
+  const reply = [2, 7002, "Tide", "<p>safe</p>", true];
+  assert.deepEqual(parseReaderCitation(reply, 2, 7002),
+    { pageId: 2, revisionId: 7002, title: "Tide", html: "<p>safe</p>", located: true });
+  assert.throws(() => parseReaderCitation(reply, 3, 7002), /Invalid/);
+  assert.throws(() => parseReaderCitation(reply, 2, 7001), /revision changed/);
+  assert.throws(() => parseReaderCitation(reply.slice(0, 4), 2, 7002), /Invalid citation/);
 });

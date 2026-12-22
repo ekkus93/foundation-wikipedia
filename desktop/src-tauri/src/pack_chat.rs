@@ -17,8 +17,8 @@ use tauri::{Emitter, Manager};
 use wiki_ai::hosted_codec::HostedProvider;
 use wiki_ffi::android::{
     discover_local_ai, ArticleChat, ChatAnswer, ChatHistory, ChatAnswerPart, ChatError, ChatLocality,
-    ChatPassage, ChatProgress, ChatProgressUpdate, HostedAiProvider, HostedChatRequest,
-    LocalAiError, LocalAiProtocol, LocalChatRequest,
+    ChatPassage, ChatProgress, ChatProgressUpdate, ChatTurn, HostedAiProvider, HostedChatRequest,
+    LocalAiError, LocalAiProtocol, LocalAiServer, LocalChatRequest,
 };
 
 use crate::hosted_ai_keys::{load_key, OsKeychain, SecretStore};
@@ -68,8 +68,29 @@ pub struct ChatPreviewDto {
     revision_id: u64,
     passages: Vec<PassageDto>,
     selected_passage: Option<PassageDto>,
+    /// Earlier exchanges of this chat that are sent with the question.
+    prior_turns: Vec<TurnDto>,
+    /// The thread's saved summary of earlier exchanges, sent too.
+    summary: Option<String>,
+    /// Exchanges the model reads first to write a new summary.
+    turns_to_summarise: Vec<TurnDto>,
     /// The exchange will be saved to the private history (history is on).
     saved: bool,
+}
+
+#[derive(Serialize)]
+pub struct TurnDto {
+    question: String,
+    answer: String,
+}
+
+impl From<ChatTurn> for TurnDto {
+    fn from(turn: ChatTurn) -> Self {
+        Self {
+            question: turn.question,
+            answer: turn.answer,
+        }
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -229,6 +250,22 @@ fn chat_history(app: &tauri::AppHandle) -> Result<Option<Arc<ChatHistory>>, Stri
         .map_err(|_| "Cannot open the private chat history".to_owned())
 }
 
+/// Read the model list of the profile's server. A server on this computer is
+/// reached under Work offline; one elsewhere on the network is not.
+fn discover_server(
+    gate: &crate::network_gate::NetworkGate,
+    protocol: LocalAiProtocol,
+    endpoint: String,
+) -> Result<Arc<LocalAiServer>, String> {
+    let request = crate::local_ai::begin_local_request(
+        gate,
+        &endpoint,
+        &wiki_ai::CancellationToken::default(),
+    )?;
+    let result = discover_local_ai(protocol, endpoint).map_err(local_message);
+    crate::local_ai::deliver_local(request, result)
+}
+
 /// Prepare a question without sending it. A hosted key is read natively
 /// from `store` and kept only in the prepared request's memory.
 // Each argument is a distinct piece of the request; a wrapper struct would only rename them.
@@ -258,7 +295,11 @@ fn prepare(
                 "ollama" => LocalAiProtocol::Ollama,
                 _ => LocalAiProtocol::OpenAiCompatible,
             };
-            let server = discover_local_ai(protocol, endpoint).map_err(local_message)?;
+            let server = discover_server(
+                &app.state::<crate::network_gate::NetworkGate>(),
+                protocol,
+                endpoint,
+            )?;
             let chat = library
                 .prepare_local_chat(
                     LocalChatRequest {
@@ -343,6 +384,9 @@ pub async fn prepare_pack_chat(
             revision_id: chat.revision_id(),
             passages: chat.passages().into_iter().map(Into::into).collect(),
             selected_passage: chat.selected_passage().map(Into::into),
+            prior_turns: chat.prior_turns().into_iter().map(Into::into).collect(),
+            summary: chat.summary(),
+            turns_to_summarise: chat.turns_to_summarise().into_iter().map(Into::into).collect(),
             saved,
         };
         let mut chats = state.chats.lock().map_err(|_| "Chat unavailable")?;
@@ -557,6 +601,23 @@ mod tests {
         assert!(parse_provider("openai", Some("  ".into())).is_err());
         assert!(parse_provider("cloud", Some("m".into())).is_err());
         assert!(parse_provider("", None).is_err());
+    }
+
+    #[test]
+    fn work_offline_refuses_to_read_a_network_servers_model_list() {
+        let gate = crate::network_gate::NetworkGate::default();
+        gate.set_offline(true);
+        // Refused by the switch, before any connection to the LAN address.
+        assert_eq!(
+            discover_server(
+                &gate,
+                LocalAiProtocol::Ollama,
+                "http://192.168.0.2:11434".to_owned()
+            )
+            .err(),
+            // The gate's own refusal, not "could not reach the server".
+            gate.begin_plain().err()
+        );
     }
 
     #[test]

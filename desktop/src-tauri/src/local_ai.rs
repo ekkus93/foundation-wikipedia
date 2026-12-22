@@ -91,7 +91,7 @@ pub async fn discover_local_ai_models(
 
 /// A server on this computer works under Work offline; one elsewhere on the
 /// local network is a network request, which the switch stops.
-fn begin_local_request(
+pub(crate) fn begin_local_request(
     gate: &crate::network_gate::NetworkGate,
     endpoint: &str,
     cancellation: &CancellationToken,
@@ -105,7 +105,7 @@ fn begin_local_request(
     gate.begin(move || stopping.cancel()).map(Some)
 }
 
-fn deliver_local<T>(
+pub(crate) fn deliver_local<T>(
     request: Option<crate::network_gate::Request>,
     result: Result<T, String>,
 ) -> Result<T, String> {

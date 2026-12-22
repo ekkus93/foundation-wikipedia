@@ -120,6 +120,18 @@ export function parseReaderArticle(input: unknown, expectedPageId?: number): Rea
     : [input[0], input[1], input[2], input[3]];
 }
 
+/** The reply that opens a chat citation: only the cited page at the cited
+ * revision is shown; `located` says whether the passage was found in it.
+ */
+export function parseReaderCitation(input: unknown, pageId: number, revisionId: number) {
+  if (!Array.isArray(input) || input.length !== 5 || typeof input[4] !== "boolean") {
+    throw new Error("Invalid citation");
+  }
+  const [page, revision, title, html] = parseReaderArticle(input.slice(0, 4), pageId);
+  if (revision !== revisionId) throw new Error("Citation revision changed");
+  return { pageId: page, revisionId: revision, title, html, located: input[4] as boolean };
+}
+
 /** Reject malformed or duplicate persisted bookmark IPC rows before display.
  * Bookmarks identify pages only, never complete offline content.
  */
