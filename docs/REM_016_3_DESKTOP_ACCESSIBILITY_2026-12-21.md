@@ -44,4 +44,4 @@ Scope: the desktop part of REM-016.3. Colour contrast of the palettes and reduce
 
 ## CI
 
-Recorded after the push.
+Exact head `0a6b6a626327a23b7f50596ce2c4c6ac54039245`: all four workflows passed. Rust workspace 50930945967, Desktop launch smoke 50930945978, Desktop Windows and macOS 50930945989, Platform shells 50930945983. It contains `6556aabe`, whose nine workflows also passed (see `REM_017_3_FIRST_SEARCH_WARM_2026-12-21.md`).

@@ -74,4 +74,4 @@ Not verified: neither new screen has been looked at in a running app (no device 
 
 ## CI
 
-To be recorded after the push.
+Exact head `6556aabebf98d90fc792d5a89d4f72a23d61d03d` (contains `0cc8501d` and the REM-019.4 commits): all nine workflows passed. Rust workspace 50930077940, Android FFI bridge 50930077889, Android Rust ABI qualification 50930077921, Android install smoke 50930078044, Android record codec probe 50930078116, Desktop launch smoke 50930078166, Desktop Windows and macOS 50930078027, Pack inputs on Windows and macOS 50930078088, Platform shells 50930077944.
