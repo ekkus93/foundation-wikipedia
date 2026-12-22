@@ -803,7 +803,7 @@ h1,h2{font-family:Literata,Georgia,serif;font-weight:400;border-bottom:1px solid
 h1{font-size:1.85em;line-height:1.25;margin:.4em 0 .2em}h2{font-size:1.4em;line-height:1.3;margin-top:1.4em}\
 h3{font-size:1.15em}\
 table,figcaption,.thumbcaption,.infobox,.navbox{font-family:Inter,sans-serif;font-size:.85em;line-height:1.45}\
-a{color:var(--link);text-decoration:none}\
+a{color:var(--link);text-decoration:none}a:focus-visible{outline:3px solid var(--link);outline-offset:2px}\
 .revision{font-family:Inter,sans-serif;color:var(--muted);font-size:.8em;margin:0 0 1em}\
 table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}\
 td,th{border:1px solid var(--rule);padding:.2em .4em}\
@@ -1745,7 +1745,9 @@ mod tests {
     #[test]
     fn a_link_with_keyboard_focus_is_outlined() {
         let document = reader_document(&article("<p>Body</p>"), ReaderTheme::Light);
-        assert!(document.contains("a:focus-visible{outline:3px solid var(--link);outline-offset:2px}"));
+        assert!(
+            document.contains("a:focus-visible{outline:3px solid var(--link);outline-offset:2px}")
+        );
     }
 
     #[test]
