@@ -272,7 +272,7 @@ class FolderImportRecoveryTest {
         WorkManager.getInstance(context).getWorkInfosForUniqueWork("folder-import").get()
 
     @Test
-    fun aBlockedImportIsStillReportedByTheNextProcessAndIsNotRunByItself() = runBlocking {
+    fun aBlockedImportIsStillReportedByTheNextProcessAndIsNotRunByItself(): Unit = runBlocking {
         owe()
         FakeDocuments.refusal = { SecurityException("revoked") }
         runOwed()
@@ -346,7 +346,7 @@ class FolderImportRecoveryTest {
     }
 
     @Test
-    fun aSingleFileThatEndsEarlyIsNotCalledDamaged() = runBlocking {
+    fun aSingleFileThatEndsEarlyIsNotCalledDamaged(): Unit = runBlocking {
         val bytes = packBytes("a")
         val outcome = runCatching {
             readingWholeFile(ByteArrayInputStream(bytes, 0, 3), bytes.size.toLong()) {
