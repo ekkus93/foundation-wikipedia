@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -166,5 +167,45 @@ class ReaderRestoreUiTest {
         assertTrue(onWebView { it === view } == true)
         assertTrue(onWebView { it.title == "Moon" } == true)
         assertTrue("before $before, after $after", kotlin.math.abs(after - before) < 0.02f)
+    }
+
+    /**
+     * REM-016.3: turning the phone keeps the same article in the same WebView,
+     * not back at its top, with the chat still open. (The exact line kept
+     * after the text reflows is the WebView's own and is not asserted.)
+     */
+    @Test
+    fun rotationKeepsTheArticleAndTheOpenChat() {
+        openMoon()
+        onWebView { it.scrollTo(0, scrollable(it) / 2) }
+        compose.openReaderActions()
+        compose.onAllNodesWithText("Chat").onFirst().performClick()
+        val chatOpen = {
+            compose.onAllNodesWithText("Ask about “Moon”").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitUntil(timeoutMillis = 10_000) { chatOpen() }
+        val view = onWebView { it }
+        val activity = compose.activity
+        try {
+            for (orientation in listOf(
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            )) {
+                val landscape = orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                compose.runOnUiThread { compose.activity.requestedOrientation = orientation }
+                compose.waitUntil(timeoutMillis = 15_000) {
+                    onWebView { (it.width > it.height) == landscape } == true
+                }
+                compose.waitForIdle()
+                assertTrue("activity recreated", compose.activity === activity)
+                assertTrue("article reloaded", onWebView { it === view && it.title == "Moon" } == true)
+                assertTrue("back at the top", onWebView { it.scrollY > 0 } == true)
+                assertTrue("chat closed", chatOpen())
+            }
+        } finally {
+            compose.runOnUiThread {
+                compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
     }
 }
