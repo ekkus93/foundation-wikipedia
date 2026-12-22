@@ -72,7 +72,14 @@ class ThemeContrastTest {
     private fun failures(label: String, s: ColorScheme): List<String> {
         val text = textPairs(s).filter { ratio(it.second, it.third) < 4.5 }
             .map { "$label text ${it.first}: ${"%.2f".format(ratio(it.second, it.third))} < 4.5" }
-        val outlines = listOf("background" to s.background, "surface" to s.surface, "surfaceContainer" to s.surfaceContainer)
+        // Fields are outlined on pages, sheets and dialogs.
+        val outlines = listOf(
+            "background" to s.background,
+            "surface" to s.surface,
+            "surfaceContainerLow" to s.surfaceContainerLow,
+            "surfaceContainer" to s.surfaceContainer,
+            "surfaceContainerHigh" to s.surfaceContainerHigh,
+        )
             .filter { ratio(s.outline, it.second) < 3.0 }
             .map { "$label outline/${it.first}: ${"%.2f".format(ratio(s.outline, it.second))} < 3" }
         return text + outlines
