@@ -682,6 +682,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// REM-008.4: an app killed while the migration was deleting a moved
+    /// save's old folder, with `saved.json` gone and the rest not. The next
+    /// open finishes the deletion; search and the saved list keep working.
+    #[test]
+    fn a_half_removed_old_folder_does_not_break_search_or_the_saved_list() {
+        let (dir, library) = library("rem008-half-removed");
+        let (before, images) = old_layout_save(&dir, &library, 1_700_000_000);
+        drop(library);
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        drop(library);
+        let folder = dir.join("saved").join(format!("enwiki.{PAGE}"));
+        std::fs::create_dir_all(folder.join("media")).unwrap();
+
+        let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).unwrap();
+        assert_eq!(library.search("hypot".into(), 10).unwrap().len(), 1);
+        assert_eq!(library.list_saved_articles().unwrap(), vec![before]);
+        assert_eq!(saved_images(&library), images);
+        assert!(!folder.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// How often `needle` occurs in `haystack`.
     fn occurrences(haystack: &str, needle: &str) -> usize {
         haystack.matches(needle).count()

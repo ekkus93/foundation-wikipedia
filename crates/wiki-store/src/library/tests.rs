@@ -2940,6 +2940,55 @@ fn old_saves_move_in_by_rename_keeping_every_detail_and_survive_a_move() {
     let _ = std::fs::remove_dir_all(&moved);
 }
 
+/// REM-008.4: a process killed while the migration was deleting an old
+/// folder whose save had already moved in (`remove_dir_all` takes its files
+/// in no set order). Whichever of them are left, the rerun keeps the moved
+/// save with every image and finishes the folder.
+#[test]
+fn a_half_removed_old_folder_never_costs_the_moved_save() {
+    let (shared, own) = (png(4, 1), png(5, 2));
+    let a = saved_with(1, "Alpha", 10, &[&shared, &own]);
+    const DESCRIPTION: &str = "saved.json";
+    const INDEX: &str = "media/index.json";
+    for left in [&[DESCRIPTION, INDEX][..], &[DESCRIPTION], &[INDEX], &[]] {
+        let (data, root) = old_saves("saved-half-removed", &[(&a, &[&shared, &own], 100)]);
+        let folder = data.join("saved").join("enwiki.1");
+        let kept: Vec<(&str, Vec<u8>)> = left
+            .iter()
+            .map(|name| (*name, std::fs::read(folder.join(name)).unwrap()))
+            .collect();
+        let library = open(&root);
+        library.use_old_saves(&data);
+        assert_eq!(migrate(&library).migrated, 1);
+        std::fs::create_dir_all(folder.join("media")).unwrap();
+        for (name, bytes) in &kept {
+            std::fs::write(folder.join(name), bytes).unwrap();
+        }
+        drop(library);
+
+        let library = open(&root);
+        library.use_old_saves(&data);
+        let outcome = migrate(&library);
+        assert_eq!(library.open_saved_article(&key(1)).unwrap().unwrap(), a);
+        for image in [&shared, &own] {
+            let found = library.image(&sha(image)).unwrap();
+            assert_eq!(
+                found.map(|(_, bytes)| bytes).as_ref(),
+                Some(image),
+                "left {left:?}: a saved image was lost"
+            );
+        }
+        assert_eq!(saved_files(&root).len(), 3, "left {left:?}");
+        assert!(outcome.damaged.is_empty(), "left {left:?}: {outcome:?}");
+        assert!(
+            !library.old_saves_remain().unwrap(),
+            "left {left:?}: the folder stays"
+        );
+        drop(library);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}
+
 #[test]
 fn a_migration_a_crash_interrupted_still_reads_and_finishes() {
     let image = png(4, 1);
