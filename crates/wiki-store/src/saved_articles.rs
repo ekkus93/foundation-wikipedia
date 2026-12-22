@@ -468,6 +468,14 @@ pub fn remove_saved_article(root: &Path, key: &ArticleKey) -> Result<bool, Saved
     Ok(true)
 }
 
+/// Where an old-layout save's description is (it may not exist).
+pub(crate) fn saved_description_path(
+    root: &Path,
+    key: &ArticleKey,
+) -> Result<PathBuf, SavedArticleError> {
+    Ok(saved_article_dir(root, key)?.join(DESCRIPTION_FILE))
+}
+
 /// Where an old-layout save's record frame is (it may not exist).
 pub(crate) fn saved_record_path(
     root: &Path,

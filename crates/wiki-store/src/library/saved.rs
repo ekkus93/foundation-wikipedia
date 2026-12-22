@@ -649,7 +649,7 @@ impl Library {
                 let mut conn = lock(&self.conn);
                 let tx = conn.transaction()?;
                 for plan in &plans {
-                    if plan.keep_existing {
+                    if !plan.insert {
                         continue;
                     }
                     let released = Self::delete_save(&tx, &plan.saved.key())?;
@@ -680,23 +680,21 @@ impl Library {
             // system), then drop each old folder.
             let mut dirs = BTreeSet::new();
             for plan in &plans {
-                if !plan.keep_existing {
-                    for (object, old_path) in &plan.objects {
-                        let Some(old_path) = old_path else { continue };
-                        let target = self.object_path(&object.sha256);
-                        if fs::symlink_metadata(&target).is_ok() {
-                            // Stored already; an unmoved save reads it
-                            // through the library first.
-                            remove_if_present(old_path)?;
-                        } else {
-                            let parent = target
-                                .parent()
-                                .expect("object path has a parent")
-                                .to_path_buf();
-                            private_dir(&parent)?;
-                            super::rename(old_path, &target)?;
-                            dirs.insert(parent);
-                        }
+                for (object, old_path) in &plan.objects {
+                    let Some(old_path) = old_path else { continue };
+                    let target = self.object_path(&object.sha256);
+                    if fs::symlink_metadata(&target).is_ok() {
+                        // Stored already; an unmoved save reads it through
+                        // the library first.
+                        remove_if_present(old_path)?;
+                    } else {
+                        let parent = target
+                            .parent()
+                            .expect("object path has a parent")
+                            .to_path_buf();
+                        private_dir(&parent)?;
+                        super::rename(old_path, &target)?;
+                        dirs.insert(parent);
                     }
                 }
             }
@@ -723,27 +721,40 @@ impl Library {
     /// index records (every read re-hashes it, as before; nothing is
     /// deleted that is not stored).
     fn plan_old_save(&self, old: &Path, key: &ArticleKey) -> Result<Option<OldSave>, LibraryError> {
+        let existing = self.saved_article(key)?;
+        // The old writer publishes a folder whole, `saved.json` in it, so
+        // one without it is being deleted: the migration was killed after
+        // this save's rows were committed.
+        if let Some(existing) = &existing {
+            if is_missing(&saved_articles::saved_description_path(old, key)?)? {
+                return self.resume_old_save(old, existing.clone());
+            }
+        }
         let Ok(Some(saved)) = saved_articles::saved_article(old, key) else {
             return Ok(None);
         };
+        if let Some(existing) = existing {
+            // The same record means a move a crash interrupted: finish it
+            // from the committed rows, not from the folder, whose image
+            // index may be gone. A different one saved since makes the old
+            // folder stale.
+            if existing.record_sha256 == saved.record_sha256 {
+                return self.resume_old_save(old, existing);
+            }
+            if existing.saved_at >= saved.saved_at {
+                return Ok(Some(OldSave {
+                    saved,
+                    objects: Vec::new(),
+                    insert: false,
+                }));
+            }
+        }
         let Ok(images) = saved_articles::saved_image_index(old, key) else {
             return Ok(None);
         };
         let Some(record_sha) = decode_sha(&saved.record_sha256) else {
             return Ok(None);
         };
-        if let Some(existing) = self.saved_article(key)? {
-            // The same record means a move a crash interrupted: finish it.
-            // A different one saved since makes the old folder stale.
-            if existing.record_sha256 != saved.record_sha256 && existing.saved_at >= saved.saved_at
-            {
-                return Ok(Some(OldSave {
-                    saved,
-                    objects: Vec::new(),
-                    keep_existing: true,
-                }));
-            }
-        }
         let frame_path = saved_articles::saved_record_path(old, key)?;
         let (frame, frame_old) = match fs::read(&frame_path) {
             Ok(frame) => (frame, Some(frame_path)),
@@ -801,7 +812,60 @@ impl Library {
         Ok(Some(OldSave {
             saved,
             objects,
-            keep_existing: false,
+            insert: true,
+        }))
+    }
+
+    /// Finish moving a save whose rows are committed: each object it lists
+    /// that is still at an old place moves; `None` if one is at neither.
+    fn resume_old_save(
+        &self,
+        old: &Path,
+        saved: SavedArticle,
+    ) -> Result<Option<OldSave>, LibraryError> {
+        let key = saved.key();
+        let listed: Vec<(Vec<u8>, Option<String>, i64)> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare(
+                "SELECT o.sha256, o.mime, o.bytes FROM saved_objects o
+                 WHERE o.sha256 IN
+                   (SELECT record_sha256 FROM saved WHERE project=?1 AND page_id=?2
+                    UNION SELECT sha256 FROM saved_images WHERE project=?1 AND page_id=?2)",
+            )?;
+            let rows = stmt.query_map(params![key.project, as_i64(key.page_id)?], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            rows.collect::<Result<_, _>>()?
+        };
+        let mut objects = Vec::new();
+        for (sha256, mime, bytes) in listed {
+            let Ok(sha256) = <[u8; 32]>::try_from(sha256.as_slice()) else {
+                return Ok(None);
+            };
+            let paths = if mime.is_none() {
+                vec![saved_articles::saved_record_path(old, &key)?]
+            } else {
+                self.old_image_paths(&sha256)
+            };
+            let old_path = paths
+                .into_iter()
+                .find(|path| fs::symlink_metadata(path).is_ok());
+            if old_path.is_none() && is_missing(&self.object_path(&sha256))? {
+                return Ok(None);
+            }
+            objects.push((
+                Object {
+                    sha256,
+                    mime,
+                    bytes: bytes as u64,
+                },
+                old_path,
+            ));
+        }
+        Ok(Some(OldSave {
+            saved,
+            objects,
+            insert: false,
         }))
     }
 }
@@ -811,9 +875,10 @@ impl Library {
 struct OldSave {
     saved: SavedArticle,
     objects: Vec<(Object, Option<PathBuf>)>,
-    /// A newer save of the same page is in the library: only the old
-    /// folder goes.
-    keep_existing: bool,
+    /// Whether its rows are still to be written. If not and it has no
+    /// objects, a newer save of the same page is in the library and only
+    /// the old folder goes.
+    insert: bool,
 }
 
 fn saved_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedArticle> {
@@ -830,6 +895,14 @@ fn saved_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedArticle> {
         images: row.get::<_, i64>(7)? as u64,
         image_bytes: row.get::<_, i64>(8)? as u64,
     })
+}
+
+fn is_missing(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
+    }
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
