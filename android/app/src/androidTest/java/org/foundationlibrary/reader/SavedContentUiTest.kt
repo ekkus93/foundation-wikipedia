@@ -1,6 +1,9 @@
 package org.foundationlibrary.reader
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -80,6 +83,22 @@ class SavedContentUiTest {
 
     private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
+    /**
+     * Wait for [message]; on a timeout, fail with the texts on screen (a
+     * different message, such as a reader-state error, explains an
+     * intermittent failure that a bare timeout hid).
+     */
+    private fun waitForMessage(message: String) {
+        try {
+            compose.waitUntil(timeoutMillis = 30_000) { shown(message) }
+        } catch (timeout: ComposeTimeoutException) {
+            val texts = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+                .fetchSemanticsNodes()
+                .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
+            throw AssertionError("“$message” not shown in 30 s; on screen: ${texts.takeLast(12)}", timeout)
+        }
+    }
+
     private fun open(query: String, title: String) {
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNode(hasSetTextAction()).performTextInput(query)
@@ -128,7 +147,7 @@ class SavedContentUiTest {
         open("tide", "Tide")
         compose.onNodeWithContentDescription("Bookmark").performClick()
         // The bookmark is a library write: allow a slow CI emulator the same 30 s as other writes.
-        compose.waitUntil(timeoutMillis = 30_000) { shown("Bookmarked “Tide”.") }
+        waitForMessage("Bookmarked “Tide”.")
         assertTrue("the button now removes it", bookmarkedNow())
 
         // History is off: opening an article records nothing.

@@ -2,6 +2,7 @@ package org.foundationlibrary.reader
 
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -233,6 +234,7 @@ private fun FoundationApp() {
                 else "Removed the bookmark for “${article.title}”."
             } catch (error: Exception) {
                 error.rethrowIfCancelled()
+                Log.w("FoundationLibrary", "Bookmark not changed: ${error.javaClass.simpleName}")
                 readerStateErrorMessage(error)
             } catch (error: LinkageError) {
                 readerStateErrorMessage(error)
