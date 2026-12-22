@@ -121,3 +121,7 @@ The fixes were developed against a temporary branch, run by hand, before being r
 | Desktop Windows and macOS `51184035223` | all product fixes, before the rebase | Passed: tests, launch and packages on both |
 
 Exact-head CI on `master` had not been checked when this was written.
+
+## Exact-head CI (recorded 2026-12-22)
+
+Head `7518c619d198e1d17bcc08f0b5921d8008dae8f6`, all passed: Rust workspace 51192114091, Pack inputs on Windows and macOS 51192114064, Platform shells 51192114071, Android FFI bridge 51192114228, Android Rust ABI qualification 51192114057, Android record codec probe 51192114226, Desktop Windows and macOS 51192117160 (started by hand). The power-loss scope is still the owner's decision; REM-009.5 stays open until it is made.
