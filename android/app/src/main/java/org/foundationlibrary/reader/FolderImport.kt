@@ -31,20 +31,39 @@ import org.foundationlibrary.reader.rust.RustOfflineLibrary
  * low-memory killer closed the app on the A54, 2026-12-11, after 7 of 148
  * packs) resumes without anyone reopening the app. Installed packs are
  * skipped on resume after reading only their manifest.
+ *
+ * A run that ends without installing every file it owes records [problem],
+ * what the person is told (REM-009.3): the import then waits for them to
+ * try again or forget it, and is not run by itself.
  */
-data class PendingImport(val tree: Uri, val names: List<String>) {
-    /** One line for the folder, then one per file name. */
-    fun encode(): String = (listOf(tree.toString()) + names).joinToString("\n")
+data class PendingImport(
+    val tree: Uri,
+    val names: List<String>,
+    val problem: String? = null,
+) {
+    /** One line for the folder, one per file name, then one per problem line. */
+    fun encode(): String {
+        val told = problem?.split("\n")?.map { PROBLEM + it }.orEmpty()
+        return (listOf(tree.toString()) + names + told).joinToString("\n")
+    }
 
     companion object {
         private const val FILE = "pending-folder-import.txt"
+
+        /** Starts a problem line; no file name holds it. */
+        private const val PROBLEM = '\u0000'
 
         /** Null for anything that is not a folder line and file names. */
         fun decode(text: String): PendingImport? {
             val lines = text.split("\n").filter { it.isNotEmpty() }
             val tree = lines.firstOrNull() ?: return null
             if (!tree.contains("://")) return null
-            return PendingImport(Uri.parse(tree), lines.drop(1))
+            val (told, names) = lines.drop(1).partition { it.first() == PROBLEM }
+            return PendingImport(
+                Uri.parse(tree),
+                names,
+                told.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.drop(1) },
+            )
         }
 
         private fun file(context: Context) = File(context.filesDir, FILE)
@@ -89,12 +108,16 @@ object FolderImportRun {
         val failed: List<FolderPackFile> = emptyList(),
         /** The folder those files are in. */
         val failedTree: Uri? = null,
+        /** An import that is not finished waits to be retried or forgotten. */
+        val unfinished: Boolean = false,
     )
 
     private const val WORK = "folder-import"
     private val mutableState = MutableStateFlow(State())
     val state: StateFlow<State> = mutableState.asStateFlow()
     @Volatile private var stopRequested = false
+    /** Whether [run] is under way in this process. */
+    @Volatile private var active = false
 
     /**
      * The files of the run started in this process, when they cannot be
@@ -117,6 +140,8 @@ object FolderImportRun {
     ): Boolean {
         if (state.value.running) return false
         val app = context.applicationContext
+        // An unfinished import of another folder is replaced by this one.
+        PendingImport.read(app)?.tree?.takeIf { it != tree }?.let { release(app, it) }
         try {
             app.contentResolver.takePersistableUriPermission(
                 tree,
@@ -131,15 +156,71 @@ object FolderImportRun {
         started = tree to files
         stopRequested = false
         mutableState.update { State(running = true, finished = it.finished, message = "Starting…") }
-        enqueue(app)
+        enqueue(app, ExistingWorkPolicy.REPLACE)
         return true
     }
 
+    /**
+     * What this process should know of an import owed from before it: an
+     * unfinished one is shown with its problem, and one cut off is handed to
+     * WorkManager again in case the process died before it was.
+     */
+    @Synchronized
+    fun restore(context: Context) {
+        if (state.value.running) return
+        val app = context.applicationContext
+        val pending = PendingImport.read(app) ?: return
+        if (pending.problem == null) {
+            mutableState.update {
+                State(running = true, finished = it.finished, message = "Resuming the pack import…")
+            }
+            enqueue(app)
+        } else if (!state.value.unfinished) {
+            mutableState.update {
+                State(finished = it.finished, message = pending.problem, unfinished = true)
+            }
+        }
+    }
+
+    /** Tries the files an unfinished import still owes. */
+    @Synchronized
+    fun retry(context: Context) {
+        if (state.value.running) return
+        val app = context.applicationContext
+        val pending = PendingImport.read(app) ?: return
+        PendingImport.write(app, pending.copy(problem = null))
+        stopRequested = false
+        mutableState.update { State(running = true, finished = it.finished, message = "Starting…") }
+        enqueue(app, ExistingWorkPolicy.REPLACE)
+    }
+
+    /** Drops an unfinished import; what it installed stays. */
+    @Synchronized
+    fun forget(context: Context) {
+        if (state.value.running) return
+        val app = context.applicationContext
+        PendingImport.read(app)?.let { release(app, it.tree) }
+        PendingImport.clear(app)
+        started = null
+        mutableState.update { State(finished = it.finished) }
+    }
+
+    private fun release(context: Context, tree: Uri) {
+        try {
+            context.contentResolver.releasePersistableUriPermission(
+                tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        } catch (error: SecurityException) {
+            // Never kept (not persistable) or already released.
+        }
+    }
+
     /** Hand the pending import to WorkManager (again). */
-    fun enqueue(context: Context) {
+    internal fun enqueue(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             WORK,
-            ExistingWorkPolicy.KEEP,
+            policy,
             OneTimeWorkRequestBuilder<FolderImportWorker>().build(),
         )
     }
@@ -148,6 +229,7 @@ object FolderImportRun {
     @androidx.annotation.VisibleForTesting
     fun resetForTest() {
         stopRequested = false
+        active = false
         started = null
         mutableState.value = State()
     }
@@ -155,18 +237,37 @@ object FolderImportRun {
     /** Stops after the pack being installed; a stopped import is not resumed. */
     fun requestStop(context: Context) {
         stopRequested = true
-        mutableState.update { if (it.running) it.copy(stopping = true) else it }
-        if (!state.value.running) {
+        if (active) {
+            mutableState.update { it.copy(stopping = true) }
+        } else {
             // Nothing runs in this process: drop what is owed.
-            PendingImport.clear(context.applicationContext)
             WorkManager.getInstance(context).cancelUniqueWork(WORK)
+            mutableState.update { it.copy(running = false) }
+            forget(context)
         }
     }
 
+    /** Leaves [pending] owed, telling the person why it did not finish. */
+    internal fun block(context: Context, pending: PendingImport, problem: String) {
+        PendingImport.write(context.applicationContext, pending.copy(problem = problem))
+        mutableState.update {
+            State(finished = it.finished + 1, message = problem, unfinished = true)
+        }
+    }
+
+    /** [run] into [library]. */
+    internal suspend fun run(
+        context: Context,
+        library: RustOfflineLibrary,
+        pending: PendingImport,
+        systemStopped: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): Boolean = run(context, library.asInstaller(), pending, systemStopped, onProgress)
+
     /**
-     * The worker's run of [pending]. Returns true once the import is
-     * finished (every file handled, stopped by the person, or unable to go
-     * on), false if the system stopped it and it should run again.
+     * The worker's run of [pending]. Returns true once this run is over
+     * (every file installed, stopped by the person, or unable to go on until
+     * they act), false if it should run again.
      */
     internal suspend fun run(
         context: Context,
@@ -176,15 +277,40 @@ object FolderImportRun {
         onProgress: (String) -> Unit,
     ): Boolean {
         val app = context.applicationContext
+        active = true
+        try {
+            return runOwed(app, library, pending, systemStopped, onProgress)
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            // Stopped by the system: still owed, and run again.
+            mutableState.update {
+                it.copy(running = false, message = "The pack import will continue shortly.")
+            }
+            throw error
+        } finally {
+            active = false
+        }
+    }
+
+    private suspend fun runOwed(
+        app: Context,
+        library: PackInstaller,
+        pending: PendingImport,
+        systemStopped: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): Boolean {
         mutableState.update {
             it.copy(running = true, message = it.message ?: "Resuming the pack import…")
         }
         var failed: List<FolderPackFile> = emptyList()
-        var files: List<FolderPackFile> = emptyList()
+        var unfinished = pending.names
         var done = true
         val summary = try {
-            files = started?.takeIf { it.first == pending.tree }?.second
+            val files = started?.takeIf { it.first == pending.tree }?.second
                 ?: listFolderPacks(app, pending.tree).filter { it.name in pending.names }
+            val present = files.map { it.name }.toSet()
+            val gone = pending.names.filter { it !in present }.map {
+                it to FolderImportOutcome.Failed("It is no longer in the folder.")
+            }
             val results = importPackFolder(
                 library,
                 files,
@@ -197,14 +323,19 @@ object FolderImportRun {
                 shouldStop = { stopRequested || systemStopped() },
             )
             if (results.size < files.size && !stopRequested) done = false
-            val failedNames = results
+            val failedNames = (results + gone)
                 .filter { it.second is FolderImportOutcome.Failed }
                 .map { it.first }
-                .toSet()
             failed = files.filter { it.name in failedNames }
-            folderImportSummary(results, files.size)
+            unfinished = failedNames
+            val counted = folderImportSummary(results + gone, files.size + gone.size)
+            // A card pulled or access revoked during the run shows here.
+            if (failedNames.isEmpty() || folderReadable(app, pending.tree)) {
+                counted
+            } else {
+                counted + "\n" + packErrorMessage(FolderUnavailableException())
+            }
         } catch (error: kotlinx.coroutines.CancellationException) {
-            // Stopped by the system: still owed, and run again.
             throw error
         } catch (error: LibraryUnavailableException) {
             // The card is out: try again later rather than give up.
@@ -212,8 +343,9 @@ object FolderImportRun {
             packErrorMessage(error)
         } catch (error: Exception) {
             error.rethrowIfCancelled()
-            failed = files
-            packErrorMessage(error)
+            // An interrupted run's partial copy is not left to take space.
+            holdingDir(library).deleteRecursively()
+            "The pack import is not finished. " + packErrorMessage(error)
         }
         if (!done) {
             mutableState.update {
@@ -221,17 +353,12 @@ object FolderImportRun {
             }
             return false
         }
-        PendingImport.clear(app)
         started = null
-        if (failed.isEmpty()) {
-            try {
-                app.contentResolver.releasePersistableUriPermission(
-                    pending.tree,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
-            } catch (error: SecurityException) {
-                // Never kept (not persistable) or already released.
-            }
+        if (unfinished.isEmpty()) {
+            PendingImport.clear(app)
+            release(app, pending.tree)
+        } else {
+            PendingImport.write(app, PendingImport(pending.tree, unfinished, summary))
         }
         mutableState.update {
             State(
@@ -240,10 +367,19 @@ object FolderImportRun {
                 finished = it.finished + 1,
                 failed = failed,
                 failedTree = pending.tree.takeIf { failed.isNotEmpty() },
+                unfinished = unfinished.isNotEmpty(),
             )
         }
         return true
     }
+
+    private suspend fun folderReadable(context: Context, tree: Uri): Boolean =
+        try {
+            listFolderPacks(context, tree)
+            true
+        } catch (error: FolderUnavailableException) {
+            false
+        }
 }
 
 /**
@@ -262,6 +398,8 @@ class FolderImportWorker(
 
     override suspend fun doWork(): Result {
         val pending = PendingImport.read(applicationContext) ?: return Result.success()
+        // Reported already: it waits for the person (FolderImportRun.retry).
+        if (pending.problem != null) return Result.success()
         try {
             setForeground(getForegroundInfo())
         } catch (error: Exception) {
@@ -272,10 +410,18 @@ class FolderImportWorker(
             OfflineLibraryHolder.get(applicationContext)
         } catch (error: LibraryUnavailableException) {
             return Result.retry()
+        } catch (error: Exception) {
+            error.rethrowIfCancelled()
+            FolderImportRun.block(
+                applicationContext,
+                pending,
+                "The pack import is not finished. " + packErrorMessage(error),
+            )
+            return Result.success()
         }
         val finished = FolderImportRun.run(
             applicationContext,
-            library.asInstaller(),
+            library,
             pending,
             systemStopped = { isStopped },
             onProgress = { line -> FolderImportNotices.update(applicationContext, line) },

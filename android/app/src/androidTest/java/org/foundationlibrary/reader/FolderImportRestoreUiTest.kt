@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +85,10 @@ class FolderImportRestoreUiTest {
             compose.onAllNodesWithText("Import a folder of packs").fetchSemanticsNodes().isNotEmpty()
         }
     }
+
+    /** A run of the stand-in files leaves an unfinished import behind. */
+    @After
+    fun forgetTheImport() = FolderImportRun.forget(compose.activity.applicationContext)
 
     private fun waitForText(text: String, substring: Boolean = false) =
         compose.waitUntil(timeoutMillis = 15_000) {

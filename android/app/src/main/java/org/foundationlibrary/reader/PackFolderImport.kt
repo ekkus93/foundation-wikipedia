@@ -93,6 +93,44 @@ private fun compareNaturally(a: String, b: String): Int {
     return (left.size - right.size).takeIf { it != 0 } ?: a.compareTo(b)
 }
 
+/** The chosen folder cannot be listed: its card, provider or permission is gone. */
+class FolderUnavailableException(cause: Throwable? = null) :
+    java.io.IOException("the folder cannot be read", cause)
+
+/** A document provider ended a file before the length it lists. */
+class IncompleteFileException : java.io.IOException("the file ended early")
+
+/** Counts what was read, to tell a damaged file from one read in part. */
+internal class CountingInputStream(input: InputStream) : java.io.FilterInputStream(input) {
+    private var count = 0L
+    private var ended = false
+
+    override fun read(): Int = super.read().also { if (it < 0) ended = true else count++ }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        super.read(buffer, offset, length).also { if (it < 0) ended = true else count += it }
+
+    fun endedBefore(size: Long?): Boolean = ended && size != null && count < size
+}
+
+/**
+ * Runs [use] on [input]. A pack refused as damaged after the stream ended
+ * short of its listed [size] is reported as read in part instead.
+ */
+internal inline fun <T> readingWholeFile(
+    input: InputStream,
+    size: Long?,
+    use: (InputStream) -> T,
+): T {
+    val counting = CountingInputStream(input)
+    return try {
+        use(counting)
+    } catch (error: LibraryException.VerificationFailed) {
+        if (counting.endedBefore(size)) throw IncompleteFileException()
+        throw error
+    }
+}
+
 /**
  * The `.wpack` files directly inside a folder chosen with the system's
  * folder picker (`OpenDocumentTree`), or a `file:` directory, in
@@ -100,43 +138,65 @@ private fun compareNaturally(a: String, b: String): Int {
  */
 suspend fun listFolderPacks(context: Context, tree: Uri): List<FolderPackFile> =
     withContext(Dispatchers.IO) {
-        if (tree.scheme == "file") {
-            // A plain directory (app-private, or a test's).
-            val dir = File(tree.path ?: return@withContext emptyList())
-            val names = dir.list()?.toList() ?: emptyList()
-            return@withContext packFileNames(names).map { name ->
-                FolderPackFile(name) { File(dir, name).inputStream() }
+        try {
+            if (tree.scheme == "file") {
+                listDirectory(File(tree.path ?: throw FolderUnavailableException()))
+            } else {
+                listTree(context, tree)
             }
-        }
-        val resolver = context.contentResolver
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(
-            tree,
-            DocumentsContract.getTreeDocumentId(tree),
-        )
-        val found = mutableMapOf<String, String>()
-        resolver.query(
-            children,
-            arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE,
-            ),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val id = cursor.getString(0) ?: continue
-                val name = cursor.getString(1) ?: continue
-                if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
-                found.putIfAbsent(name, id)
-            }
-        }
-        packFileNames(found.keys.toList()).map { name ->
-            val document = DocumentsContract.buildDocumentUriUsingTree(tree, found.getValue(name))
-            FolderPackFile(name) { resolver.openInputStream(document) }
+        } catch (error: FolderUnavailableException) {
+            throw error
+        } catch (error: Exception) {
+            error.rethrowIfCancelled()
+            // A revoked permission, a removed card or a provider that has
+            // gone, each with its own exception.
+            throw FolderUnavailableException(error)
         }
     }
+
+/** A plain directory (app-private, or a test's). */
+private fun listDirectory(dir: File): List<FolderPackFile> {
+    val names = dir.list() ?: throw FolderUnavailableException()
+    return packFileNames(names.toList()).map { name ->
+        val file = File(dir, name)
+        FolderPackFile(name, file.length()) { file.inputStream() }
+    }
+}
+
+private fun listTree(context: Context, tree: Uri): List<FolderPackFile> {
+    val resolver = context.contentResolver
+    val children = DocumentsContract.buildChildDocumentsUriUsingTree(
+        tree,
+        DocumentsContract.getTreeDocumentId(tree),
+    )
+    val found = mutableMapOf<String, Pair<String, Long?>>()
+    val cursor = resolver.query(
+        children,
+        arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+        ),
+        null,
+        null,
+        null,
+    ) ?: throw FolderUnavailableException()
+    cursor.use {
+        while (cursor.moveToNext()) {
+            val id = cursor.getString(0) ?: continue
+            val name = cursor.getString(1) ?: continue
+            if (cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
+            val size = if (cursor.isNull(3)) null else cursor.getLong(3)
+            found.putIfAbsent(name, id to size)
+        }
+    }
+    return packFileNames(found.keys.toList()).map { name ->
+        val (id, size) = found.getValue(name)
+        val document = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        FolderPackFile(name, size) { resolver.openInputStream(document) }
+    }
+}
 
 /** Packs the copier may hold ahead of the one being installed. */
 private const val PACKS_COPIED_AHEAD = 3
@@ -145,7 +205,13 @@ private const val PACKS_COPIED_AHEAD = 3
 private const val HOLDING_FREE_MARGIN_BYTES = 1L shl 30
 
 /** One file handed from the copier to the installer, in folder order. */
-private class Copied(val name: String, val file: File?, val outcome: FolderImportOutcome?)
+private class Copied(
+    val name: String,
+    val file: File?,
+    val outcome: FolderImportOutcome?,
+    /** The copy is shorter than the folder lists the file. */
+    val short: Boolean = false,
+)
 
 /**
  * Install each of [files] (MOBPACK-002, folder import). The person
@@ -209,7 +275,12 @@ suspend fun importPackFolder(
                 FolderImportOutcome.AlreadyInstalled
             } catch (error: Exception) {
                 error.rethrowIfCancelled()
-                FolderImportOutcome.Failed(packErrorMessage(error, report))
+                val cause = if (copied.short && error is LibraryException.VerificationFailed) {
+                    IncompleteFileException()
+                } else {
+                    error
+                }
+                FolderImportOutcome.Failed(packErrorMessage(cause, report))
             } finally {
                 withContext(Dispatchers.IO) { copied.file?.delete() }
             }
@@ -237,15 +308,19 @@ private suspend fun copyIntoHolding(
         Copied(file.name, null, FolderImportOutcome.Failed(packErrorMessage(error, report)))
     }
     return try {
-        val installed = file.open()?.use { library.packIsInstalled(it) }
-            ?: throw java.io.IOException("unreadable document")
+        val installed = file.open()?.use { input ->
+            readingWholeFile(input, file.size) { library.packIsInstalled(it) }
+        } ?: throw java.io.IOException("unreadable document")
         if (installed) return Copied(file.name, null, FolderImportOutcome.AlreadyInstalled)
         val target = File(holding, "pack-$index.wpack")
         val partial = File(holding, "pack-$index.part")
+        var short = false
         try {
             val copied = file.open()?.use { input ->
                 partial.outputStream().use { output -> copyLeavingSpace(input, output, holding) }
             } ?: throw java.io.IOException("unreadable document")
+            short = file.size != null && copied < file.size
+            if (copied <= 0 && short) throw IncompleteFileException()
             if (copied <= 0 || !partial.renameTo(target)) {
                 throw java.io.IOException("the copy into the holding area failed")
             }
@@ -255,7 +330,7 @@ private suspend fun copyIntoHolding(
             target.delete()
             throw error
         }
-        Copied(file.name, target, null)
+        Copied(file.name, target, null, short)
     } catch (error: kotlinx.coroutines.CancellationException) {
         throw error
     } catch (error: LibraryException.AlreadyInstalled) {

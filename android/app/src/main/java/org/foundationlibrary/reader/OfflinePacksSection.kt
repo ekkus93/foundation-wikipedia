@@ -2,6 +2,7 @@ package org.foundationlibrary.reader
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.semantics.semantics
@@ -9,6 +10,7 @@ import androidx.compose.ui.semantics.contentDescription
 import android.content.Context
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -156,6 +158,16 @@ fun packErrorMessage(
     is LibraryException.ImagesInUse ->
         "These images are used by installed article packs. Remove those packs first."
     is LibraryException.NotInstalled -> "That pack is no longer installed."
+    // REM-009.3: each also an IOException, so before that case.
+    is FolderUnavailableException ->
+        "The folder could not be read. If it is on a card or USB drive, insert it; or choose " +
+            "the folder again to give the app access."
+    is IncompleteFileException ->
+        "Only part of the file could be read, so nothing was installed. Check the card or " +
+            "drive it is on and try again."
+    is SecurityException ->
+        "Access to the file was withdrawn, so nothing was installed. Choose it again to give " +
+            "the app access."
     is LibraryException.SourceFailed, is java.io.IOException ->
         "The selected file could not be read."
     is LibraryException.Storage -> "Storage error. Check free space and try again."
@@ -183,6 +195,16 @@ fun packErrorMessage(
 }
 
 /** Logs the exception's type, message and stack to logcat. */
+/** The length the document's provider lists, if it says. */
+private fun documentSize(context: Context, uri: Uri): Long? =
+    try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+    } catch (error: Exception) {
+        error.rethrowIfCancelled()
+        null
+    }
+
 internal fun logUnexpectedPackError(error: Throwable) {
     Log.w("FoundationLibrary", "Unexpected error shown as a generic pack error", error)
 }
@@ -285,12 +307,15 @@ fun OfflinePacksSection(
             importTrust = PackTrust.NOT_YET_CHECKED
             message = "Verifying pack…"
             message = try {
+                val size = withContext(Dispatchers.IO) { documentSize(context, uri) }
                 val installed = context.contentResolver.openInputStream(uri)?.use { input ->
-                    lib.importPack(input) { review ->
-                        val answer = CompletableDeferred<Boolean>()
-                        decision = answer
-                        pendingReview = review
-                        answer.await()
+                    readingWholeFile(input, size) { whole ->
+                        lib.importPack(whole) { review ->
+                            val answer = CompletableDeferred<Boolean>()
+                            decision = answer
+                            pendingReview = review
+                            answer.await()
+                        }
                     }
                 } ?: throw java.io.IOException("unreadable document")
                 importTrust = null
@@ -413,6 +438,8 @@ fun OfflinePacksSection(
         }
     }
 
+    LaunchedEffect(Unit) { FolderImportRun.restore(context) }
+
     // Refresh the list when a run finishes, even one started before this
     // screen was opened.
     LaunchedEffect(library, folderRun.finished) {
@@ -465,6 +492,20 @@ fun OfflinePacksSection(
             enabled = library != null && !busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (count == 1) "Retry the failed pack" else "Retry $count failed packs") }
+    } else if (!folderRunning && folderRun.unfinished) {
+        // REM-009.3: an import left unfinished, also by an earlier process.
+        PaperButton(
+            onClick = { FolderImportRun.retry(context) },
+            enabled = library != null && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Try the import again") }
+    }
+    if (!folderRunning && folderRun.unfinished) {
+        PaperButton(
+            onClick = { FolderImportRun.forget(context) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Forget this import") }
     }
     Text(
         "Custom packs are checked for integrity before installing. They are never shown as " +

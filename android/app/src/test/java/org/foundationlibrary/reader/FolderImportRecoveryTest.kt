@@ -10,6 +10,7 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkManager
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -27,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uniffi.wiki_ffi.LibraryException
 
 /**
  * REM-009.3: stream and document-provider loss during a folder import, and
@@ -262,5 +264,102 @@ class FolderImportRecoveryTest {
         val owed = PendingImport.read(context)
         assertNotNull(owed)
         assertEquals(many.size - installer.installed.size, owed!!.names.size)
+    }
+
+    // What the person is left with, and what they can do about it.
+
+    private fun queued() =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWork("folder-import").get()
+
+    @Test
+    fun aBlockedImportIsStillReportedByTheNextProcessAndIsNotRunByItself() = runBlocking {
+        owe()
+        FakeDocuments.refusal = { SecurityException("revoked") }
+        runOwed()
+        val told = message()
+        newProcess()
+
+        val worker = TestListenableWorkerBuilder<FolderImportWorker>(context).build()
+        assertEquals(ListenableWorker.Result.success(), worker.doWork())
+        assertEquals(names, PendingImport.read(context)?.names)
+        FolderImportRun.restore(context)
+
+        assertEquals(told, message())
+        assertTrue(FolderImportRun.state.value.unfinished)
+        assertFalse(FolderImportRun.state.value.running)
+        assertEquals(0, queued().size)
+    }
+
+    @Test
+    fun tryingAgainOnceTheCardIsBackFinishesTheImport() {
+        owe()
+        FakeDocuments.folder = null
+        runOwed()
+        newProcess()
+        FolderImportRun.restore(context)
+        FakeDocuments.folder = folder
+
+        FolderImportRun.retry(context)
+
+        assertNull(PendingImport.read(context)?.problem)
+        assertEquals(1, queued().size)
+        newProcess()
+        assertTrue(runOwed())
+        assertEquals(listOf("a", "b", "c"), installer.installed)
+        assertNull(PendingImport.read(context))
+        assertFalse(FolderImportRun.state.value.unfinished)
+    }
+
+    @Test
+    fun forgettingAnUnfinishedImportDropsItAndKeepsWhatItInstalled() {
+        owe()
+        File(folder, "c.wpack").delete()
+        runOwed()
+
+        FolderImportRun.forget(context)
+
+        assertNull(PendingImport.read(context))
+        assertEquals(FolderImportRun.State(finished = 1), FolderImportRun.state.value)
+        assertEquals(listOf("a", "b"), installer.installed)
+    }
+
+    @Test
+    fun anOwedImportWithNoWorkIsHandedToWorkManagerAgain() {
+        // The process died after recording the import, before enqueueing it.
+        owe()
+
+        FolderImportRun.restore(context)
+
+        assertEquals(1, queued().size)
+        assertTrue(FolderImportRun.state.value.running)
+        // Stop works although nothing has run yet in this process.
+        FolderImportRun.requestStop(context)
+        assertNull(PendingImport.read(context))
+        assertFalse(FolderImportRun.state.value.running)
+    }
+
+    @Test
+    fun aRecordedProblemSurvivesBeingWrittenAndRead() {
+        val pending = PendingImport(tree, names, "Installed 1 pack.\nb.wpack: No.")
+        PendingImport.write(context, pending)
+        assertEquals(pending, PendingImport.read(context))
+    }
+
+    @Test
+    fun aSingleFileThatEndsEarlyIsNotCalledDamaged() = runBlocking {
+        val bytes = packBytes("a")
+        val outcome = runCatching {
+            readingWholeFile(ByteArrayInputStream(bytes, 0, 3), bytes.size.toLong()) {
+                installer.packIsInstalled(it)
+            }
+        }
+        assertTrue(outcome.exceptionOrNull().toString(), outcome.exceptionOrNull() is IncompleteFileException)
+        // A whole file that fails verification is still damaged.
+        val damaged = runCatching {
+            readingWholeFile(ByteArrayInputStream(ByteArray(80)), 80) {
+                installer.packIsInstalled(it)
+            }
+        }
+        assertTrue(damaged.exceptionOrNull() is LibraryException.VerificationFailed)
     }
 }
