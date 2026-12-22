@@ -1025,7 +1025,8 @@ impl Workspace {
                     )));
                 }
             }
-            File::open(&partial)?.sync_all()?;
+            // Windows cannot open a folder as a file ("Access is denied").
+            crate::build_output::sync_dir(&partial)?;
             fs::rename(&partial, destination)?;
             if let Ok(dir) = File::open(parent) {
                 let _ = dir.sync_all();

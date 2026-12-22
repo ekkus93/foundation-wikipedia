@@ -149,7 +149,7 @@ fn sync_file(path: &Path) -> io::Result<()> {
 /// Flush a folder's entries (the renames into it) to disk. Unix opens a
 /// directory like a file; Windows cannot open one without special flags and
 /// NTFS journals its metadata, so there is nothing to do there.
-fn sync_dir(path: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
     if cfg!(windows) {
         return Ok(());
     }
