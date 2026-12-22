@@ -11,10 +11,10 @@ import uniffi.wiki_ffi.SaveOutcome
 import uniffi.wiki_ffi.SavedArticleInfo
 
 class OfflineArticleTextTest {
-    private fun saved(images: ULong = 3uL) = SavedArticleInfo(
+    private fun saved(images: ULong = 3uL, revision: ULong = 1383416967uL) = SavedArticleInfo(
         project = "enwiki",
         pageId = 251366uL,
-        revisionId = 1383416967uL,
+        revisionId = revision,
         title = "Hypotenuse",
         savedAt = 1764633600uL,
         images = images,
@@ -44,27 +44,44 @@ class OfflineArticleTextTest {
     }
 
     @Test
-    fun aPackArticleIsManagedWithItsPack() {
-        assertEquals("Save offline", OfflineArticleText.saveLabel(status(OfflineAvailability.ONLINE_ONLY)))
-        assertEquals("Save offline", OfflineArticleText.saveLabel(status(OfflineAvailability.CACHED_ONLY)))
-        assertEquals("Update saved copy", OfflineArticleText.saveLabel(status(OfflineAvailability.SAVED, saved())))
-        assertNull(OfflineArticleText.saveLabel(status(OfflineAvailability.PACK_OWNED)))
-        assertEquals(
-            "Update saved copy",
-            OfflineArticleText.saveLabel(status(OfflineAvailability.PACK_OWNED, saved())),
-        )
+    fun aPageReadOnlineOrFromASavedCopyIsSavedFromWikipedia() {
+        fun offer(status: ArticleOfflineStatus, online: Boolean = true) =
+            OfflineArticleText.saveOffer(status, online)
+        val save = SaveOffer("Save offline", fromPack = false, done = false)
+        val update = SaveOffer("Update saved copy", fromPack = false, done = false)
+        assertEquals(save, offer(status(OfflineAvailability.ONLINE_ONLY)))
+        assertEquals(save, offer(status(OfflineAvailability.CACHED_ONLY)))
+        assertEquals(update, offer(status(OfflineAvailability.SAVED, saved())))
+        // A saved copy being read, with no pack holding the page.
+        assertEquals(update, offer(status(OfflineAvailability.SAVED, saved()), online = false))
+        // A pack also holds it, but the page shown is the online one.
+        assertEquals(save, offer(status(OfflineAvailability.PACK_OWNED)))
+    }
+
+    @Test
+    fun anArticleReadFromAPackOffersSaveFromThePack() {
+        fun offer(saved: SavedArticleInfo?) =
+            OfflineArticleText.saveOffer(status(OfflineAvailability.PACK_OWNED, saved), online = false)
+        assertEquals(SaveOffer("Save offline", fromPack = true, done = false), offer(null))
+        assertEquals(SaveOffer("Saved", fromPack = true, done = true), offer(saved(revision = 7001uL)))
+        assertEquals(SaveOffer("Update saved copy", fromPack = true, done = false), offer(saved()))
     }
 
     @Test
     fun theSaveMessageReportsMeasuredSizeAndSharedImages() {
         assertEquals(
             "Saved offline: 48 KB with 3 images · revision 1383416967.",
-            OfflineArticleText.saved(SaveOutcome(saved(), 50_000uL, 0uL, null)),
+            OfflineArticleText.saved(SaveOutcome(saved(), 50_000uL, 0uL, null, 0uL)),
         )
         assertEquals(
             "Updated offline: 48 KB with 3 images · revision 1383416967. " +
                 "40 KB of images were already stored and not saved twice.",
-            OfflineArticleText.saved(SaveOutcome(saved(), 50_000uL, 40_000uL, 1383416967uL)),
+            OfflineArticleText.saved(SaveOutcome(saved(), 50_000uL, 40_000uL, 1383416967uL, 0uL)),
+        )
+        assertEquals(
+            "Updated offline: 48 KB with 3 images · revision 1383416967. It replaced revision 1. " +
+                "2 images are not on this device and were not saved.",
+            OfflineArticleText.saved(SaveOutcome(saved(), 0uL, 0uL, 1uL, 2uL)),
         )
     }
 
