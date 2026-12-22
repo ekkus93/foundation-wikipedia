@@ -124,10 +124,12 @@ Test app `.remtest`, debug builds of `60fb5478`… then `8dab20ed`, on the owner
 - **Keyboard zoom:** in the image viewer (opened from *Hypotenuse* by touch) **+** zooms in. **0 crashed the app**: `IllegalArgumentException: zoomFactor must be greater than 0.01.`, because the reset called `WebView.zoomBy(0.01f)` and WebView takes only factors above 0.01. Test `ImageZoomResetTest` (a WebView that checks factors as the platform does) failed 3 of 3 with that message; `1ac6ef2b` resets by zooming out until WebView reports the fitted size, bounded at 50 steps. On the phone after the fix: + + 0 returns the diagram to its fitted size and the app stays open.
 - **CI failure on `13e01a39`:** Android FFI bridge 51176787661 failed 1 of 94, `ReaderRestoreUiTest.aBookmarkedPageReturnsToItsStoredPlace…`: the test scrolled as soon as the restored place was reached, while `ReaderPlace` was still restoring (it re-places the page until the height has settled and treats scrolls that are not touches as layout until then), so the scroll was undone and never stored. A touch cancels the restore, so readers are not affected; `8dab20ed` waits for the restore to end before scrolling.
 
+- **Rotation (owner's permission, settings restored afterwards):** *Hypotenuse* (saved copy) scrolled so that "The Pythagorean theorem states that the square…" was at the top. Locked to landscape (`accelerometer_rotation 0`, `user_rotation 1`): the top showed the section heading "Pythagorean theorem" and its figure, which sit just above that paragraph; the paragraph itself was below the shorter landscape screen. Back to portrait: the same line was at the top again, exactly. As the second pass expected, the kept fraction drifts where an image above the passage scales differently from the text; here by about one figure. Auto-rotate was turned back on (`accelerometer_rotation 1`, `user_rotation 0`, the values found).
+
 ## Open
 
 - Escape does not close the reader menu (Back does).
-- Rotation not yet checked on the phone (needs the auto-rotate setting changed; owner's permission).
+- Rotation to landscape keeps the section but not always the passage on screen (below).
 - **Run the instrumented tests** (CI, then a phone), including the new recreation test and the stricter rotation test.
 - **On a device:** how close the passage stays after rotating a long article with images; the focus outline and D-pad order with a real keyboard; zoom keys in the image viewer.
 - **Images from the keyboard:** an image that is not a link cannot take focus in the article, so it cannot be opened full screen without touch; opening a linked image with Enter was not verified. A D-pad without `+`/`-` keys cannot zoom.
