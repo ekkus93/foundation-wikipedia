@@ -5775,7 +5775,8 @@ mod tests {
         snapshots.dedup();
         assert_eq!(snapshots, ["20261101", "20261201"]);
         assert!(library.article("enwiki", 251366).unwrap().is_some());
-        fs::remove_dir_all(&dir).unwrap();
+        // Best effort: Windows keeps the open library's files.
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// PUI-005, REM-002 accept: the CLI's direct build (`wiki-pack build`,
