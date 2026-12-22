@@ -144,6 +144,14 @@ object FolderImportRun {
         )
     }
 
+    /** Tests only: what a new process knows (nothing). */
+    @androidx.annotation.VisibleForTesting
+    fun resetForTest() {
+        stopRequested = false
+        started = null
+        mutableState.value = State()
+    }
+
     /** Stops after the pack being installed; a stopped import is not resumed. */
     fun requestStop(context: Context) {
         stopRequested = true
@@ -162,7 +170,7 @@ object FolderImportRun {
      */
     internal suspend fun run(
         context: Context,
-        library: RustOfflineLibrary,
+        library: PackInstaller,
         pending: PendingImport,
         systemStopped: () -> Boolean,
         onProgress: (String) -> Unit,
@@ -267,7 +275,7 @@ class FolderImportWorker(
         }
         val finished = FolderImportRun.run(
             applicationContext,
-            library,
+            library.asInstaller(),
             pending,
             systemStopped = { isStopped },
             onProgress = { line -> FolderImportNotices.update(applicationContext, line) },
@@ -342,7 +350,9 @@ object FolderImportNotices {
  * verified copy is moved into the library rather than copied again. The
  * folder import empties it; official downloads beside it are not touched.
  */
-fun holdingDir(library: RustOfflineLibrary): File {
+fun holdingDir(library: RustOfflineLibrary): File = holdingDir(library.asInstaller())
+
+fun holdingDir(library: PackInstaller): File {
     // Where it was before ADR 0012 (beside the library); emptied by every
     // import, so anything left there is an interrupted copy.
     File(library.dataDir.absoluteFile.parentFile, "import-holding").deleteRecursively()

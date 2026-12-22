@@ -13,10 +13,46 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import uniffi.wiki_ffi.LibraryException
+import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
 
-/** A `.wpack` file found in a chosen folder. */
-class FolderPackFile(val name: String, val open: () -> InputStream?)
+/** A `.wpack` file found in a chosen folder; [size] as the folder lists it. */
+class FolderPackFile(val name: String, val size: Long? = null, val open: () -> InputStream?)
+
+/**
+ * What a folder import needs of the offline library, so its handling of
+ * interruptions is testable on the JVM.
+ */
+interface PackInstaller {
+    val dataDir: File
+    val holdingDir: File
+    suspend fun packIsInstalled(input: InputStream): Boolean
+
+    /** [RustOfflineLibrary.importPackFile]; returns the installed pack's ID. */
+    suspend fun installCopy(file: File, approve: suspend (PackReview) -> Boolean): String
+}
+
+fun RustOfflineLibrary.asInstaller(): PackInstaller {
+    val library = this
+    return object : PackInstaller {
+        override val dataDir get() = library.dataDir
+        override val holdingDir get() = library.holdingDir
+        override suspend fun packIsInstalled(input: InputStream) = library.packIsInstalled(input)
+        override suspend fun installCopy(file: File, approve: suspend (PackReview) -> Boolean) =
+            library.importPackFile(file, approve = approve).packId
+    }
+}
+
+/** [importPackFolder] into [library]. */
+suspend fun importPackFolder(
+    library: RustOfflineLibrary,
+    files: List<FolderPackFile>,
+    holding: File,
+    onProgress: (done: Int, total: Int, name: String) -> Unit = { _, _, _ -> },
+    shouldStop: () -> Boolean = { false },
+    report: (Throwable) -> Unit = ::logUnexpectedPackError,
+): List<Pair<String, FolderImportOutcome>> =
+    importPackFolder(library.asInstaller(), files, holding, onProgress, shouldStop, report)
 
 /** What became of one file of a folder import. */
 sealed class FolderImportOutcome {
@@ -128,7 +164,7 @@ private class Copied(val name: String, val file: File?, val outcome: FolderImpor
  * and the end.
  */
 suspend fun importPackFolder(
-    library: RustOfflineLibrary,
+    library: PackInstaller,
     files: List<FolderPackFile>,
     holding: File,
     onProgress: (done: Int, total: Int, name: String) -> Unit = { _, _, _ -> },
@@ -161,11 +197,11 @@ suspend fun importPackFolder(
             }
             onProgress(results.size, files.size, copied.name)
             val outcome = copied.outcome ?: try {
-                val installed = library.importPackFile(copied.file!!) { review ->
+                val installed = library.installCopy(copied.file!!) { review ->
                     review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
                         review.trust == PackTrust.VERIFIED_PUBLISHER
                 }
-                FolderImportOutcome.Installed(installed.packId)
+                FolderImportOutcome.Installed(installed)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 // Stopped, not failed: the pack is tried again on resume.
                 throw error
@@ -191,7 +227,7 @@ suspend fun importPackFolder(
 
 /** The copier's stage for one file: skip it, copy it, or say why not. */
 private suspend fun copyIntoHolding(
-    library: RustOfflineLibrary,
+    library: PackInstaller,
     file: FolderPackFile,
     index: Int,
     holding: File,

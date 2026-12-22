@@ -148,6 +148,8 @@ dependencies {
     // REM-016.3: Compose semantics on the JVM. Robolectric downloads its
     // Android image once, like any other test dependency.
     testImplementation("org.robolectric:robolectric:4.14.1")
+    // REM-009.3: a WorkManager for the folder import's JVM tests.
+    testImplementation("androidx.work:work-testing:2.10.1")
     testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     // Espresso 3.7 / runner 1.7: injects input on Android 16+ (the A54's
