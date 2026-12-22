@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.Role
 import android.annotation.SuppressLint
 import android.util.Log
 import android.view.GestureDetector
@@ -945,7 +946,7 @@ fun ArticleReader(
                             val hit = result.entry
                             Column(
                                 modifier = Modifier.fillMaxWidth()
-                                    .clickable { openPage(hit.project, hit.pageId, hit.title, hit.online) }
+                                    .clickable(role = Role.Button) { openPage(hit.project, hit.pageId, hit.title, hit.online) }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                             ) {
                                 Text(hit.title, style = MaterialTheme.typography.titleMedium)

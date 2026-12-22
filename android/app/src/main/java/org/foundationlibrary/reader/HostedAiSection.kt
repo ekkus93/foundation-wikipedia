@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.clickable
@@ -137,7 +141,7 @@ fun HostedAiSection() {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
         modifier = Modifier.fillMaxWidth().fieldName("${provider.title()} API key"),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         InkButton(enabled = !busy && keyInput.isNotBlank(), onClick = {
             val entered = keyInput
             perform {

@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -194,7 +196,9 @@ internal fun OfflineSheetContent(
     onManagePacks: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        // Scrolls: with large text or sideways the sheet is taller than the screen.
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Offline", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })

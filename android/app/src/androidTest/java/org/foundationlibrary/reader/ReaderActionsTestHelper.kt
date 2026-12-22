@@ -39,7 +39,7 @@ fun AndroidComposeTestRule<*, *>.openReaderActions() {
 
 /** Choose where the reader searches: "Offline packs" or "Wikipedia" (from the search bar's menu). */
 fun ComposeTestRule.chooseSearchSource(label: String) {
-    onNodeWithContentDescription("Choose where to search").performClick()
+    onNodeWithContentDescription("choose where to search", substring = true).performClick()
     waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
     onNodeWithText(label).assertIsEnabled().performClick()
     waitForIdle()

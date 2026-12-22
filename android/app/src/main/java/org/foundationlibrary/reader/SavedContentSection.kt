@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import android.content.Context
@@ -192,7 +193,7 @@ private fun PageRow(page: SavedPage, modifier: Modifier, onOpen: (ReaderEntry) -
     Column(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .clickable(enabled = entry != null) { entry?.let(onOpen) }
+            .clickable(enabled = entry != null, role = Role.Button) { entry?.let(onOpen) }
             .padding(vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {

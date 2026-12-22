@@ -62,7 +62,7 @@ class OnlineReaderUiTest {
         compose.chooseSearchSource("Wikipedia")
         compose.onNodeWithText("Search Wikipedia").assertExists()
         offline = true
-        compose.onNodeWithContentDescription("Choose where to search").performClick()
+        compose.onNodeWithContentDescription("choose where to search", substring = true).performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Wikipedia (Work offline is on)").fetchSemanticsNodes().isNotEmpty()
         }

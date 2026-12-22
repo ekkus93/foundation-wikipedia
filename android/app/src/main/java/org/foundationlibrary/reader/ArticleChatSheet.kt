@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -458,6 +462,9 @@ fun ArticleChatSheet(
             Text(
                 if (target != null) "Ask about “${target.title}”" else "Article chat",
                 style = MaterialTheme.typography.titleLarge,
+                // Lowered, the title keeps to one line so the status shows.
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(top = 8.dp),
             )
             TextButton(onClick = onClose) { Text("Close") }
@@ -679,7 +686,7 @@ internal fun ChatRequestButtons(
     onDiscard: () -> Unit,
     onReview: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             running -> PaperButton(onClick = onStop, icon = AppIcons.Stop) { Text("Stop") }
             reviewed -> {

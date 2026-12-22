@@ -1,7 +1,7 @@
 package org.foundationlibrary.reader
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -55,17 +56,22 @@ internal fun ReaderSearchBar(
     onSearch: () -> Unit,
     onChooseSource: (online: Boolean) -> Unit,
 ) {
-    var sourceMenu by remember { mutableStateOf(false) }
+    // Large text on a phone leaves no room to type beside the source, so
+    // it moves under the field (REM-016.3).
+    val below = ReaderChrome.sourceBelowSearch(
+        LocalConfiguration.current.screenWidthDp,
+        LocalDensity.current.fontScale,
+    )
     // Compact in landscape (a short window): see ReaderChrome.
     val compact = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth().padding(
             start = 12.dp,
             end = 12.dp,
             top = ReaderChrome.searchTopPaddingDp(compact).dp,
             bottom = ReaderChrome.searchBottomPaddingDp(compact).dp,
         ),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.End,
     ) {
         TextField(
             value = query,
@@ -101,33 +107,10 @@ internal fun ReaderSearchBar(
                     }
                 }
             },
-            trailingIcon = {
-                Box {
-                    TextButton(
-                        onClick = { sourceMenu = true },
-                        modifier = Modifier.semantics { contentDescription = "Choose where to search" },
-                    ) {
-                        Text(if (online) "Wikipedia" else "Packs", style = MaterialTheme.typography.labelLarge)
-                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Offline packs") },
-                            onClick = {
-                                sourceMenu = false
-                                onChooseSource(false)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
-                            enabled = !workingOffline,
-                            onClick = {
-                                sourceMenu = false
-                                onChooseSource(true)
-                            },
-                        )
-                    }
-                }
+            trailingIcon = if (below) {
+                null
+            } else {
+                { SourceButton(online, workingOffline, onChooseSource) }
             },
             singleLine = true,
             enabled = ready,
@@ -142,8 +125,43 @@ internal fun ReaderSearchBar(
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.fillMaxWidth()
                 .fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
         )
+        if (below) SourceButton(online, workingOffline, onChooseSource)
+    }
+}
+
+/** Which source is searched, and the menu to change it. */
+@Composable
+private fun SourceButton(online: Boolean, workingOffline: Boolean, onChooseSource: (online: Boolean) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val shown = if (online) "Wikipedia" else "Packs"
+    Box {
+        TextButton(
+            onClick = { menu = true },
+            // The name holds the words shown, so it can be spoken to.
+            modifier = Modifier.semantics { contentDescription = "$shown, choose where to search" },
+        ) {
+            Text(shown, style = MaterialTheme.typography.labelLarge)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Offline packs") },
+                onClick = {
+                    menu = false
+                    onChooseSource(false)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
+                enabled = !workingOffline,
+                onClick = {
+                    menu = false
+                    onChooseSource(true)
+                },
+            )
+        }
     }
 }

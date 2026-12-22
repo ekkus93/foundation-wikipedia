@@ -1,5 +1,9 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.focusGroup
 import android.provider.Settings
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -68,6 +72,9 @@ data class ChatSheetAnchors(val peek: Float, val half: Float, val full: Float) {
     companion object {
         val PEEK_HEIGHT: Dp = 152.dp
 
+        /** Larger text needs a taller lowered sheet to show its title and status. */
+        fun peekHeight(fontScale: Float): Dp = PEEK_HEIGHT + 96.dp * (fontScale - 1f).coerceAtLeast(0f)
+
         fun forSpace(spacePx: Float, peekPx: Float): ChatSheetAnchors {
             val peek = peekPx.coerceAtMost(spacePx)
             return ChatSheetAnchors(peek, (spacePx / 2).coerceAtLeast(peek), spacePx.coerceAtLeast(peek))
@@ -75,8 +82,8 @@ data class ChatSheetAnchors(val peek: Float, val half: Float, val full: Float) {
     }
 }
 
-/** How strong the drag handle is drawn. */
-internal const val CHAT_HANDLE_ALPHA = 0.4f
+/** How strong the drag handle is drawn: 3:1 against the sheet. */
+internal const val CHAT_HANDLE_ALPHA = 0.7f
 
 private fun ChatSheetHeight.label() = when (this) {
     ChatSheetHeight.PEEK -> "collapsed"
@@ -92,6 +99,7 @@ private fun ChatSheetHeight.label() = when (this) {
  * skipped when the system turns animations off. [hidden] keeps it composed
  * but invisible and inert (under Settings).
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ChatSheetFrame(
     height: ChatSheetHeight,
@@ -102,12 +110,14 @@ fun ChatSheetFrame(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val fontScale = density.fontScale
     val reduceMotion = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
     val cover = if (hidden) {
-        // Invisible, silent to accessibility and ignoring touches.
-        Modifier.alpha(0f).clearAndSetSemantics {}.pointerInput(Unit) {
+        // Invisible, silent to accessibility, out of the keyboard's reach and
+        // ignoring touches.
+        Modifier.focusProperties { enter = { FocusRequester.Cancel } }.focusGroup().alpha(0f).clearAndSetSemantics {}.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
@@ -120,7 +130,7 @@ fun ChatSheetFrame(
         contentAlignment = Alignment.BottomCenter,
     ) {
         val space = constraints.maxHeight.toFloat()
-        val anchors = ChatSheetAnchors.forSpace(space, with(density) { ChatSheetAnchors.PEEK_HEIGHT.toPx() })
+        val anchors = ChatSheetAnchors.forSpace(space, with(density) { ChatSheetAnchors.peekHeight(fontScale).toPx() })
         var dragging by remember { mutableStateOf(false) }
         var dragged by remember { mutableFloatStateOf(0f) }
         // Typing at half height would leave too little room above the

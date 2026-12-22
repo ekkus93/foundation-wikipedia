@@ -30,8 +30,7 @@ internal fun ImageNotices(
             style = MaterialTheme.typography.bodySmall,
             modifier = modifier.fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .semantics { contentDescription = "Images left out of this pack" },
+                .padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
     if (banner != null) {

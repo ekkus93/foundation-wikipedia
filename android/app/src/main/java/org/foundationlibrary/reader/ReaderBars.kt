@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,13 @@ object ReaderChrome {
     /** Windows shorter than this are compact (a phone held sideways). */
     const val COMPACT_HEIGHT_DP = 480
     const val MIN_TARGET_DP = 48
+
+    /** Under this much to type in, the search source moves under the field. */
+    private const val MIN_TYPING_DP = 120
+
+    /** Whether the source button (about 75 dp of text at 1.0) no longer fits beside the query. */
+    fun sourceBelowSearch(windowWidthDp: Int, fontScale: Float): Boolean =
+        windowWidthDp - 120 - 75 * fontScale < MIN_TYPING_DP
 
     fun isCompact(windowHeightDp: Int): Boolean = windowHeightDp < COMPACT_HEIGHT_DP
 
@@ -170,7 +178,7 @@ private fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit, modif
     Row(
         modifier = modifier.fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 16.dp, end = 28.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),

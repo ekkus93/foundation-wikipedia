@@ -1,5 +1,8 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.MaterialTheme
 import android.net.Uri
 import android.widget.VideoView
 import androidx.compose.foundation.background
@@ -100,104 +103,108 @@ fun AvPlayer(
         onDispose { player?.stopPlayback() }
     }
 
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
-                .background(Color.Black)
-                .safeDrawingPadding()
-                .testTag(AV_PLAYER_TAG)
-                .semantics { paneTitle = if (video) "Video player" else "Audio player" },
+    // The player is black in both themes, so it takes the dark palette: the
+    // light theme's ink blue is hard to read on black (REM-016.3).
+    MaterialTheme(colorScheme = InkAndPaperDark, typography = MaterialTheme.typography) {
+        Dialog(
+            onDismissRequest = onClose,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                modifier = Modifier.fillMaxSize()
+                    .background(Color.Black)
+                    .safeDrawingPadding()
+                    .testTag(AV_PLAYER_TAG)
+                    .semantics { paneTitle = if (video) "Video player" else "Audio player" },
             ) {
-                Text(title, color = Color.White, modifier = Modifier.weight(1f))
-                PaperButton(onClick = onClose) { Text("Close") }
-            }
-            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                if (!failed) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxWidth(),
-                        factory = { context ->
-                            VideoView(context).apply {
-                                keepScreenOn = true
-                                contentDescription = if (video) "Video" else "Audio"
-                                setOnPreparedListener { media ->
-                                    duration = media.duration.coerceAtLeast(0)
-                                    prepared = true
-                                    start()
-                                    playing = true
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(title, color = Color.White, modifier = Modifier.weight(1f))
+                    PaperButton(onClick = onClose) { Text("Close") }
+                }
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    if (!failed) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth(),
+                            factory = { context ->
+                                VideoView(context).apply {
+                                    keepScreenOn = true
+                                    contentDescription = if (video) "Video" else "Audio"
+                                    setOnPreparedListener { media ->
+                                        duration = media.duration.coerceAtLeast(0)
+                                        prepared = true
+                                        start()
+                                        playing = true
+                                    }
+                                    setOnCompletionListener { playing = false }
+                                    // Try the next address; say so when none is left.
+                                    setOnErrorListener { _, _, _ ->
+                                        prepared = false
+                                        if (attempt + 1 < streams.size) attempt += 1 else failed = true
+                                        true
+                                    }
+                                    player = this
                                 }
-                                setOnCompletionListener { playing = false }
-                                // Try the next address; say so when none is left.
-                                setOnErrorListener { _, _, _ ->
-                                    prepared = false
-                                    if (attempt + 1 < streams.size) attempt += 1 else failed = true
-                                    true
+                            },
+                            update = { view ->
+                                val stream = streams.getOrNull(attempt)
+                                if (stream != null && view.tag != stream) {
+                                    view.tag = stream
+                                    view.setVideoURI(
+                                        Uri.parse(stream),
+                                        mapOf("User-Agent" to STREAM_USER_AGENT),
+                                    )
                                 }
-                                player = this
+                            },
+                        )
+                    }
+                    when {
+                        failed -> Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(24.dp),
+                        ) {
+                            Text("This could not be played here.", color = Color.White)
+                            TextButton(onClick = onOpenInBrowser) { Text("Open in browser") }
+                        }
+                        !prepared -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.semantics { contentDescription = "Loading" },
+                            )
+                            Text(
+                                "Connecting to Wikimedia…",
+                                color = Color.White,
+                                modifier = Modifier.padding(top = 12.dp),
+                            )
+                        }
+                    }
+                }
+                if (prepared && !failed) {
+                    val shown = seeking?.let { (it * duration).toInt() } ?: position
+                    PlayerControls(
+                        playing = playing,
+                        shown = shown,
+                        duration = duration,
+                        value = seeking ?: if (duration > 0) position.toFloat() / duration else 0f,
+                        onToggle = {
+                            player?.let { view ->
+                                if (view.isPlaying) view.pause() else view.start()
+                                playing = view.isPlaying
                             }
                         },
-                        update = { view ->
-                            val stream = streams.getOrNull(attempt)
-                            if (stream != null && view.tag != stream) {
-                                view.tag = stream
-                                view.setVideoURI(
-                                    Uri.parse(stream),
-                                    mapOf("User-Agent" to STREAM_USER_AGENT),
-                                )
-                            }
+                        onSeek = {
+                            seeking = it
+                            sought = it
+                        },
+                        onSeekDone = {
+                            player?.seekTo((sought * duration).toInt())
+                            position = (sought * duration).toInt()
+                            seeking = null
                         },
                     )
                 }
-                when {
-                    failed -> Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(24.dp),
-                    ) {
-                        Text("This could not be played here.", color = Color.White)
-                        TextButton(onClick = onOpenInBrowser) { Text("Open in browser") }
-                    }
-                    !prepared -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.semantics { contentDescription = "Loading" },
-                        )
-                        Text(
-                            "Connecting to Wikimedia…",
-                            color = Color.White,
-                            modifier = Modifier.padding(top = 12.dp),
-                        )
-                    }
-                }
-            }
-            if (prepared && !failed) {
-                val shown = seeking?.let { (it * duration).toInt() } ?: position
-                PlayerControls(
-                    playing = playing,
-                    shown = shown,
-                    duration = duration,
-                    value = seeking ?: if (duration > 0) position.toFloat() / duration else 0f,
-                    onToggle = {
-                        player?.let { view ->
-                            if (view.isPlaying) view.pause() else view.start()
-                            playing = view.isPlaying
-                        }
-                    },
-                    onSeek = {
-                        seeking = it
-                        sought = it
-                    },
-                    onSeekDone = {
-                        player?.seekTo((sought * duration).toInt())
-                        position = (sought * duration).toInt()
-                        seeking = null
-                    },
-                )
             }
         }
     }
@@ -214,23 +221,43 @@ internal fun PlayerControls(
     onSeek: (Float) -> Unit,
     onSeekDone: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val time = "${playbackClock(shown)} / ${playbackClock(duration)}"
+    val button = @Composable {
         PaperButton(onClick = onToggle) { Text(if (playing) "Pause" else "Play") }
+    }
+    val slider = @Composable { modifier: Modifier ->
         Slider(
             value = value,
             onValueChange = onSeek,
             onValueChangeFinished = onSeekDone,
             enabled = duration > 0,
-            modifier = Modifier.weight(1f)
-                .semantics { contentDescription = "Position" },
+            modifier = modifier.semantics { contentDescription = "Position" },
         )
-        Text(
-            "${playbackClock(shown)} / ${playbackClock(duration)}",
-            color = Color.White,
-        )
+    }
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        // Large text on a narrow screen: the slider takes a line of its own.
+        if (maxWidth < 300.dp * fontScale) {
+            Column {
+                slider(Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    button()
+                    Text(time, color = Color.White)
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                button()
+                slider(Modifier.weight(1f))
+                Text(time, color = Color.White)
+            }
+        }
     }
 }

@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Delete
@@ -190,7 +194,7 @@ fun LocalAiSection() {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false),
         modifier = Modifier.fillMaxWidth().fieldName("Server address"),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PaperButton(enabled = !busy && endpoint.isNotBlank(), icon = Icons.Filled.Search, onClick = {
             scope.launch {
                 busy = true
@@ -262,7 +266,7 @@ fun LocalAiSection() {
                 RadioButton(selected = profile == choice, onClick = null)
                 Text("${profile.model} at ${profile.endpoint}", modifier = Modifier.weight(1f))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PaperButton(enabled = !busy, onClick = { test(profile) }) {
                     Text("Test")
                 }

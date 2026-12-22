@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import android.content.Context
@@ -272,7 +276,7 @@ fun OnDeviceModelSection() {
                         )
                         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                         PaperButton(onClick = { job?.cancel() }, icon = AppIcons.Stop) { Text("Stop") }
-                    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val idle = job == null
                         when (model.state) {
                             is OnDeviceModelState.NotDownloaded, is OnDeviceModelState.Partial -> InkButton(
