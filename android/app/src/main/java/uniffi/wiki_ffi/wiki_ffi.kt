@@ -892,6 +892,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_save_article_offline(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_offlinelibrary_save_pack_article_offline(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_packsource_read(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_modeltaskobserver_progress(
@@ -1124,6 +1126,8 @@ external fun uniffi_wiki_ffi_fn_method_offlinelibrary_list_saved_articles(`ptr`:
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_remove_saved_article(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_save_article_offline(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_method_offlinelibrary_save_pack_article_offline(`ptr`: Long,`project`: RustBuffer.ByValue,`pageId`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_clone_packsource(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
@@ -1533,6 +1537,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_save_article_offline() != 15015) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_save_pack_article_offline() != 5964) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_packsource_read() != 38010) {
@@ -4781,6 +4788,12 @@ public interface OfflineLibraryInterface {
      */
     fun `saveArticleOffline`(`project`: kotlin.String, `pageId`: kotlin.ULong, `observer`: DownloadObserver): SaveOutcome?
     
+    /**
+     * Save the installed pack's copy of an article, with no connection
+     * (owner decision 18b). `None` if no installed pack holds the page.
+     */
+    fun `savePackArticleOffline`(`project`: kotlin.String, `pageId`: kotlin.ULong): SaveOutcome?
+    
     companion object
 }
 
@@ -5523,6 +5536,24 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
     UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_save_article_offline(
         it,
         FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),FfiConverterTypeDownloadObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Save the installed pack's copy of an article, with no connection
+     * (owner decision 18b). `None` if no installed pack holds the page.
+     */
+    @Throws(LibraryException::class)override fun `savePackArticleOffline`(`project`: kotlin.String, `pageId`: kotlin.ULong): SaveOutcome? {
+            return FfiConverterOptionalTypeSaveOutcome.lift(
+    callWithHandle {
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_offlinelibrary_save_pack_article_offline(
+        it,
+        FfiConverterString.lower(`project`),FfiConverterULong.lower(`pageId`),_status)
 }
     }
     )
@@ -8893,6 +8924,12 @@ data class SaveOutcome (
      * The older saved revision this replaced, if any.
      */
     var `replacedRevision`: kotlin.ULong?
+    , 
+    /**
+     * Images the article uses that were not on this device, so are not in
+     * the saved copy (a save from a pack whose image volume is missing).
+     */
+    var `missingImages`: kotlin.ULong
     
 ){
     
@@ -8913,6 +8950,7 @@ public object FfiConverterTypeSaveOutcome: FfiConverterRustBuffer<SaveOutcome> {
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterOptionalULong.read(buf),
+            FfiConverterULong.read(buf),
         )
     }
 
@@ -8920,7 +8958,8 @@ public object FfiConverterTypeSaveOutcome: FfiConverterRustBuffer<SaveOutcome> {
             FfiConverterTypeSavedArticleInfo.allocationSize(value.`saved`) +
             FfiConverterULong.allocationSize(value.`downloadedBytes`) +
             FfiConverterULong.allocationSize(value.`sharedImageBytes`) +
-            FfiConverterOptionalULong.allocationSize(value.`replacedRevision`)
+            FfiConverterOptionalULong.allocationSize(value.`replacedRevision`) +
+            FfiConverterULong.allocationSize(value.`missingImages`)
     )
 
     override fun write(value: SaveOutcome, buf: ByteBuffer) {
@@ -8928,6 +8967,7 @@ public object FfiConverterTypeSaveOutcome: FfiConverterRustBuffer<SaveOutcome> {
             FfiConverterULong.write(value.`downloadedBytes`, buf)
             FfiConverterULong.write(value.`sharedImageBytes`, buf)
             FfiConverterOptionalULong.write(value.`replacedRevision`, buf)
+            FfiConverterULong.write(value.`missingImages`, buf)
     }
 }
 
