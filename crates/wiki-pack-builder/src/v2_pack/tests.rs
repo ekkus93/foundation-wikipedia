@@ -142,7 +142,8 @@ fn built_packs_install_and_read_back() {
     );
     let sha = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&image));
     assert_eq!(library.image(&sha).unwrap().unwrap().1, image);
-    std::fs::remove_dir_all(root).unwrap();
+    // Best effort: Windows keeps the open library's files.
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -165,7 +166,8 @@ fn a_signed_pack_installs_as_official() {
         .install(&bytes[..], bytes.len() as u64, |_| true)
         .unwrap();
     assert_eq!(installed.publisher.as_deref(), Some("test-publisher"));
-    std::fs::remove_dir_all(root).unwrap();
+    // Best effort: Windows keeps the open library's files.
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

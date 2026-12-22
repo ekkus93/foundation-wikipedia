@@ -2119,7 +2119,8 @@ mod tests {
             .search("hypotenuse", 10, wiki_store::search_index::TermMatch::All)
             .unwrap();
         assert_eq!(hits.len(), 1);
-        fs::remove_dir_all(&dir).unwrap();
+        // Best effort: Windows keeps the open library's files.
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// REM-002: a run that stopped after its pack was built but before it
@@ -2517,7 +2518,8 @@ mod tests {
         assert!(format!("{error:?}").contains("categorylinks"), "{error:?}");
         assert!(transport.requests.is_empty());
         assert!(!dir.join("triangles-2.wpack").exists());
-        fs::remove_dir_all(&dir).unwrap();
+        // Best effort: Windows keeps the open library's files.
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// PACK-004 accept: a definition builds through the library pipeline
@@ -2656,7 +2658,8 @@ mod tests {
             Err(DumpPackError::InvalidRequest(_))
         ));
         assert_eq!(fs::read(&output).unwrap(), pack);
-        fs::remove_dir_all(&dir).unwrap();
+        // Best effort: Windows keeps the open library's files.
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Refuses every request: a build that needs the network fails.
@@ -4353,7 +4356,8 @@ mod tests {
             assert_eq!(mime, "image/webp");
             assert!(bytes.starts_with(b"RIFF"));
         }
-        fs::remove_dir_all(&dir).unwrap();
+        // Best effort: Windows keeps the open library's files.
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -5697,21 +5701,25 @@ mod tests {
         let comparison = workspace.compare_jobs(&first, &second).unwrap();
         // The same through a relative workspace path (as `wiki-pack
         // workspace ws compare …` run beside it gives one).
-        let cwd = std::env::current_dir().unwrap();
-        let relative: PathBuf = cwd
-            .components()
-            .skip(1)
-            .map(|_| std::path::Component::ParentDir.as_os_str())
-            .collect::<PathBuf>()
-            .join(dir.join("ws").strip_prefix("/").unwrap());
-        assert!(relative.is_relative());
-        assert_eq!(
-            Workspace::open(&relative)
-                .unwrap()
-                .compare_jobs(&first, &second)
-                .unwrap(),
-            comparison
-        );
+        // Unix paths: built by climbing from the working folder to `/`.
+        #[cfg(unix)]
+        {
+            let cwd = std::env::current_dir().unwrap();
+            let relative: PathBuf = cwd
+                .components()
+                .skip(1)
+                .map(|_| std::path::Component::ParentDir.as_os_str())
+                .collect::<PathBuf>()
+                .join(dir.join("ws").strip_prefix("/").unwrap());
+            assert!(relative.is_relative());
+            assert_eq!(
+                Workspace::open(&relative)
+                    .unwrap()
+                    .compare_jobs(&first, &second)
+                    .unwrap(),
+                comparison
+            );
+        }
         assert_eq!(comparison.old.snapshot, "20261101");
         assert_eq!(comparison.new.snapshot, "20261201");
         assert_eq!(comparison.new.pack_id, "geometry-basics-20261201-01");
