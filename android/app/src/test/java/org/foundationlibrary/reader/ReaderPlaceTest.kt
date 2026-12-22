@@ -91,7 +91,7 @@ class ReaderPlaceTest {
         page.y = 100
         page.run()
         assertEquals(100, page.y)
-        assertEquals(100f / 6_000, place.scrolled(100)!!, 1e-6f)
+        assertEquals(100f / 10_000, place.scrolled(100)!!, 1e-6f)
     }
 
     @Test

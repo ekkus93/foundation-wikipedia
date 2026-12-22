@@ -26,6 +26,24 @@ class SelectionWebView(context: Context) : WebView(context) {
 
     private var active: AskAboutThisCallback? = null
 
+    /** The reader's place in the page shown, kept when the page is laid out again. */
+    internal val place = ReaderPlace(
+        object : PlaceView {
+            override val contentPx: Int get() = (contentHeight * resources.displayMetrics.density).toInt()
+            override val viewportPx: Int get() = height
+            override fun scrollTo(y: Int) = this@SelectionWebView.scrollTo(0, y)
+            override fun later(delayMs: Long, block: () -> Unit) {
+                postDelayed(block, delayMs)
+            }
+        },
+    )
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        // Only a new width reflows the text; the bars and keyboard change the height.
+        if (ow != 0 && w != ow) place.widthChanged()
+    }
+
     private fun wrap(callback: ActionMode.Callback?): ActionMode.Callback? =
         callback?.let { AskAboutThisCallback(context, it, ::selectionChanged).also { wrapped -> active = wrapped } }
 

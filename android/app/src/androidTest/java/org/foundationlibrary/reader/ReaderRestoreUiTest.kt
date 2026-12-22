@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -23,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uniffi.wiki_ffi.LibraryException
+import uniffi.wiki_ffi.LocalAiProtocol
 
 /**
  * MOB-004: after the activity is recreated (as after a configuration change
@@ -81,6 +83,12 @@ class ReaderRestoreUiTest {
     private fun scrollable(web: WebView) =
         (web.contentHeight * web.resources.displayMetrics.density).toInt() - web.height
 
+    private fun contentPx(web: WebView) =
+        (web.contentHeight * web.resources.displayMetrics.density).toInt()
+
+    /** How far down the page the top of the view is: what the reader keeps. */
+    private fun place(): Float? = onWebView { it.scrollY.toFloat() / contentPx(it) }
+
     private fun openMoon() {
         compose.onNode(hasSetTextAction()).performTextInput("moon")
         compose.onNodeWithContentDescription("Search").performClick()
@@ -105,16 +113,16 @@ class ReaderRestoreUiTest {
             // Wait for the restored place itself, not just any scroll: the
             // page may still be laying out when the first scroll happens.
             val restoredNearHalf = {
-                onWebView { scrollable(it) > 0 && kotlin.math.abs(it.scrollY.toFloat() / scrollable(it) - 0.5f) < 0.05f } == true
+                onWebView { scrollable(it) > 0 && kotlin.math.abs(it.scrollY.toFloat() / contentPx(it) - 0.5f) < 0.05f } == true
             }
             try {
                 compose.waitUntil(timeoutMillis = 15_000) { restoredNearHalf() }
             } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
-                val restored = onWebView { it.scrollY.toFloat() / scrollable(it) }
+                val restored = place()
                 throw AssertionError("not restored to half way: $restored", error)
             }
             // Scrolling elsewhere is stored once it stops.
-            onWebView { it.scrollTo(0, scrollable(it) / 4) }
+            onWebView { it.scrollTo(0, contentPx(it) / 4) }
             compose.waitUntil(timeoutMillis = 10_000) {
                 runBlocking { state.position("enwiki", 1, 7001) }?.let { it in 200_000..300_000 } == true
             }
@@ -171,8 +179,7 @@ class ReaderRestoreUiTest {
 
     /**
      * REM-016.3: turning the phone keeps the same article in the same WebView,
-     * not back at its top, with the chat still open. (The exact line kept
-     * after the text reflows is the WebView's own and is not asserted.)
+     * the same passage at its top, and the chat open.
      */
     @Test
     fun rotationKeepsTheArticleAndTheOpenChat() {
@@ -186,6 +193,7 @@ class ReaderRestoreUiTest {
         compose.waitUntil(timeoutMillis = 10_000) { chatOpen() }
         val view = onWebView { it }
         val activity = compose.activity
+        val before = place()!!
         try {
             for (orientation in listOf(
                 ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
@@ -199,13 +207,49 @@ class ReaderRestoreUiTest {
                 compose.waitForIdle()
                 assertTrue("activity recreated", compose.activity === activity)
                 assertTrue("article reloaded", onWebView { it === view && it.title == "Moon" } == true)
-                assertTrue("back at the top", onWebView { it.scrollY > 0 } == true)
+                try {
+                    compose.waitUntil(timeoutMillis = 10_000) { kotlin.math.abs(place()!! - before) < 0.03f }
+                } catch (error: androidx.compose.ui.test.ComposeTimeoutException) {
+                    throw AssertionError("place $before became ${place()}", error)
+                }
                 assertTrue("chat closed", chatOpen())
             }
         } finally {
             compose.runOnUiThread {
                 compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
+        }
+    }
+
+    /**
+     * REM-016.3: a change of font size, language or display size recreates
+     * the activity; the chat and the question being typed stay.
+     */
+    @Test
+    fun recreationKeepsTheOpenChatAndItsQuestion() {
+        val saved = LocalAiPreference.profiles(context)
+        // Any saved model shows the question field; nothing is contacted.
+        LocalAiPreference.save(
+            context, LocalAiChoice(LocalAiProtocol.OLLAMA, "http://127.0.0.1:11434", "test-model"),
+        )
+        try {
+            openMoon()
+            compose.openReaderActions()
+            compose.onAllNodesWithText("Chat").onFirst().performClick()
+            val shown = { text: String -> compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            val question = hasSetTextAction() and hasText("Question")
+            compose.waitUntil(timeoutMillis = 10_000) {
+                compose.onAllNodes(question).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(question).performTextInput("How far is it?")
+
+            compose.activityRule.scenario.recreate()
+
+            compose.waitUntil(timeoutMillis = 30_000) {
+                shown("Ask about “Moon”") && shown("How far is it?")
+            }
+        } finally {
+            LocalAiPreference.store(context, saved)
         }
     }
 }

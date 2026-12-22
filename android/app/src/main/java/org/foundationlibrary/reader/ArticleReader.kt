@@ -702,6 +702,7 @@ fun ArticleReader(
                             },
                         )
                         setOnTouchListener { _, event ->
+                            if (event.actionMasked == MotionEvent.ACTION_DOWN) place.cancel()
                             taps.onTouchEvent(event)
                             false
                         }
@@ -709,20 +710,19 @@ fun ArticleReader(
                             // Not at the very end: hiding the bar makes the page
                             // taller, which moves the end up and would read as
                             // scrolling up.
-                            if (!loading.get() && view.canScrollVertically(1)) {
+                            if (!loading.get() && !place.restoring && view.canScrollVertically(1)) {
                                 // Hide the search bar on scrolling down, show it on
                                 // scrolling up or near the top.
                                 val step = (8 * view.resources.displayMetrics.density).toInt()
                                 if (y < step * 6 || oldY - y > step) barShown = true
                                 else if (y - oldY > step) barShown = false
                             }
-                            val page = (shownContent.get() as? ReaderContent.Article)?.page ?: return@setOnScrollChangeListener
                             if (loading.get()) return@setOnScrollChangeListener
-                            val web = view as WebView
-                            val contentPx = (web.contentHeight * web.resources.displayMetrics.density).toInt()
+                            val fraction = place.scrolled(y) ?: return@setOnScrollChangeListener
+                            val page = (shownContent.get() as? ReaderContent.Article)?.page ?: return@setOnScrollChangeListener
                             scroll = scroll.with(
                                 page.project, page.pageId.toLong(),
-                                ReaderScroll.fraction(y, contentPx, web.height),
+                                fraction,
                                 shownEntries.get(),
                             )
                         }
@@ -762,29 +762,14 @@ fun ArticleReader(
                                 loading.set(false)
                                 return
                             }
-                            // After the page has laid out, return to its place. The
-                            // content height can still read 0, or be growing, when it
-                            // is first drawn (slow devices): wait until the page is
-                            // taller than the view and its height has stopped
-                            // changing, else the place lands near the top.
+                            // After the page has laid out, return to its place.
                             val document = served.get()?.first
-                            var lastPx = -1
-                            var steady = 0
-                            fun restore(attempt: Int) {
-                                if (served.get()?.first != document) return // another page now
-                                val contentPx = (web.contentHeight * web.resources.displayMetrics.density).toInt()
-                                steady = if (contentPx == lastPx) steady + 1 else 0
-                                lastPx = contentPx
-                                val settled = contentPx > web.height && steady >= 2
-                                if (!settled && attempt < 40) {
-                                    web.postDelayed({ restore(attempt + 1) }, 50)
-                                    return
-                                }
-                                web.scrollTo(0, ReaderScroll.offset(saved, contentPx, web.height))
-                                loading.set(false)
-                            }
                             web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
-                                override fun onComplete(requestId: Long) = restore(0)
+                                override fun onComplete(requestId: Long) {
+                                    if (served.get()?.first != document) return // another page now
+                                    loading.set(false)
+                                    (web as? SelectionWebView)?.place?.restore(saved)
+                                }
                             })
                         }
 
@@ -875,6 +860,7 @@ fun ArticleReader(
                         served.set(url to html)
                         shownContent.set(shown)
                         loading.set(true)
+                        (view as? SelectionWebView)?.place?.newPage()
                         loadStarted.set(android.os.SystemClock.elapsedRealtime())
                         // Loading the page already shown with a fragment added
                         // is only an in-page jump: the WebView would keep the

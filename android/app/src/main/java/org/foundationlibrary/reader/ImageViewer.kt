@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -73,6 +74,8 @@ fun ImageViewer(
                 modifier = Modifier.fillMaxSize()
                     .focusRequester(focus)
                     .testTag(IMAGE_AREA_TAG)
+                    // Named, as anything that takes focus must be.
+                    .semantics { contentDescription = "Keyboard zoom: plus, minus, 0 and arrows" }
                     .focusable(),
             )
             LaunchedEffect(Unit) { focus.requestFocus() }

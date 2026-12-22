@@ -1,8 +1,9 @@
 package org.foundationlibrary.reader
 
 /**
- * Where each article in the reader's history was scrolled to, as a fraction
- * of its scrollable length (so it survives rotation and font changes).
+ * Where each article in the reader's history was scrolled to, as the fraction
+ * of its length above the view (so the passage at the top survives rotation
+ * and font changes; see [ReaderPlace]).
  * Saved with the activity's instance state, so reopening an entry after
  * recreation, process death or Back returns to the same place (MOB-004).
  */
@@ -23,15 +24,14 @@ data class ReaderScroll(val positions: Map<String, Float> = emptyMap()) {
     companion object {
         private fun key(project: String, pageId: Long) = "$project:$pageId"
 
-        /** The fraction of [scrollY] within a page of [contentPx] shown in [viewportPx]. */
-        fun fraction(scrollY: Int, contentPx: Int, viewportPx: Int): Float {
-            val range = contentPx - viewportPx
-            return if (range <= 0) 0f else (scrollY.toFloat() / range).coerceIn(0f, 1f)
-        }
+        /** The fraction of a page of [contentPx] that lies above a view scrolled to [scrollY]. */
+        fun fraction(scrollY: Int, contentPx: Int, viewportPx: Int): Float =
+            if (contentPx <= viewportPx) 0f else (scrollY.toFloat() / contentPx).coerceIn(0f, 1f)
 
         /** The scroll offset for [fraction] of a page of [contentPx] in [viewportPx]. */
         fun offset(fraction: Float, contentPx: Int, viewportPx: Int): Int =
-            (fraction.coerceIn(0f, 1f) * (contentPx - viewportPx).coerceAtLeast(0)).toInt()
+            kotlin.math.round(fraction.coerceIn(0f, 1f) * contentPx).toInt()
+                .coerceIn(0, (contentPx - viewportPx).coerceAtLeast(0))
 
         /** Restores [save] output; malformed input yields no positions. */
         fun restore(saved: List<*>?): ReaderScroll {

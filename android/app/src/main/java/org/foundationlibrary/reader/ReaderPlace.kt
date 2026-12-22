@@ -8,10 +8,98 @@ internal interface PlaceView {
     fun later(delayMs: Long, block: () -> Unit)
 }
 
+/**
+ * The reader's place in the shown page, as the fraction of the page above the
+ * view ([ReaderScroll.fraction]), put back whenever the page is laid out
+ * again: turning the phone, resizing the window, or loading it after the
+ * activity was recreated (REM-016.3).
+ *
+ * The article runs no scripts, so no element can be asked where it is; the
+ * fraction holds the passage as long as the text above it reflows evenly, and
+ * drifts where images above it scale differently from the text.
+ */
 internal class ReaderPlace(private val view: PlaceView) {
-    fun scrolled(y: Int): Float? = ReaderScroll.fraction(y, view.contentPx, view.viewportPx)
-    fun widthChanged() {}
-    fun restore(fraction: Float) {}
-    fun cancel() {}
-    fun newPage() {}
+    private var fraction: Float? = null
+
+    /** Where this class last scrolled to, until the reader scrolls elsewhere. */
+    private var placed: Int? = null
+
+    /** Counts restorings; a later one, or a touch, ends an earlier one. */
+    private var turn = 0
+
+    /** The page is being put back: its scrolling is not the reader's. */
+    var restoring = false
+        private set
+
+    /**
+     * The view scrolled to [y]: the fraction to remember, or null when the
+     * scroll is the page being laid out again and not the reader's.
+     */
+    fun scrolled(y: Int): Float? {
+        if (restoring || y == placed) return null
+        placed = null
+        return ReaderScroll.fraction(y, view.contentPx, view.viewportPx).also { fraction = it }
+    }
+
+    /** The view's width changed, so the page is about to be laid out again. */
+    fun widthChanged() {
+        fraction?.let { restore(it) }
+    }
+
+    /** The reader is moving the page: leave it where they put it. */
+    fun cancel() {
+        turn++
+        restoring = false
+        placed = null
+    }
+
+    /** Another document: it has no place yet. */
+    fun newPage() {
+        cancel()
+        fraction = null
+    }
+
+    /**
+     * Go to [target] once the page has a height, and again each time that
+     * height changes: it can still read 0, be the old one, or be growing when
+     * the view is first drawn (slow devices). Ends when it has stayed the same
+     * for half a second, or after three.
+     */
+    fun restore(target: Float, done: () -> Unit = {}) {
+        cancel()
+        fraction = target
+        restoring = true
+        val mine = turn
+        var lastPx = -1
+        var steady = 0
+        fun poll(attempt: Int) {
+            if (mine != turn) return
+            val contentPx = view.contentPx
+            steady = if (contentPx == lastPx) steady + 1 else 0
+            lastPx = contentPx
+            val tall = contentPx > view.viewportPx
+            if (tall && steady == SETTLED_POLLS) place(target, contentPx)
+            if (tall && steady >= DONE_POLLS || attempt >= MAX_POLLS) {
+                if (tall) place(target, contentPx)
+                restoring = false
+                done()
+                return
+            }
+            view.later(POLL_MS) { poll(attempt + 1) }
+        }
+        poll(0)
+    }
+
+    private fun place(target: Float, contentPx: Int) {
+        val y = ReaderScroll.offset(target, contentPx, view.viewportPx)
+        placed = y
+        view.scrollTo(y)
+    }
+
+    private companion object {
+        const val POLL_MS = 50L
+        const val SETTLED_POLLS = 2
+        const val DONE_POLLS = 10
+        const val MAX_POLLS = 60
+    }
 }
