@@ -5,12 +5,15 @@ import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.foundationlibrary.reader.ArticleChatSheet
 import org.foundationlibrary.reader.ArticleChatTarget
 import org.foundationlibrary.reader.ChatSheetFrame
 import org.foundationlibrary.reader.ChatSheetHeight
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -64,5 +67,29 @@ class ChatHalfHeightTest {
         val button = compose.onNodeWithText("Review request").fetchSemanticsNode()
         val smallest = with(compose.density) { 48.dp.toPx() }
         assertTrue("button: ${button.boundsInRoot.height} px", button.boundsInRoot.height >= smallest - 1)
+    }
+
+    /**
+     * Seen on the A54: at half height the review of what will be sent was a
+     * strip too small to read. Asking for it raises the sheet.
+     */
+    @Test
+    fun openingTheRequestReviewRaisesTheSheet() {
+        var height = ChatSheetHeight.HALF
+        compose.setContent {
+            AppTheme {
+                ArticleChatSheet(
+                    target = ArticleChatTarget("enwiki", 1, 7001, "Photosynthesis"),
+                    conversation = null, onConversation = {}, saveHistory = false,
+                    selection = null, onClearSelection = {}, onCitation = {},
+                    onOpenAiSettings = {}, onClose = {},
+                    onNeedRoom = { height = ChatSheetHeight.FULL },
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Question").performTextInput("What is made?")
+        compose.onNodeWithText("Review request").performClick()
+        compose.waitForIdle()
+        assertEquals(ChatSheetHeight.FULL, height)
     }
 }
