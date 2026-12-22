@@ -76,3 +76,5 @@ This ADR is not rewritten. Checked against the code:
 - **"Does not yet solve Commons media acquisition":** superseded for the dump pack builder. Required images are resolved to Commons metadata, downloaded and checked, and a failed image fails the article, except for the documented image-omission categories (`docs/DEVELOPMENT.md`, "Structured media attribution"). Licensing/CSS/font closure and the PACK-003/PACK-004 acceptance still depend on their own evidence and TODO items.
 - **"NDJSON publication is atomic and no-clobber":** describes the Python importers (`scripts/import_public_dump_xml.py`); I did not check the Rust builder's output writing against it.
 - The qualification run IDs in this ADR are historical and were not re-run.
+
+(Updated 2026-12-22: rechecked for REM-018.1. The retry bounds above (three attempts for 429/503, `Retry-After` at most 30 seconds) and the no-clobber NDJSON publication are those of `scripts/render_public_dump_revision.py` itself, which publishes by hard link. The amendment above attributes the publication sentence to the importer scripts; the renderer is the script it describes.)

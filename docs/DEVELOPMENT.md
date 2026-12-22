@@ -99,6 +99,8 @@ exercises them. Regenerate bindings with
 `RUST_ANDROID_ABIS="arm64-v8a x86_64"`. See `android/README.md` for the exact boundary.
 
 
+(Updated 2026-12-22: the "partial" labels in the headings below date from October 2026. The canonical TODO now has SRC-001, SRC-003, SRC-004, PACK-003 and SEC-002 ticked. These sections describe the Python helper scripts; the pack pipeline in use is the `wiki-pack` CLI above.)
+
 ### Offline local-file source staging (SRC-001 partial)
 
 A dump member obtained by other means can be staged without a network call,
@@ -226,6 +228,8 @@ published without clobbering an existing result. Raw wikitext is **not**
 rendered article HTML; template/Lua/math expansion, revision joins, sanitized
 rendering and actual pack installation are still incomplete.
 
+(Updated 2026-12-22: that last sentence is about this script's output. The Rust pack builder does render exact revisions and build installable packs from a pinned dump; see "The `wiki-pack` CLI and the pack pipeline" above.)
+
 ## Newer public current-content SHA-256 export discovery (SRC-001 partial)
 
 Wikimedia's separate current-content XML export publishes an official
@@ -273,6 +277,8 @@ must be at most 30 seconds; missing headers use short bounded backoff.
 Unexpected HTTP status, oversized delays, malformed headers or repeated
 throttling terminate without publishing a partial manifest. No retry can
 replace upstream SHA-256 verification.
+
+(Updated 2026-12-22: this retry rule is in `stage_current_content_export.py`. The older dump-status downloaders, `download_public_dump.py` and `stage_source_http.py`, have no 429/503 retry.)
 
 The stager re-fetches and compares official SHA256SUMS metadata before any
 member transfer, rejects altered member inventories, checks exact HTTPS URLs,
