@@ -1214,14 +1214,9 @@ impl OfflineLibrary {
         if let Some((article, license, pack)) = self.find_pack_article(key)? {
             return Ok(Some((article, license, Some(pack))));
         }
-        let saved = match self.library.open_saved_article(key)? {
-            Some(article) => Some(article),
-            None if self.library.old_saves_remain()? => {
-                wiki_store::saved_articles::open_saved_article(&self.root, key)?
-            }
-            None => None,
-        };
-        Ok(saved.map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()), None)))
+        Ok(self
+            .saved_copy(key)?
+            .map(|article| (article, Some(SAVED_TEXT_LICENSE.to_owned()), None)))
     }
 
     /// Of an article's images (`by_file`: file name → SHA-256), those no

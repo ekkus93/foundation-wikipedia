@@ -284,6 +284,25 @@ pub fn stored_map_notes(html: &str) -> usize {
         .count()
 }
 
+/// The notes [`stored_map_notes`] counts, each as stored: two notes are the
+/// same text only for a map with the same centre and zoom.
+pub fn stored_map_note_texts(html: &str) -> Vec<&str> {
+    let open = format!("<span class=\"{MAP_NOTE_CLASS}\">");
+    html.match_indices(&open)
+        .filter_map(|(start, _)| {
+            // A note holds no nested span.
+            let end = start + html[start..].find("</span>")?;
+            Some(&html[start..end + "</span>".len()])
+        })
+        .collect()
+}
+
+/// Whether a stored map note states the map's centre, so it can tell one
+/// map from another.
+pub fn map_note_has_centre(note: &str) -> bool {
+    note.contains("https://www.openstreetmap.org/?mlat=")
+}
+
 /// In stored (sanitized) article HTML, take the source off each image of
 /// the file named `name` (as [`crate::media_download::media_file_name`]
 /// gives it) and put [`IMAGE_LEFT_OUT_NOTE`] after it. A pack build does

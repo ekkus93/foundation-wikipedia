@@ -7,18 +7,22 @@
 //! (rustls, no redirects, Wikimedia hosts only), renders it and downloads
 //! its images with the pack builder's pipeline (sanitised SVG, verified
 //! rasters), then stores it with [`wiki_store::saved_articles`]. Nothing is
-//! saved unless all of it arrived and verified. Interactive maps stay
-//! online only (packs draw them at build time from OpenStreetMap extracts).
+//! saved unless all of it arrived and verified. Interactive maps are not
+//! loaded; a map an installed pack (or the copy being updated) holds drawn
+//! for the same place is copied into the save, with its credits (REM-014.3).
 
 use std::sync::Arc;
 
-use wiki_model::ArticleKey;
-use wiki_pack_builder::public_dump_pack::{render_dump_article, DumpMediaStore, DumpSelection};
+use wiki_model::{Article, ArticleKey, MediaAsset, MediaDerivation};
+use wiki_pack_builder::public_dump_pack::{
+    attach_maps, render_dump_article, DumpMediaStore, DumpSelection,
+};
 use wiki_source::media_download::MediaFileTransport;
 use wiki_source::online_fetch::MediaWikiTransport;
 use wiki_source::online_fetch::{fetch_page_id, FetchOutcome};
 use wiki_source::online_selection::NetworkState;
 use wiki_source::public_dump_page_meta::PublicDumpPage;
+use wiki_source::reader_document::{map_note_has_centre, stored_map_note_texts};
 use wiki_store::saved_articles::{self, SaveReport, SavedArticle, SavedArticleError};
 
 use crate::android::{DownloadObserver, LibraryError, OfflineLibrary};
@@ -264,7 +268,7 @@ pub(crate) fn save_online_article(
     ));
     let mut media = DumpMediaStore::create(&downloads).map_err(|_| LibraryError::Storage)?;
     let result = (|| {
-        let article = render_dump_article(
+        let mut article = render_dump_article(
             &mut transport,
             &key.project,
             &language,
@@ -273,6 +277,7 @@ pub(crate) fn save_online_article(
             None,
         )
         .map_err(|_| failed(&transport))?;
+        keep_drawn_maps(library, &mut article, &downloads)?;
         if cancelled() {
             return Err(LibraryError::Cancelled);
         }
@@ -290,6 +295,75 @@ pub(crate) fn save_online_article(
     })();
     let _ = std::fs::remove_dir_all(&downloads);
     result
+}
+
+/// Give the article about to be saved the drawn maps already on this
+/// device (REM-014.3, owner decision 18a): a rendering from Wikipedia holds
+/// only a note for each interactive map. The maps come from the installed
+/// pack's copy of the page, or else from the saved copy being replaced, and
+/// their bytes are written to `images` to be stored with the save.
+///
+/// A map is taken for a note with the same text, so the same centre and
+/// zoom; a note without a centre only when the revision and every note are
+/// the same. Readers pair the n-th drawn map with the n-th note, so this
+/// stops at the first note nothing matches, which then keeps its note.
+fn keep_drawn_maps(
+    library: &OfflineLibrary,
+    article: &mut Article,
+    images: &std::path::Path,
+) -> Result<(), LibraryError> {
+    let notes = stored_map_note_texts(&article.rendered_html);
+    if notes.is_empty() {
+        return Ok(());
+    }
+    // A copy that cannot be read offers no maps; saving again is how a
+    // damaged saved copy is replaced.
+    let installed = library
+        .find_pack_article(&article.key)
+        .ok()
+        .flatten()
+        .map(|(article, _, _)| article);
+    let saved = library.saved_copy(&article.key).ok().flatten();
+    let sources: Vec<(&Article, Vec<&str>, Vec<&MediaAsset>)> = [&installed, &saved]
+        .into_iter()
+        .flatten()
+        .map(|source| {
+            let maps = source
+                .media
+                .iter()
+                .filter(|asset| asset.derivation == Some(MediaDerivation::RenderedMap))
+                .collect();
+            (source, stored_map_note_texts(&source.rendered_html), maps)
+        })
+        .collect();
+    let mut kept = Vec::new();
+    for (n, note) in notes.iter().enumerate() {
+        // Which of the notes with this text it is.
+        let nth = notes[..n].iter().filter(|other| *other == note).count();
+        let found = sources.iter().find_map(|(source, theirs, maps)| {
+            let unchanged =
+                source.revision.revision_id == article.revision.revision_id && *theirs == notes;
+            if !unchanged && !map_note_has_centre(note) {
+                return None;
+            }
+            let (at, _) = theirs
+                .iter()
+                .enumerate()
+                .filter(|(_, other)| *other == note)
+                .nth(nth)?;
+            let asset = *maps.get(at)?;
+            // Missing with its image volume: try the other copy.
+            let image = library.read_image(asset.sha256.clone()?).ok().flatten()?;
+            Some((asset.clone(), image.bytes))
+        });
+        let Some((asset, bytes)) = found else {
+            break;
+        };
+        let name = asset.sha256.as_deref().unwrap_or_default();
+        std::fs::write(images.join(name), bytes).map_err(|_| LibraryError::Storage)?;
+        kept.push(asset);
+    }
+    attach_maps(article, kept).map_err(|_| LibraryError::VerificationFailed)
 }
 
 #[uniffi::export]
@@ -380,6 +454,18 @@ impl OfflineLibrary {
 }
 
 impl OfflineLibrary {
+    /// The saved copy itself, from the library's store or an earlier
+    /// version's folder.
+    pub(crate) fn saved_copy(&self, key: &ArticleKey) -> Result<Option<Article>, LibraryError> {
+        Ok(match self.library.open_saved_article(key)? {
+            Some(article) => Some(article),
+            None if self.library.old_saves_remain()? => {
+                saved_articles::open_saved_article(&self.root, key)?
+            }
+            None => None,
+        })
+    }
+
     /// The saved copy's description: the library's store, or else an
     /// earlier version's folder not moved in yet (REM-008).
     fn saved_info(&self, key: &ArticleKey) -> Result<Option<SavedArticleInfo>, LibraryError> {
@@ -1478,6 +1564,25 @@ mod tests {
             library.read_image(drawn_map().0.sha256.unwrap()).unwrap(),
             None
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The path the apps offer for a page a pack holds: a copy saved
+    /// before the pack was installed (no map) is updated.
+    #[test]
+    fn updating_an_older_save_takes_the_installed_packs_drawn_map() {
+        let (dir, library) = library("drawn-map-update");
+        let parse = parse_with_maps(TOKYO_MAP);
+        save(&library, &parse);
+        assert_has_no_map(&library);
+        let packs = install_map_pack(&dir, &library, &parse, None);
+        assert_eq!(
+            status(&library, false).availability,
+            OfflineAvailability::PackOwned
+        );
+        save(&library, &parse);
+        remove_packs(&library, packs);
+        assert_keeps_the_map(&library);
         let _ = std::fs::remove_dir_all(dir);
     }
 

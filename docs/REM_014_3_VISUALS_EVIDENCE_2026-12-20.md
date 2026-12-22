@@ -97,3 +97,36 @@ The owner chose to bundle STIX Two Math (2026-12-20). Commit `7e22db9d`, exact-h
 ## Owner decision (2026-12-22): drawn maps in saved copies
 
 Saving an article whose pack version has a map drawn offline by the builder keeps that drawn map in the saved copy, so it still shows offline after the pack is removed (owner, 2026-12-22, choosing it over showing the map as online-only like the online rendering). Implementation and test to follow under REM-014.3.
+
+## Drawn maps in saved copies (2026-12-22)
+
+**Gap.** A save always renders the article from Wikipedia, where each interactive map is only a "Map (online only)" note. So a saved copy of a pack article lost the pack's drawn map once the pack was removed.
+
+**Design** (`keep_drawn_maps` in `crates/wiki-ffi/src/saved_offline.rs`):
+- The save keeps the current online revision, as before. Before it is stored, each map note is given a drawn map already on the device: from the installed pack's copy of the page, or else from the saved copy being replaced. So a later update, after the pack is gone, does not drop the map.
+- The map is copied into the save, so the saved store owns it like any saved image: stored once per content, kept when the pack goes, freed with the last save that lists it.
+- Maps are matched by the stored note, which states the centre and zoom. A newer revision than the pack's keeps the map where the note is unchanged. A moved map stays online only. A note without a centre is matched only when the revision and all the notes are the same.
+- Readers pair the n-th drawn map with the n-th note, so matching stops at the first note with no map.
+- A map whose image volume is missing, or a copy that cannot be read, does not fail the save; that note stays.
+
+**Why not save the pack's article instead.** Saving means "keep the current revision", and packs are usually older. Copying only the maps keeps one save path, and works for the same and for a newer revision.
+
+**Limit of the match.** On a newer revision, a map with the same centre and zoom may have different shapes or markers than when the pack was built. The pack's drawing is still the one shown, with its credits.
+
+**Tests** (`crates/wiki-ffi/src/saved_offline.rs`; replayed Wikipedia replies with one map added to *Hypotenuse*, a synthetic SVG standing in for the builder's drawing, no network):
+
+| Test | What it checks |
+| --- | --- |
+| `a_saved_pack_article_keeps_its_drawn_map_after_the_pack_is_removed` | After the pack and its volume are removed, the saved page shows the stored map, byte for byte, with the OpenStreetMap contributors / ODbL credit. An update keeps it. Removing the save frees it. |
+| `updating_an_older_save_takes_the_installed_packs_drawn_map` | A save made without the map gains it when updated with the pack installed. |
+| `a_newer_revision_keeps_the_drawn_map_only_for_the_same_map` | A pack of another revision gives the map for the same place, and not for a moved one. |
+
+The existing saved-store tests, including old saves without maps and their migration, pass unchanged.
+
+**Commits:** `test(rem-014): a saved pack article keeps its drawn map after the pack is removed`, then `fix(rem-014): keep a pack's drawn maps in the saved copy`.
+
+**Remains:**
+- **Neither app offers Save for a page that only a pack holds.** The button appears for such a page only when a saved copy already exists ("Update saved copy"). So the map is kept through an update, not by saving a pack page for the first time. Offering Save there is a UI change.
+- Saving still needs a connection, even when a pack holds the page.
+- Not yet run in either app on a device with a real pack map.
+- No exact-head CI is recorded here yet.
