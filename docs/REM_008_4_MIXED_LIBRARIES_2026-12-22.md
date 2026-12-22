@@ -37,9 +37,17 @@ Added at `451b788b`. All passed on first run, so they are evidence of behaviour 
 - **Kill at timed points, two batches and more:** `a_killed_migration_keeps_every_save_readable_and_finishes_later`.
 - **Database full:** see the 2026-12-18 follow-up.
 
+## A54 run (2026-12-22)
+
+Test app `.remtest` only, on the owner's SM-A546E (Android 17); the real app was not touched.
+
+1. **Old app:** removed the test app and installed a debug build of `13550643^` (17 December, the last version that saved in the old layout). Declined its notification prompt. Saved *Potassium hexachloroosmate* (revision 1380057466, "Saved offline: 322 KB with 6 images") and *Hypotenuse* (revision 1388389784, "26 KB with 3 images") from Wikipedia. On disk: `saved/enwiki.81286666`, `saved/enwiki.251366` (each `article.rec`, `saved.json`, `media/index.json`) and nine images under `shared-images/`. The old app refused the 22 current-format chemistry article packs as damaged (format changed since) and installed only their image volume.
+2. **Update:** installed a debug build of `60fb5478` over it (`adb install -r`, data kept) and opened it. The migration ran on open: `saved/` is empty and `library/saved-objects/` holds 11 objects, the two article records and nine images, each named by its SHA-256, which matches its bytes and the hashes recorded before the update.
+3. **Offline:** with Work offline on, offline search lists both as "Saved article"; both open as "offline copy" at their saved revisions, with the photo and the triangle diagram.
+4. **Mixed library:** imported the 22 current chemistry article packs (`foundation-import-rem0025`): "Installed 22 packs. 1 was already installed." Removed `enwiki-chemistry-05`, which also holds *Potassium hexachloroosmate*. The save still opens as an offline copy with its photo, search still lists it as "Saved article", and all 11 saved objects are intact.
+
 ## Still open
 
-- A device run.
 - Physical card removal (skipped by the owner).
 - The library move here is a directory copy on the host; the app's own move between internal storage and a card is REM-009.4.
 - ENOSPC is injected, not a really full filesystem, and not injected into the app's image download before a save reaches the library.
