@@ -130,3 +130,7 @@ The existing saved-store tests, including old saves without maps and their migra
 - Saving still needs a connection, even when a pack holds the page.
 - Not yet run in either app on a device with a real pack map.
 - No exact-head CI is recorded here yet.
+
+## Saving from installed packs (2026-12-22)
+
+Owner decision 18b closes the first two gaps listed above: both apps now offer Save on an article read from an installed pack, and it needs no connection. Design, tests and what remains: [REM_014_SAVE_FROM_PACKS_2026-12-22.md](REM_014_SAVE_FROM_PACKS_2026-12-22.md).
