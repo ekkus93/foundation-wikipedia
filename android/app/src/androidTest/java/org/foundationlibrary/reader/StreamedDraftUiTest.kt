@@ -209,8 +209,9 @@ class StreamedDraftUiTest {
 
         // Tapping the citation lowers the sheet to its peek height (the
         // highlighted paragraph is visible) and keeps the answer in view.
+        // The request review had raised it to full height.
         val handle = compose.onNodeWithContentDescription("Chat sheet size")
-        handle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "half height"))
+        handle.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "full height"))
         compose.onNodeWithContentDescription("Show cited passage 1", substring = true).performClick()
         compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "collapsed"))
@@ -332,7 +333,8 @@ class StreamedDraftUiTest {
         fake.release.countDown()
         compose.waitUntil(timeoutMillis = 30_000) { !shown(DRAFT_LABEL, substring = false) }
         val handle = compose.onNodeWithContentDescription("Chat sheet size")
-        for (label in listOf("Expand", "Collapse", "Collapse")) {
+        // The request review left it at full height.
+        for (label in listOf("Collapse", "Collapse")) {
             compose.waitForIdle()
             compose.onRoot().tryPerformAccessibilityChecks()
             handle.performCustomAccessibilityActionWithLabel(label)

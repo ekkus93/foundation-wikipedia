@@ -256,8 +256,8 @@ fun ArticleChatSheet(
     onClose: () -> Unit,
     compact: Boolean = false,
     active: Boolean = true,
-    // Asks for the full-height sheet: at half height there is no room
-    // to show the expanded "About this chat" text (A54, 2026-12-21).
+    // Asks for the full-height sheet: at half height there is no room for
+    // the expanded "About this chat" text or the request review (A54).
     onNeedRoom: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -342,6 +342,9 @@ fun ArticleChatSheet(
         val article = target ?: return
         val text = question.trim()
         if (text.isEmpty() || (chosen is ChatChoice.Hosted && model.isBlank())) return
+        // What will be sent has to be readable before it is sent; at half
+        // height the review is a strip (A54, 2026-12-22).
+        onNeedRoom()
         scope.launch {
             busy = true
             message = null
