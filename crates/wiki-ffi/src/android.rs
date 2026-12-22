@@ -105,6 +105,11 @@ impl From<store::LibraryError> for LibraryError {
         use store::LibraryError as E;
         match error {
             E::Io(error) if error.kind() == std::io::ErrorKind::Other => Self::SourceFailed,
+            // REM-009.3: bytes that end early are an incomplete pack, not a
+            // full disk.
+            E::Io(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                Self::VerificationFailed
+            }
             E::Io(_) | E::Sql(_) | E::UnsafeDirectory(_) => Self::Storage,
             E::Container(ContainerError::UnsupportedFormat { newer: true }) => Self::NeedsNewerApp,
             E::Container(ContainerError::UnsupportedFormat { newer: false }) => {
