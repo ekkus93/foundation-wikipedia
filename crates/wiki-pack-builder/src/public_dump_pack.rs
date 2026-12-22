@@ -6134,18 +6134,29 @@ mod tests {
         fs::hard_link(&first, &elsewhere).unwrap();
         let outside = dir.join("outside.bin");
         fs::write(&outside, b"not ours").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, images.join("link")).unwrap();
         let ImageCleanupResult::Cleaned(done) = job.clean_images().unwrap() else {
             panic!("cleaned");
         };
-        assert_eq!(done.reclaimed_bytes, own - shared_len);
-        assert_eq!(done.shared_entries_kept, 2);
+        // Unix counts links, so the hard link and the symlink are kept
+        // shared. Stable Rust has no link count on Windows: the cache's name
+        // is removed all the same and the other copy stays (checked below),
+        // but its bytes are reported as reclaimed.
+        let (reclaimed, kept) = if cfg!(unix) {
+            (own - shared_len, 2)
+        } else {
+            (own, 0)
+        };
+        assert_eq!(done.reclaimed_bytes, reclaimed);
+        assert_eq!(done.shared_entries_kept, kept);
         assert_eq!(fs::metadata(&elsewhere).unwrap().len(), shared_len);
         assert_eq!(fs::read(&outside).unwrap(), b"not ours");
         assert!(!images.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_image_cache_is_left_alone() {
         use crate::build_job::ImageCleanupResult;
