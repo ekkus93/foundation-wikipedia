@@ -61,7 +61,10 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 6;
+/// A version only unreleased builds of 2026-12-22 wrote, with the same tables:
+/// opened and relabelled. The next schema version is 8.
+const UNRELEASED_SCHEMA_VERSION: i64 = 7;
 /// Bump when what a search row holds or how it is tokenized changes: an
 /// index made under another format is rebuilt (REM-006).
 const SEARCH_FORMAT: i64 = 1;
@@ -753,7 +756,7 @@ impl Library {
 
     fn create_schema(conn: &Connection) -> Result<(), LibraryError> {
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > SCHEMA_VERSION {
+        if version > SCHEMA_VERSION && version != UNRELEASED_SCHEMA_VERSION {
             return Err(LibraryError::NewerLibrary { version });
         }
         if (1..=3).contains(&version) {
@@ -1090,7 +1093,7 @@ impl Library {
             rows.collect::<Result<_, _>>()?
         };
         for digest in superseded {
-            self.retire(&digest)?;
+            self.remove_unchecked(&digest)?;
         }
         Ok(())
     }
@@ -1481,7 +1484,7 @@ impl Library {
         // What it replaces goes once it is ready (recovery finishes this
         // after a crash: the replacements are recorded).
         for old in replaces {
-            self.retire(&old)?;
+            self.remove_unchecked(&old)?;
         }
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
     }
@@ -1520,7 +1523,7 @@ impl Library {
         };
         self.set_state(&digest, "ready", key_id.as_deref(), replaces)?;
         for old in replaces {
-            self.retire(old)?;
+            self.remove_unchecked(old)?;
         }
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
     }
@@ -1916,17 +1919,6 @@ impl Library {
                 }
             }
         }
-        // Saves that read images from this volume get their own copies first.
-        self.keep_saved_images(digest)?;
-        self.remove_unchecked(digest)
-    }
-
-    /// Remove a pack another has replaced. One whose images saves list and
-    /// cannot be copied now (a full disk) stays, and the next open retries.
-    fn retire(&self, digest: &str) -> Result<(), LibraryError> {
-        if self.keep_saved_images(digest).is_err() {
-            return Ok(());
-        }
         self.remove_unchecked(digest)
     }
 
@@ -2225,9 +2217,12 @@ impl Library {
             .unwrap_or_default();
         let mut shown = conn.prepare_cached(
             "SELECT EXISTS(SELECT 1 FROM images i JOIN packs p ON p.digest=i.pack
-                            WHERE i.sha256=?1 AND p.state='ready')",
+                            WHERE i.sha256=?1 AND p.state='ready')
+                 OR EXISTS(SELECT 1 FROM saved_objects
+                            WHERE sha256=?1 AND mime IS NOT NULL)",
         )?;
-        let mut candidates = Vec::new();
+        let mut mapped =
+            conn.prepare_cached("SELECT volume FROM image_volume_of WHERE pack=?1 AND sha256=?2")?;
         let mut missing = Vec::new();
         let mut seen = BTreeSet::new();
         for sha in images {
@@ -2237,20 +2232,8 @@ impl Library {
             if !seen.insert(raw) || shown.query_row(params![raw.to_vec()], |row| row.get(0))? {
                 continue;
             }
-            candidates.push((sha, raw));
-        }
-        drop(shown);
-        drop(conn);
-        for (sha, raw) in candidates {
-            if self.saved_image_present(&raw)? {
-                continue;
-            }
-            let index: Option<i64> = lock(&self.conn)
-                .query_row(
-                    "SELECT volume FROM image_volume_of WHERE pack=?1 AND sha256=?2",
-                    params![pack, raw.to_vec()],
-                    |row| row.get(0),
-                )
+            let index: Option<i64> = mapped
+                .query_row(params![pack, raw.to_vec()], |row| row.get(0))
                 .optional()?;
             let volume = match (index, volumes.as_slice()) {
                 (Some(index), _) => usize::try_from(index)
@@ -2285,15 +2268,26 @@ impl Library {
             // Not in a volume: an image a save owns (REM-008).
             return self.saved_image(&raw);
         };
-        let bytes = read_range(
+        let held = read_range(
             &self.pack_path(PackKind::Images, &pack),
             offset as u64,
             bytes as u64,
-        )?;
-        if Sha256::digest(&bytes).as_slice() != raw {
-            return Err(LibraryError::Corrupt(format!("image {sha256}")));
+        )
+        .and_then(|bytes| {
+            if Sha256::digest(&bytes).as_slice() == raw {
+                Ok(bytes)
+            } else {
+                Err(LibraryError::Corrupt(format!("image {sha256}")))
+            }
+        });
+        match held {
+            Ok(bytes) => Ok(Some((mime, bytes))),
+            // The volume's file was lost or damaged; a save may own a copy.
+            Err(error) => match self.saved_image(&raw)? {
+                Some(found) => Ok(Some(found)),
+                None => Err(error),
+            },
         }
-        Ok(Some((mime, bytes)))
     }
 
     /// Search the whole library: one index, one set of word statistics.

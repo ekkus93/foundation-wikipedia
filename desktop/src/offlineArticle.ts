@@ -20,6 +20,8 @@ export interface OfflineArticleStatus {
   description: string;
   packRevision: number | null;
   saved: SavedOfflineArticle | null;
+  /** The saved copy lacks images that are installed now. */
+  packAddsImages: boolean;
 }
 
 export interface OfflineSaveOutcome {
@@ -75,12 +77,14 @@ export function parseOfflineStatus(value: unknown): OfflineArticleStatus {
   const status = record(value);
   const availability = status.availability;
   if (typeof availability !== "string" || !AVAILABILITIES.includes(availability as OfflineAvailability)) invalid();
+  if (typeof status.packAddsImages !== "boolean") invalid();
   return {
     availability: availability as OfflineAvailability,
     label: text(status.label),
     description: text(status.description),
     packRevision: optionalCount(status.packRevision),
     saved: status.saved === null || status.saved === undefined ? null : parseSavedArticle(status.saved),
+    packAddsImages: status.packAddsImages,
   };
 }
 
@@ -131,7 +135,7 @@ export function offlineActions(
   // An article read from an installed pack is saved from the pack, with no
   // connection; one read online (or from a saved copy) from Wikipedia.
   if (source === "pack" && status.packRevision !== null) {
-    const done = status.saved?.revisionId === status.packRevision;
+    const done = status.saved?.revisionId === status.packRevision && !status.packAddsImages;
     return { save: done ? "Saved" : update, from: "pack", done, remove, saveBlockedReason: null };
   }
   return {

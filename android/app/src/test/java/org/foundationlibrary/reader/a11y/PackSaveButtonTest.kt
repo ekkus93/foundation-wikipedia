@@ -30,6 +30,7 @@ class PackSaveButtonTest {
         description = "description",
         packRevision = 7001uL,
         saved = null,
+        packAddsImages = false,
     )
 
     private var saves = 0

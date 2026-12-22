@@ -224,12 +224,15 @@ fn saving_again_copies_images_that_were_missing() {
     assert_eq!(report.missing_images, 2);
     assert_eq!(report.saved.images, 2);
     assert_eq!(objects(&root), 1);
+    assert!(!library.saved_images_to_add(&key()).unwrap());
     let volume = install(&library, &picture_volume()).unwrap();
     reads_whole(&library, "volume arrived");
     assert_eq!(objects(&root), 1, "nothing is copied until a save");
+    assert!(library.saved_images_to_add(&key()).unwrap());
     let report = library.save_pack_article(&key(), 2).unwrap().unwrap();
     assert_eq!(report.missing_images, 0);
     assert_eq!(objects(&root), 3);
+    assert!(!library.saved_images_to_add(&key()).unwrap());
     library.remove(&pack.digest).unwrap();
     library.remove(&volume.digest).unwrap();
     reads_whole(&library, "packs removed");
@@ -270,4 +273,24 @@ fn a_library_from_before_saves_kept_a_licence_gains_the_column() {
     let library = open(&root);
     assert_eq!(library.saved_text_license(&key()).unwrap(), None);
     reads_whole(&library, "upgraded");
+}
+
+/// Unreleased builds wrote version 7 for the same tables; such a library
+/// still opens, and older builds can open it again.
+#[test]
+fn a_version_7_library_opens_and_returns_to_version_6() {
+    let root = temp_root("pack-save-v7");
+    let library = open(&root);
+    installed(&library);
+    library.save_pack_article(&key(), 1).unwrap().unwrap();
+    lock(&library.conn)
+        .pragma_update(None, "user_version", 7)
+        .unwrap();
+    drop(library);
+    let library = open(&root);
+    let version: i64 = lock(&library.conn)
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 6);
+    reads_whole(&library, "reopened");
 }

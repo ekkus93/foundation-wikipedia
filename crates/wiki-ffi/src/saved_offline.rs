@@ -102,6 +102,9 @@ pub struct ArticleOfflineStatus {
     pub pack_revision: Option<u64>,
     /// The saved copy, if there is one (also when the pack holds the page).
     pub saved: Option<SavedArticleInfo>,
+    /// The saved copy lacks images that are installed now, so saving it
+    /// again from the pack adds them.
+    pub pack_adds_images: bool,
 }
 
 /// Short label for an availability.
@@ -395,6 +398,7 @@ impl OfflineLibrary {
             Err(error) => return Err(error),
         };
         let saved = self.saved_info(&key)?;
+        let pack_adds_images = pack_revision.is_some() && self.library.saved_images_to_add(&key)?;
         let availability = if pack_revision.is_some() {
             OfflineAvailability::PackOwned
         } else if saved.is_some() {
@@ -410,6 +414,7 @@ impl OfflineLibrary {
             description: offline_availability_description(availability),
             pack_revision,
             saved,
+            pack_adds_images,
         })
     }
 
@@ -1811,7 +1816,9 @@ mod tests {
         let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
         assert!(!page.html.contains(note));
         let pack = install("pack.wpack");
+        assert!(status(&library, false).pack_adds_images);
         assert_eq!(save_from_pack(&library).missing_images, 0);
+        assert!(!status(&library, false).pack_adds_images);
         library.remove_pack(pack).unwrap();
         library.remove_pack(volume).unwrap();
         assert_keeps_the_map(&library);

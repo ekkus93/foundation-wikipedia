@@ -13,7 +13,10 @@ use wiki_pack_format::v2::manifest::{
 use wiki_pack_format::v2::records::{Record, RecordTable, TitleEntry};
 use wiki_pack_format::v2::signature::{sign, Trust};
 
-use super::{InstalledTrust, Library, LibraryError, DATABASE, RANKED_SQL, SCHEMA_VERSION};
+use super::{
+    InstalledTrust, Library, LibraryError, DATABASE, RANKED_SQL, SCHEMA_VERSION,
+    UNRELEASED_SCHEMA_VERSION,
+};
 use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
@@ -1197,7 +1200,7 @@ fn a_pack_with_an_article_too_complex_to_display_is_refused() {
 fn a_library_from_a_newer_app_is_named_and_left_untouched() {
     let root = temp_root("newer-library");
     drop(Library::open(&root, &keyring()).unwrap());
-    let newer = SCHEMA_VERSION + 1;
+    let newer = UNRELEASED_SCHEMA_VERSION + 1;
     let database = root.join(DATABASE);
     rusqlite::Connection::open(&database)
         .unwrap()
@@ -1526,8 +1529,8 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
     // Schema 5 adds the saved store (REM-008), 6 the image-volume map
-    // (REM-014), 7 the text licence of saves made from packs.
-    assert_eq!(version, 7);
+    // (REM-014).
+    assert_eq!(version, 6);
 }
 
 /// REM-004 (F04): an unsigned custom pack claiming an official family's

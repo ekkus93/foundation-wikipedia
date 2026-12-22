@@ -149,6 +149,8 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
         {article.source === "pack" && status.saved && status.packRevision !== null
           && status.saved.revisionId !== status.packRevision
           && <span>This pack has revision {status.packRevision}; updating replaces the saved copy with it.</span>}
+        {article.source === "pack" && status.packAddsImages
+          && <span>Images missing from the saved copy are now installed; updating adds them.</span>}
         {status.availability === "saved" && status.saved && status.saved.revisionId !== article.revisionId
           && article.source === "online" && <span>Wikipedia now shows revision {article.revisionId}; update the saved copy to keep it.</span>}
       </div>}

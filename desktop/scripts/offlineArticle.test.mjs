@@ -27,6 +27,7 @@ const status = (over = {}) => ({
   description: "This article needs a connection. Save it to read it offline.",
   packRevision: null,
   saved: null,
+  packAddsImages: false,
   ...over,
 });
 
@@ -44,6 +45,7 @@ test("statuses are read strictly", () => {
     status({ saved: saved({ totalBytes: -1 }) }),
     status({ saved: saved({ pageId: 1.5 }) }),
     status({ packRevision: "7001" }),
+    status({ packAddsImages: undefined }),
   ]) {
     assert.throws(() => parseOfflineStatus(bad));
   }
@@ -84,6 +86,9 @@ test("an article read from an installed pack offers Save, with no connection", (
     assert.deepEqual(offlineActions(pack({ saved: saved({ revisionId: 7001 }) }), workOffline, "pack"),
       { save: "Saved", from: "pack", done: true, remove: true, saveBlockedReason: null });
     assert.deepEqual(offlineActions(pack({ saved: saved({ revisionId: 6000 }) }), workOffline, "pack"),
+      { save: "Update saved copy", from: "pack", done: false, remove: true, saveBlockedReason: null });
+    // Images the saved copy lacks have been installed since.
+    assert.deepEqual(offlineActions(pack({ saved: saved({ revisionId: 7001 }), packAddsImages: true }), workOffline, "pack"),
       { save: "Update saved copy", from: "pack", done: false, remove: true, saveBlockedReason: null });
   }
   // The same page read online keeps the online save.

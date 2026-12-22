@@ -59,6 +59,7 @@ pub struct OfflineStatusDto {
     description: String,
     pack_revision: Option<u64>,
     saved: Option<SavedArticleDto>,
+    pack_adds_images: bool,
 }
 
 fn availability_name(availability: OfflineAvailability) -> &'static str {
@@ -78,6 +79,7 @@ impl From<ArticleOfflineStatus> for OfflineStatusDto {
             description: status.description,
             pack_revision: status.pack_revision,
             saved: status.saved.map(SavedArticleDto::from),
+            pack_adds_images: status.pack_adds_images,
         }
     }
 }

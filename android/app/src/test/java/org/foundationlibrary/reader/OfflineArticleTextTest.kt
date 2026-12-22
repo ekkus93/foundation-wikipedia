@@ -21,13 +21,18 @@ class OfflineArticleTextTest {
         totalBytes = 48_200uL,
     )
 
-    private fun status(availability: OfflineAvailability, saved: SavedArticleInfo? = null) =
+    private fun status(
+        availability: OfflineAvailability,
+        saved: SavedArticleInfo? = null,
+        packAddsImages: Boolean = false,
+    ) =
         ArticleOfflineStatus(
             availability = availability,
             label = "label",
             description = "description",
             packRevision = if (availability == OfflineAvailability.PACK_OWNED) 7001uL else null,
             saved = saved,
+            packAddsImages = packAddsImages,
         )
 
     @Test
@@ -65,6 +70,14 @@ class OfflineArticleTextTest {
         assertEquals(SaveOffer("Save offline", fromPack = true, done = false), offer(null))
         assertEquals(SaveOffer("Saved", fromPack = true, done = true), offer(saved(revision = 7001uL)))
         assertEquals(SaveOffer("Update saved copy", fromPack = true, done = false), offer(saved()))
+        // Images the saved copy lacks have been installed since.
+        assertEquals(
+            SaveOffer("Update saved copy", fromPack = true, done = false),
+            OfflineArticleText.saveOffer(
+                status(OfflineAvailability.PACK_OWNED, saved(revision = 7001uL), packAddsImages = true),
+                false,
+            ),
+        )
     }
 
     @Test

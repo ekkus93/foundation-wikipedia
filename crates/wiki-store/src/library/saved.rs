@@ -4,16 +4,15 @@
 //!
 //! Records are rows of `saved` and `saved_images`; the bytes (record frames
 //! and images) are files `saved-objects/<aa>/<sha256>`, one per distinct
-//! content, listed in `saved_objects` and re-hashed on every read. No pack or
-//! image volume has to stay installed for a save to read, and two saves
-//! listing the same image store it once.
+//! content, listed in `saved_objects` and re-hashed on every read. Saves own
+//! their bytes: no pack or image volume has to stay installed for a save to
+//! read, and two saves listing the same image store it once.
 //!
-//! A save made from an installed pack ([`Library::save_pack_article`], owner
-//! decision 18b) does not copy images an installed volume holds: it lists
-//! them, and they are read from the volume. Before a volume is removed or
-//! replaced, the images a save lists are copied into the saved store
-//! ([`Library::keep_saved_images`]), so the save keeps them. A listed image
-//! that was not on the device has a `saved_images` row and no object.
+//! That holds for saves made from an installed pack too
+//! ([`Library::save_pack_article`], owner decisions 18b and 18c): their
+//! images are copied when they are saved. An image that was not on the device
+//! then has a `saved_images` row and no object; saving again once its volume
+//! is installed copies it.
 //!
 //! Files a save is writing are recorded `pending`, and files a removal
 //! released are recorded `reclaim`, in `saved_files`, so a crash never
@@ -107,27 +106,18 @@ struct Object {
 }
 
 /// What a save writes: its description, each object with the staged file it
-/// comes from (`None`: read from an installed volume, not copied), every
-/// image the article lists and, for a save from a pack, its text licence.
+/// comes from, every image the article lists and, for a save from a pack, its
+/// text licence.
 struct NewSave {
     description: SavedArticle,
-    objects: Vec<(Object, Option<PathBuf>)>,
+    objects: Vec<(Object, PathBuf)>,
     listed: Vec<[u8; 32]>,
     text_license: Option<String>,
 }
 
-/// An image read from whichever volume holds it, ready or not.
-enum Borrowed {
-    Found(Vec<u8>),
-    /// A volume lists it, but none of those can be read.
-    Unreadable,
-    /// No volume lists it.
-    No,
-}
-
-/// Version 7: saves from packs keep the pack's text licence. An older app
-/// must not open such a library: it would remove a volume without copying
-/// the images saves list from it.
+/// Saves from packs keep the pack's text licence. The column is added to
+/// existing libraries without a new schema version: an older app names its
+/// columns, so it can open and write such a library.
 pub(super) fn add_text_license_column(conn: &Connection) -> Result<(), LibraryError> {
     let present: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('saved') WHERE name='text_license')",
@@ -281,150 +271,21 @@ impl Library {
         let Some((mime, bytes)) = found else {
             return Ok(None);
         };
-        match self.read_object(sha256, bytes as u64, || self.old_image_paths(sha256)) {
-            Ok(bytes) => Ok(Some((mime, bytes))),
-            Err(error) if is_missing(&self.object_path(sha256))? => {
-                match self.borrowed_image(sha256)? {
-                    Borrowed::Found(bytes) => Ok(Some((mime, bytes))),
-                    Borrowed::Unreadable => Ok(None),
-                    Borrowed::No => Err(error),
-                }
-            }
-            Err(error) => Err(error),
-        }
+        let bytes = self.read_object(sha256, bytes as u64, || self.old_image_paths(sha256))?;
+        Ok(Some((mime, bytes)))
     }
-
-    /// An image a save lists and holds no copy of, from a volume that is not
-    /// ready (damaged, say): its hash says whether these bytes are good.
-    fn borrowed_image(&self, sha256: &[u8; 32]) -> Result<Borrowed, LibraryError> {
-        let held: Vec<(String, i64, i64)> = {
-            let conn = lock(&self.conn);
-            let mut stmt =
-                conn.prepare("SELECT pack, offset, bytes FROM images WHERE sha256=?1")?;
-            let rows = stmt.query_map(params![sha256.to_vec()], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?;
-            rows.collect::<Result<_, _>>()?
-        };
-        for (pack, offset, bytes) in &held {
-            let path = self.pack_path(PackKind::Images, pack);
-            if let Ok(found) = read_range(&path, *offset as u64, *bytes as u64) {
-                if sha_of(&found) == *sha256 {
-                    return Ok(Borrowed::Found(found));
-                }
-            }
-        }
-        Ok(if held.is_empty() {
-            Borrowed::No
-        } else {
-            Borrowed::Unreadable
-        })
-    }
-
-    /// Whether the save's image `sha256`, in no ready volume, can still be
-    /// read: its own copy (or the old place it is moving from), or a volume
-    /// file that is still there. Reads no image bytes.
-    pub(super) fn saved_image_present(&self, sha256: &[u8; 32]) -> Result<bool, LibraryError> {
-        let volumes: Vec<String> = {
-            let conn = lock(&self.conn);
-            let listed: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM saved_objects WHERE sha256=?1 AND mime IS NOT NULL)",
-                params![sha256.to_vec()],
-                |row| row.get(0),
-            )?;
-            if !listed {
-                return Ok(false);
-            }
-            let mut stmt = conn.prepare("SELECT pack FROM images WHERE sha256=?1")?;
-            let rows = stmt.query_map(params![sha256.to_vec()], |row| row.get(0))?;
-            rows.collect::<Result<_, _>>()?
-        };
-        Ok(self.object_path(sha256).is_file()
-            || volumes
-                .iter()
-                .any(|pack| self.pack_path(PackKind::Images, pack).is_file())
-            || self
-                .old_image_paths(sha256)
-                .iter()
-                .any(|path| path.is_file()))
-    }
-
-    /// Before volume `digest` goes: copy into the saved store every image a
-    /// save lists that no other ready volume holds. An image the volume can
-    /// no longer give (its file gone or damaged) is skipped; any other
-    /// failure, such as a full disk, is returned and the volume must stay.
-    /// The caller holds the writer lock (or is opening).
-    pub(super) fn keep_saved_images(&self, digest: &str) -> Result<(), LibraryError> {
-        let listed: Vec<(Vec<u8>, String, i64, i64)> = {
-            let conn = lock(&self.conn);
-            let mut stmt = conn.prepare(
-                "SELECT i.sha256, i.mime, i.offset, i.bytes FROM images i
-                 WHERE i.pack=?1
-                   AND EXISTS(SELECT 1 FROM saved_images s WHERE s.sha256=i.sha256)
-                   AND NOT EXISTS(SELECT 1 FROM images j JOIN packs q ON q.digest=j.pack
-                                  WHERE j.sha256=i.sha256 AND j.pack<>?1 AND q.state='ready')",
-            )?;
-            let rows = stmt.query_map(params![digest], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })?;
-            rows.collect::<Result<_, _>>()?
-        };
-        let mut wanted = Vec::new();
-        for (sha256, mime, offset, bytes) in listed {
-            let Ok(sha256) = <[u8; 32]>::try_from(sha256.as_slice()) else {
-                continue;
-            };
-            if is_missing(&self.object_path(&sha256))? {
-                wanted.push((sha256, mime, offset as u64, bytes as u64));
-            }
-        }
-        if wanted.is_empty() {
-            return Ok(());
-        }
-        // Listed first: a crash before a file is in place leaves the image
-        // read from the volume, which is still installed.
-        {
-            let mut conn = lock(&self.conn);
-            let tx = conn.transaction()?;
-            for (sha256, mime, _, bytes) in &wanted {
-                tx.execute(
-                    "INSERT OR IGNORE INTO saved_objects (sha256, mime, bytes) VALUES (?1, ?2, ?3)",
-                    params![sha256.to_vec(), mime, as_i64(*bytes)?],
-                )?;
-            }
-            super::commit(tx)?;
-        }
-        let volume = self.pack_path(PackKind::Images, digest);
-        let lost = self.with_staging(|staged| {
-            let mut lost = Vec::new();
-            let mut dirs = BTreeSet::new();
-            for (sha256, _, offset, bytes) in &wanted {
-                let found = match read_range(&volume, *offset, *bytes) {
-                    Ok(found) if sha_of(&found) == *sha256 => found,
-                    Ok(_) => {
-                        lost.push(*sha256);
-                        continue;
-                    }
-                    Err(error) if is_lost(&error) => {
-                        lost.push(*sha256);
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
-                let file = staged.join(hex32(sha256));
-                saved_articles::write_synced(&file, &found)?;
-                dirs.insert(self.place_object(sha256, &file)?);
-            }
-            self.sync_object_dirs(&dirs)?;
-            Ok(lost)
-        })?;
-        for sha256 in lost {
-            lock(&self.conn).execute(
-                "DELETE FROM saved_objects WHERE sha256=?1",
-                params![sha256.to_vec()],
-            )?;
-        }
-        Ok(())
+    /// Whether an installed volume holds an image the save of `key` lists and
+    /// has no copy of, so saving it again would add it.
+    pub fn saved_images_to_add(&self, key: &ArticleKey) -> Result<bool, LibraryError> {
+        Ok(lock(&self.conn).query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM saved_images s WHERE s.project=?1 AND s.page_id=?2
+                  AND NOT EXISTS(SELECT 1 FROM saved_objects o WHERE o.sha256=s.sha256)
+                  AND EXISTS(SELECT 1 FROM images i JOIN packs p ON p.digest=i.pack
+                             WHERE i.sha256=s.sha256 AND p.state='ready'))",
+            params![key.project, as_i64(key.page_id)?],
+            |row| row.get(0),
+        )?)
     }
 
     /// Run `work` with an empty staging directory, removed afterwards.
@@ -594,10 +455,9 @@ impl Library {
     }
 
     /// Save the installed copy of `key` from its pack: its revision, text,
-    /// references, credits and every image it uses that is on this device,
-    /// with no connection (owner decision 18b). Images an installed volume
-    /// holds are not copied while it stays. `None` if no installed pack
-    /// holds the page. An earlier save of the page is replaced.
+    /// references, credits and a copy of every image it uses that is on this
+    /// device, with no connection (owner decisions 18b and 18c). `None` if no
+    /// installed pack holds the page. An earlier save of the page is replaced.
     pub fn save_pack_article(
         &self,
         key: &ArticleKey,
@@ -621,29 +481,8 @@ impl Library {
         append_record_frame(&mut frame, &record).map_err(|_| invalid())?;
         let (required, _) = required_images([&article])
             .map_err(|error| LibraryError::Saved(SavedArticleError::Media(error)))?;
-        let mut images = Vec::new();
-        let mut listed = Vec::new();
-        let mut image_bytes = 0u64;
-        for sha256 in required.keys() {
-            let raw = decode_sha(sha256).ok_or_else(invalid)?;
-            listed.push(raw);
-            match self.image(sha256) {
-                Ok(Some((mime, bytes))) => {
-                    image_bytes += bytes.len() as u64;
-                    images.push(Object {
-                        sha256: raw,
-                        mime: Some(mime),
-                        bytes: bytes.len() as u64,
-                    });
-                }
-                Ok(None) => {}
-                Err(error) if is_lost(&error) => {}
-                Err(error) => return Err(error),
-            }
-        }
         let record_sha = sha_of(&frame);
-        let missing_images = (listed.len() - images.len()) as u64;
-        let description = SavedArticle {
+        let mut description = SavedArticle {
             schema: SAVED_SCHEMA,
             project: key.project.clone(),
             page_id: key.page_id,
@@ -652,9 +491,10 @@ impl Library {
             saved_at,
             record_sha256: hex32(&record_sha),
             record_bytes: frame.len() as u64,
-            images: listed.len() as u64,
-            image_bytes,
+            images: required.len() as u64,
+            image_bytes: 0,
         };
+        let mut missing_images = 0;
         let result = self.with_staging(|staged| {
             let file = staged.join("article.rec");
             saved_articles::write_synced(&file, &frame)?;
@@ -664,9 +504,37 @@ impl Library {
                     mime: None,
                     bytes: frame.len() as u64,
                 },
-                Some(file),
+                file,
             )];
-            objects.extend(images.into_iter().map(|image| (image, None)));
+            let mut listed = Vec::new();
+            // One image at a time: each is staged before the next is read.
+            for sha256 in required.keys() {
+                let raw = decode_sha(sha256).ok_or_else(invalid)?;
+                listed.push(raw);
+                let (mime, bytes) = match self.image(sha256) {
+                    Ok(Some(found)) => found,
+                    Ok(None) => {
+                        missing_images += 1;
+                        continue;
+                    }
+                    Err(error) if is_lost(&error) => {
+                        missing_images += 1;
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                let file = staged.join(sha256);
+                saved_articles::write_synced(&file, &bytes)?;
+                description.image_bytes += bytes.len() as u64;
+                objects.push((
+                    Object {
+                        sha256: raw,
+                        mime: Some(mime),
+                        bytes: bytes.len() as u64,
+                    },
+                    file,
+                ));
+            }
             self.publish_save(NewSave {
                 description,
                 objects,
@@ -710,7 +578,7 @@ impl Library {
                     mime: None,
                     bytes: frame.len() as u64,
                 },
-                Some(staged.join("article.rec")),
+                staged.join("article.rec"),
             )];
             let mut listed = Vec::new();
             for image in &images {
@@ -723,7 +591,7 @@ impl Library {
                         mime: Some(image.mime.clone()),
                         bytes: image.bytes,
                     },
-                    Some(staged.join(crate::pack_media::media_object_path(&image.sha256))),
+                    staged.join(crate::pack_media::media_object_path(&image.sha256)),
                 ));
             }
             self.publish_save(NewSave {
@@ -762,14 +630,12 @@ impl Library {
                     params![object.sha256.to_vec()],
                     |row| row.get(0),
                 )?;
-                match path {
-                    Some(path) if !known || !self.object_path(&object.sha256).is_file() => {
-                        if !fresh.iter().any(|(o, _)| o.sha256 == object.sha256) {
-                            fresh.push((object, path));
-                        }
+                if !known || !self.object_path(&object.sha256).is_file() {
+                    if !fresh.iter().any(|(o, _)| o.sha256 == object.sha256) {
+                        fresh.push((object, path));
                     }
-                    _ if object.mime.is_some() => shared_image_bytes += object.bytes,
-                    _ => {}
+                } else if object.mime.is_some() {
+                    shared_image_bytes += object.bytes;
                 }
             }
         }

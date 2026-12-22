@@ -77,7 +77,7 @@ object OfflineArticleText {
         val update = if (status.saved == null) "Save offline" else "Update saved copy"
         val pack = status.packRevision
         if (online || pack == null) return SaveOffer(update, fromPack = false, done = false)
-        val done = status.saved?.revisionId == pack
+        val done = status.saved?.revisionId == pack && !status.packAddsImages
         return SaveOffer(if (done) "Saved" else update, fromPack = true, done = done)
     }
 
@@ -258,6 +258,12 @@ internal fun OfflineSheetContent(
         if (!online && packRevision != null && savedRevision != null && savedRevision != packRevision) {
             Text(
                 "This pack has revision $packRevision; updating replaces the saved copy with it.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (!online && shown?.packAddsImages == true) {
+            Text(
+                "Images missing from the saved copy are now installed; updating adds them.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

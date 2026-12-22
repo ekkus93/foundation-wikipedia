@@ -7123,6 +7123,12 @@ data class ArticleOfflineStatus (
      * The saved copy, if there is one (also when the pack holds the page).
      */
     var `saved`: SavedArticleInfo?
+    , 
+    /**
+     * The saved copy lacks images that are installed now, so saving it
+     * again from the pack adds them.
+     */
+    var `packAddsImages`: kotlin.Boolean
     
 ){
     
@@ -7144,6 +7150,7 @@ public object FfiConverterTypeArticleOfflineStatus: FfiConverterRustBuffer<Artic
             FfiConverterString.read(buf),
             FfiConverterOptionalULong.read(buf),
             FfiConverterOptionalTypeSavedArticleInfo.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7152,7 +7159,8 @@ public object FfiConverterTypeArticleOfflineStatus: FfiConverterRustBuffer<Artic
             FfiConverterString.allocationSize(value.`label`) +
             FfiConverterString.allocationSize(value.`description`) +
             FfiConverterOptionalULong.allocationSize(value.`packRevision`) +
-            FfiConverterOptionalTypeSavedArticleInfo.allocationSize(value.`saved`)
+            FfiConverterOptionalTypeSavedArticleInfo.allocationSize(value.`saved`) +
+            FfiConverterBoolean.allocationSize(value.`packAddsImages`)
     )
 
     override fun write(value: ArticleOfflineStatus, buf: ByteBuffer) {
@@ -7161,6 +7169,7 @@ public object FfiConverterTypeArticleOfflineStatus: FfiConverterRustBuffer<Artic
             FfiConverterString.write(value.`description`, buf)
             FfiConverterOptionalULong.write(value.`packRevision`, buf)
             FfiConverterOptionalTypeSavedArticleInfo.write(value.`saved`, buf)
+            FfiConverterBoolean.write(value.`packAddsImages`, buf)
     }
 }
 
