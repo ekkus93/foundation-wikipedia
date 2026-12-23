@@ -76,3 +76,11 @@ f91c8960491cc38fd99bde4b21c5ca300b226452e6dc6b557674349b3f1bc33c  enwiki-earthsp
 
 - Converter fix `2475ed6956f5100ef677e8be022096aaac586034`: Rust workspace 51399182458, Android FFI bridge 51399182805, Platform shells 51399181948 and Desktop Windows and macOS 51399179410 passed. Pack inputs on Windows and macOS (51399181694) failed on both systems in an unrelated test: `a_failed_on_device_model_never_falls_back_to_a_hosted_provider` (REM-015.5, `6678fda3`) needs `models/test-stories260K.gguf`, which that workflow did not download. Fixed in the workflow at `6b0c5bf9`.
 - Workflow fix `6b0c5bf99f0ad09cc2286e0d3b6b9b95a9c704c5`: Pack inputs on Windows and macOS 51403691455 (both systems, including the converter tests), Rust workspace 51403691651 and Platform shells 51403691982 passed.
+
+## Swapped in on the build card (owner's OK, 2026-12-23)
+
+- `series-v2-signed`: the 7 chemistry article packs are now the version 2 packs; the two chemistry image volumes are unchanged. `series-v2-chemistry.sha256` lists all nine and verifies.
+- `series-v2-earthspace`: the 16 article packs are now the version 2 packs; the ten image volumes are unchanged and still match the earlier `SHA256SUMS`. `SHA256SUMS` and `series-v2-earthspace.sha256` now list the new set and verify.
+- The new packs were checked against the conversion's checksums after the move; only then were the old article packs deleted.
+- Official registry: `tmp/series-v2/registry.json` and the copy in `series-v2-earthspace` are now the format 2 registry (chemistry 2, earthspace 2, others 1). The 14 December registry is kept as `tmp/series-v2/registry.2026-12-14.json`.
+- Build card: 8.4 GB free. Not yet installed on the A54.
