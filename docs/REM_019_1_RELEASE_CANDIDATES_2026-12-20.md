@@ -109,9 +109,58 @@ Built from a clean worktree at `272b856d` (detached; `git status` showed no trac
 - Start-up from this AppImage is in `REM_017_4_STARTUP_MEASUREMENTS_2026-12-21.md`.
 - Not installed on the A54: the phone still runs the `86a944e4` APK. Installing this one needs the owner's approval.
 
+## Desktop update over a library (2026-12-23)
+
+The previous candidate's AppImage made a library, and a newer AppImage was then run over the same data folder. **Nothing was lost.** REM-019.1 stays open.
+
+**Packages** (both built in the same checkout on Debian 13 x86_64, `npm run tauri -- build --bundles appimage`, Rust 1.90.0)
+
+| Role | Source | Size | SHA-256 |
+|---|---|---|---|
+| Previous | `272b856d` | 148,277,752 B | `4a8f450dd0e0a7a73f4a9e50a4dbbbb35f73f71af3defe11569342d48f882a8c` |
+| Newer | `ab1490e5` (master when built) | 148,474,360 B | `20b2390dfe1eab80365f5fb5601a5f325da1e93ee350f4256ef0257a2c10e41b` |
+
+The previous one is a rebuild of the `272b856d` candidate above, not the same file: it differs in size and hash. `desktop/` has no committed npm lock file, which is one likely reason.
+
+**How it ran.** Xvfb, a private session bus, and `HOME` and every `XDG_*` folder in an empty scratch folder, as in "First run". Also: no network (`unshare -rn`), and `APPIMAGE_EXTRACT_AND_RUN=1`, since FUSE cannot mount there. The real `~/.local/share/org.foundationlibrary.reader` did not exist before or after. Each app was closed with `SIGTERM` to its process ID.
+
+**How the library was made**
+- **Through the previous app's own screens:** "Import a folder of packs" installed four committed test packs (`android-sample`, `android-sample-v2`, `android-images`, `android-images-volume`). Then: Work offline on; theme Dark, text size Large, line width Wide; history on; "Moon" opened and bookmarked.
+- **Saved article, not through the app:** saving needs live Wikipedia, and nothing here contacted it. A temporary, uncommitted test in a copy of the `272b856d` source called `save_article_offline_with` on the app's own `offline-library` folder, with the recorded Hypotenuse replies the `wiki-ffi` tests use (3 SVG images).
+- The previous app was then reopened: it listed, found and opened the saved article.
+
+**Recorded before the update:** size and SHA-256 of each file in the app's data folder (web caches left out), and the rows of each table in `library.sqlite`, `user-state.sqlite` and the web view's local storage.
+
+**Results with the newer app**
+
+| Check | Result |
+|---|---|
+| Start | Window appears in dark mode with Work offline still on; no library error |
+| Packs | The same four names, versions, sizes and states |
+| Saved article | Listed (27 KB, 3 images, revision 1383416967); found by searching "hypot"; opens with its images, CC BY-SA 4.0 notice and three media credits |
+| Bookmark and history | The bookmark and both earlier visits are listed |
+| Settings | Dark, Large, Wide and history on |
+| Search and reading | "Moon" and "Right triangle" found and opened; the latter shows both images from the image volume |
+| Screens | Screenshots of the pack list, the history page and the saved article's first screen are pixel-identical between the two apps |
+
+**Files.** The three article packs, the image volume, the four saved objects, local storage and the salt files are byte-identical. What changed:
+- `library.sqlite` (the changes are in its `-wal`; the format stays `user_version` 6):
+  - the `saved` table gained a `text_license` column, empty for the existing save. All its other values are unchanged.
+  - the start-up search-index merge rewrote `article_fts_config`, `article_fts_data` and `article_fts_idx`. The indexed article count and sizes (`article_fts_docsize`) are unchanged.
+- `user-state.sqlite`: three more history rows, from the articles opened during the check.
+- Two empty or index side files of local storage (`-wal`, `-shm`) exist while the app runs, and are gone after it closes.
+
+**Seen on the way, the same in both versions (so not caused by the update):** in the dark theme, the saved article's black line drawing (`Hypotenuse.svg`) sits directly on the dark background and is hard to read. The image volume's solid squares do not show this. Not fixed here.
+
+**Not covered**
+- A large library of real packs, or an official signed pack. The test packs are tiny and custom.
+- AI chats, local or hosted AI profiles, stored keys, custom pack build jobs, and saves still in the old per-folder layout.
+- Installing over an installed `.deb`, and Windows or macOS.
+- Commits after `ab1490e5`.
+
 ## Still open for REM-019.1
 
 - **Run the installers:** install the NSIS and .dmg packages on real Windows and macOS machines and start them. Nothing here has executed them.
-- **Desktop update on a real library:** run the next candidate package over an existing desktop library that has packs. The format upgrade itself is covered by the host test above.
+- **Desktop update on a real library:** done for the Linux AppImage with a small library of test packs (see "Desktop update over a library"). A large library of real packs has not been tried.
 - **Code signing for Windows and macOS:** an owner decision (see Signing).
 - **Rebuild again from the final release head.** The `272b856d` candidates include `a5857fc5`. Later commits (for example `98f7c3a6`, which moved desktop install code into helper functions) are not in them.
