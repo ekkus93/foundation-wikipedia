@@ -52,7 +52,7 @@ jobs:
         run: cargo test --locked --no-fail-fast -p wiki-pack-format -p wiki-store --lib
       - name: Pack install and catalog tests
         if: ${{ !cancelled() }}
-        run: cargo test --locked --no-fail-fast -p wiki-store --test offline_search --test catalog_persistence --test shard_io
+        run: cargo test --locked --no-fail-fast -p wiki-store --test offline_search --test catalog_persistence
       - name: Hostile packs through the shared library
         if: ${{ !cancelled() }}
         run: cargo test --locked --no-fail-fast -p wiki-ffi --test hostile_packs --test pack_images --test build_output_install

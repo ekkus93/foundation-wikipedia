@@ -440,6 +440,13 @@ mod tests {
             Err(RecordCodecError::TruncatedHeader)
         );
 
+        let mut wrong_magic = encoded.clone();
+        wrong_magic[0] ^= 0xff;
+        assert_eq!(
+            decode_record(&wrong_magic),
+            Err(RecordCodecError::InvalidMagic)
+        );
+
         let mut reserved = encoded.clone();
         reserved[14] = 1;
         assert_eq!(

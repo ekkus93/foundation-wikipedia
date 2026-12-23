@@ -10,6 +10,7 @@ Work stopped at a checkpoint part-way through. Everything listed as removed is o
 | --- | --- | --- |
 | `test(rem-008): check built packs and lay out old packs without the old installer` | Builder tests stage a built pack and check it directly; `wiki-ffi/tests/mixed_library.rs` lays out the old installed pack itself. | preparation |
 | `refactor(rem-008): remove the v1 pack installer` | `wiki-store/src/pack_install.rs` (2,641), `tests/pack_install_kill_harness.rs` (242), `examples/pack_stream_probe.rs` (229) and its steps in `android-codec-probe.yml`; one reclaim test in `saved_articles.rs`. | about 3,160 deleted, 400 added |
+| `refactor(rem-008): remove the v1 shard reader` (2026-12-23) | `wiki-store/src/shard_io.rs` (187), `tests/shard_io.rs` (29), `--test shard_io` in `pack-inputs-windows-macos.yml`. Its corrupted-magic check moved to the `record_codec` tests. | 216 deleted |
 
 Kept from the installer: `create_private_dir`, `prepare_root`, `sync_dir` (now `private_dirs.rs`), `snapshot_pack_metadata` and its constants (now `snapshot_metadata.rs`, used by the dump builder), the display-limit refusal test, and the altered-catalog-schema test (now in `catalog.rs`).
 
@@ -17,11 +18,11 @@ The old installer's directory tree was compared once with the hand-laid one in `
 
 ## Left to do
 
+`saved_articles::saved_image_digests`, listed here before, was already gone: `75196eb1` removed it.
+
 Callers below were checked on 2026-12-22; check again before deleting.
 
-1. `shard_io` (187 lines) and `tests/shard_io.rs`: no other callers. Remove `--test shard_io` from `pack-inputs-windows-macos.yml`.
-2. `saved_articles::saved_image_digests`: no callers.
-3. `activation.rs` (2,372) with `tests/activation.rs`, `tests/activation_kill_harness.rs` and `tests/snapshot_state_isolation.rs`; rewrite the `user_state.rs` test that switches snapshots. `media_gc.rs` imports it for one function, `release_inactive_snapshot_pack_and_reclaim_media` (active-pack only, not used by the CLI), which has to go with it. That edits the media group, and the STORE-002 progress notes of 2026-10-27 cite the function, so say so to the owner.
+1. `activation.rs` (2,372) with `tests/activation.rs`, `tests/activation_kill_harness.rs` and `tests/snapshot_state_isolation.rs`; rewrite the `user_state.rs` test that switches snapshots. `media_gc.rs` imports it for one function, `release_inactive_snapshot_pack_and_reclaim_media` (active-pack only, not used by the CLI), which has to go with it. That edits the media group, and the STORE-002 progress notes of 2026-10-27 cite the function, so say so to the owner.
 
 ## Kept
 
@@ -48,3 +49,7 @@ Exact head `e904d220cbaaab4a472420def9eed74a0a6aa4fa` (`4e73f506`, `66ef8c66`, t
 - Pack inputs on Windows and macOS 51204129899;
 - Platform shells 51204130013;
 - Desktop Windows and macOS 51204128923, started by hand.
+
+## Shard reader removal (2026-12-23)
+
+Callers were checked again across the whole repository: only `tests/shard_io.rs` and the Windows/macOS workflow used `shard_io`. Format, clippy with `-D warnings`, `cargo test --workspace --locked`, the script tests and fixture provenance passed locally. Exact-head CI had not been checked when this was written.
