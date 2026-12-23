@@ -742,6 +742,50 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_article_opens_by_its_exact_title_with_no_pack_installed() {
+        // Found on the desktop (2026-12-23): search found a saved article,
+        // but "Open exact title" said it was not in the installed pack.
+        let (_dir, library) = library("saved-title");
+        assert!(library
+            .open_reader_title("enwiki".into(), "Hypotenuse".into(), false)
+            .unwrap()
+            .is_none());
+        let observer = Arc::new(Observer::default());
+        library
+            .save_article_offline_with(wikipedia(200), "enwiki".into(), PAGE, observer)
+            .unwrap()
+            .unwrap();
+        for title in ["Hypotenuse", "hypotenuse"] {
+            let page = library
+                .open_reader_title("enwiki".into(), title.into(), false)
+                .unwrap()
+                .unwrap_or_else(|| panic!("{title:?} should open the saved copy"));
+            assert_eq!(page.page_id, PAGE);
+            assert_eq!(page.revision_id, 1383416967);
+        }
+        // Only the exact title, and only in its own edition.
+        for (project, title) in [
+            ("enwiki", "Hypotenuses"),
+            ("enwiki", "Hypo"),
+            ("dewiki", "Hypotenuse"),
+        ] {
+            assert!(
+                library
+                    .open_reader_title(project.into(), title.into(), false)
+                    .unwrap()
+                    .is_none(),
+                "{project} {title}"
+            );
+        }
+        // Removed, it no longer opens.
+        library.remove_saved_article("enwiki".into(), PAGE).unwrap();
+        assert!(library
+            .open_reader_title("enwiki".into(), "Hypotenuse".into(), false)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
     fn a_saved_article_opens_offline_with_its_images_until_it_is_removed() {
         let (dir, library) = library("roundtrip");
         assert_eq!(

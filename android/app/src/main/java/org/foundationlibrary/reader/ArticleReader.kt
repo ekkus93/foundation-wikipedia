@@ -415,7 +415,7 @@ fun ArticleReader(
                 ?.also { page -> restoreStoredPosition(page.project, page.pageId.toLong(), page.revisionId.toLong()) }
                 ?.let { ReaderContent.Article(it) }
                 ?: run {
-                    onMessage("“${entry.title}” is not in your offline packs.", null)
+                    onMessage("“${entry.title}” is not in your offline packs or saved articles.", null)
                     ReaderContent.Welcome
                 }
         } catch (error: Exception) {
@@ -533,7 +533,7 @@ fun ArticleReader(
             try {
                 val page = lib.openReaderTitle(project, title, dark)
                 if (page == null) {
-                    onMessage("“$title” is not in your offline packs.", null)
+                    onMessage("“$title” is not in your offline packs or saved articles.", null)
                 } else {
                     openPage(page.project, page.pageId.toLong(), page.title)
                 }

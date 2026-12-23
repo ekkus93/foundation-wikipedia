@@ -3082,8 +3082,9 @@ impl OfflineLibrary {
             .transpose()
     }
 
-    /// Resolve an in-app article link (a title or installed redirect) within
-    /// the installed packs. `None` means no installed pack has it.
+    /// Resolve an article title (an in-app link, a title or installed
+    /// redirect) within the installed packs, then among saved articles.
+    /// `None` means neither has it.
     pub fn open_reader_title(
         &self,
         project: String,
@@ -3098,14 +3099,25 @@ impl OfflineLibrary {
         if !wiki_model::valid_navigation_title(&title) {
             return Err(LibraryError::InvalidInput);
         }
-        let Some(key) = self.library.lookup_title(&project, &title)? else {
+        if let Some(key) = self.library.lookup_title(&project, &title)? {
+            if let Some((article, _, pack)) = self.find_pack_article(&key)? {
+                let document =
+                    wiki_source::reader_document::reader_document(&article, reader_theme(dark));
+                return self
+                    .marked_reader_page(article, Some(&pack), document)
+                    .map(Some);
+            }
+        }
+        // A saved article opens by its title as search finds it (found on
+        // the desktop, 2026-12-23).
+        let Some(key) = self.library.lookup_saved_title(&project, &title)? else {
             return Ok(None);
         };
-        self.find_pack_article(&key)?
+        self.open_article_with_source(&key)?
             .map(|(article, _, pack)| {
                 let document =
                     wiki_source::reader_document::reader_document(&article, reader_theme(dark));
-                self.marked_reader_page(article, Some(&pack), document)
+                self.marked_reader_page(article, pack.as_deref(), document)
             })
             .transpose()
     }

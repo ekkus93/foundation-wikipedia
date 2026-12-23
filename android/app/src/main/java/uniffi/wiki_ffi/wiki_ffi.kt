@@ -1479,7 +1479,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_page() != 53044) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 22774) {
+    if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_open_reader_title() != 28307) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_method_offlinelibrary_pack_is_installed() != 40646) {
@@ -4642,8 +4642,9 @@ public interface OfflineLibraryInterface {
     fun `openReaderPage`(`project`: kotlin.String, `pageId`: kotlin.ULong, `dark`: kotlin.Boolean): ReaderPage?
     
     /**
-     * Resolve an in-app article link (a title or installed redirect) within
-     * the installed packs. `None` means no installed pack has it.
+     * Resolve an article title (an in-app link, a title or installed
+     * redirect) within the installed packs, then among saved articles.
+     * `None` means neither has it.
      */
     fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage?
     
@@ -5161,8 +5162,9 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
     
     /**
-     * Resolve an in-app article link (a title or installed redirect) within
-     * the installed packs. `None` means no installed pack has it.
+     * Resolve an article title (an in-app link, a title or installed
+     * redirect) within the installed packs, then among saved articles.
+     * `None` means neither has it.
      */
     @Throws(LibraryException::class)override fun `openReaderTitle`(`project`: kotlin.String, `title`: kotlin.String, `dark`: kotlin.Boolean): ReaderPage? {
             return FfiConverterOptionalTypeReaderPage.lift(

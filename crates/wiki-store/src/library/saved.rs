@@ -388,6 +388,34 @@ impl Library {
         Ok(listed)
     }
 
+    /// The saved article of `project` titled `title`, compared as
+    /// [`Library::lookup_title`] compares pack titles (first letter and
+    /// underscores); `None` if no saved article has that title.
+    pub fn lookup_saved_title(
+        &self,
+        project: &str,
+        title: &str,
+    ) -> Result<Option<ArticleKey>, LibraryError> {
+        if !valid_navigation_title(title) {
+            return Ok(None);
+        }
+        let wanted = wikipedia_title_key(title);
+        let conn = lock(&self.conn);
+        let mut stmt =
+            conn.prepare("SELECT page_id, title FROM saved WHERE project=?1 ORDER BY page_id")?;
+        let mut rows = stmt.query(params![project])?;
+        while let Some(row) = rows.next()? {
+            let saved: String = row.get(1)?;
+            if wikipedia_title_key(&saved) == wanted {
+                return Ok(Some(ArticleKey {
+                    project: project.to_owned(),
+                    page_id: row.get::<_, i64>(0)? as u64,
+                }));
+            }
+        }
+        Ok(None)
+    }
+
     /// Saved articles whose title contains every word of `words`
     /// (lowercase), at most `limit`.
     pub fn saved_titles_matching(

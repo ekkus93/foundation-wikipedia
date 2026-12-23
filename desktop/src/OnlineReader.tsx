@@ -433,7 +433,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
       const result = await invoke<unknown>(command, args);
       if (!requestEpoch.current.matches(epoch)) return;
       if (result === null) {
-        setNotice(args.title ? `“${args.title}” is not in the installed pack.` : "That article is not in the installed pack.");
+        setNotice(args.title ? `“${args.title}” is not in an installed pack or saved offline.` : "That article is not in an installed pack or saved offline.");
         return;
       }
       const { article: [pageId, revisionId, title, html], unavailable, omitted } = parsePackArticle(result, args.pageId);
