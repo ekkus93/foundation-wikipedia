@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ARTICLE_FRAME_SANDBOX, IMAGE_MESSAGE_KEY, isolatedReaderDocument, LINK_MESSAGE_KEY, READY_MESSAGE_KEY, SCROLL_MESSAGE_KEY, SCROLL_TO_KEY, SELECTION_MESSAGE_KEY, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
+import { ARTICLE_FRAME_SANDBOX, IMAGE_MESSAGE_KEY, isolatedReaderDocument, LINK_MESSAGE_KEY, READY_MESSAGE_KEY, SCROLL_MESSAGE_KEY, SCROLL_TO_KEY, REFOCUS_KEY, FRAME_FOCUS_KEY, SELECTION_MESSAGE_KEY, type ReaderTextSize, type ReaderWidth } from "./readerLayout";
 import type { Theme } from "./theme";
 import { revisionSourceUrl } from "./articleProvenance";
 import { RequestEpoch } from "./requestEpoch";
 import { EDITIONS, isEdition, loadDefaultEdition } from "./defaultEdition";
 import { ReaderOfflineMode } from "./readerOfflineMode";
 import { backReaderArticle, emptyReaderNavigation, forwardReaderArticle, mountedReaderFrames, openBookmarkedReaderArticle, openReaderArticle, type ReaderNavigation, refreshCurrentReaderArticle } from "./readerHistory";
+import { escapeCancels, focusIsAdrift } from "./focus";
 import { AvPlayer } from "./AvPlayer";
 import { AV_STREAM_DISCLOSURE, loadDisclosureAccepted, parseAvStreamInfo, saveDisclosureAccepted, type AvStreamInfo } from "./avStream";
 import { classifyReaderLink, extractWikiArticleLinks, isCommonsAudioOrVideo, outsideLinkBlocked, type WikiArticleLink } from "./articleLinks";
@@ -242,8 +243,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
   useEffect(() => setViewer(null), [shownFrameId]);
   useEffect(() => {
     if (shownFrameId === undefined) return;
-    const focused = document.activeElement;
-    if (!focused || focused === document.body) articleHeading.current?.focus();
+    if (focusIsAdrift(document.activeElement, document.body)) articleHeading.current?.focus();
   }, [shownFrameId]);
   useEffect(() => {
     if (!citationRequest || citationRequest.id <= lastCitationRequestId.current) return;
@@ -304,6 +304,8 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         return;
       }
       if (!current || frameId !== current.frameId) return;
+      // WebKitGTK scrolls only the frame to its focused link, not this page.
+      if (record[FRAME_FOCUS_KEY] === true) { frames.current.get(frameId)?.scrollIntoView({ block: "nearest" }); return; }
       // A clicked image opens the viewer instead of following its link; the
       // viewer reuses the image's own src, so it makes no request or command.
       if (IMAGE_MESSAGE_KEY in record) {
@@ -334,6 +336,13 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   });
+
+  /** REM-016.3: back to the article link that opened what just closed. */
+  function returnToArticle() {
+    const frame = article ? frames.current.get(article.frameId) : undefined;
+    frame?.focus();
+    frame?.contentWindow?.postMessage({ [REFOCUS_KEY]: true }, "*");
+  }
 
   async function startAv(url: string) {
     let info: AvStreamInfo | null = null;
@@ -540,23 +549,23 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
       {notice && <p role="status">{notice}</p>}
       {externalLink && (
         <div className="external-link-confirm" role="alertdialog" aria-label="Open link in your browser"
-          onKeyDown={(event) => { if (event.key === "Escape") setExternalLink(null); }}>
+          onKeyDown={escapeCancels(() => { setExternalLink(null); returnToArticle(); })}>
           <p>Open this link in your web browser?</p>
           <p className="external-link-url">{externalLink}</p>
           <button type="button" onClick={() => void openExternalLink(externalLink)}>Open in browser</button>
-          <button type="button" autoFocus onClick={() => setExternalLink(null)}>Cancel</button>
+          <button type="button" autoFocus onClick={() => { setExternalLink(null); returnToArticle(); }}>Cancel</button>
         </div>
       )}
       {av && !av.accepted && (
         <div className="external-link-confirm" role="alertdialog" aria-label="Connect to Wikimedia to play this"
-          onKeyDown={(event) => { if (event.key === "Escape") setAv(null); }}>
+          onKeyDown={escapeCancels(() => { setAv(null); returnToArticle(); })}>
           <p>{AV_STREAM_DISCLOSURE}</p>
           <button type="button" onClick={acceptAvDisclosure}>Accept and play</button>
-          <button type="button" autoFocus onClick={() => setAv(null)}>Cancel</button>
+          <button type="button" autoFocus onClick={() => { setAv(null); returnToArticle(); }}>Cancel</button>
         </div>
       )}
       {av && av.accepted && (
-        <AvPlayer info={av.info} onClose={() => setAv(null)} onOpenInBrowser={() => void openExternalLink(av.url)} />
+        <AvPlayer info={av.info} onClose={() => { setAv(null); returnToArticle(); }} onOpenInBrowser={() => void openExternalLink(av.url)} />
       )}
       {busy && <p role="status">Loading Wikipedia…</p>}
       {!article && navigation.forward.length > 0 && <button type="button" disabled={busy} onClick={() => setNavigation(forwardReaderArticle)}>→ Forward to article</button>}
@@ -616,7 +625,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
         ))}
       </div>
       {article && viewer && viewer.frameId === article.frameId && (
-        <ImageViewer image={viewer.image} onClose={() => setViewer(null)} />
+        <ImageViewer image={viewer.image} onClose={() => { setViewer(null); returnToArticle(); }} />
       )}
       {!article && hits.length > 0 && (
         <div className="online-results">

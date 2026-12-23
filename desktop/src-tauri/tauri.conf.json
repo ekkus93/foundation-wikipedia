@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://thumb.wikimedia.org https://wikimedia.org packimage: http://packimage.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' packimage: http://packimage.localhost; script-src 'self' 'sha256-8FhtT8yMD52Q+cinIHJNtP4R4luT8dknJTnzlRmmLgE='; media-src https://upload.wikimedia.org; connect-src 'self'"
+      "csp": "default-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://thumb.wikimedia.org https://wikimedia.org packimage: http://packimage.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' packimage: http://packimage.localhost; script-src 'self' 'sha256-gTqNg7XT4TDo+faMYbQf9kbiuICLnnDvErc03LqS0Qw='; media-src https://upload.wikimedia.org; connect-src 'self'"
     }
   },
   "bundle": {
