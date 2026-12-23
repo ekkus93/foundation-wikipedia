@@ -48,6 +48,16 @@ jobs:
       - name: Fetch and verify embedding model (ADR 0010)
         run: |
           if command -v python3 >/dev/null; then python3 scripts/fetch_embedding_model.py; else python scripts/fetch_embedding_model.py; fi
+      # REM-015.5: the wiki-ffi library tests include an on-device model timeout
+      # run on the real llama.cpp runtime with this small test model.
+      - name: Cache on-device runtime test model
+        uses: actions/cache@v4
+        with:
+          path: models/test-stories260K.gguf
+          key: test-chat-model-270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+      - name: Fetch and verify on-device runtime test model (LOCAL-002)
+        run: |
+          if command -v python3 >/dev/null; then python3 scripts/fetch_test_chat_model.py; else python scripts/fetch_test_chat_model.py; fi
       - name: Pack format and store library tests
         run: cargo test --locked --no-fail-fast -p wiki-pack-format -p wiki-store --lib
       - name: Pack install and catalog tests
