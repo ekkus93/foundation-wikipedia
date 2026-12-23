@@ -6,7 +6,7 @@ import OfflinePacksSettings from "./OfflinePacksSettings";
 import type { RepairAction } from "./packAvailability";
 import OfflineArticlePanel from "./OfflineArticlePanel";
 import PackBuilder from "./PackBuilder";
-import { keepFocus } from "./focus";
+import { keepFocus, escapeCancels, useReturnFocus } from "./focus";
 import ReaderChatHistory from "./ReaderChatHistory";
 import ArticleChat from "./ArticleChat";
 import type { ChatExchange } from "./packChat";
@@ -62,6 +62,10 @@ export default function App() {
   const [savedError, setSavedError] = useState<string | null>(null);
   const [savedResult, setSavedResult] = useState<string | null>(null);
   const [confirmClearReading, setConfirmClearReading] = useState(false);
+  const clearHistoryOpener = useRef<HTMLButtonElement>(null);
+  const clearReadingOpener = useRef<HTMLButtonElement>(null);
+  useReturnFocus(confirmClearHistory, clearHistoryOpener, !savedBusy && !historyBusy);
+  useReturnFocus(confirmClearReading, clearReadingOpener, !savedBusy);
   const [themeError, setThemeError] = useState<string | null>(null);
   const [textSize, setTextSize] = useState<ReaderTextSize>("standard");
   const [readingWidth, setReadingWidth] = useState<ReaderWidth>("standard");
@@ -676,9 +680,10 @@ export default function App() {
             </li>)}</ul>
           {!confirmClearHistory ? (
             <button type="button" disabled={savedBusy || historyBusy || recentVisits.length === 0}
-              onClick={() => setConfirmClearHistory(true)}>Clear visit history…</button>
+              onClick={() => setConfirmClearHistory(true)} ref={clearHistoryOpener}>Clear visit history…</button>
           ) : (
-            <div role="group" aria-label="Confirm visit history deletion">
+            <div role="group" aria-label="Confirm visit history deletion"
+              onKeyDown={escapeCancels(() => setConfirmClearHistory(false), savedBusy || historyBusy)}>
               <p>Permanently delete recorded visits? Bookmarks and installed packs will remain.</p>
               <button type="button" disabled={savedBusy || historyBusy}
                 onClick={() => void clearVisitHistory()}>Yes, clear visit history</button>
@@ -686,12 +691,13 @@ export default function App() {
             </div>
           )}
           {!confirmClearReading ? (
-            <button type="button" disabled={savedBusy} onClick={() => {
+            <button type="button" disabled={savedBusy} ref={clearReadingOpener} onClick={() => {
               setSavedResult(null);
               setConfirmClearReading(true);
             }}>Delete personal reading data…</button>
           ) : (
-            <div role="group" aria-label="Confirm permanent reading data deletion">
+            <div role="group" aria-label="Confirm permanent reading data deletion"
+              onKeyDown={escapeCancels(() => setConfirmClearReading(false), savedBusy)}>
               <p>Delete all bookmarks, saved reading positions, visit history and article chats? This cannot be undone. Installed packs and other settings will not be deleted.</p>
               <button type="button" disabled={savedBusy} onClick={() => void clearPersonalReadingData()}>Yes, delete reading data</button>
               <button type="button" disabled={savedBusy} autoFocus onClick={() => setConfirmClearReading(false)}>Cancel</button>

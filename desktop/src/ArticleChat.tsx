@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { WorkOfflineContext, chatAllowedOffline, workOfflineHint } from "./readerOfflineMode";
 import { classifyAiLocalEndpoint } from "./aiLocalModels";
 import { chatTextWithMath } from "./chatMath";
-import { focusOnMount } from "./focus";
+import { escapeCancels, focusOnMount, useReturnFocus } from "./focus";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -83,6 +83,8 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
   const [choices, setChoices] = useState<ChatChoice[] | null>(null);
   const [choiceIndex, setChoiceIndex] = useState(0);
   const sendingRef = useRef<number | null>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  useReturnFocus(preview !== null || sending !== null, reviewButton, !busy);
   sendingRef.current = sending;
 
   useEffect(() => {
@@ -121,6 +123,12 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       <p>Chat answers questions from an article's own text, which needs the article from an installed pack.
         Turn on <em>Work offline</em> and open the article from an installed pack.</p>
     </section>;
+  }
+
+  function cancelReview(pending: ChatPreview) {
+    void invoke("cancel_pack_chat", { id: pending.id });
+    setPreview(null);
+    setMessage("Nothing was sent.");
   }
 
   async function review() {
@@ -191,7 +199,8 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
     {message && <p role="status">{message}</p>}
     {selection && <p className="article-chat-selection">Asking about: “{selection.slice(0, 200)}{selection.length > 200 ? "…" : ""}”
       <button type="button" onClick={onClearSelection} aria-label="Stop asking about the selection">×</button></p>}
-    {preview ? <div className="article-chat-review" role="group" aria-label="Request review" ref={focusOnMount}>
+    {preview ? <div className="article-chat-review" role="group" aria-label="Request review" ref={focusOnMount}
+      onKeyDown={escapeCancels(() => cancelReview(preview))}>
       <p><strong>This will be sent to {preview.destination}, on {preview.locality === "this device" ? "this device" : preview.locality === "local network" ? "your local network" : "the internet"} (model {preview.model}, {preview.locality === "internet" ? "provider" : "profile"} {preview.profile}):</strong></p>
       {preview.locality === "internet" && <p className="article-chat-internet">This request goes over the internet to {preview.profile}, a company outside this app.</p>}
       <p>Question: “{question.trim()}”</p>
@@ -218,7 +227,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
         : "This conversation will not be saved: reading history is off (Settings › History & Saved Content)."}</p>
       <button type="button" disabled={offline && preview.locality !== "this device"} onClick={() => void send(preview)}>Send</button>
       {offline && preview.locality !== "this device" && <p className="article-chat-note">{workOfflineHint("send this request")}</p>}
-      <button type="button" onClick={() => { void invoke("cancel_pack_chat", { id: preview.id }); setPreview(null); setMessage("Nothing was sent."); }}>Cancel</button>
+      <button type="button" onClick={() => cancelReview(preview)}>Cancel</button>
     </div> : sending === null && <form onSubmit={(event) => { event.preventDefault(); void review(); }}>
       {choices !== null && choices.length === 0 && <p>No model is set up. Add a local model or a hosted provider's key and model in Settings › AI Assistant.</p>}
       {choices !== null && choices.length > 0 && <label htmlFor="article-chat-provider">Ask
@@ -231,7 +240,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       <textarea id="article-chat-question" value={question} maxLength={2000} rows={3}
         onChange={(event) => setQuestion(event.target.value)} />
       {blockedOffline && <p className="article-chat-note">{workOfflineHint(`ask ${choice.label}`)} Only a model server on this computer can answer while it is on.</p>}
-      <button type="submit" disabled={busy || !question.trim() || !choice || blockedOffline}>Review request</button>
+      <button type="submit" ref={reviewButton} disabled={busy || !question.trim() || !choice || blockedOffline}>Review request</button>
       <p className="article-chat-note">Your question and the article text are not sent until you review the request and choose Send.</p>
     </form>}
   </section>;

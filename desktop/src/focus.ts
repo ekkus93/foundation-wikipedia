@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+
 /** REM-016.3: keyboard focus helpers. A control that is removed or disabled
  * while focused would otherwise leave focus on the page body, where the next
  * Tab starts from the top and a dialog no longer hears Escape. */
@@ -70,4 +72,34 @@ export function trapTab(event: { key: string; shiftKey: boolean; preventDefault:
   const active = document.activeElement;
   if (event.shiftKey && (active === first || active === dialog)) { event.preventDefault(); last.focus(); }
   else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+}
+
+/** Key handler for a confirmation or review: Escape means Cancel. The key
+ * goes no further, so a surrounding window does not close as well. */
+export function escapeCancels(cancel: () => void, disabled = false) {
+  return (event: { key: string; preventDefault: () => void; stopPropagation: () => void }) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!disabled) cancel();
+  };
+}
+
+/** Whether focus was dropped: on nothing, the page or a surrounding view. */
+export function focusIsAdrift(active: unknown, body: unknown): boolean {
+  return !active || active === body || (active as HTMLElement).dataset?.focusHome !== undefined;
+}
+
+/** When a confirmation or review closes, give focus back to what opened it,
+ * once `ready` (its buttons are enabled again). Focus the user has since put
+ * elsewhere stays there. */
+export function useReturnFocus(open: boolean, opener: { current: HTMLElement | null }, ready = true): void {
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) wasOpen.current = true;
+    else if (wasOpen.current && ready) {
+      wasOpen.current = false;
+      if (focusIsAdrift(document.activeElement, document.body)) opener.current?.focus();
+    }
+  }, [open, ready]);
 }

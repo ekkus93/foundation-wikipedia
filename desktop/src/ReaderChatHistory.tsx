@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clampReaderChatPosition, type ReaderChatPosition } from "./readerChatWindow";
 import { invoke } from "@tauri-apps/api/core";
-import { keepFocus } from "./focus";
+import { keepFocus, escapeCancels, useReturnFocus } from "./focus";
 import ReaderChatProviderStatus from "./ReaderChatProviderStatus";
 import type { ReaderArticleContext } from "./OnlineReader";
 import { chatTextWithMath } from "./chatMath";
@@ -25,7 +25,9 @@ export default function ReaderChatHistory({ article, onClose, chat, historyVersi
   const [loadingExchanges, setLoadingExchanges] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  const deleteOpener = useRef<HTMLButtonElement>(null);
   const [deleting, setDeleting] = useState(false);
+  useReturnFocus(confirmDelete !== null, deleteOpener, !deleting);
   const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
   const [position, setPosition] = useState<ReaderChatPosition | null>(null);
@@ -253,8 +255,9 @@ export default function ReaderChatHistory({ article, onClose, chat, historyVersi
     </label>}
     {selectedThread !== null && (confirmDelete !== selectedThread ? (
       <button type="button" disabled={deleting || loadingExchanges}
-        onClick={() => setConfirmDelete(selectedThread)}>Delete this conversation…</button>
-    ) : <div role="group" aria-label="Confirm conversation deletion">
+        ref={deleteOpener} onClick={() => setConfirmDelete(selectedThread)}>Delete this conversation…</button>
+    ) : <div role="group" aria-label="Confirm conversation deletion"
+      onKeyDown={escapeCancels(() => setConfirmDelete(null), deleting)}>
       <p>Permanently delete conversation {selectedThread} and all its saved messages? Other articles, revisions, bookmarks and packs are unchanged.</p>
       <button type="button" disabled={deleting} onClick={() => void deleteSelectedThread()}>Yes, delete conversation</button>
       <button type="button" disabled={deleting} autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>

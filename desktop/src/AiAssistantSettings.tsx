@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { escapeCancels, useReturnFocus } from "./focus";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type AiLocalInventory, type AiLocalProtocol, aiLocalityDisclosure, parseAiLocalInventory, parseAiSavedLocalProfiles, validAiLocalProfileName, type AiSavedLocalProfiles, sameAiSavedLocalProfiles, needsAiProfileReview, AiProfileRefreshGate, shouldPollAiProfiles, canSaveAiLocalChoice, canTestAiLocalChoice, canConfirmAiLocalProfileDelete, latestAiSavedLocalDraft, classifyAiLocalEndpoint, activeAiLocalProfileDestination } from "./aiLocalModels";
@@ -24,6 +25,8 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
   // overwrite changes made in another window.
   const [needsReview, setNeedsReview] = useState(false);
   const [deletePending, setDeletePending] = useState<string | null>(null);
+  const deleteOpener = useRef<HTMLButtonElement>(null);
+  useReturnFocus(deletePending !== null, deleteOpener, !saving);
   const editRevision = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const epoch = useRef(new RequestEpoch());
@@ -412,8 +415,9 @@ export default function AiAssistantSettings({ offlineMode }: { offlineMode: Read
         onClick={() => void disableActiveProfile()}>Disable active local profile</button>
       <button type="button" disabled={saving} onClick={newProfile}>New profile</button>
       <button type="button" disabled={saving || needsReview || !savedProfiles.profiles.some((p) => p.name === profileName)}
-        onClick={() => setDeletePending(profileName)}>Delete saved profile…</button>
-      {deletePending !== null && <div role="alert" className="ai-local-inventory">
+        ref={deleteOpener} onClick={() => setDeletePending(profileName)}>Delete saved profile…</button>
+      {deletePending !== null && <div role="alert" className="ai-local-inventory"
+        onKeyDown={escapeCancels(() => setDeletePending(null), saving)}>
         <p>Delete saved profile <strong>{deletePending}</strong>? This removes its saved server and model selection, not the installed model. {deletePending === savedProfiles.active ? "Deleting the active profile disables local AI until you explicitly select another profile." : "The currently active profile will remain selected."}</p>
         <button type="button" disabled={saving || !canConfirmAiLocalProfileDelete(deletePending, profileName, savedProfiles, needsReview)}
           onClick={() => void removeProfile()}>Confirm delete profile</button>

@@ -5,7 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./offlineArticle";
 import PackNoticesView from "./PackNoticesView";
-import { focusOnMount } from "./focus";
+import { escapeCancels, focusOnMount, useReturnFocus } from "./focus";
 import { parseOfficialCatalog } from "./packBuilderData";
 import {
   actionLabel, actionNote, packAvailabilityLines, parseRepairActions, parseVolumes,
@@ -222,6 +222,16 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
   const [confirmDownload, setConfirmDownload] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
 
+  // REM-016.3: what opened a review, download question or notices, so that
+  // focus goes back there when it closes.
+  const reviewOpener = useRef<HTMLElement | null>(null);
+  const noticesOpener = useRef<HTMLElement | null>(null);
+  const rememberOpener = () => { reviewOpener.current = document.activeElement as HTMLElement | null; };
+  useReturnFocus(review !== null, reviewOpener, !busy);
+  useReturnFocus(confirmDownload !== null, reviewOpener, !busy);
+  useReturnFocus(noticesFor !== null, noticesOpener);
+  const cancelReview = () => { setReview(null); setMessage("Import cancelled. Nothing was installed."); };
+
   async function refresh() {
     try {
       setPacks(parseInstalledPacks(await invoke<unknown>("list_offline_packs")));
@@ -418,16 +428,17 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
         the reader searches every installed pack. Custom packs are checked for integrity before
         installing and are never shown as coming from a verified publisher.
       </p>
-      <button type="button" disabled={busy || review !== null} onClick={() => void importPack()}>
+      <button type="button" disabled={busy || review !== null} onClick={() => { rememberOpener(); void importPack(); }}>
         Import a .wpack file
       </button>
-      <button type="button" disabled={busy || review !== null} onClick={() => void importFolder()}>
+      <button type="button" disabled={busy || review !== null} onClick={() => { rememberOpener(); void importFolder(); }}>
         Import a folder of packs
       </button>
       {message && <p role="status">{message}</p>}
       {downloading !== null && <button type="button" onClick={() => void invoke("builder_cancel_download")}>Cancel download</button>}
       {confirmDownload !== null && (
-        <div className="pack-review" role="dialog" aria-label="Download image volume?" ref={focusOnMount}>
+        <div className="pack-review" role="dialog" aria-label="Download image volume?" ref={focusOnMount}
+          onKeyDown={escapeCancels(() => setConfirmDownload(null), busy)}>
           <h3>Download this image volume?</h3>
           <p>{confirmDownload} is published by the project. It downloads from the project's release host on GitHub, so it needs a connection, and installs only after its publisher signature and every byte verify. You can instead import its file with no connection.</p>
           <button type="button" disabled={busy} onClick={() => void downloadVolume(confirmDownload)}>Download</button>
@@ -436,7 +447,8 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
       )}
 
       {review && (
-        <div className="pack-review" role="dialog" aria-label={review.packs.length === 1 ? "Install pack?" : "Install packs?"} ref={focusOnMount}>
+        <div className="pack-review" role="dialog" aria-label={review.packs.length === 1 ? "Install pack?" : "Install packs?"} ref={focusOnMount}
+          onKeyDown={escapeCancels(cancelReview, busy)}>
           <h3>{review.packs.length === 1 ? "Install this pack?" : `Install these ${review.packs.length} packs?`}</h3>
           {review.packs.length > 1 && (
             <p>All of them are installed, image volumes first; article packs show their images from the volumes.
@@ -459,7 +471,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
             </div>
           ))}
           <button type="button" disabled={busy} onClick={() => void install(review)}>Install</button>
-          <button type="button" disabled={busy} onClick={() => { setReview(null); setMessage("Import cancelled. Nothing was installed."); }}>Cancel</button>
+          <button type="button" disabled={busy} onClick={cancelReview}>Cancel</button>
         </div>
       )}
 
@@ -472,19 +484,22 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
               {pack.condition !== "missing" && <TrustStatus label={pack.trustLabel} description={pack.trustDescription} />}
               <span>{pack.project} · {packContents(pack)} · {formatBytes(pack.bytes)}</span>
               {pack.condition !== "ready" && <p role="note">{CONDITION_NOTES[pack.condition]}</p>}
-              <PackAvailabilityView pack={pack} busy={busy} onAction={(action) => void startRepair(action)} />
+              <PackAvailabilityView pack={pack} busy={busy} onAction={(action) => { rememberOpener(); void startRepair(action); }} />
               <div>
                 {pack.kind === "articles" && pack.available && (
                   <button type="button" aria-label={`Licence and credits of ${pack.packId}`} aria-expanded={noticesFor === pack.digest}
-                    onClick={() => setNoticesFor(noticesFor === pack.digest ? null : pack.digest)}>Licence and credits</button>
+                    onClick={(event) => {
+                      noticesOpener.current = event.currentTarget;
+                      setNoticesFor(noticesFor === pack.digest ? null : pack.digest);
+                    }}>Licence and credits</button>
                 )}
                 {confirmRemove === pack.digest ? (
-                  <>
+                  <span onKeyDown={escapeCancels(() => { setConfirmRemove(null); setReturnTo(pack.digest); }, busy)}>
                     <span>Remove {pack.packId}? </span>
                     <button type="button" disabled={busy} aria-label={`Remove ${pack.packId}`}
                       onClick={() => void remove(pack)}>Remove</button>
                     <button type="button" disabled={busy} autoFocus onClick={() => { setConfirmRemove(null); setReturnTo(pack.digest); }}>Cancel</button>
-                  </>
+                  </span>
                 ) : (
                   <button type="button" disabled={busy} aria-label={`Remove ${pack.packId}…`}
                     autoFocus={returnTo === pack.digest}
@@ -523,11 +538,11 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
           <h3>Packs in the old format</h3>
           <p>Packs installed by an earlier version of the app are still on disk. This version does not read them; install current copies, then remove these to free the space.</p>
           {confirmLegacy ? (
-            <>
+            <span onKeyDown={escapeCancels(() => { setConfirmLegacy(false); setReturnTo("legacy"); }, busy)}>
               <span>Remove every pack in the old format? Installed packs and saved articles, with their images, are kept. </span>
               <button type="button" disabled={busy} onClick={() => void removeLegacy()}>Remove</button>
               <button type="button" disabled={busy} autoFocus onClick={() => { setConfirmLegacy(false); setReturnTo("legacy"); }}>Cancel</button>
-            </>
+            </span>
           ) : (
             <button type="button" disabled={busy} autoFocus={returnTo === "legacy"} onClick={() => { setReturnTo(null); setConfirmLegacy(true); }}>Remove old packs…</button>
           )}

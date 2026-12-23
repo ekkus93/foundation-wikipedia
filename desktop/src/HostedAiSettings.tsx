@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, useRef } from "react";
+import { escapeCancels, useReturnFocus } from "./focus";
 import { invoke } from "@tauri-apps/api/core";
 import { HOSTED_LABELS, HOSTED_PROVIDERS, loadHostedModels, saveHostedModel, validModelName, type HostedProviderId } from "./hostedModels";
 import type { ReaderOfflineMode } from "./readerOfflineMode";
@@ -17,7 +18,11 @@ export default function HostedAiSettings({ offlineMode }: { offlineMode: ReaderO
   const [keyDrafts, setKeyDrafts] = useState<Partial<Record<HostedProviderId, string>>>({});
   const [modelDrafts, setModelDrafts] = useState<Partial<Record<HostedProviderId, string>>>(() => ({ ...loadHostedModels() }));
   const [confirmDelete, setConfirmDelete] = useState<HostedProviderId | null>(null);
+  /** The provider whose "Delete key…" gets focus back. */
+  const askedToDelete = useRef<HostedProviderId | null>(null);
+  const deleteOpener = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
+  useReturnFocus(confirmDelete !== null, deleteOpener, !busy);
   const [message, setMessage] = useState<string | null>(null);
 
   async function refresh() {
@@ -75,7 +80,8 @@ export default function HostedAiSettings({ offlineMode }: { offlineMode: ReaderO
               return `${label} API key saved in secure storage.`;
             })}>Save key</button>
             {configured[provider] && (confirmDelete === provider ? (
-              <span role="group" aria-label={`Confirm deleting the ${label} key`}>
+              <span role="group" aria-label={`Confirm deleting the ${label} key`}
+                onKeyDown={escapeCancels(() => setConfirmDelete(null))}>
                 Delete the saved {label} key?
                 <button type="button" disabled={busy} onClick={() => void run(async () => {
                   setConfirmDelete(null);
@@ -85,7 +91,8 @@ export default function HostedAiSettings({ offlineMode }: { offlineMode: ReaderO
                 })}>Delete</button>
                 <button type="button" autoFocus onClick={() => setConfirmDelete(null)}>Cancel</button>
               </span>
-            ) : <button type="button" disabled={busy} onClick={() => setConfirmDelete(provider)}>Delete key…</button>)}
+            ) : <button type="button" disabled={busy} ref={askedToDelete.current === provider ? deleteOpener : undefined}
+              onClick={() => { askedToDelete.current = provider; setConfirmDelete(provider); }}>Delete key…</button>)}
             <label>
               Model
               <input value={modelDraft} maxLength={128} spellCheck={false}
