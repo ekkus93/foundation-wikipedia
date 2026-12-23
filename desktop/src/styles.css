@@ -29,6 +29,8 @@ main a { color: #36c; }
 .notice { position: fixed; left: 24px; bottom: 28px; max-width: 480px; border-radius: 18px; background: #f1ebff; padding: 16px; font-size: 14px; }
 .notice button { border: 0; background: transparent; color: inherit; cursor: pointer; margin-left: 14px; }
 @media (max-width: 800px) { .contents, .status { display: none; } .columns { display: block; padding: 20px 112px 110px 24px; } .topbar { flex-wrap: wrap; } }
+/* REM-016.3: at 480 px and below (or 200% zoom and up) a side gutter leaves too little text; the button lies over the page, which scrolls clear of it. */
+@media (max-width: 500px) { html { scroll-padding-bottom: 88px; } .columns { padding: 16px 16px 110px 16px; } .hub { right: 12px; bottom: 16px; } .fab { width: 56px; height: 56px; font-size: 26px; border-radius: 18px; } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 
 [hidden] { display: none !important; }
