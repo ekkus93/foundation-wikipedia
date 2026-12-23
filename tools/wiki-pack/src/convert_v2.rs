@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use wiki_pack_builder::build_job::ImageCleanupResult;
-use wiki_pack_builder::convert_v2::{convert, ConvertOptions, SubjectInput};
+use wiki_pack_builder::convert_v2::{add_image_volume_map, convert, ConvertOptions, SubjectInput};
 use wiki_pack_builder::wiki_pack_format::signature::{key_id, public_key, OFFICIAL_KEYS};
 
 pub const USAGE: &str = "wiki-pack convert-v2 [--sign <secret-key-file>] [--registry <dir>] [--per-pack <articles>] <out-dir> --subject <name> <v1.wpack>... [--subject <name> <v1.wpack>...]";
@@ -100,6 +100,59 @@ pub fn run(args: Vec<OsString>) -> Result<(), String> {
             report.reclaimed_bytes()
         );
     }
+    Ok(())
+}
+
+pub const ADD_MAP_USAGE: &str = "wiki-pack add-image-map --sign <secret-key-file> --registry <dir> <out-dir> <article.wpack>...";
+
+/// Add the image-volume map to official article packs converted before
+/// they carried it, as each subject's next version (2026-12-23).
+pub fn add_map(args: Vec<OsString>) -> Result<(), String> {
+    let mut signer = None;
+    let mut registry = None;
+    let mut rest: Vec<PathBuf> = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--sign") => {
+                let path = PathBuf::from(args.next().ok_or("--sign needs a key file")?);
+                let secret = crate::signing::read_secret(&path)?;
+                let id = key_id(&public_key(&secret));
+                let pinned = OFFICIAL_KEYS
+                    .iter()
+                    .find(|key| key.key_id() == id)
+                    .ok_or("that signing key is not pinned in the app")?;
+                signer = Some((pinned.publisher.to_owned(), secret));
+            }
+            Some("--registry") => {
+                registry = Some(PathBuf::from(
+                    args.next().ok_or("--registry needs a directory")?,
+                ));
+            }
+            _ => rest.push(PathBuf::from(arg)),
+        }
+    }
+    let (Some(signer), Some(registry)) = (signer, registry) else {
+        return Err(format!("usage: {ADD_MAP_USAGE}"));
+    };
+    if rest.len() < 2 {
+        return Err(format!("usage: {ADD_MAP_USAGE}"));
+    }
+    let out = rest.remove(0);
+    let report = add_image_volume_map(&rest, &out, &registry, &signer, OFFICIAL_KEYS)
+        .map_err(|error| error.to_string())?;
+    for pack in &report.packs {
+        println!(
+            "{} {} v{} {} bytes, {} articles, {}",
+            pack.pack_id, pack.lineage, pack.version, pack.bytes, pack.articles, pack.digest
+        );
+    }
+    println!(
+        "{} packs; images mapped {}; images in no published volume {}",
+        report.packs.len(),
+        report.images_mapped,
+        report.images_unknown
+    );
     Ok(())
 }
 

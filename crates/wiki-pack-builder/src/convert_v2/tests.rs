@@ -19,7 +19,8 @@ use wiki_store::record_codec::append_record_frame;
 use wiki_store::search_index::TermMatch;
 
 use super::{
-    bucket_of, convert, ConvertOptions, OutputNames, Registry, SubjectInput, REGISTRY_FILE,
+    add_image_volume_map, bucket_of, convert, ConvertOptions, OutputNames, Registry, SubjectInput,
+    REGISTRY_FILE,
 };
 
 const SECRET: [u8; 32] = [7; 32];
@@ -1763,3 +1764,168 @@ fn a_registry_from_before_versioning_still_versions_the_next_conversion_above_it
         "the version 1 article pack is retired"
     );
 }
+
+/// Rewrite a converted official article pack as the converter of
+/// 12 December wrote it: version 1, no image-volume map, signed.
+fn without_image_map(pack: &Path, out_dir: &Path) -> PathBuf {
+    use wiki_pack_format::v2::container::{read_header, read_objects};
+    use wiki_pack_format::v2::image_volume_map::IMAGE_VOLUME_MAP;
+    let mut input = std::io::BufReader::new(std::fs::File::open(pack).unwrap());
+    let header = read_header(&mut input, u64::MAX).unwrap();
+    let mut objects: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    read_objects(&mut input, &header, |object, _, reader| {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(reader, &mut bytes)?;
+        objects.insert(object.path.clone(), bytes);
+        Ok(())
+    })
+    .unwrap();
+    let mut manifest = header.manifest.clone();
+    manifest.version = 1;
+    manifest
+        .objects
+        .retain(|object| object.path != IMAGE_VOLUME_MAP);
+    let options = ConvertOptions {
+        signer: Some(("test-publisher".into(), SECRET)),
+        ..options(2)
+    };
+    super::publish(out_dir, &manifest, &options, |object, writer| {
+        writer.write_all(&objects[&object.path])
+    })
+    .unwrap()
+    .path
+}
+
+fn object_digests(pack: &Path) -> BTreeMap<String, String> {
+    let header = wiki_pack_format::v2::container::read_header(
+        &mut std::io::BufReader::new(std::fs::File::open(pack).unwrap()),
+        u64::MAX,
+    )
+    .unwrap();
+    header
+        .manifest
+        .objects
+        .iter()
+        .map(|object| (object.path.clone(), object.sha256.clone()))
+        .collect()
+}
+
+/// 2026-12-23: maths, physics, computer science and biology were converted
+/// on 12 December, before article packs carried the image-volume map, and
+/// their v1 inputs are gone. `add_image_volume_map` adds the map to the
+/// published v2 article packs from their own article records and the
+/// registry: text and records unchanged, the next version, signed again.
+#[test]
+fn the_image_volume_map_is_added_to_published_packs_as_their_next_version() {
+    use std::io::Write as _;
+    let fixture = fixture();
+    let registry_dir = temp_dir("addmap-registry");
+    let official = ConvertOptions {
+        signer: Some(("test-publisher".into(), SECRET)),
+        registry_dir: Some(registry_dir.clone()),
+        ..options(2)
+    };
+    let converted = convert(&fixture.subjects, &temp_dir("addmap-converted"), &official).unwrap();
+    // The 12 December state: map-less version 1 article packs under a
+    // registry from before versioning.
+    let old_dir = temp_dir("addmap-old");
+    let old: Vec<PathBuf> = converted
+        .packs
+        .iter()
+        .filter(|p| p.kind == PackKind::Articles)
+        .map(|p| without_image_map(&p.path, &old_dir))
+        .collect();
+    assert!(old.len() >= 3, "maths spans two packs, biology one");
+    let path = registry_dir.join(REGISTRY_FILE);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let object = json.as_object_mut().unwrap();
+    object.insert("version".into(), 1.into());
+    object.remove("versions");
+    object.remove("content_hashes");
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    let signer = ("test-publisher".to_owned(), SECRET);
+
+    let out = temp_dir("addmap-out");
+    let report = add_image_volume_map(&old, &out, &registry_dir, &signer, &keyring()).unwrap();
+    assert_eq!(report.packs.len(), old.len());
+    for (before, after) in old.iter().zip(&report.packs) {
+        assert_eq!(after.version, 2, "{} is the next version", after.pack_id);
+        let (before, after) = (object_digests(before), object_digests(&after.path));
+        for object in ["articles.shard", "records.bin"] {
+            assert_eq!(before[object], after[object], "{object} is unchanged");
+        }
+        assert!(
+            after.contains_key(IMAGE_VOLUME_MAP_PATH),
+            "the map is added"
+        );
+    }
+    let registry = Registry::load(&registry_dir).unwrap();
+    assert_eq!(registry.versions["maths"], 2);
+    assert_eq!(registry.versions["biology"], 2);
+
+    // The new packs install over the old ones, and the library now knows
+    // which volume each image is in.
+    let library = Library::open(&temp_dir("addmap-library"), &keyring()).unwrap();
+    for pack in old.iter().chain(report.packs.iter().map(|p| &p.path)) {
+        library
+            .install(std::fs::File::open(pack).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+    let packs = library.packs().unwrap();
+    assert!(packs.iter().all(|p| p.version == 2), "version 1 is retired");
+    let biology = packs
+        .iter()
+        .find(|p| p.lineage.starts_with("enwiki/biology/"))
+        .unwrap();
+    let missing = library
+        .missing_images(
+            &biology.digest,
+            &[sha(&fixture.shared), sha(&fixture.biology_only)],
+        )
+        .unwrap();
+    assert!(missing.iter().all(|m| m.volume.is_some()), "{missing:?}");
+
+    // A retry publishes the same bytes at the same version.
+    let again = add_image_volume_map(
+        &old,
+        &temp_dir("addmap-again"),
+        &registry_dir,
+        &signer,
+        &keyring(),
+    )
+    .unwrap();
+    for (first, second) in report.packs.iter().zip(&again.packs) {
+        assert_eq!(
+            (first.version, &first.digest),
+            (second.version, &second.digest)
+        );
+    }
+    // Refused: a subject given only in part, and a pack that has a map.
+    let maths_one: Vec<PathBuf> = old
+        .iter()
+        .filter(|p| p.to_string_lossy().contains("maths"))
+        .take(1)
+        .cloned()
+        .collect();
+    assert!(add_image_volume_map(
+        &maths_one,
+        &temp_dir("addmap-part"),
+        &registry_dir,
+        &signer,
+        &keyring()
+    )
+    .is_err());
+    let mapped = vec![report.packs[0].path.clone()];
+    assert!(add_image_volume_map(
+        &mapped,
+        &temp_dir("addmap-mapped"),
+        &registry_dir,
+        &signer,
+        &keyring()
+    )
+    .is_err());
+    let _ = std::io::stdout().flush();
+}
+
+const IMAGE_VOLUME_MAP_PATH: &str = wiki_pack_format::v2::image_volume_map::IMAGE_VOLUME_MAP;

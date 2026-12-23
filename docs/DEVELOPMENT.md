@@ -30,6 +30,7 @@ The eleven library crates are platform independent and **must not** import Tauri
 **Official or series library** (re-partitioned, signed, published):
 
 1. `convert-v2 [--sign <secret-key-file>] [--registry <dir>] [--per-pack <articles>] <out-dir> --subject <name> <v1.wpack>...` writes `FWPACK02` article packs (about 5,000 articles by default) and image volumes (at most 1 GiB each). With `--sign` it embeds the publisher signature in each pack (ADR 0012); without it the packs are custom.
+   `add-image-map --sign <secret-key-file> --registry <dir> <out-dir> <article.wpack>...` adds the image-volume map to official article packs converted before packs carried it (12 December and earlier). Text and records are copied unchanged; each subject gets its next version, signed again. Give all of a subject's article packs together.
 2. `library-install <library-dir> <pack.wpack>...` installs `FWPACK02` packs into a library directory with the same code the apps use, for checking converted packs on a computer.
 3. Catalog: `catalog-entry` (checks a signed v2 pack against the pinned keyring and prints its entry), `catalog-build`, `sign-catalog` and `verify-catalog` produce and check the `foundation-wikipedia/catalog/v2` catalog (`catalog.json` plus its detached `catalog.json.sig`). The sequence number must exceed that of every catalog already published. A catalog entry names a pack's lineage, version and image volumes; it does not make the pack trusted.
 

@@ -90,6 +90,7 @@ fn usage() {
     println!("       wiki-pack sign-pack <secret-key-file> <official.wpack>");
     println!("       {}", convert_v2::USAGE);
     println!("       {}", convert_v2::INSTALL_USAGE);
+    println!("       {}", convert_v2::ADD_MAP_USAGE);
     println!("       wiki-pack verify-pack-signature <file.wpack> <file.wpack.sig> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
     println!("       wiki-pack catalog-entry <official.wpack> <title> <pack-url> [<publisher> <public-key-hex> <valid-from-YYYYMMDD>]");
     println!("       wiki-pack catalog-build <publisher> <sequence> <generated-YYYYMMDD> <output-catalog.json> <entry.json>...");
@@ -1349,6 +1350,12 @@ fn main() {
         }
         Some("library-install") => {
             if let Err(error) = convert_v2::install(args.collect()) {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        Some("add-image-map") => {
+            if let Err(error) = convert_v2::add_map(args.collect()) {
                 eprintln!("{error}");
                 std::process::exit(1);
             }

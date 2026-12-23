@@ -1154,6 +1154,226 @@ fn write_article_pack(
     })
 }
 
+/// What [`add_image_volume_map`] published.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AddMapReport {
+    pub packs: Vec<OutputPack>,
+    /// Images the articles use whose volume the registry names.
+    pub images_mapped: u64,
+    /// Images the articles name that no published volume holds.
+    pub images_unknown: u64,
+}
+
+/// One input article pack, read and checked, with the map it will carry.
+struct MapInput {
+    path: PathBuf,
+    subject: String,
+    lineage: String,
+    version: u64,
+    digest: String,
+    map: Vec<u8>,
+}
+
+/// Add the image-volume map (REM-014) to official article packs published
+/// before article packs carried it (2026-12-23). Each pack's article shard
+/// and record table are copied unchanged; the map comes from the images its
+/// own article records list and the volume the registry says ships each
+/// one. The result is the subject's next version, signed again, so it
+/// installs as an update; the registry records it.
+///
+/// Every input must be a signed official article pack of `signer`'s
+/// publisher with no map, and a subject's packs must all be given together.
+/// A retry with the same inputs reproduces the same packs at the same
+/// version.
+pub fn add_image_volume_map(
+    packs: &[PathBuf],
+    out_dir: &Path,
+    registry_dir: &Path,
+    signer: &(String, [u8; 32]),
+    keyring: &[wiki_pack_format::signature::TrustedKey],
+) -> Result<AddMapReport, ConvertError> {
+    use wiki_pack_format::v2::container::{read_header, read_objects};
+    use wiki_pack_format::v2::signature::{verify, Trust};
+
+    let mut registry = Registry::load(registry_dir)?;
+    let mut report = AddMapReport::default();
+    let mut inputs: Vec<MapInput> = Vec::new();
+    for path in packs {
+        let bad = |why: &str| ConvertError::Input(format!("{}: {why}", path.display()));
+        let mut input = BufReader::new(File::open(path).map_err(io_at("opening", path))?);
+        let header = read_header(&mut input, MAX_V1_PACK_BYTES)?;
+        match verify(&header, keyring) {
+            Ok(Trust::Official { publisher, .. }) if publisher == signer.0 => {}
+            _ => return Err(bad("not an official pack of this publisher")),
+        }
+        let manifest = &header.manifest;
+        if manifest.kind != PackKind::Articles {
+            return Err(bad("not an article pack"));
+        }
+        if manifest
+            .objects
+            .iter()
+            .any(|object| object.path == IMAGE_VOLUME_MAP)
+        {
+            return Err(bad("already has an image-volume map"));
+        }
+        let subject = manifest
+            .lineage
+            .split('/')
+            .nth(1)
+            .filter(|_| manifest.lineage.split('/').count() == 3)
+            .ok_or_else(|| bad("not a series lineage"))?
+            .to_owned();
+        let volume_index: BTreeMap<&str, u16> = manifest
+            .image_volumes
+            .iter()
+            .enumerate()
+            .map(|(n, lineage)| (lineage.as_str(), n as u16))
+            .collect();
+        let mut shard = Vec::new();
+        read_objects(&mut input, &header, |object, _, reader| {
+            if object.path == ARTICLE_SHARD {
+                reader.read_to_end(&mut shard)?;
+            }
+            Ok(())
+        })?;
+        let mut used: BTreeMap<[u8; 32], u16> = BTreeMap::new();
+        let mut at = 0_usize;
+        while at < shard.len() {
+            let length = shard
+                .get(at..at + 8)
+                .map(|b| u64::from_le_bytes(b.try_into().expect("eight bytes")))
+                .ok_or_else(|| bad("truncated frame"))?;
+            let end = at
+                .checked_add(8)
+                .and_then(|n| n.checked_add(length as usize))
+                .filter(|end| *end <= shard.len())
+                .ok_or_else(|| bad("truncated frame"))?;
+            let decoded =
+                decode_record_at(&shard[at..end], 0).map_err(|error| bad(&format!("{error:?}")))?;
+            if let PageRecord::Article(article) = decoded.record {
+                for sha in article.media.iter().filter_map(|m| m.sha256.as_ref()) {
+                    let sha = sha.to_ascii_lowercase();
+                    let Some(volume) = registry.images.get(&sha) else {
+                        report.images_unknown += 1;
+                        continue;
+                    };
+                    let index = volume_index.get(volume.as_str()).ok_or_else(|| {
+                        bad(&format!("uses {volume}, which the pack does not list"))
+                    })?;
+                    let digest =
+                        sha_bytes(&sha).ok_or_else(|| bad("image digest is not SHA-256"))?;
+                    if used.insert(digest, *index).is_none() {
+                        report.images_mapped += 1;
+                    }
+                }
+            }
+            at = end;
+        }
+        let mut entries: Vec<([u8; 32], u16)> = used.into_iter().collect();
+        let map = if entries.is_empty() {
+            Vec::new()
+        } else {
+            image_volume_map::encode(&mut entries, manifest.image_volumes.len())
+                .map_err(|error| bad(&format!("{error:?}")))?
+        };
+        inputs.push(MapInput {
+            path: path.clone(),
+            subject,
+            lineage: manifest.lineage.clone(),
+            version: manifest.version,
+            digest: header.digest_hex(),
+            map,
+        });
+    }
+
+    // One version per subject, decided over all of its packs.
+    let mut subjects: BTreeMap<&str, Vec<&MapInput>> = BTreeMap::new();
+    for input in &inputs {
+        subjects.entry(&input.subject).or_default().push(input);
+    }
+    let mut decided: BTreeMap<String, (u64, String)> = BTreeMap::new();
+    for (subject, group) in &mut subjects {
+        group.sort_by(|a, b| a.lineage.cmp(&b.lineage));
+        let lineages: BTreeSet<&str> = group.iter().map(|i| i.lineage.as_str()).collect();
+        let published = registry.buckets.get(*subject).copied().unwrap_or(0) as usize;
+        if lineages.len() != group.len() || group.len() != published {
+            return Err(ConvertError::Input(format!(
+                "{subject}: give all {published} of its article packs, once each"
+            )));
+        }
+        let mut digest = Sha256::new();
+        digest.update(b"foundation-wikipedia/add-image-volume-map\0");
+        for input in group.iter() {
+            for part in [
+                input.lineage.as_bytes(),
+                input.digest.as_bytes(),
+                &input.map,
+            ] {
+                digest.update((part.len() as u64).to_le_bytes());
+                digest.update(part);
+            }
+        }
+        let hash = format!("{:x}", digest.finalize());
+        let stored = registry.versions.get(*subject).copied().unwrap_or(0);
+        let version = if registry.content_hashes.get(*subject) == Some(&hash) {
+            stored
+        } else {
+            if group.iter().any(|input| input.version != stored) {
+                return Err(ConvertError::Input(format!(
+                    "{subject}: the packs are not the published version {stored}"
+                )));
+            }
+            stored + 1
+        };
+        decided.insert((*subject).to_owned(), (version, hash));
+    }
+
+    let options = ConvertOptions {
+        signer: Some(signer.clone()),
+        ..ConvertOptions::default()
+    };
+    for input in &inputs {
+        let mut file =
+            BufReader::new(File::open(&input.path).map_err(io_at("opening", &input.path))?);
+        let header = read_header(&mut file, MAX_V1_PACK_BYTES)?;
+        if header.digest_hex() != input.digest {
+            return Err(ConvertError::Input(format!(
+                "{}: changed on disk while adding the map",
+                input.path.display()
+            )));
+        }
+        let mut objects: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        read_objects(&mut file, &header, |object, _, reader| {
+            let mut bytes = Vec::new();
+            reader.read_to_end(&mut bytes)?;
+            objects.insert(object.path.clone(), bytes);
+            Ok(())
+        })?;
+        let mut manifest = header.manifest.clone();
+        manifest.version = decided[&input.subject].0;
+        if !input.map.is_empty() {
+            manifest.objects.push(Object {
+                path: IMAGE_VOLUME_MAP.into(),
+                sha256: format!("{:x}", Sha256::digest(&input.map)),
+                bytes: input.map.len() as u64,
+            });
+            objects.insert(IMAGE_VOLUME_MAP.into(), input.map.clone());
+        }
+        report
+            .packs
+            .push(publish(out_dir, &manifest, &options, |object, writer| {
+                writer.write_all(&objects[&object.path])
+            })?);
+    }
+    for (subject, (version, hash)) in decided {
+        registry.versions.insert(subject.clone(), version);
+        registry.content_hashes.insert(subject, hash);
+    }
+    registry.save(registry_dir)?;
+    Ok(report)
+}
+
 /// A lowercase or uppercase hex SHA-256 as bytes.
 fn sha_bytes(hex: &str) -> Option<[u8; 32]> {
     if hex.len() != 64 || !hex.is_ascii() {
