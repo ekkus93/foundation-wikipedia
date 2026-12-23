@@ -139,3 +139,4 @@ Where each official set now lives:
 | chemistry | `<card>/series-v2-signed` | same folder |
 | earth and space | `<card>/series-v2-earthspace` | same folder |
 | maths, physics, computer science, biology | `<card>/series-v2-core-2026-12-23` | `~/foundation-wikipedia-backups/series-v2-official-2026-12-12` |
+- CI on `add-image-map` `1c3b1a6e261aadf52b6871e0e23708620f2959a4`: all passed. Rust workspace 51413313346, Pack inputs on Windows and macOS 51413313287, Android FFI bridge 51413313427, Platform shells 51413313301, Desktop Windows and macOS 51413312612.
