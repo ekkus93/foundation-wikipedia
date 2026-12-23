@@ -146,3 +146,16 @@ The full rules are in `HANDOFF_2026-12-21.md`. The ones most often needed:
   - destructive tests go only in `.remtest`;
   - never uninstall the real app or clear its data;
   - a plain `assembleDebug` builds the real package id, so check with `aapt` before installing.
+
+## Since the handoff (23 December 2026)
+
+- Owner decisions 18f–18h: remove snapshot activation, drop the Wikidata exact-revision lookup, and the owner runs the Windows/macOS installers later.
+- CI recorded for `e904d220` (7/7) and `ab892df9` (6/6, one emulator re-run).
+- REM-008.5: v1 shard reader (`34dd8e8d`), snapshot activation (`876924f7`) and Wikidata lookup (`8eba78a4`) removed; only the media group, waiting on STORE-002, is left.
+- Image viewer centred so zoom and arrow keys stay on the image (`62f707d5`), seen on the A54.
+- Desktop dark mode puts white behind images (`d7932840`).
+- A54 test app: the open chat and unsent question survived nine font-size changes.
+- Emulator timeouts now report what was on screen and what was busy (`57d045a5`, `c19a0248`, `2adc3cac`).
+- REM-019.1: Linux desktop update passed over a small test library and over the official chemistry packs.
+- REM-019.1: Windows and macOS install checklist added for the owner.
+- REM-018.3/.4: status discrepancies and receipts index brought up to date; new proposals are in section F of the discrepancies doc.

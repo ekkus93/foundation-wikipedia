@@ -63,3 +63,60 @@ Owner rules applied: parent boxes are the owner's; STORE-002 and STORE-003 stay 
 | Progress under REM-018 | ".1 stays open: ADRs 0004/0005 and the Python staging sections…; CLAUDE.md's curl line, `--help` footer and crate comments are flagged" | All since done |
 | Canonical STORE-004 and others | Dated 2026-10 progress entries ending "remains unchecked" for items since ticked | Leave as history; the Done notes govern |
 | REM_020_1 table | Lists 004.5, 010.3, 013.3, 016.1, 016.5, 017.4 as open | Refresh at REM-020.4 |
+
+## Update 2026-12-23
+
+Added on master at `2939e21bb8d54ce98b760cae77c70b7b46a214fc`. Sections A–E above are the 2026-12-22 state and are kept. **No box was ticked or unticked by this update.** CI receipts are in the [receipts index](REM_018_4_RECEIPTS_INDEX_2026-12-21.md#update-2026-12-23).
+
+### What changed since 2026-12-22
+
+- **A1–A7:** ticked by owner decision 18e. REM-014.3 was left open then.
+- **B1:** the drawn-map question is decided (18a), and saving from installed packs was added (18b, 18c). See F3.
+- **B3, B4:** REM-008.4 and REM-002.5 are now ticked with exact-head CI. REM-009.3 was also ticked.
+- **C1:** REM-017.4 was unticked (18d).
+- **B2, B5–B9, C2, C3:** unchanged.
+- **18f, 18g:** `activation.rs` with its one dependent media function, and the exact-revision Wikidata lookup, are removed with exact-head CI (`c31d437fb97555fa6713531a5bc81cfee49cef9f`, 7/7). **REM-008.5 is now blocked only by the media group** (`media_gc`, `shared_media`, `media_lease`, `legacy_store` and the `media-maintenance` / `media-owner-release` CLI), which waits for STORE-002 to close.
+- **18h:** the owner will run the Windows and macOS installers later; REM-019.1 stays open until they report back.
+
+### F. Proposals for the owner
+
+| # | Box | Proposal | Reason | Caveat |
+| --- | --- | --- | --- | --- |
+| F1 | Remediation REM-009.4 | Tick | A54 killed and full moves, emulator recovery tests, card-out host tests on `c16f3bd3` (4/4) ([evidence](REM_009_4_A54_LIBRARY_MOVE_2026-12-21.md)) | Card removal on the device was skipped by owner decision |
+| F2 | Remediation REM-013.4 | Tick | Rebuild comparison, cancel, kill and resume, lost-notice fix and installed-size fix, each with exact-head CI (`52d3277b`, `1376d638`, `232723a2`) ([evidence](REM_013_4_REBUILD_AND_RESUME_2026-12-20.md)) | Per-series-member notice receipts are REM-013.1's work |
+| F3 | Remediation REM-014.3 | Owner decision (may be tickable) | Real fixtures and credits through build, conversion, install, save and migration (`ab892df9`, 6/6 after one re-run); formula font and drawn maps done earlier | Diagram and formula appearance by eye and pinch zoom are not recorded; Android image zoom is tested on the emulator only |
+| F4 | Remediation parent REM-002 | Owner's tick | All five children are ticked; 002.5 is [qualified](REM_002_5_GUI_CLI_EQUIVALENCE_2026-12-22.md) on `55d4dcf8` (5/5) | Parents are the owner's |
+
+No other unticked child box looks complete: 008.5 (media group), 009.5 (power-loss decision), 011.1 and 011.3 (deferred), 011.4 (no Enterprise access), 012 (deferred), 013.1, 015 (deferred items, owner marks, keys and live traffic), 016.3 (two owner questions and remaining checks), 016.4, 017.2–.5, 018.3, 018.4, 019 and 020.2–.5. No ticked box is proposed for unticking.
+
+### G. Exact-head CI behind each ticked child box
+
+All 56 ticked remediation children, as re-read on 2026-12-23.
+
+| State | Count | Boxes |
+| --- | --- | --- |
+| The evidence doc names exact-head CI that GitHub still shows as passed | 13 | 002.5, 003.3, 004.5, 008.4, 009.3, 010.2, 010.3, 010.4, 010.5, 013.3, 014.4, 016.1, 016.5 |
+| The doc names passing CI, but GitHub no longer returns the runs | 38 | 001.1–.4, 002.1–.4, 003.1, .2, .4, 004.1–.4, 005.1–.4, 006.1–.5, 007.2–.4, 008.1–.3, 009.1, 009.2, 010.1, 011.2, 013.2, 014.2, 016.2, 017.1 |
+| The evidence doc does not itself name passing CI for the closing work | 5 | 007.1, 014.1, 018.1, 018.2, 020.1 (below) |
+
+| Box | What is missing | What exists |
+| --- | --- | --- |
+| 007.1 | No commit SHA or run ID; the doc points to a session report that is not in the repository | Its reproduction is inverted by the REM-007.2 regression test (`e2e149bd`), whose CI is recorded only |
+| 014.1 | The closing head `f2f86a14` is named in the TODO note, not in a REM-014.1 evidence doc | `f2f86a14` 4/4, confirmed |
+| 018.1 | The last audits (ADR 0004/0005, Python staging notes) cite no CI | Earlier parts cite `4579c996` (no longer returned); the audit commit was pushed under `07f7a799`, 2/2 |
+| 018.2 | The 2026-12-22 register cites no CI of its own (A7 asked for review and exact-head CI) | Pushed under `07f7a799`, 2/2, confirmed |
+| 020.1 | The doc still says it is complete once its CI is checked; the run is named only in the TODO note | `67074dbb` 2/2, confirmed |
+
+Proposed: keep all five ticked, and add the CI line to the 014.1, 018.1, 018.2 and 020.1 evidence docs. Whether "recorded only" is enough for the 38 is the open REM-018.4 question (receipts index, gap 1).
+
+### H. Inconsistencies found
+
+| Where | Problem |
+| --- | --- |
+| Viewer fix `62f707d5` | Android FFI bridge failed on both attempts at that head, on image and pack-save tests, and no evidence doc records it. REM_016_3 Android says "Fixed" with a unit test and an A54 look but no CI. Later `2adc3cac` passed the workflow |
+| [REM_014_3 visuals evidence](REM_014_3_VISUALS_EVIDENCE_2026-12-20.md), status of 2026-12-22 | Still lists the PNG-in-SVG path and real fixtures as open; `ab892df9` closed both |
+| [REM_014_3 credits](REM_014_3_CREDITS_AND_FIXTURES_2026-12-22.md), "Remaining" | Still lists exact-head CI, recorded in the section below it |
+| [Requirements register](REM_018_2_REQUIREMENTS_REGISTER_2026-12-22.md), R-002 and R-008 | Still says REM-002.5 is unticked and describes REM-008.4 gaps since closed |
+| Receipts index, rows marked **C** for 2026-12-18 heads | GitHub no longer returns several of them |
+| Remediation TODO | Header still says every item is unchecked; the REM-002 progress note still says .5 is open (rows of section E remain) |
+| Dark-mode image backing `d7932840` | Described only in passing in the REM-019.1 doc; the REM-016.3 docs do not record it |
