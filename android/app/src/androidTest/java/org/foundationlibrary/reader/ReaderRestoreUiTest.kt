@@ -251,7 +251,7 @@ class ReaderRestoreUiTest {
 
             compose.activityRule.scenario.recreate()
 
-            compose.waitUntil(timeoutMillis = 30_000) {
+            compose.waitOrDescribe("the chat and its question after recreation") {
                 shown("Ask about “Moon”") && shown("How far is it?")
             }
         } finally {

@@ -53,7 +53,7 @@ class PackSaveUiTest {
         library().removeSavedArticle(page.project, page.pageId)
     }
 
-    private fun waitFor(text: String) = compose.waitUntil(timeoutMillis = 30_000) {
+    private fun waitFor(text: String) = compose.waitOrDescribe("“$text”") {
         compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     }
 
