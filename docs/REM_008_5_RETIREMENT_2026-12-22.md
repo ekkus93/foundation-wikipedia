@@ -37,3 +37,14 @@ Callers below were checked on 2026-12-22; check again before deleting.
 ## Checks
 
 On the installer-removal commit before rebasing: format, clippy with `-D warnings`, `cargo test --workspace --locked` (1,818 passed), script tests and fixture provenance passed. No UniFFI export or desktop source changed. Exact-head CI had not been checked when this was written.
+
+## CI (2026-12-23)
+
+Exact head `e904d220cbaaab4a472420def9eed74a0a6aa4fa` (`4e73f506`, `66ef8c66`, this note), all passed:
+- Rust workspace 51204129939;
+- Android FFI bridge 51204129959;
+- Android record codec probe 51204130088;
+- Android Rust ABI qualification 51204129901;
+- Pack inputs on Windows and macOS 51204129899;
+- Platform shells 51204130013;
+- Desktop Windows and macOS 51204128923, started by hand.
