@@ -75,3 +75,4 @@ f91c8960491cc38fd99bde4b21c5ca300b226452e6dc6b557674349b3f1bc33c  enwiki-earthsp
 ## CI
 
 - Converter fix `2475ed6956f5100ef677e8be022096aaac586034`: Rust workspace 51399182458, Android FFI bridge 51399182805, Platform shells 51399181948 and Desktop Windows and macOS 51399179410 passed. Pack inputs on Windows and macOS (51399181694) failed on both systems in an unrelated test: `a_failed_on_device_model_never_falls_back_to_a_hosted_provider` (REM-015.5, `6678fda3`) needs `models/test-stories260K.gguf`, which that workflow did not download. Fixed in the workflow at `6b0c5bf9`.
+- Workflow fix `6b0c5bf99f0ad09cc2286e0d3b6b9b95a9c704c5`: Pack inputs on Windows and macOS 51403691455 (both systems, including the converter tests), Rust workspace 51403691651 and Platform shells 51403691982 passed.
