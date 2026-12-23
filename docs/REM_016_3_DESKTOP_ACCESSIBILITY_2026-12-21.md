@@ -33,13 +33,44 @@ Scope: the desktop part of REM-016.3. Colour contrast of the palettes and reduce
 6. **Names:** the trust status, saved AI destination and player time carried an `aria-label` on an element with no role, which assistive technology may drop; a citation button's name did not contain its visible "[1] Section" text (WCAG 2.5.3).
 7. **Text could not be enlarged.** Sizes are in pixels and the window did not zoom. `zoomHotkeysEnabled` is now on (Ctrl/Cmd with `+`, `−`, `0`, or Ctrl with the wheel; up to 1000% on Linux and macOS), with the single added permission `core:webview:allow-set-webview-zoom`.
 
+## Real app, keyboard only (2026-12-23)
+
+The debug Linux app (WebKitGTK) was driven by keyboard only in a virtual display (Xvfb with openbox), in a private network namespace and session bus, with `HOME` and every `XDG_*` folder in a scratch folder. Focus was read through AT-SPI and checked in screenshots. Data: the synthetic packs `android-images`, its image volume, `android-sample` and `android-sample-v2` from `fixtures/synthetic/wpack`, and a stand-in local model server on 127.0.0.1 that lists one model. Screenshots were not committed. One-off, not in CI.
+
+| Area | Driven | Result |
+|---|---|---|
+| Action button and its menu | open, the four actions, Escape | pass |
+| Settings | all nine categories and their controls; licences list; saving a local AI profile and its delete confirmation | delete confirmation failed |
+| Pack install | folder and file import, review, Cancel, Install | Escape and focus return failed |
+| Installed packs | remove confirmation, licence and credits panel | Escape failed; closing the panel lost focus |
+| Reading a pack article | search, open, Tab into the article | focus not visible; heading not focused |
+| Article chat | open, type a question, review card, Cancel, Escape | Cancel lost focus; Escape on the card closed the whole chat |
+| Image viewer | open from a linked image, `+` `-` `0` and arrows, Tab, Escape | focus did not return to the image |
+| Offline panel | open, Tab, Escape | pass |
+| 700 px window at 200% (about 350 CSS px) | reader, action menu, chat | pass with the narrow layout below |
+
+Not driven: the audio and video player and the outside-link question, because no test pack has media or a link outside Wikipedia.
+
+## Failures found and fixed (2026-12-23)
+
+Each has a test in `focus.test.mjs` or `readerLayout.test.mjs`, committed before its fix.
+
+1. **Escape did nothing on confirmations and reviews.** Pack install review, image-volume download question, pack and old-pack removal, AI profile and hosted key deletion, history and reading-data deletion, saved chat deletion and the chat request review now treat Escape as Cancel. On the chat review and chat deletion, Escape had closed the whole chat window.
+2. **Focus did not return to what opened them.** After Cancel, Escape or Install, focus is back on the button that opened the review or confirmation (once it is enabled again), and after closing a pack's licence and credits, on that button.
+3. **Image viewer:** closing left focus on the article frame, so the next Tab went to its first link. The frame now focuses the link that was activated; the link and playback questions do the same.
+4. **Focus was off screen in an article.** WebKitGTK scrolls only the article frame to its focused link, not the page around it. The frame now says when keyboard focus lands in it, and the page scrolls it into view. A mouse click does not move the page.
+5. **An opened article's heading did not take focus:** it stayed on the tab panel, with nothing visible.
+6. **Narrow windows:** at 500 CSS px and below, the 112 px side gutter for the action button is gone (16 px each side). The button is smaller and lies over the page, which has room to scroll the last lines and keyboard focus clear of it. The window is at least 700 px wide, so this width is reached by zooming.
+
+Items 3 and 4 change the article frame's one script, so its hash in `readerLayout.ts` and `tauri.conf.json` changed. The frame's sandbox and policy are otherwise as before.
+
 ## Open
 
 - **Live assistive technology** (Orca, NVDA, VoiceOver): not tried. In particular, whether status messages that appear with their text already in them are announced, and how the reader tab row (a tab list that also holds Close and New tab buttons, which ARIA does not allow) is read.
-- **WebKitGTK with real packs, WebView2 and WKWebView:** apart from the Pack Builder steps above, the focus changes were driven only in Chromium. Dialogs, the chat, the image viewer and the player were not exercised in the real app.
+- **WebView2 and WKWebView:** not exercised.
+- **Not driven in the real app:** the audio and video player, the outside-link and playback questions, the Pack Builder's review, build, export and My Packs views with data, and the history, reading-data, hosted-key, saved-chat, old-pack and image-volume download confirmations (their changes are covered by tests only).
 - **Zoom while focus is inside the article frame:** the zoom keys are heard by the app's own page only, so they are not expected to work there. Zoom is not remembered between launches.
-- **Images that are not links** in an article cannot be opened in the viewer by keyboard (linked images, the usual Wikipedia form, can, by reading the script).
-- **Narrow windows:** nothing scrolls sideways at 320 px, but the reader keeps a wide right margin for the action button, leaving a narrow column.
+- **Images that are not links** in an article cannot be opened in the viewer by keyboard.
 - **Android:** rotation, dynamic colour, touch targets and the same page/tab/scroll/chat on Settings return are not part of this record.
 
 ## CI
