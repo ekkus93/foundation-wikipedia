@@ -37,3 +37,18 @@ Test commit `d9366dfa002c6cca08576ac8f4d31b475b9b42b1` (`test(rem-014)`), pushed
 - Android image zoom is still tested only on CI's emulator.
 - Not looked at by eye in either app.
 - Fixture fetching is finished; no download is in progress.
+
+## CI (2026-12-23)
+
+Exact head `ab892df9f54ee2807630a7a762e4de7e8235cabb` (test `d9366dfa`, this doc). These passed on the first attempt:
+- Rust workspace 51204682033;
+- Pack inputs on Windows and macOS 51204682007;
+- Platform shells 51204682091;
+- Android Rust ABI qualification 51204682222;
+- Android record codec probe 51204682253.
+
+Android FFI bridge 51204682113 failed its first attempt on 2 of 94 emulator tests, neither touched by these commits, which change only Rust tests and fixtures:
+- `PackSaveUiTest.aPackArticleIsSavedWithWorkOfflineOn`;
+- `ReaderRestoreUiTest.recreationKeepsTheOpenChatAndItsQuestion`, which also failed once on `97d3c6de`.
+
+A rerun of the failed job passed. Both tests now describe the screen when they time out (`57d045a5`, CI 4/4), so their next failure shows its cause.
