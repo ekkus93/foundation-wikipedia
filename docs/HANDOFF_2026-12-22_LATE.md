@@ -170,3 +170,8 @@ The full rules are in `HANDOFF_2026-12-21.md`. The ones most often needed:
 - **Still found, not fixed:** official chemistry packs (12 Dec) predate the image-to-volume map, so images say "an image volume this pack does not name" — rebuild under REM-019.3.
 - **Disk:** keep to one large build at a time; three together filled /home on 23 Dec.
 - No subagents, worktrees or local builds are running. The A54 is idle; REM-014.3 is on hold until the owner hands it over.
+
+### After the restart (23 December)
+
+- **CI:** reader fixes `455768c4c4c9ec789843f19b73a221f110b9958d` passed all workflows (Rust 51388020407, Android FFI bridge 51388020418, Desktop launch smoke 51388020193, Platform shells 51388020593, Desktop Windows and macOS 51388020347 and 51388018158). The REM-016.3 head `1cd65e38` failed Desktop Windows on a CRLF test defect, fixed at `d0226022` and green there; recorded in the REM-016.3 doc.
+- **Owner ticks:** REM-009.4 (`be63b447`), REM-002 (`2069be47`), REM-014.3 (`8ae96d8b`), REM-014 (`57323784`). REM-013.4 also ticked; its parent REM-013 waits on 013.1, REM-009 on 009.5.

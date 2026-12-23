@@ -76,3 +76,8 @@ Items 3 and 4 change the article frame's one script, so its hash in `readerLayou
 ## CI
 
 Exact head `0a6b6a626327a23b7f50596ce2c4c6ac54039245`: all four workflows passed. Rust workspace 50930945967, Desktop launch smoke 50930945978, Desktop Windows and macOS 50930945989, Platform shells 50930945983. It contains `6556aabe`, whose nine workflows also passed (see `REM_017_3_FIRST_SEARCH_WARM_2026-12-21.md`).
+
+### Keyboard pass, 2026-12-23
+
+- Head `1cd65e3829e51514b75da36c346c07a44d29f8cb` (fixes `e5dc8e7b`, `ad7cc779`, `265be92c`): Rust workspace, Desktop launch smoke and Platform shells passed; **Desktop Windows and macOS failed on Windows only** (runs 51388701663, 51388791620). The new narrow-window test split `styles.css` on `"\n"`; Windows CI checks it out with CRLF, so its `@media` lines ended in `\r` and never matched ("320 px: 152 px of side padding"). A test defect, not an app one: reproduced locally by converting the stylesheet to CRLF.
+- Fix `d0226022` splits on `/\r?\n/`. Exact head `d02260222e864f4dd81a9fcac46a8f4af0be8937`: all passed. Rust workspace 51392005297, Desktop launch smoke 51392005259, Platform shells 51392005398, Desktop Windows and macOS 51392005338 and 51392003964 (hand-started).
