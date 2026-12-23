@@ -158,9 +158,52 @@ The previous one is a rebuild of the `272b856d` candidate above, not the same fi
 - Installing over an installed `.deb`, and Windows or macOS.
 - Commits after `ab1490e5`.
 
+## Desktop update over a large real library (2026-12-23)
+
+The same update check as above, over the official chemistry packs. **It passed: nothing was lost, and no pack was reinstalled or re-indexed.** REM-019.1 stays open.
+
+**Packages** (Debian 13 x86_64, `npm run tauri -- build --bundles appimage`, Rust 1.90.0)
+
+| Role | Source | Size | SHA-256 |
+|---|---|---|---|
+| Previous | `272b856d` | 148,281,848 B | `9f361f436fcae63fa031c61dd901ea143f2cdd056df4fd204cc2cba1761e9adb` |
+| Newer | `7b2e0da7` (master when built) | 148,474,360 B | `8aea30ae96499d324907b3f672e34aeda4f7153201630c7e902a315117d8326e` |
+
+**How it ran.** As above (Xvfb, private session bus, no network, `APPIMAGE_EXTRACT_AND_RUN=1`), with `HOME` and every `XDG_*` folder in a scratch folder on the build SD card.
+
+**The library**
+- The seven `enwiki-chemistry` article packs and the two `enwiki-images-chemistry` volumes, signed with the official key (2,293,459,371 B), installed with "Import a folder of packs" in the previous app. All nine show "Verified publisher". The install took about 11 minutes on the card.
+- 31,613 articles and 56,893 images; database 145 MB; 2.44 GB in the app's data folder.
+- Work offline on; Dark, Large, Wide; history on; "Aspirin" bookmarked. "Hypotenuse" was saved with recorded replies through a temporary, uncommitted test in a copy of `272b856d`, as above.
+
+**Results with the newer app**
+
+| Check | Result |
+|---|---|
+| Start | Window in 1.2 s on the first launch over this data (later launches 1.2 and 1.4 s; previous app 1.3 and 1.5 s). Times are to the window appearing. No library error, and nothing logged about migration |
+| Packs | The same nine; screenshots of the whole pack list, including each pack's missing volumes and the saved article, are pixel-identical |
+| Search | Finds and opens an article from each of the seven packs: Acid (01), Aspirin (02), Sulfur (03), Catalysis (04), Ketone (05), Silicon (06), Benzene (07). "Check search" answers "Search covers every installed article." |
+| Images | Aspirin, Benzene, Catalysis and Acid show images from the chemistry volumes. Each article reports the same number of unavailable images as before the update |
+| Saved article | Listed, found by search and opened with its drawing |
+| Bookmark and history | The history page is pixel-identical before any reading in the newer app |
+| Settings | Dark, Large, Wide, history on and Work offline on |
+
+**Files.** 18 of 21 files are byte-identical, including all nine pack and volume files (their SHA-256 also equals the published files'). The three that changed:
+- `library.sqlite` and its `-wal` (format stays `user_version` 6): `saved` gained an empty `text_license` column, and the background search-index merge rewrote `article_fts_config`, `article_fts_data` and `article_fts_idx`. `article_fts_docsize` (31,613 rows), `articles`, `titles`, `packs`, `images` and the saved-article tables' other values are unchanged.
+- `user-state.sqlite`: eight more history rows, one for each article opened in the newer app; the earlier rows are unchanged.
+
+**The one visible difference** is intended: in the dark theme the newer app puts white behind images, so structure drawings are readable (`d7932840`).
+
+**Seen in both versions** (not caused by the update, not fixed here)
+- With Work offline on, "Open exact title" on the saved "Hypotenuse" says it "is not in the installed pack", although search finds it and opens it.
+- Many articles say some images are "in an image volume this pack does not name". These packs were built before the image-to-volume map (`a10deefa`), so the library cannot tell which volume holds a missing image (`image_volume_of` is empty).
+- Sulfur shows a large blank area near the top, as does Silicon. Not investigated.
+
+**Not covered:** a library with more than one subject installed, image volumes other than chemistry, AI chats and profiles, custom pack jobs, an installed `.deb`, Windows and macOS.
+
 ## Still open for REM-019.1
 
 - **Run the installers:** install the NSIS and .dmg packages on real Windows and macOS machines and start them. Nothing here has executed them.
-- **Desktop update on a real library:** done for the Linux AppImage with a small library of test packs (see "Desktop update over a library"). A large library of real packs has not been tried.
+- ~~**Desktop update on a real library:**~~ done for the Linux AppImage, with a small library of test packs and with the official chemistry packs (see the two "Desktop update" sections).
 - **Code signing for Windows and macOS:** an owner decision (see Signing).
 - **Rebuild again from the final release head.** The `272b856d` candidates include `a5857fc5`. Later commits (for example `98f7c3a6`, which moved desktop install code into helper functions) are not in them.
