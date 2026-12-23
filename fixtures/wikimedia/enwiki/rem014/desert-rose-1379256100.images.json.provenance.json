@@ -1,0 +1,12 @@
+{
+  "source": "wikimedia",
+  "license": "Metadata from Wikimedia file description pages (CC BY-SA 4.0 / CC0 as published by Wikimedia); describes freely licensed files",
+  "sha256": "0daa0a59113a26ba6fd485dc3e3106be770237f82ce6f33952b258bb14f93403",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=imageinfo&titles=File%3ARoses+des+Sables+Tunisie.jpg%7CFile%3ABaryte-121038.jpg%7CFile%3ADesert+flower.jpg&iiprop=url%7Cmime%7Csize%7Csha1%7Cextmetadata&iiurlwidth=330&iiextmetadatafilter=LicenseShortName%7CArtist%7CAttribution%7CCredit%7CAttributionRequired",
+  "project": "enwiki",
+  "page_id": 747152,
+  "revision_id": 1379256100,
+  "title": "Desert rose (crystal)",
+  "retrieved": "2026-12-22",
+  "description": "Exact Action API imageinfo response for the images of revision 1379256100 of Desert rose (crystal) (page/revision fields identify the article revision, not the file pages). REM-014.3 fixture."
+}

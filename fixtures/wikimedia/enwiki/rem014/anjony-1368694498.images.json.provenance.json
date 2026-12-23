@@ -1,0 +1,12 @@
+{
+  "source": "wikimedia",
+  "license": "Metadata from Wikimedia file description pages (CC BY-SA 4.0 / CC0 as published by Wikimedia); describes freely licensed files",
+  "sha256": "9a99bba6c2e791088e1a4bd6d3042f98aa533d14e195e636dffca7df8138f673",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=imageinfo&titles=File%3ATournemire+-+Chateau+d%27Anjony+6.jpg&iiprop=url%7Cmime%7Csize%7Csha1%7Cextmetadata&iiurlwidth=330&iiextmetadatafilter=LicenseShortName%7CArtist%7CAttribution%7CCredit%7CAttributionRequired",
+  "project": "enwiki",
+  "page_id": 16289551,
+  "revision_id": 1368694498,
+  "title": "Château d'Anjony",
+  "retrieved": "2026-12-22",
+  "description": "Exact Action API imageinfo response for the images of revision 1368694498 of Château d'Anjony (page/revision fields identify the article revision, not the file pages). REM-014.3 fixture."
+}

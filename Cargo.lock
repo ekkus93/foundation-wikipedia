@@ -2470,12 +2470,14 @@ dependencies = [
 name = "wiki-ffi"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "bzip2",
  "jni",
  "rcgen",
  "rustls",
  "rustls-platform-verifier",
  "serde_json",
+ "sha1",
  "sha2",
  "uniffi",
  "wiki-ai",

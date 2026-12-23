@@ -49,3 +49,6 @@ bzip2 = "0.6.1"
 serde_json = "1"
 zstd = "0.13"
 rcgen = "0.14.7"
+# REM-014.3: a synthetic PNG-wrapping SVG stands in for a real diagram.
+base64 = "0.22"
+sha1 = "0.10"

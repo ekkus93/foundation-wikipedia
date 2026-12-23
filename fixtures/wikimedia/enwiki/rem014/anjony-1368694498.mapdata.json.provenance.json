@@ -1,0 +1,12 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (the article's own map data, Wikipedia contributors)",
+  "sha256": "f7b46f126e0cdfe37d62e62771c74a01e1412ebe23d1c37a99ec25f3ad4509b6",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=mapdata&pageids=16289551&mpdgroups=_13e66dadb90567283c73130787c12c282460257f&mpdlimit=max",
+  "project": "enwiki",
+  "page_id": 16289551,
+  "revision_id": 1368694498,
+  "title": "Château d'Anjony",
+  "retrieved": "2026-12-22",
+  "description": "Exact Action API mapdata response for the map group of Château d'Anjony. REM-014.3 fixture."
+}

@@ -135,6 +135,17 @@ impl NaturalEarth {
             }
             layers.push(serde_json::from_slice(&bytes).map_err(|e| format!("{name}: {e}"))?);
         }
+        Self::from_unpinned_layers(&layers)
+    }
+
+    /// A base map from GeoJSON collections in the order of
+    /// [`NATURAL_EARTH_FILES`], with no check against its pins: for tests
+    /// that draw maps without the Natural Earth data. A pack build uses
+    /// [`Self::load`].
+    pub fn from_unpinned_layers(layers: &[Value]) -> Result<Self, String> {
+        if layers.len() != NATURAL_EARTH_FILES.len() {
+            return Err(format!("{} layers are needed", NATURAL_EARTH_FILES.len()));
+        }
         let set = |offset: usize| -> Result<Layers, String> {
             Ok(Layers {
                 land: shapes(&layers[offset])?,

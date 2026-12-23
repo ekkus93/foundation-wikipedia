@@ -597,6 +597,17 @@ mod tests {
 
     /// [`wikipedia`] answering `parse` for the rendered article.
     fn wikipedia_serving(media_status: u16, parse: String) -> Arc<dyn Connector> {
+        wikipedia_replacing(media_status, parse, IMAGES.to_owned(), None)
+    }
+
+    /// [`wikipedia_serving`] with `images` as the image metadata and, if
+    /// given, other bytes for one SVG original (its file name).
+    fn wikipedia_replacing(
+        media_status: u16,
+        parse: String,
+        images: String,
+        original: Option<(&'static str, Vec<u8>)>,
+    ) -> Arc<dyn Connector> {
         let server = fake_server(
             vec![
                 "en.wikipedia.org".into(),
@@ -611,7 +622,7 @@ mod tests {
                     } else if path.contains("action=parse") {
                         parse.as_bytes()
                     } else if path.contains("prop=imageinfo") {
-                        IMAGES.as_bytes()
+                        images.as_bytes()
                     } else {
                         panic!("unexpected request {path}")
                     });
@@ -622,6 +633,9 @@ mod tests {
                 }
                 if head.contains("\r\nAccept: image/svg+xml\r\n") {
                     let name = path.rsplit('/').next().unwrap();
+                    if let Some((_, bytes)) = original.as_ref().filter(|(file, _)| *file == name) {
+                        return ok(bytes);
+                    }
                     return ok(&std::fs::read(
                         Path::new(env!("CARGO_MANIFEST_DIR"))
                             .join("../../fixtures/wikimedia/commonswiki")
@@ -659,6 +673,72 @@ mod tests {
 
     fn residue(dir: &Path) -> usize {
         std::fs::read_dir(dir.join("staging")).unwrap().count()
+    }
+
+    /// REM-014.3: a save from Wikipedia of an article whose SVG diagram only
+    /// wraps one PNG keeps that PNG, with the SVG file's creator, licence and
+    /// source and where the picture came from.
+    #[test]
+    fn a_save_from_wikipedia_credits_a_png_taken_out_of_an_svg() {
+        use base64::Engine;
+        const PNG: &[u8] =
+            include_bytes!("../../../fixtures/wikimedia/commonswiki/rem014/Coxeter_circles.png");
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><image width=\"296\" height=\"286\" \
+             href=\"data:image/png;base64,{}\"/></svg>",
+            base64::engine::general_purpose::STANDARD.encode(PNG)
+        )
+        .into_bytes();
+        let mut images: serde_json::Value = serde_json::from_str(IMAGES).unwrap();
+        for file in images["query"]["pages"].as_array_mut().unwrap() {
+            if file["title"] == "File:Pythagorean.svg" {
+                file["imageinfo"][0]["size"] = svg.len().into();
+                file["imageinfo"][0]["sha1"] = format!("{:x}", sha1::Sha1::digest(&svg)).into();
+            }
+        }
+        let connector = wikipedia_replacing(
+            200,
+            PARSE.to_owned(),
+            images.to_string(),
+            Some(("Pythagorean.svg", svg)),
+        );
+        let (dir, library) = library("rem014-3-embedded-png");
+        library
+            .save_article_offline_with(
+                connector,
+                "enwiki".into(),
+                PAGE,
+                Arc::new(Observer::default()),
+            )
+            .unwrap()
+            .unwrap();
+        let page = library.open_page("enwiki".into(), PAGE).unwrap().unwrap();
+        let credit = page
+            .attribution_html
+            .split("<li>")
+            .find(|item| item.starts_with("<strong>Pythagorean.svg</strong>"))
+            .unwrap()
+            .split("</li>")
+            .next()
+            .unwrap();
+        assert!(
+            credit.contains(wiki_source::attribution::derivation_note(
+                MediaDerivation::EmbeddedPng
+            )),
+            "{credit}"
+        );
+        assert!(credit.contains("/wiki/File:Pythagorean.svg\""), "{credit}");
+        assert!(!credit.contains("licence not stated"), "{credit}");
+        assert!(!credit.contains("Creator not stated"), "{credit}");
+        let stored = library
+            .read_image(page.images["Pythagorean.svg"].clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (stored.mime.as_str(), stored.bytes.as_slice()),
+            ("image/png", PNG)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

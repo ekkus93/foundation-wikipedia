@@ -1,0 +1,12 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "61b0930a18630ee342b67a1df8445b88df5251a3fff590290078ee852a1539e5",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1368694498&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 16289551,
+  "revision_id": 1368694498,
+  "title": "Château d'Anjony",
+  "retrieved": "2026-12-22",
+  "description": "Exact Action API parse response for revision 1368694498 of Château d'Anjony. REM-014.3 real-content fixture."
+}

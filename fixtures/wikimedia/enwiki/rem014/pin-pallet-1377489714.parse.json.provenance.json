@@ -1,0 +1,12 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "1cd7ed326f4edff10af18aa057e249a5466e4e471c2e86f1f12a20e53a59c2f2",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1377489714&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 1770454,
+  "revision_id": 1377489714,
+  "title": "Pin-pallet escapement",
+  "retrieved": "2026-12-22",
+  "description": "Exact Action API parse response for revision 1377489714 of Pin-pallet escapement. REM-014.3 real-content fixture."
+}

@@ -1,0 +1,12 @@
+{
+  "source": "wikimedia",
+  "license": "Metadata from Wikimedia file description pages (CC BY-SA 4.0 / CC0 as published by Wikimedia); describes freely licensed files",
+  "sha256": "4f93b25c7c94c0ea5fab5bb5585c71b50dc4b0b7c4e96ed6edfaece69935a560",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=imageinfo&titles=File%3ABudgetWatchJeweledPinlever950.jpg%7CFile%3AFloating+Balance+Escapement+%282%29.gif&iiprop=url%7Cmime%7Csize%7Csha1%7Cextmetadata&iiurlwidth=330&iiextmetadatafilter=LicenseShortName%7CArtist%7CAttribution%7CCredit%7CAttributionRequired",
+  "project": "enwiki",
+  "page_id": 1770454,
+  "revision_id": 1377489714,
+  "title": "Pin-pallet escapement",
+  "retrieved": "2026-12-22",
+  "description": "Exact Action API imageinfo response for the images of revision 1377489714 of Pin-pallet escapement (page/revision fields identify the article revision, not the file pages). REM-014.3 fixture."
+}

@@ -1,0 +1,12 @@
+{
+  "source": "wikimedia",
+  "license": "CC BY-SA 4.0 (Wikipedia article text, contributors of revision history)",
+  "sha256": "896de471e08a67f74a7a794db1cfaf5ee4e09d287d2b0635e51ef8b525c938c4",
+  "source_url": "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&action=parse&oldid=1381517266&prop=text&disableeditsection=1",
+  "project": "enwiki",
+  "page_id": 13938136,
+  "revision_id": 1381517266,
+  "title": "Kepler triangle",
+  "retrieved": "2026-12-22",
+  "description": "Exact Action API parse response for revision 1381517266 of Kepler triangle. REM-014.3 real-content fixture."
+}
