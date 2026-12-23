@@ -68,3 +68,18 @@ Callers were checked again across the whole repository: only `tests/shard_io.rs`
 ## Activation and Wikidata lookup removal (2026-12-23)
 
 Callers were checked again across the whole repository before each removal. Outside the deleted files, `activation` was used only by `media_gc.rs` and one `user_state.rs` test, and no workflow named its test targets. `offline_reader` was used, besides `revision_lookup` and `activation`, only by the two integration tests under "Kept". For each code commit, format, clippy with `-D warnings`, `cargo test --workspace --locked` (1,775 passed after the first, 1,773 after the second; 10 ignored), the script tests and fixture provenance passed locally. No UniFFI export, desktop or Android source changed. Exact-head CI had not been checked when this was written.
+
+**CI for the activation and Wikidata lookup removal (2026-12-23).** Exact head `c31d437fb97555fa6713531a5bc81cfee49cef9f` (`876924f7`, `8eba78a4`, `c31d437f`), all passed:
+- Rust workspace 51371015785;
+- Android FFI bridge 51371015784;
+- Android record codec probe 51371015728;
+- Android Rust ABI qualification 51371015786;
+- Pack inputs on Windows and macOS 51371015740;
+- Platform shells 51371015709;
+- Desktop Windows and macOS 51371109101, started by hand.
+
+**Coverage of the dropped reader checks.** `tests/offline_search.rs` lost its reader-level redirect, title and exact-revision assertions. The `Library` keeps its own: search through redirects (`library/tests.rs`, `bounded_search_answers_from_titles_first_and_still_finds_redirects`), titles resolved within a pack (`wiki-ffi/tests/android_library.rs`, `in_app_links_resolve_titles_within_the_pack`), redirects across the app interface (`wiki-ffi/tests/offline_matrix.rs`) and hostile titles (`wiki-ffi/tests/hostile_packs.rs`). Exact-revision lookup has no replacement by owner decision 18g.
+
+## Status (2026-12-23)
+
+Every removal that is not waiting on something else is done and has passed exact-head CI. The box stays open for one reason: its wording includes the superseded **media** code, and the media group (`media_gc`, `shared_media`, `media_lease`, `legacy_store`, and the `media-maintenance` / `media-owner-release` CLI) stays until STORE-002 closes, by the owner's earlier decision. Retiring it is the last step, after STORE-002.
