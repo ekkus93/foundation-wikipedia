@@ -84,7 +84,7 @@ class OfficialPacksUiTest {
     private fun openOfflineDataSettings() {
         compose.onNode(hasSetTextAction()).performTextInput("tide")
         compose.onNodeWithContentDescription("Search").performClick()
-        compose.waitUntil(timeoutMillis = 15_000) { shown("Tide") }
+        compose.waitOrDescribe("the search result “Tide”", timeoutMillis = 15_000) { shown("Tide") }
         compose.onAllNodesWithText("Tide").onFirst().performClick()
         compose.waitUntil(timeoutMillis = 30_000) {
             compose.onAllNodesWithContentDescription("Open reader actions")
