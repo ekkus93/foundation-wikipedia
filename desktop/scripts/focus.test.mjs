@@ -107,6 +107,8 @@ test("every confirmation closes on Escape and returns focus to what opened it", 
     "AiAssistantSettings.tsx": [1, 1],
     "HostedAiSettings.tsx": [1, 1],
     "ReaderChatHistory.tsx": [1, 1],
+    // Real app: Escape on the request review closed the whole chat window.
+    "ArticleChat.tsx": [1, 1],
   };
   for (const [name, [escapes, returns]] of Object.entries(wired)) {
     assert.equal(src(name).match(/onKeyDown=\{escapeCancels\(/g)?.length ?? 0, escapes, `${name}: Escape`);
