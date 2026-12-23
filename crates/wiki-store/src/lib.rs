@@ -3,10 +3,9 @@
 //! Holds the `library.sqlite` library store (`library`, `search_index`), saved articles and revision lookup, mutable user state kept
 //! apart from pack content, the media object store (ownership, leases, install,
 //! inventory and garbage collection), the offline reader and online cache, the
-//! canonical record codec and shard I/O, and the earlier per-snapshot `catalog`,
-//! `activation` and `legacy_store` modules.
+//! canonical record codec, and the earlier per-snapshot `catalog` and
+//! `legacy_store` modules.
 
-pub mod activation;
 pub mod record_codec;
 
 pub mod catalog;

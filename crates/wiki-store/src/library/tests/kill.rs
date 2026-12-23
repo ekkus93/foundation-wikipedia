@@ -8,9 +8,7 @@
 //! readable or explicitly unavailable, every saved article reads, search
 //! answers, and no staging, pending or orphaned file survives the reopen.
 //!
-//! These replace nothing: `tests/pack_install_kill_harness.rs` and
-//! `tests/activation_kill_harness.rs` exercise the retired v1 snapshot
-//! store. This exercises abrupt process death only, NOT power loss.
+//! This exercises abrupt process death only, NOT power loss.
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

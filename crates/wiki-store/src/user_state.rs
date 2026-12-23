@@ -2581,7 +2581,6 @@ impl UserState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::activation::ActiveSnapshotStore;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -4136,29 +4135,21 @@ mod tests {
     }
 
     #[test]
-    fn state_survives_snapshot_activation_and_process_reopen() {
+    fn state_survives_process_reopen() {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let root =
             std::env::temp_dir().join(format!("wiki-user-state-{}-{stamp}", std::process::id()));
-        for id in ["old", "new"] {
-            let path = root.join("snapshots").join(id);
-            fs::create_dir_all(&path).unwrap();
-            fs::write(path.join("manifest.json"), "{}").unwrap();
-        }
         fs::create_dir_all(root.join("user-state")).unwrap();
         let db = root.join("user-state/user.sqlite");
-        let snapshot = ActiveSnapshotStore::new(&root);
-        snapshot.switch_to_prevalidated("old").unwrap();
         {
             let user = UserState::open(&db).unwrap();
             user.set_bookmark(&key(), 123, "saved place").unwrap();
             user.set_setting("history.enabled", "false").unwrap();
             user.set_reading_position(&key(), 123, 2048).unwrap();
         }
-        snapshot.switch_to_prevalidated("new").unwrap();
         let user = UserState::open(&db).unwrap();
         assert_eq!(
             user.bookmark(&key()).unwrap(),
@@ -4169,7 +4160,6 @@ mod tests {
             Some("false")
         );
         assert_eq!(user.reading_position(&key()).unwrap(), Some((123, 2048)));
-        assert_eq!(snapshot.current().unwrap().as_deref(), Some("new"));
         drop(user);
         fs::remove_dir_all(root).unwrap();
     }
