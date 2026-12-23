@@ -166,7 +166,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - [x] **REM-013.4** Rebuild/restart representative series jobs and compare selection/output/notice receipts; validate cancel/resume and v2 byte/space reports. Ticked by the owner 2026-12-23: qualified in `REM_013_4_REBUILD_AND_RESUME_2026-12-20.md` (rebuild comparison, cancel, kill and resume, lost-notice and installed-size fixes, exact-head CI on `52d3277b`, `1376d638`, `232723a2`; per-series-member notice receipts remain REM-013.1).
   - **Accept:** the declared science set is reproducible and builds into supported artifacts; individual permitted omissions are explicit and cache cleanup does not destroy recoverable work.
 
-- [ ] **REM-014 — Make offline completeness and credits truthful.** Requirement: [R-014](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-014). Original: PACK-003, UX-004, MOBPACK-003; preserve SEC-002. Coordinate REM-001/002/008.
+- [x] **REM-014 — Make offline completeness and credits truthful.** Requirement: [R-014](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-014). Original: PACK-003, UX-004, MOBPACK-003; preserve SEC-002. Coordinate REM-001/002/008.
   - [x] **REM-014.1** Separate installed-text, missing-volume, approved-omission and origin-trust states in shared status DTOs and both apps; provide named missing dependency/repair actions.
     - Progress 2026-12-18: implemented in the store, the FFI and both apps, with CI passing on every commit ([evidence](REM_014_1_AVAILABILITY_STATES_2026-12-18.md)). Left open until both apps' screens are seen running.
     - Done 2026-12-20: both apps' screens seen running.
@@ -180,6 +180,7 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - [x] **REM-014.4** Test missing volumes arriving later, explicitly omitted assets, shared-save cleanup and network-off resource handling; A/V keeps local previews and follows explicit connected playback policy.
       - Done 2026-12-20: `docs/REM_014_4_AVAILABILITY_TESTS_EVIDENCE_2026-12-20.md`. Fixes `b6722f31` and `041ad82f` (A54 figure-note check); desktop A/V policy decided by the owner (D-AV). Exact-head CI: `041ad82f` 3/3, `b6722f31` 5/5, `e70c9545` 5/5, `d1a1da8e` 5/5.
   - **Accept:** offline claims match actual available resources and accepted exceptions; current artifact sets remain legible/attributed offline without hidden requests.
+  - Done 2026-12-23: ticked by the owner; all four sub-items (.1–.4) are ticked with their evidence.
 
 - [ ] **REM-015 — Finish reviewed AI quality and live failure/privacy evidence.** Requirement: [R-015](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-015). Original: RAG-003, AI-003, LOCAL-003; preserve AI-004/005 and SEC-003.
   - [ ] **REM-015.1** Complete the existing sampled human answer review with authentic marks and exact corpus/model/prompt/settings/evidence receipts; measure answer support and citation precision separately from retrieval and ID validity.
