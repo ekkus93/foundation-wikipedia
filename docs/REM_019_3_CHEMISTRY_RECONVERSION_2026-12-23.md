@@ -40,7 +40,7 @@ f0c7390fa97db99a8de8ae547a588e5c079e9bf14d3a17c4233011fe99d53e3b  enwiki-chemist
 ## Still open
 
 - The old signed set and the official registry are unchanged; replacing them, and installing on the A54, wait for the owner.
-- Maths, physics, computer science and biology (converted 12 December) have the same missing map, and no v1 packs left on the card.
+- Maths, physics, computer science and biology: see "Maths, physics, computer science and biology" below.
 
 ## Earth and space, same day
 
@@ -84,3 +84,44 @@ f91c8960491cc38fd99bde4b21c5ca300b226452e6dc6b557674349b3f1bc33c  enwiki-earthsp
 - The new packs were checked against the conversion's checksums after the move; only then were the old article packs deleted.
 - Official registry: `tmp/series-v2/registry.json` and the copy in `series-v2-earthspace` are now the format 2 registry (chemistry 2, earthspace 2, others 1). The 14 December registry is kept as `tmp/series-v2/registry.2026-12-14.json`.
 - Build card: 8.4 GB free. Not yet installed on the A54.
+
+## Maths, physics, computer science and biology, same day
+
+Converted on 12 December with no map, and their v1 inputs are gone, so the map was added to the published v2 packs instead (owner's choice). New command `wiki-pack add-image-map` (`1c3b1a6e`): it copies each official article pack's `articles.shard` and `records.bin` unchanged, builds the map from the images its own article records list and the volume the registry gives for each, and signs the result as the subject's next version. It refuses unsigned or other publishers' packs, packs that already have a map, and a subject given only in part; a retry reproduces the same bytes. Test `the_image_volume_map_is_added_to_published_packs_as_their_next_version` (and it fails with the map left out); 374 tests in `wiki-pack-builder` and `wiki-pack` pass.
+
+Input: the 26 article packs in `~/foundation-wikipedia-backups/series-v2-official-2026-12-12` (its `SHA256SUMS` verifies). Registry: a copy of the official one. Output: `<card>/series-v2-core-2026-12-23` (2 min 10 s).
+
+- 26 article packs at **version 2**, 123,532 articles; images mapped 238,926, images in no published volume 0. Registry copy: every subject at version 2.
+- Every pack: publisher signature VERIFIED (key `ee24d083334a607f`); article shard, record table, counts and needed volumes identical to the 12 December pack; `image-volumes.bin` added.
+- Upgrade in a scratch library (article packs only): the 26 packs of 12 December, then the 26 new ones, installed; only version 2 remains, and `image_volume_of` holds 238,926 rows.
+
+SHA-256 (`series-v2-core.sha256` beside the packs):
+
+```
+3c3ab788a04c028411184607565eac4b640b63043e2a8a8a9405e2c2a5594286  enwiki-biology-01.wpack
+1332d1f3bca0f6ac521757e412854cda73a503e6e683125530849b0f61a941dd  enwiki-biology-02.wpack
+dd17570f26bde64449a0fc119a82b05d483be85937f774c1bc56a3dc384cac4b  enwiki-biology-03.wpack
+4940bd86c2962f7b3621390613dbbd3a0c1f45e8019cf08a76c79464c9df3579  enwiki-biology-04.wpack
+07501645045fb443eb66680c33826248b1367e8615eb5bda664d4be6ea252941  enwiki-biology-05.wpack
+ba77bfb309d573978994ee4b5d783f5e48c3b6368d8d77027f44e66b51f0d7d7  enwiki-biology-06.wpack
+251b053c82de6d6c7b884dd27f868156d95c2542deff0c80b641dfdd76fd4933  enwiki-biology-07.wpack
+e2a2c53b999c9d80cabb424ab907910587e0c3037b5db44b15f7b31a0de90d42  enwiki-biology-08.wpack
+85fc609afc3aef7a6557f3340b9c70f06001f1b2d4360739f0e662b56a7b8cb5  enwiki-biology-09.wpack
+b00aedab28add8d5c5366bc6f589235cb27ec697551b5fe47d76d2762a9182c7  enwiki-biology-10.wpack
+8f36f0e85ac225dfc2b46786095d64a56bf9f511a4ebec069eaed0d4a9fd3595  enwiki-biology-11.wpack
+7b642e114cf9a96e86213a8d0b8db67284b4769a06a7b87472754328c77f6658  enwiki-biology-12.wpack
+a7fff87c17e49f05c0017a5cb045a4ae3aa50c00dd11ec21fa516601f1729d66  enwiki-biology-13.wpack
+2c0cfe1d6306f68b0ff897aae785472271bab82d973ee3a91e2900aed1eca079  enwiki-biology-14.wpack
+5e2ad3e809046b0b3ddd41b69a1cea1ad8e8ad683f37d8166bfc786e32c7facc  enwiki-cs-01.wpack
+efb8af7ea5bb1eb1c0bb2fbedfa2eca5453c17fb0ead765fee1b04042b557047  enwiki-cs-02.wpack
+e6f1cba3e8d56d71c7e06d9ca33c6a85ee2985df620b5e5b8a26f745a648fee8  enwiki-maths-01.wpack
+d6423b186b3a555774bed17bf41ada5562131e3f125cc5939e494ce741ee72cb  enwiki-maths-02.wpack
+eaca17169d1616101b402ec938508febe22815371c3136dca9b153bc3795c31d  enwiki-maths-03.wpack
+208001daa18fae447ccbbfbeabd7330641f0b6a7b87c535c213c9d8e86e86c2f  enwiki-maths-04.wpack
+203f08e2df1496a6c2b3a9f317d6ab0936e9be0bc9ed93f6e74862d7d2a32dcc  enwiki-maths-05.wpack
+25e3a48b55701351cfd48ada08a52ecb2777b5abb256549f80520926f1389535  enwiki-maths-06.wpack
+34d8974a4d79cca47a959e4a3346efa601dbcacda11e1a396e43263b52011603  enwiki-physics-01.wpack
+6e43579eab4a95fb145307c25da30dca213e3014273c59a78eae3c2d7d0b29e3  enwiki-physics-02.wpack
+9bdc90d3231140e24e7df1a0515b8a3bb8282592d16ee4077de115daf1e44b5a  enwiki-physics-03.wpack
+4982129a17f9a0d485fe3cb94b28398fee9db3f7e180defbfc1f8faa08564fd7  enwiki-physics-04.wpack
+```
