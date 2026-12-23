@@ -142,3 +142,18 @@ On `7f021adb` the instrumented run had 90 of 91 passing (Android FFI bridge 5104
 
 Exact head `5573bd4ca797a74d267bcda70dfd5d480d3aba07`, all passed: Android FFI bridge 51054759787 (OK, 91 tests), Android install smoke 51054759824, Rust workspace 51054759763, Platform shells 51054759755.
 - Exact head `8dab20ed8491f56852352e761d753846b0907439` (the second pass, the zoom-reset fix `1ac6ef2b` and the restore test timing): Android FFI bridge 51182470982 (94 instrumented tests), Android install smoke 51182470998, Rust workspace 51182471140, Platform shells 51182471026 passed.
+
+## Chat kept through font-size changes on the A54 (2026-12-23)
+
+Owner-approved, in the side-by-side test app (debug build of `62f707d5`; the real app was not touched).
+- **Setup:** chat was pointed at a fake local model server on the development computer (`127.0.0.1:11435` through `adb reverse`, listing one model). The server received only `GET /api/tags`; no question was sent.
+- **Steps:** with the chat open on *Potassium hexachloroosmate* and "How dense is it" typed but not sent, the system font scale was switched between 1.1 and 1.3 nine times. Each switch recreates the activity.
+- **Result:** after every switch the chat was open with its title "Ask about “Potassium hexachloroosmate”" and the typed question. The font scale was then set back to 1.1, as found.
+- **CI flake:** `ReaderRestoreUiTest.recreationKeepsTheOpenChatAndItsQuestion` failed on two emulator runs (`97d3c6de`, `ab892df9`). The device did not reproduce it. The test now reports the screen and any busy library threads when it times out (`57d045a5`, `c19a0248`), so its next failure shows its cause.
+
+## Image viewer on the A54 (2026-12-23)
+
+- **Found:** the viewer drew the image at full width at the top of an empty screen. "+" pushed it off the top, and the arrow keys panned into blank space.
+- **Fixed:** the image is now centred and fitted, so zoom and the arrow keys stay on it (`62f707d5`, unit test written first). The emulator test now also checks that the image is centred.
+- **Seen on the A54 after the fix:** the photo opens centred; "+" twice keeps its subject on screen; "0" returns to the fitted size.
+- **Not checked:** pinch zoom, which adb cannot do.
