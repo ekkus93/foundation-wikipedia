@@ -154,10 +154,13 @@ export function isolatedReaderDocument(
   const dark = theme === "dark";
   const foreground = dark ? "#eaecf0" : "#202122";
   const background = dark ? "#202122" : "#ffffff";
-  const systemDark = theme === "system"
-    ? "@media (prefers-color-scheme: dark){html{background:#202122}body{color:#eaecf0}}"
-    : "";
   const images = options.images === true || options.images === "pack";
+  // A transparent black line drawing would vanish on the dark page; Android's
+  // reader backs images with white in dark mode too.
+  const darkImages = images ? "img{background:#fff}" : "";
+  const systemDark = theme === "system"
+    ? `@media (prefers-color-scheme: dark){html{background:#202122}body{color:#eaecf0}${darkImages}}`
+    : "";
   const imageSources = options.images === "pack" ? PACK_IMAGE_SOURCES : IMAGE_SOURCES;
   const links = options.links === true;
   const csp = [
@@ -167,7 +170,9 @@ export function isolatedReaderDocument(
     "form-action 'none'", "base-uri 'none'", "style-src 'unsafe-inline'",
     `script-src ${links ? LINK_SCRIPT_HASH : "'none'"}`,
   ].join("; ");
-  const imageStyle = images ? `img{max-width:100%;height:auto}${options.links === true ? "img{cursor:zoom-in}" : ""}` : "img,video,audio{display:none}";
+  const imageStyle = images
+    ? `img{max-width:100%;height:auto}${options.links === true ? "img{cursor:zoom-in}" : ""}${dark ? darkImages : ""}`
+    : "img,video,audio{display:none}";
   const linkStyle = links ? "" : "a{pointer-events:none}";
   return [
     "<!doctype html><html><head>",

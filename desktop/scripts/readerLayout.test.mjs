@@ -143,3 +143,20 @@ test("the floating reader-actions button never covers the page content", () => {
   const narrowPadding = narrow.match(/\.columns \{[^}]*padding:\s*\d+px (\d+)px/)?.[1];
   assert.ok(Number(narrowPadding) > needed, "the narrow layout keeps the gutter too");
 });
+
+test("in dark mode images get a white backing so black line drawings stay readable", () => {
+  // REM-019.1 (2026-12-23): a transparent black SVG diagram (Hypotenuse.svg)
+  // sat on the dark page and could hardly be seen. Android's reader already
+  // backs images with white in dark mode (`:root.dark img{background:#fff}`).
+  const article = "<p><img src=\"foundation-media://local/media/x\"></p>";
+  const style = (doc) => doc.slice(doc.indexOf("<style>"), doc.indexOf("</style>"));
+  const dark = style(isolatedReaderDocument(article, "standard", "standard", "dark", { images: "pack" }));
+  const light = style(isolatedReaderDocument(article, "standard", "standard", "light", { images: "pack" }));
+  const system = style(isolatedReaderDocument(article, "standard", "standard", "system", { images: "pack" }));
+  assert.match(dark, /img\{background:#fff\}/);
+  assert.doesNotMatch(light, /img\{background:#fff\}/);
+  // Following the system: only inside its dark media query.
+  const query = system.slice(system.indexOf("@media (prefers-color-scheme: dark)"));
+  assert.match(query, /img\{background:#fff\}/);
+  assert.doesNotMatch(system.replace(query, ""), /img\{background:#fff\}/);
+});
