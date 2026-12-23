@@ -10,7 +10,7 @@
 //! It measures the real production path: canonical shard frames, the SQLite
 //! catalog, `replace_persisted_from_catalog` (including its full membership
 //! and native FTS5 integrity audits), verified read-only opening, and
-//! `search_articles` through `OfflineReader`.
+//! `OfflineSearchIndex::search_verified`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -19,7 +19,6 @@ use wiki_model::{
     Article, ArticleKey, Block, BlockContent, PageRecord, Revision, Section, ARTICLE_SCHEMA_VERSION,
 };
 use wiki_store::catalog::SnapshotCatalog;
-use wiki_store::offline_reader::OfflineReader;
 use wiki_store::record_codec::append_record_frame;
 use wiki_store::search_index::OfflineSearchIndex;
 
@@ -148,12 +147,11 @@ fn fts5_pack_search_probe() {
 
     let catalog_ro = SnapshotCatalog::open_read_only(&root.join("catalog.sqlite")).unwrap();
     let index = OfflineSearchIndex::open_read_only(&index_path).unwrap();
-    let reader = OfflineReader::new(&catalog_ro, &index, &root);
 
     // Three query shapes: a term present in nearly every article, two
     // mid-frequency terms, and one rare term. Each is timed through the raw
-    // FTS5 ranking (`OfflineSearchIndex::search`) and through the reader
-    // (`search_articles`), which also decodes and verifies each hit's frame.
+    // FTS5 ranking (`OfflineSearchIndex::search`) and through
+    // `search_verified`, which also decodes and verifies each hit's frame.
     let shapes = ["common", "mid-pair", "rare"];
     let mut raw = vec![Vec::new(); 3];
     let mut verified = vec![Vec::new(); 3];
@@ -174,7 +172,9 @@ fn fts5_pack_search_probe() {
         let ranked = index.search(&query, 20).unwrap();
         raw[shape].push(started.elapsed());
         let started = Instant::now();
-        let hits = reader.search_articles(&query, 20).unwrap();
+        let hits = index
+            .search_verified(&catalog_ro, &root, &query, 20)
+            .unwrap();
         verified[shape].push(started.elapsed());
         assert_eq!(ranked.len(), hits.len());
         hits_by_shape[shape] += hits.len();

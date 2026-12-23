@@ -38,7 +38,7 @@ Current-article retrieval for chat (RAG-001) is a different problem. It covers o
 
 ## Measured evidence
 
-Probe: `crates/wiki-store/tests/fts_search_probe.rs` (ignored by default). It runs the production path: canonical shard frames, SQLite catalog, `replace_persisted_from_catalog` with its audits, `open_verified_read_only`, then raw `OfflineSearchIndex::search` and `OfflineReader::search_articles`.
+Probe: `crates/wiki-store/tests/fts_search_probe.rs` (ignored by default). It runs the production path: canonical shard frames, SQLite catalog, `replace_persisted_from_catalog` with its audits, `open_verified_read_only`, then raw `OfflineSearchIndex::search` and `OfflineReader::search_articles` (that reader was removed on 2026-12-23; the probe now calls `OfflineSearchIndex::search_verified`, which it wrapped).
 
 ```
 WIKI_FTS_PROBE_ARTICLES=<n> cargo test -p wiki-store --release --test fts_search_probe -- --ignored --nocapture
