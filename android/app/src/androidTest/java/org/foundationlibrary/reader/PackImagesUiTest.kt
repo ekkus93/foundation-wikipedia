@@ -183,6 +183,14 @@ class PackImagesUiTest {
         // Only the tapped image is drawn there: red, and no blue SVG.
         compose.waitUntil(timeoutMillis = 30_000) { figurePixels().first > 2_000 }
         assertEquals(0, figurePixels().second)
+        // Centred, not pinned to the top: WebView zooms and pans about the
+        // middle of the view, so a top-pinned image left it (A54, 2026-12-23).
+        val screenHeight = compose.activity.window.decorView.height
+        val (_, imageY) = redCentre()
+        assertTrue(
+            "image centre y=$imageY on a screen ${screenHeight}px high",
+            imageY in screenHeight / 3..screenHeight * 2 / 3,
+        )
 
         // The open image is kept when the screen really turns (the activity
         // is recreated each time), to landscape and back.

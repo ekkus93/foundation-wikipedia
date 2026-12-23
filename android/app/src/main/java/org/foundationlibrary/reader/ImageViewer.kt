@@ -83,6 +83,12 @@ fun ImageViewer(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
                     WebView(viewContext).apply {
+                        // AndroidView's default wrap-content height would make
+                        // the page's 100% height zero, and the image with it.
+                        layoutParams = android.view.ViewGroup.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                         ReaderWebViewPolicy.lockDown(settings)
                         // Pinch and double-tap zoom, without on-screen buttons.
                         settings.setSupportZoom(true)

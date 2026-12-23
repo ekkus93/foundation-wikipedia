@@ -122,8 +122,9 @@ object ReaderLinks {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $ORIGIN; style-src 'unsafe-inline'">
 <title>Image</title>
 <style>
-html,body{margin:0;background:$background}
-img{display:block;width:100%;height:auto;background:#fff}
+html,body{margin:0;height:100%;background:$background}
+body{display:flex;align-items:center;justify-content:center}
+img{display:block;width:100%;height:auto;max-height:100%;object-fit:contain;background:#fff}
 </style></head><body><img src="$ORIGIN$MEDIA_PATH$digest" alt="Image"></body></html>
 """
     }
