@@ -1823,6 +1823,9 @@ const MAX_DRAFT_BYTES: usize = 64 * 1024;
 struct ChatDestination {
     target: ChatTarget,
     progress: Arc<Mutex<Option<Arc<dyn ChatProgress>>>>,
+    /// Test-only: the model's runtime fails as the request starts.
+    #[cfg(test)]
+    broken_runtime: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1841,6 +1844,8 @@ impl ChatDestination {
         Self {
             target,
             progress: Arc::new(Mutex::new(None)),
+            #[cfg(test)]
+            broken_runtime: false,
         }
     }
 }
@@ -1903,6 +1908,11 @@ impl wiki_ai::article_destination::ArticleDestination for ChatDestination {
     }
 
     fn connect(&self) -> Result<Box<dyn wiki_ai::LlmProvider>, wiki_ai::ProviderError> {
+        #[cfg(test)]
+        if self.broken_runtime {
+            // What the on-device runtime reports when llama.cpp itself fails.
+            return Err(wiki_ai::ProviderError::Transport);
+        }
         let inner = match &self.target {
             ChatTarget::Hosted(selected) => selected.connect()?,
             ChatTarget::Local(selected) => selected.connect()?,
@@ -3874,5 +3884,118 @@ mod official_pack_tests {
             assert_eq!(offers(&library), Some(1));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+// REM-015.5: a failing on-device model while a hosted provider is set up.
+// A child of this module because the test must put a small model, not one of
+// the pinned catalog files, behind an on-device destination.
+#[cfg(test)]
+mod on_device_failure_tests {
+    use super::*;
+    use crate::official_packs::tests::{keyring, science, temp};
+    use std::time::Duration;
+    use wiki_ai::hosted_http::hosted_connection_attempts;
+    use wiki_local_model::catalog::PromptFormat;
+    use wiki_local_model::runtime::{OnDeviceModel, RuntimeSettings};
+
+    const QUESTION: &str = "What do atoms make up?";
+
+    struct Approve;
+    impl InstallReviewer for Approve {
+        fn approve(&self, _: PackReview) -> bool {
+            true
+        }
+    }
+
+    /// The tiny test model (`scripts/fetch_test_chat_model.py`).
+    fn model(time_limit: Duration) -> OnDeviceModel {
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/test-stories260K.gguf");
+        OnDeviceModel::open(
+            &path,
+            "stories260K",
+            RuntimeSettings {
+                context_tokens: 4096,
+                prompt_format: PromptFormat::ChatMlNoThinking,
+                threads: 2,
+                time_limit,
+            },
+        )
+        .expect("run python3 scripts/fetch_test_chat_model.py")
+    }
+
+    fn question() -> ChatQuestion {
+        ChatQuestion {
+            project: "enwiki".into(),
+            page_id: 10,
+            question: QUESTION.into(),
+            thread_id: None,
+            selection: None,
+            compact_history: false,
+        }
+    }
+
+    /// With a hosted question ready to go (a fake key, never sent), the
+    /// on-device model fails: the request reports an on-device failure and
+    /// nothing is retried anywhere else.
+    #[test]
+    fn a_failed_on_device_model_never_falls_back_to_a_hosted_provider() {
+        let dir = temp("ffi-on-device-failure");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let library = OfflineLibrary::open_with_keyring(root, &keyring()).unwrap();
+        let pack = dir.join("science.wpack");
+        std::fs::write(&pack, science(1, true)).unwrap();
+        library
+            .install_pack_file(pack.display().to_string(), Arc::new(Approve), 1 << 30)
+            .unwrap();
+        let before = hosted_connection_attempts();
+        let hosted = library
+            .prepare_hosted_chat(
+                HostedChatRequest {
+                    project: "enwiki".into(),
+                    page_id: 10,
+                    question: QUESTION.into(),
+                    provider: HostedAiProvider::Anthropic,
+                    model: "claude-haiku-5-5".into(),
+                    thread_id: None,
+                    selection: None,
+                    compact_history: false,
+                },
+                "sk-test-not-a-key".into(),
+                None,
+            )
+            .unwrap();
+
+        for (broken_runtime, time_limit, expected) in [
+            // llama.cpp fails (no memory for the context, say): reported as
+            // the on-device model's failure, never as a network one.
+            (true, Duration::from_secs(60), ChatError::OnDeviceFailed),
+            // The real runtime, past its time limit.
+            (false, Duration::ZERO, ChatError::Timeout),
+        ] {
+            let mut destination = ChatDestination::new(ChatTarget::OnDevice(model(time_limit)));
+            destination.broken_runtime = broken_runtime;
+            let chat = library
+                .prepare_chat(
+                    question(),
+                    destination,
+                    wiki_ai::OutboundPolicy::OnDeviceOnly,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(chat.locality(), ChatLocality::OnDevice);
+            assert_eq!(chat.send(true, None).err(), Some(expected));
+        }
+
+        assert_eq!(
+            hosted_connection_attempts(),
+            before,
+            "no hosted-AI connection"
+        );
+        // The hosted question stayed unsent throughout.
+        drop(hosted);
+        std::fs::remove_dir_all(dir).ok();
     }
 }

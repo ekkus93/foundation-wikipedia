@@ -106,3 +106,24 @@ test("a failed or rejected request leaves no draft and no answer in the conversa
   assert.match(chat, /parseChatReply\(await invoke<unknown>\("send_pack_chat"[^\n]*\n\s*onExchange\(\{ question: asked, answer: reply\.answer \}/);
   assert.match(chat, /\} finally \{\s*setSending\(null\);\s*setDraft\(null\);/);
 });
+
+test("the full-text toggle holds everything a cut review leaves out, closed until asked", () => {
+  // The component needs a DOM to mount, so this reads its source. The toggle
+  // is a native <details>: closed at first, and closed again on a second click.
+  const chat = readFileSync(new URL("../src/ArticleChat.tsx", import.meta.url), "utf8");
+  const review = chat.slice(chat.indexOf('aria-label="Request review"'), chat.indexOf(">Send</button>"));
+  assert.equal(review.match(/<details/g)?.length, 1);
+  assert.doesNotMatch(review, /<details[^>]*\sopen\b/);
+  const [before, rest] = review.split("<details");
+  const [full] = rest.split("</details>");
+  // Outside the toggle passages are cut and earlier text is only counted.
+  assert.match(before, /\{shortened\(passage\.excerpt\)\}/);
+  assert.doesNotMatch(before, /\{preview\.summary\}|<SentTurns/);
+  // Inside it every part is whole.
+  assert.match(full, /preview\.passages\.map\([\s\S]*?\{passage\.excerpt\}/);
+  assert.match(full, /Summary of earlier conversation: \{preview\.summary\}/);
+  assert.match(full, /<SentTurns label="Summarised first" turns=\{preview\.turnsToSummarise\} \/>/);
+  assert.match(full, /<SentTurns label="Sent with the question" turns=\{preview\.priorTurns\} \/>/);
+  assert.doesNotMatch(full, /shortened|slice\(/);
+  assert.match(chat, /function SentTurns[\s\S]*?\{label\}: “\{turn\.question\}” — \{turn\.answer\}/);
+});

@@ -204,6 +204,43 @@ fn committed_android_v2_fixture_matches_the_builder() {
     assert_ne!(bytes, fs::read(android_fixture_path()).unwrap());
 }
 
+fn android_long_passage_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/synthetic/wpack/android-long-passage.wpack")
+}
+
+/// REM-015.5: one article whose only passage is longer than the request
+/// review shows, for the instrumented full-text review test. The same text is
+/// in `ChatReviewFullTextUiTest`. Regenerate like the first fixture.
+#[test]
+fn committed_android_long_passage_fixture_matches_the_builder() {
+    const TEXT: &str = concat!(
+        "A quern is a hand mill made of two stones, used to grind grain into flour. ",
+        "The lower stone stays still while the upper stone is turned or pushed over it. ",
+        "Grain is fed in a little at a time through a hole or along the edge, and the flour ",
+        "gathers around the rim, where it is swept up and sieved before baking. ",
+        "Quernstones were often cut from coarse rock such as gritstone or basalt, ",
+        "because a rough surface keeps its bite as it wears down."
+    );
+    assert!(TEXT.chars().count() > 280);
+    let build = |name: &str| {
+        let dir = test_dir(name);
+        let path = build_pack_of(
+            &dir.0,
+            "android-long-passage",
+            vec![article(7, "Quern", TEXT)],
+        );
+        (fs::read(path).unwrap(), dir)
+    };
+    let (bytes, _first) = build("fixture-long-a");
+    let (again, _second) = build("fixture-long-b");
+    assert_eq!(bytes, again, "the pack builder must be deterministic");
+    if std::env::var_os("WPACK_WRITE_FIXTURE").is_some() {
+        fs::write(android_long_passage_path(), &bytes).unwrap();
+    }
+    assert_eq!(fs::read(android_long_passage_path()).unwrap(), bytes);
+}
+
 mod streamed {
     use super::*;
     use std::sync::{Arc, Mutex};
