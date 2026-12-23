@@ -113,3 +113,39 @@ test("every confirmation closes on Escape and returns focus to what opened it", 
     assert.equal(src(name).match(/^  useReturnFocus\(/gm)?.length ?? 0, returns, `${name}: focus return`);
   }
 });
+
+test("the article frame gives focus back to the link that was activated", async () => {
+  // Real app (WebKitGTK), 2026-12-23: closing the image viewer left focus on
+  // the frame, and the next Tab went to the article's first link.
+  const { LINK_SCRIPT, REFOCUS_KEY } = await import("../src/readerLayout.ts");
+  const { runInNewContext } = await import("node:vm");
+  const posted = [];
+  const parent = { postMessage: (data) => posted.push(data) };
+  const listeners = {};
+  const listen = (type, run) => { listeners[type] = run; };
+  runInNewContext(LINK_SCRIPT, {
+    parent, addEventListener: listen, setTimeout, clearTimeout,
+    document: { addEventListener: listen, getElementById: () => null },
+  });
+  let focused = 0;
+  const link = {
+    textContent: "Red square", getAttribute: () => "./File:Red_square.png",
+    closest: (selector) => (selector === "a[href]" ? link : null),
+    focus: () => { focused += 1; },
+  };
+  listeners.click({ target: link, preventDefault: () => {} });
+  listeners.message({ source: {}, data: { [REFOCUS_KEY]: true } });
+  assert.equal(focused, 0, "only the reader may move focus");
+  listeners.message({ source: parent, data: { [REFOCUS_KEY]: true } });
+  assert.equal(focused, 1);
+  // The reader asks for it when the viewer or a link question closes.
+  const reader = src("OnlineReader.tsx");
+  assert.match(reader, /\[REFOCUS_KEY\]: true/);
+  assert.match(reader, /onClose=\{\(\) => \{ setViewer\(null\); returnToArticle\(\); \}\}/);
+});
+
+test("an opened article's heading takes focus that the closed control dropped", () => {
+  // QA-001 asked only about the page body; keepFocus had already parked focus
+  // on the tab panel, so the heading never took it.
+  assert.match(src("OnlineReader.tsx"), /focusIsAdrift\(document\.activeElement, document\.body\)\) articleHeading\.current\?\.focus\(\)/);
+});
