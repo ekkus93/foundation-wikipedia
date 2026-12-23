@@ -113,6 +113,14 @@ function wikipediaStyle(dark: boolean): string {
     `.wikitable th,.wikitable td{border:1px solid ${rule};padding:.2em .4em}`,
     `.wikitable th{background:${dark ? "#27292d" : "#eaecf0"}}`,
     "table{overflow-x:auto}",
+    // An element infobox's micro periodic table: Wikipedia's own stylesheet
+    // for it is stripped, so draw its cells as small squares with the names
+    // kept for screen readers, the current element dark (2026-12-23).
+    "table.periodic-table-32-micro{display:table;width:auto;margin:.3em auto;border-collapse:separate;border-spacing:1px;overflow:visible}",
+    `.periodic-table-32-micro td{width:4px;height:4px;padding:0;border:0;background:${rule};font-size:0;line-height:0}`,
+    ".periodic-table-32-micro a,.periodic-table-32-micro span{display:block;width:100%;height:100%;font-size:0;color:transparent}",
+    ".periodic-table-32-micro td[colspan],.periodic-table-32-micro-no-insert-cell-gt118{background:none}",
+    `.periodic-table-32-micro td:has(.selflink){background:${dark ? "#eaecf0" : "#202122"}}`,
     `.hatnote,.dablink{font-style:italic;padding-left:1.6em;margin-bottom:.5em;color:${muted}}`,
     ".reflist,.references,ol.references{font-size:90%}",
     ".reference{line-height:1;font-size:80%}",

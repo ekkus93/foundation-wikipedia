@@ -160,3 +160,22 @@ test("in dark mode images get a white backing so black line drawings stay readab
   assert.match(query, /img\{background:#fff\}/);
   assert.doesNotMatch(system.replace(query, ""), /img\{background:#fff\}/);
 });
+
+test("an element infobox's micro periodic table is drawn as small cells, not a wide blank grid", () => {
+  // Found on the desktop (2026-12-23): Wikipedia's own stylesheet for this
+  // table is stripped, so Sulfur and Silicon showed a 32-column table of
+  // element names that was mostly empty near the top of the article.
+  const article = "<table class=\"infobox ib-element\"><tr><td><table class=\"periodic-table-32-micro\"><tbody><tr>"
+    + "<td><a href=\"#\" title=\"Hydrogen\"><span>Hydrogen</span></a></td><td colspan=\"30\"></td>"
+    + "<td><a class=\"mw-selflink selflink\"><span>Helium</span></a></td></tr></tbody></table></td></tr></table>";
+  for (const theme of ["light", "dark"]) {
+    const doc = isolatedReaderDocument(article, "standard", "standard", theme, { images: "pack" });
+    const style = doc.slice(doc.indexOf("<style>"), doc.indexOf("</style>"));
+    assert.match(style, /table\.periodic-table-32-micro\{[^}]*display:table/);
+    assert.match(style, /\.periodic-table-32-micro td\{[^}]*width:4px[^}]*height:4px[^}]*font-size:0/);
+    assert.match(style, /\.periodic-table-32-micro td\[colspan\][^{]*\{[^}]*background:none/);
+    assert.match(style, /\.periodic-table-32-micro td:has\(\.selflink\)\{[^}]*background:/);
+    // The names stay in the page for screen readers and search.
+    assert.match(doc, /<span>Hydrogen<\/span>/);
+  }
+});

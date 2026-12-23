@@ -807,6 +807,11 @@ a{color:var(--link);text-decoration:none}a:focus-visible{outline:3px solid var(-
 .revision{font-family:Inter,sans-serif;color:var(--muted);font-size:.8em;margin:0 0 1em}\
 table{display:block;overflow-x:auto;border-collapse:collapse;max-width:100%}\
 td,th{border:1px solid var(--rule);padding:.2em .4em}\
+table.periodic-table-32-micro{display:table;width:auto;margin:.3em auto;border-collapse:separate;border-spacing:1px;overflow:visible}\
+.periodic-table-32-micro td{width:4px;height:4px;padding:0;border:0;background:var(--rule);font-size:0;line-height:0}\
+.periodic-table-32-micro a,.periodic-table-32-micro span{display:block;width:100%;height:100%;font-size:0;color:transparent}\
+.periodic-table-32-micro td[colspan],.periodic-table-32-micro-no-insert-cell-gt118{background:none}\
+.periodic-table-32-micro td:has(.selflink){background:var(--fg)}\
 img{max-width:100%;height:auto}\
 :root.dark img{background:#fff}\
 blockquote,pre{background:var(--box);padding:.5em .8em;overflow-x:auto}\
@@ -2157,6 +2162,26 @@ mod tests {
         ] {
             assert!(STYLE.contains(rule), "the reader stylesheet has no {rule}");
         }
+    }
+
+    /// Found on the desktop (2026-12-23): an element infobox's micro
+    /// periodic table loses Wikipedia's own stylesheet, so Sulfur and
+    /// Silicon showed a wide, mostly empty grid of element names.
+    #[test]
+    fn an_element_infobox_micro_periodic_table_is_drawn_as_small_cells() {
+        for rule in [
+            "table.periodic-table-32-micro{display:table;",
+            ".periodic-table-32-micro td{width:4px;height:4px;",
+            ".periodic-table-32-micro td[colspan],.periodic-table-32-micro-no-insert-cell-gt118{background:none}",
+            ".periodic-table-32-micro td:has(.selflink){background:var(--fg)}",
+        ] {
+            assert!(STYLE.contains(rule), "the reader stylesheet has no {rule}");
+        }
+        // It comes after the general table rule, so it wins.
+        assert!(
+            STYLE.find("table.periodic-table-32-micro{").unwrap()
+                > STYLE.find("table{display:block").unwrap()
+        );
     }
 
     /// REM-014.3: layout MathML (spacing, padding, prescripts and table
