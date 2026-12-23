@@ -159,3 +159,14 @@ The full rules are in `HANDOFF_2026-12-21.md`. The ones most often needed:
 - REM-019.1: Linux desktop update passed over a small test library and over the official chemistry packs.
 - REM-019.1: Windows and macOS install checklist added for the owner.
 - REM-018.3/.4: status discrepancies and receipts index brought up to date; new proposals are in section F of the discrepancies doc.
+
+### Later on 23 December (before a restart)
+
+- **Reader fixes, both apps:** `0c0a9b4e` — "Open exact title" and in-app links open a saved article by its title (the lookup searched packs only; regenerated Kotlin bindings). `455768c4` — the micro periodic table in every element infobox is drawn as small cells; without Wikipedia's stripped stylesheet it pushed the whole infobox off screen (Sulfur, Silicon). Checked on the real chemistry packs.
+- **REM-016.3 desktop keyboard pass** (`e5dc8e7b`, `ad7cc779`, `265be92c`, doc `1cd65e38`): Escape/focus return on confirmations, article focus, narrow windows. Article-frame script and CSP hash changed.
+- **REM-015.5** tests (`6678fda3`, doc `2f8a9866`): instrumented count is now 95.
+- **CI pending at the restart:** exact heads `455768c4` and `1cd65e3829e51514b75da36c346c07a44d29f8cb`, each with a hand-started Desktop Windows and macOS run. Check both (`gh run list --commit <full sha>`), record them in the REM-016.3 desktop doc and a short note for the two reader fixes.
+- **Proposals waiting for the owner** (from the REM-018.3 update `9637d0ca`): tick REM-009.4 and REM-013.4; possibly REM-014.3 (A54 look and pinch zoom unrecorded); parent REM-002.
+- **Still found, not fixed:** official chemistry packs (12 Dec) predate the image-to-volume map, so images say "an image volume this pack does not name" — rebuild under REM-019.3.
+- **Disk:** keep to one large build at a time; three together filled /home on 23 Dec.
+- No subagents, worktrees or local builds are running. The A54 is idle; REM-014.3 is on hold until the owner hands it over.
