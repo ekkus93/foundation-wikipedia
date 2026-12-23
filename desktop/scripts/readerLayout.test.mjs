@@ -164,7 +164,7 @@ test("at 320 to 480 px the text column is not narrowed to keep clear of the butt
       }
     };
     const own = new RegExp(`(?:^|[{}])\\s*${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`, "g");
-    for (const line of css.split("\n")) {
+    for (const line of css.split(/\r?\n/)) {
       const media = line.match(/^@media \(max-width: (\d+)px\) \{(.*)\}$/);
       if (line.startsWith("@media") && !(media && width <= Number(media[1]))) continue;
       for (const match of (media ? media[2] : line).matchAll(own)) apply(match[1]);
