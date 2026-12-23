@@ -59,13 +59,13 @@ use wiki_source::rendered_article::{
 };
 use wiki_source::rendered_media::{parse_image_metadata, MediaMetadataError};
 use wiki_store::catalog::SnapshotCatalog;
-use wiki_store::pack_install::snapshot_pack_metadata;
 use wiki_store::pack_media::{
     encode_media_index, media_object_path, required_images, PackImage, MAX_PACK_IMAGE_BYTES,
     MEDIA_DIR, MEDIA_INDEX_OBJECT,
 };
 use wiki_store::pack_svg::{embedded_png, sanitize_svg};
 use wiki_store::record_codec::append_record_frame;
+use wiki_store::snapshot_metadata::snapshot_pack_metadata;
 
 /// Articles in one dump-built pack (the builder is for curated selections).
 pub const MAX_DUMP_PACK_ARTICLES: usize = 500;

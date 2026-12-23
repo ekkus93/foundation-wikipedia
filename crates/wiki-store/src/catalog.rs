@@ -948,6 +948,103 @@ mod tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    /// A pack's `catalog.sqlite` is untrusted. Any schema other than the one
+    /// the builder writes is refused before a single record is read, even
+    /// when a scan of it would find the expected records.
+    #[test]
+    fn a_catalog_with_an_altered_schema_is_refused_before_it_is_scanned() {
+        const COLUMNS: &str = "project, page_id, title, revision_id, wikidata_id, \
+                               shard_name, frame_offset, frame_bytes, frame_sha256";
+        let rebuild_records = |table: &str, copies: usize| {
+            let mut sql = format!(
+                "PRAGMA foreign_keys=OFF; DROP INDEX records_wikidata; \
+                 ALTER TABLE records RENAME TO original; {table};"
+            );
+            for _ in 0..copies {
+                sql.push_str(&format!(
+                    "INSERT INTO records ({COLUMNS}) SELECT {COLUMNS} FROM original;"
+                ));
+            }
+            sql.push_str("DROP TABLE original;");
+            sql
+        };
+        let cases: Vec<(&str, String)> = vec![
+            (
+                // Without the primary key one row can repeat, and every copy
+                // re-reads the same frame during a full scan.
+                "repeated_rows_without_a_primary_key",
+                rebuild_records(
+                    "CREATE TABLE records (project TEXT NOT NULL, page_id INTEGER NOT NULL, \
+                     title TEXT NOT NULL, revision_id INTEGER, wikidata_id TEXT, \
+                     shard_name TEXT NOT NULL, frame_offset INTEGER NOT NULL, \
+                     frame_bytes INTEGER NOT NULL, frame_sha256 TEXT NOT NULL); \
+                     CREATE INDEX records_wikidata ON records(project, wikidata_id)",
+                    500,
+                ),
+            ),
+            (
+                // Computed on every read: a 50 MB string per row.
+                "generated_column_bomb",
+                rebuild_records(
+                    "CREATE TABLE records (project TEXT NOT NULL, page_id INTEGER NOT NULL, \
+                     title TEXT NOT NULL, revision_id INTEGER, wikidata_id TEXT, \
+                     shard_name TEXT NOT NULL, frame_offset INTEGER NOT NULL, \
+                     frame_bytes INTEGER NOT NULL, stored_sha256 TEXT NOT NULL, \
+                     frame_sha256 TEXT GENERATED ALWAYS AS \
+                       (stored_sha256 || substr(printf('%.*c', 50000000, 'x'), 1, 0)), \
+                     PRIMARY KEY(project, page_id)); \
+                     CREATE INDEX records_wikidata ON records(project, wikidata_id)",
+                    0,
+                )
+                .replace(
+                    "DROP TABLE original;",
+                    "INSERT INTO records (project, page_id, title, revision_id, wikidata_id, \
+                     shard_name, frame_offset, frame_bytes, stored_sha256) \
+                     SELECT project, page_id, title, revision_id, wikidata_id, shard_name, \
+                     frame_offset, frame_bytes, frame_sha256 FROM original; DROP TABLE original;",
+                ),
+            ),
+            ("missing_index", "DROP INDEX title_index_by_page;".into()),
+            (
+                "extra_recursive_view",
+                "CREATE VIEW endless AS WITH RECURSIVE n(x) AS \
+                 (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT x FROM n;"
+                    .into(),
+            ),
+            (
+                "extra_trigger",
+                "CREATE TRIGGER noisy AFTER INSERT ON records BEGIN SELECT 1; END;".into(),
+            ),
+            (
+                "reworded_index",
+                "DROP INDEX title_index_by_page; \
+                 CREATE INDEX title_index_by_page ON title_index(page_id, project);"
+                    .into(),
+            ),
+        ];
+        for (name, sql) in cases {
+            let root = temp_root();
+            let mut shard = Vec::new();
+            append_record_frame(&mut shard, &article(11, "Mars")).unwrap();
+            std::fs::write(root.join("articles.shard"), &shard).unwrap();
+            let database = root.join("catalog.sqlite");
+            SnapshotCatalog::open(&database)
+                .unwrap()
+                .insert_verified(&root, "articles.shard", 0, shard.len() as u64)
+                .unwrap();
+            rusqlite::Connection::open(&database)
+                .unwrap()
+                .execute_batch(&sql)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let result = SnapshotCatalog::open_read_only(&database).map(|_| ());
+            assert!(
+                matches!(result, Err(CatalogError::UnexpectedSchema)),
+                "{name}: {result:?}"
+            );
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+
     #[test]
     fn indexed_key_lookups_reject_corrupt_zero_page_ids() {
         let catalog = SnapshotCatalog::in_memory().unwrap();

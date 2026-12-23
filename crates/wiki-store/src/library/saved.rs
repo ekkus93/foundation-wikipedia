@@ -1113,7 +1113,7 @@ fn is_missing(path: &Path) -> io::Result<bool> {
 }
 
 fn private_dir(path: &Path) -> io::Result<()> {
-    match crate::pack_install::create_private_dir(path) {
+    match crate::private_dirs::create_private_dir(path) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),

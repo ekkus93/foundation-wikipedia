@@ -24,7 +24,7 @@ use std::path::Path;
 
 use wiki_pack_format::filesystem::sync_path;
 
-use crate::pack_install::create_private_dir;
+use crate::private_dirs::create_private_dir;
 use crate::saved_articles::SAVE_STAGING_PREFIXES;
 use crate::shared_media::{
     collect_unlisted_media_leased, exclusive_lease, legacy_media_dir, owe_collection,

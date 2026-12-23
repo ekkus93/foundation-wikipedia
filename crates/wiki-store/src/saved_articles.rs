@@ -25,12 +25,12 @@ use sha2::{Digest, Sha256};
 use wiki_model::{Article, ArticleKey, PageRecord};
 use wiki_pack_format::manifest::Object;
 
-use crate::pack_install::{create_private_dir, prepare_root, sync_dir, PackInstallError};
 use crate::pack_media::{
     check_pack_media, encode_media_index, media_object_path, parse_media_index, read_pack_image,
     required_images, PackImage, PackMediaError, MAX_PACK_IMAGE_BYTES, MEDIA_DIR,
     MEDIA_INDEX_OBJECT,
 };
+use crate::private_dirs::{create_private_dir, prepare_root, sync_dir, RootError};
 use crate::record_codec::{append_record_frame, decode_record_at, MAX_COMPRESSED_RECORD_BYTES};
 use crate::shared_media::{
     collect_unlisted_media_leased, exclusive_lease, owe_collection, settle_collection,
@@ -82,11 +82,11 @@ impl From<io::Error> for SavedArticleError {
     }
 }
 
-impl From<PackInstallError> for SavedArticleError {
-    fn from(error: PackInstallError) -> Self {
+impl From<RootError> for SavedArticleError {
+    fn from(error: RootError) -> Self {
         match error {
-            PackInstallError::Io(error) => Self::Io(error),
-            _ => Self::UnsafeRoot,
+            RootError::Io(error) => Self::Io(error),
+            RootError::Unsafe => Self::UnsafeRoot,
         }
     }
 }
@@ -874,33 +874,5 @@ mod tests {
         // A damaged shared image is refused on read.
         fs::write(shared_path(&root, &image), png(11)).unwrap();
         assert!(read_saved_image(&root, &key(6), &hex_sha256(&image)).is_err());
-    }
-
-    #[test]
-    fn interrupted_saves_are_reclaimed_like_interrupted_installs() {
-        let dir = test_dir("reclaim");
-        let root = dir.0.join("library");
-        fs::create_dir_all(&root).unwrap();
-        let image = png(12);
-        save_article(
-            &root,
-            &article(3, 30, "<p>x</p>", &[&image]),
-            &downloads(&dir.0, &[&image]),
-            1,
-        )
-        .unwrap();
-        // A crash between sharing images and publishing leaves a staged
-        // tree and an image no one lists yet.
-        let orphan = png(13);
-        let staged = root.join("staging/install-saved-1-2-enwiki.8");
-        fs::create_dir_all(staged.join(MEDIA_DIR)).unwrap();
-        let orphan_path = shared_path(&root, &orphan);
-        fs::create_dir_all(orphan_path.parent().unwrap()).unwrap();
-        fs::write(orphan_path, &orphan).unwrap();
-        let (removed, _) = crate::pack_install::reclaim_abandoned_staging(&root).unwrap();
-        assert_eq!(removed, 1);
-        assert!(!shared(&root, &orphan));
-        assert!(shared(&root, &image));
-        assert!(open_saved_article(&root, &key(3)).unwrap().is_some());
     }
 }
