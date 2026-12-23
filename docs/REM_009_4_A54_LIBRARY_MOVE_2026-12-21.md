@@ -29,3 +29,7 @@ No partial library ever appeared as the chosen one, and nothing outside the move
   - a move off a card interrupted after the switch, with the card out: the new library is kept, the journal waits; with the card back, only the old copy on it is removed;
   - a chosen card that is out: opening the library throws `LibraryUnavailableException` naming the card, the choice stays the card, and no library is created on phone storage in its place.
 - Power loss (REM-009.5).
+
+## CI for the host check (2026-12-22)
+
+Exact head `c16f3bd39caff0423d74f1dde6362b4e311be410` (`LibraryLocationAbsentCardTest`, and the Escape fix `97d3c6de`): Rust workspace 51201470238, Android FFI bridge 51201470225, Android install smoke 51201470278, Platform shells 51201470262 passed.
