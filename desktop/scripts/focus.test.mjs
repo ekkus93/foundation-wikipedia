@@ -73,8 +73,8 @@ test("the player keeps Tab inside and gives focus back", () => {
 
 test("Escape cancels the link and playback confirmations", () => {
   const reader = src("OnlineReader.tsx");
-  assert.match(reader, /role="alertdialog" aria-label="Open link in your browser"\s+onKeyDown=\{\(event\) => \{ if \(event\.key === "Escape"\) setExternalLink\(null\)/);
-  assert.match(reader, /role="alertdialog" aria-label="Connect to Wikimedia to play this"\s+onKeyDown=\{\(event\) => \{ if \(event\.key === "Escape"\) setAv\(null\)/);
+  assert.match(reader, /role="alertdialog" aria-label="Open link in your browser"\s+onKeyDown=\{escapeCancels\(\(\) => \{ setExternalLink\(null\)/);
+  assert.match(reader, /role="alertdialog" aria-label="Connect to Wikimedia to play this"\s+onKeyDown=\{escapeCancels\(\(\) => \{ setAv\(null\)/);
 });
 
 test("Escape on a confirmation or review means Cancel, and only Escape", () => {
@@ -148,4 +148,25 @@ test("an opened article's heading takes focus that the closed control dropped", 
   // QA-001 asked only about the page body; keepFocus had already parked focus
   // on the tab panel, so the heading never took it.
   assert.match(src("OnlineReader.tsx"), /focusIsAdrift\(document\.activeElement, document\.body\)\) articleHeading\.current\?\.focus\(\)/);
+});
+
+test("a link focused by keyboard inside the article frame is scrolled into view", async () => {
+  // Real app (WebKitGTK), 2026-12-23: tabbing into an article below the fold
+  // scrolled only the frame, so the focused link stayed off screen.
+  const { LINK_SCRIPT, FRAME_FOCUS_KEY } = await import("../src/readerLayout.ts");
+  const { runInNewContext } = await import("node:vm");
+  const posted = [];
+  const listeners = {};
+  const listen = (type, run) => { listeners[type] = run; };
+  runInNewContext(LINK_SCRIPT, {
+    parent: { postMessage: (data) => posted.push(data) }, addEventListener: listen, setTimeout, clearTimeout,
+    document: { addEventListener: listen, getElementById: () => null },
+  });
+  const announced = () => posted.filter((data) => data[FRAME_FOCUS_KEY] === true).length;
+  const target = (byKeyboard) => ({ matches: (selector) => selector === ":focus-visible" && byKeyboard });
+  listeners.focusin({ target: target(false) });
+  assert.equal(announced(), 0, "a click must not move the page");
+  listeners.focusin({ target: target(true) });
+  assert.equal(announced(), 1);
+  assert.match(src("OnlineReader.tsx"), /record\[FRAME_FOCUS_KEY\] === true\)[^\n]*scrollIntoView\(\{ block: "nearest" \}\)/);
 });
