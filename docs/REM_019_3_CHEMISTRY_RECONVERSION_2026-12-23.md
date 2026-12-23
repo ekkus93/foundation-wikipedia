@@ -125,3 +125,17 @@ eaca17169d1616101b402ec938508febe22815371c3136dca9b153bc3795c31d  enwiki-maths-0
 9bdc90d3231140e24e7df1a0515b8a3bb8282592d16ee4077de115daf1e44b5a  enwiki-physics-03.wpack
 4982129a17f9a0d485fe3cb94b28398fee9db3f7e180defbfc1f8faa08564fd7  enwiki-physics-04.wpack
 ```
+
+## Official home and registry (owner's OK, 2026-12-23)
+
+- The official article packs for maths, physics, computer science and biology are now `<card>/series-v2-core-2026-12-23` (26 packs, version 2; `series-v2-core.sha256` verifies). Their 14 image volumes are unchanged and stay only in `~/foundation-wikipedia-backups/series-v2-official-2026-12-12` (12.5 GB; the card has 6.7 GB free).
+- That backup is left untouched as the 12 December set, which is what the A54 holds until the updates are installed.
+- Official registry: `tmp/series-v2/registry.json` is now the registry with every subject at version 2, copied beside the packs in `series-v2-core-2026-12-23` and `series-v2-earthspace`. The previous one is kept as `tmp/series-v2/registry.before-map-2026-12-23.json`.
+
+Where each official set now lives:
+
+| Subjects | Article packs (version 2) | Image volumes |
+|---|---|---|
+| chemistry | `<card>/series-v2-signed` | same folder |
+| earth and space | `<card>/series-v2-earthspace` | same folder |
+| maths, physics, computer science, biology | `<card>/series-v2-core-2026-12-23` | `~/foundation-wikipedia-backups/series-v2-official-2026-12-12` |
