@@ -211,13 +211,23 @@ impl Registry {
                 ..Self::default()
             });
         }
-        let registry: Self =
+        let mut registry: Self =
             serde_json::from_slice(&fs::read(&path).map_err(io_at("reading", &path))?)
                 .map_err(|error| ConvertError::Input(format!("{}: {error}", path.display())))?;
         // Version 1 registries predate the REM-007 version/content maps;
         // their absent fields deserialize as empty.
         if registry.version > 2 {
             return Err(ConvertError::Input("unsupported registry version".into()));
+        }
+        if registry.version < 2 {
+            // Every subject such a registry records was published, and the
+            // converter of that time stamped every pack version 1. Record
+            // that, with no content hash, so the subject's next conversion
+            // versions above the packs already installed (2026-12-23).
+            for subject in registry.buckets.keys() {
+                registry.versions.entry(subject.clone()).or_insert(1);
+            }
+            registry.version = 2;
         }
         Ok(registry)
     }
@@ -463,48 +473,6 @@ fn convert_subject(
         }
         format!("{:x}", digest.finalize())
     };
-    // REM-007.2: the content this conversion would publish, hashed. Every
-    // page's identity (page, revision, frame bytes) and every image the
-    // articles actually use goes in, so a changed article, revision or
-    // image changes the hash and a re-run of the same inputs does not.
-    let content_hash = {
-        let mut digest = Sha256::new();
-        digest.update(b"foundation-wikipedia/convert-v2/content\0");
-        for (page_id, article) in &articles {
-            digest.update(page_id.to_be_bytes());
-            digest.update(article.revision_id.to_be_bytes());
-            digest.update(article.sha256);
-        }
-        let mut used: BTreeSet<&str> = BTreeSet::new();
-        for article in articles.values() {
-            for image_sha in &article.images {
-                if images.contains_key(image_sha) {
-                    used.insert(image_sha);
-                }
-            }
-        }
-        for image_sha in used {
-            digest.update(image_sha.as_bytes());
-        }
-        format!("{:x}", digest.finalize())
-    };
-    // A changed subject publishes one version above what the registry last
-    // published; identical content reuses that version, so an unchanged
-    // retry neither consumes a version nor changes the artifact digest.
-    let version = if registry.content_hashes.get(&subject.subject) == Some(&content_hash) {
-        registry
-            .versions
-            .get(&subject.subject)
-            .copied()
-            .unwrap_or(1)
-    } else {
-        registry
-            .versions
-            .get(&subject.subject)
-            .copied()
-            .unwrap_or(0)
-            .saturating_add(1)
-    };
     let buckets = *registry
         .buckets
         .entry(subject.subject.clone())
@@ -601,6 +569,77 @@ fn convert_subject(
         .max()
         .unwrap_or(0)
         + 1;
+    // REM-007.2: the content this conversion would publish, hashed. Every
+    // page's identity (page, revision, frame bytes) and every image the
+    // articles actually use goes in, so a changed article, revision or
+    // image changes the hash and a re-run of the same inputs does not.
+    let content_hash = {
+        let mut digest = Sha256::new();
+        digest.update(b"foundation-wikipedia/convert-v2/content\0");
+        for (page_id, article) in &articles {
+            digest.update(page_id.to_be_bytes());
+            digest.update(article.revision_id.to_be_bytes());
+            digest.update(article.sha256);
+        }
+        let mut used: BTreeSet<&str> = BTreeSet::new();
+        for article in articles.values() {
+            for image_sha in &article.images {
+                if images.contains_key(image_sha) {
+                    used.insert(image_sha);
+                }
+            }
+        }
+        for image_sha in used {
+            digest.update(image_sha.as_bytes());
+        }
+        // The image-volume map the article packs will carry: which volume
+        // each image they use is in. A changed map changes the packs, so it
+        // must change the version too (2026-12-23).
+        let mut planned: BTreeMap<&str, String> = BTreeMap::new();
+        for (index, shas) in volumes.iter().enumerate() {
+            let lineage = volume_name(first_volume + index as u32).1;
+            for sha in shas {
+                planned.insert(sha, lineage.clone());
+            }
+        }
+        let mut map: BTreeMap<&str, &str> = BTreeMap::new();
+        for article in articles.values() {
+            for sha in &article.images {
+                if let Some(lineage) = registry
+                    .images
+                    .get(sha)
+                    .or_else(|| planned.get(sha.as_str()))
+                {
+                    map.insert(sha, lineage);
+                }
+            }
+        }
+        digest.update(b"\0image-volumes\0");
+        for (sha, lineage) in map {
+            digest.update(sha.as_bytes());
+            digest.update([0]);
+            digest.update(lineage.as_bytes());
+            digest.update([0]);
+        }
+        format!("{:x}", digest.finalize())
+    };
+    // A changed subject publishes one version above what the registry last
+    // published; identical content reuses that version, so an unchanged
+    // retry neither consumes a version nor changes the artifact digest.
+    let version = if registry.content_hashes.get(&subject.subject) == Some(&content_hash) {
+        registry
+            .versions
+            .get(&subject.subject)
+            .copied()
+            .unwrap_or(1)
+    } else {
+        registry
+            .versions
+            .get(&subject.subject)
+            .copied()
+            .unwrap_or(0)
+            .saturating_add(1)
+    };
     for (index, shas) in volumes.iter().enumerate() {
         let number = first_volume + index as u32;
         let (pack_id, lineage) = volume_name(number);

@@ -1651,3 +1651,115 @@ fn converted_article_packs_name_the_volume_of_each_image() {
     assert!(volume_of(&fixture.shared).starts_with("enwiki/images/maths/"));
     assert!(volume_of(&fixture.biology_only).starts_with("enwiki/images/biology/"));
 }
+
+/// Found 2026-12-23 converting the official chemistry series again to add
+/// the image-volume map: the official registry was written before REM-007.2,
+/// so it recorded no version for the subject and the conversion published a
+/// second, different "version 1" that the installer refused over the first.
+/// A subject such a registry already published counts as published at
+/// version 1, so its next conversion is version 2 and installs as an update.
+#[test]
+fn a_registry_from_before_versioning_still_versions_the_next_conversion_above_it() {
+    let inputs = temp_dir("legacy-inputs");
+    let image = png(7);
+    let pack = v1_pack(
+        &inputs,
+        "legacy",
+        vec![
+            PageRecord::Article(Box::new(article(
+                1,
+                "Legacy alpha",
+                "Alpha text.",
+                &[&image],
+            ))),
+            PageRecord::Article(Box::new(article(2, "Legacy beta", "Beta text.", &[]))),
+        ],
+        &[image.clone()],
+    );
+    let subject = || SubjectInput {
+        subject: "legacysynth".into(),
+        packs: vec![pack.clone()],
+    };
+    let registry_dir = temp_dir("legacy-registry");
+    let official = || ConvertOptions {
+        signer: Some(("test-publisher".into(), SECRET)),
+        registry_dir: Some(registry_dir.clone()),
+        ..options(5)
+    };
+    let out1 = temp_dir("legacy-out1");
+    let report1 = convert(&[subject()], &out1, &official()).unwrap();
+
+    // Rewrite the registry as the pre-REM-007.2 converter left it: format 1,
+    // no versions and no content hashes.
+    let path = registry_dir.join(REGISTRY_FILE);
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let object = json.as_object_mut().unwrap();
+    object.insert("version".into(), 1.into());
+    object.remove("versions");
+    object.remove("content_hashes");
+    std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+
+    let out2 = temp_dir("legacy-out2");
+    let report2 = convert(&[subject()], &out2, &official()).unwrap();
+    for pack in &report2.packs {
+        assert_eq!(
+            pack.version, 2,
+            "{} versions above the published 1",
+            pack.pack_id
+        );
+    }
+    // A subject the old registry never published still starts at 1.
+    let fresh = v1_pack(
+        &inputs,
+        "fresh",
+        vec![PageRecord::Article(Box::new(article(
+            5,
+            "Fresh",
+            "Fresh text.",
+            &[],
+        )))],
+        &[],
+    );
+    let out3 = temp_dir("legacy-out3");
+    let report3 = convert(
+        &[SubjectInput {
+            subject: "freshsynth".into(),
+            packs: vec![fresh],
+        }],
+        &out3,
+        &official(),
+    )
+    .unwrap();
+    assert!(report3.packs.iter().all(|p| p.version == 1));
+
+    let library_root = temp_dir("legacy-library");
+    let library = Library::open(&library_root, &keyring()).unwrap();
+    for pack in &report1.packs {
+        library
+            .install(std::fs::File::open(&pack.path).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+    let article2 = report2
+        .packs
+        .iter()
+        .find(|p| p.kind == PackKind::Articles)
+        .unwrap();
+    library
+        .install(
+            std::fs::File::open(&article2.path).unwrap(),
+            u64::MAX,
+            |_| true,
+        )
+        .expect("the reconverted pack installs as an update");
+    assert!(
+        !library
+            .packs()
+            .unwrap()
+            .iter()
+            .any(|p| p.lineage.starts_with("enwiki/legacysynth/")
+                && p.version == 1
+                && p.kind == PackKind::Articles),
+        "the version 1 article pack is retired"
+    );
+}
