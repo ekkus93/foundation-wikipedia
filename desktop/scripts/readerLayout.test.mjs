@@ -144,6 +144,47 @@ test("the floating reader-actions button never covers the page content", () => {
   assert.ok(Number(narrowPadding) > needed, "the narrow layout keeps the gutter too");
 });
 
+test("at 320 to 480 px the text column is not narrowed to keep clear of the button", () => {
+  // REM-016.3 (2026-12-23): at 320 px the 112 px right gutter left the reader
+  // a column of about 180 px. Narrow windows (or 200% zoom and up) lay the
+  // button over the page instead, with room below to scroll the text past it.
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  // The declarations in force for a one-line selector at a given width.
+  const at = (width, selector) => {
+    const found = {};
+    const apply = (declarations) => {
+      for (const declaration of declarations.split(";")) {
+        const [property, value] = declaration.split(":").map((part) => part.trim());
+        if (!value) continue;
+        const sides = value.split(/\s+/);
+        if (property === "padding") {
+          [found["padding-top"], found["padding-right"] = sides[0], found["padding-bottom"] = sides[0],
+            found["padding-left"] = sides[1] ?? sides[0]] = sides;
+        } else found[property] = value;
+      }
+    };
+    const own = new RegExp(`(?:^|[{}])\\s*${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`, "g");
+    for (const line of css.split("\n")) {
+      const media = line.match(/^@media \(max-width: (\d+)px\) \{(.*)\}$/);
+      if (line.startsWith("@media") && !(media && width <= Number(media[1]))) continue;
+      for (const match of (media ? media[2] : line).matchAll(own)) apply(match[1]);
+    }
+    return found;
+  };
+  for (const width of [320, 400, 480]) {
+    const columns = at(width, ".columns");
+    const sides = parseInt(columns["padding-left"], 10) + parseInt(columns["padding-right"], 10);
+    assert.ok(width - sides >= width - 40, `${width} px: ${sides} px of side padding`);
+    const clearance = parseInt(at(width, ".hub").bottom, 10) + parseInt(at(width, ".fab").height, 10);
+    assert.ok(parseInt(columns["padding-bottom"], 10) >= clearance, "the end of the page scrolls above the button");
+    // Keyboard focus scrolled into view must not end up under the button.
+    assert.ok(parseInt(at(width, "html")["scroll-padding-bottom"], 10) >= clearance);
+    assert.ok(parseInt(at(width, ".fab").width, 10) >= 48, "still a comfortable target");
+  }
+  // Wider windows keep the gutter beside the button.
+  assert.equal(at(700, ".columns")["padding-right"], "112px");
+});
+
 test("in dark mode images get a white backing so black line drawings stay readable", () => {
   // REM-019.1 (2026-12-23): a transparent black SVG diagram (Hypotenuse.svg)
   // sat on the dark page and could hardly be seen. Android's reader already

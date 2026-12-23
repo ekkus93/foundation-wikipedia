@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rescueTarget } from "../src/focus.ts";
+import * as focus from "../src/focus.ts";
+const { rescueTarget } = focus;
 
 const src = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 const el = (extra = {}) => ({ isConnected: true, disabled: false, ...extra });
@@ -74,4 +75,41 @@ test("Escape cancels the link and playback confirmations", () => {
   const reader = src("OnlineReader.tsx");
   assert.match(reader, /role="alertdialog" aria-label="Open link in your browser"\s+onKeyDown=\{\(event\) => \{ if \(event\.key === "Escape"\) setExternalLink\(null\)/);
   assert.match(reader, /role="alertdialog" aria-label="Connect to Wikimedia to play this"\s+onKeyDown=\{\(event\) => \{ if \(event\.key === "Escape"\) setAv\(null\)/);
+});
+
+test("Escape on a confirmation or review means Cancel, and only Escape", () => {
+  const calls = [];
+  const event = (key) => ({ key, preventDefault: () => calls.push("prevent"), stopPropagation: () => calls.push("stop") });
+  focus.escapeCancels(() => calls.push("cancel"))(event("Enter"));
+  assert.deepEqual(calls, []);
+  focus.escapeCancels(() => calls.push("cancel"))(event("Escape"));
+  assert.deepEqual(calls, ["prevent", "stop", "cancel"]);
+  // While its Cancel button is disabled, Escape does nothing, and it still
+  // does not reach a surrounding window that would close on it.
+  calls.length = 0;
+  focus.escapeCancels(() => calls.push("cancel"), true)(event("Escape"));
+  assert.deepEqual(calls, ["prevent", "stop"]);
+});
+
+test("focus goes back to the opener only when nothing else holds it", () => {
+  const page = el({ dataset: {} });
+  assert.equal(focus.focusIsAdrift(null, page), true);
+  assert.equal(focus.focusIsAdrift(page, page), true);
+  assert.equal(focus.focusIsAdrift(el({ dataset: { focusHome: "" } }), page), true);
+  assert.equal(focus.focusIsAdrift(el({ dataset: {} }), page), false);
+});
+
+test("every confirmation closes on Escape and returns focus to what opened it", () => {
+  const wired = {
+    // [Escape handlers, openers that get focus back]
+    "OfflinePacksSettings.tsx": [4, 3],
+    "App.tsx": [2, 2],
+    "AiAssistantSettings.tsx": [1, 1],
+    "HostedAiSettings.tsx": [1, 1],
+    "ReaderChatHistory.tsx": [1, 1],
+  };
+  for (const [name, [escapes, returns]] of Object.entries(wired)) {
+    assert.equal(src(name).match(/onKeyDown=\{escapeCancels\(/g)?.length ?? 0, escapes, `${name}: Escape`);
+    assert.equal(src(name).match(/^  useReturnFocus\(/gm)?.length ?? 0, returns, `${name}: focus return`);
+  }
 });
