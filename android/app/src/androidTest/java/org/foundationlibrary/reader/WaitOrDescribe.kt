@@ -22,9 +22,27 @@ fun ComposeTestRule.waitOrDescribe(what: String, timeoutMillis: Long = 30_000, c
         } catch (error: Throwable) {
             "(screen not readable: $error)"
         }
-        throw AssertionError("Waited ${timeoutMillis} ms for $what. On screen: $screen", timeout)
+        throw AssertionError(
+            "Waited ${timeoutMillis} ms for $what. On screen: $screen\nBusy in the library: ${libraryThreads()}",
+            timeout,
+        )
     }
 }
+
+/**
+ * The app's threads that are inside the Rust library or its holder, with
+ * their top frames: when a screen waits on the library, this shows what
+ * else holds it (a merge, a model load, an install).
+ */
+private fun libraryThreads(): String = Thread.getAllStackTraces().entries
+    .filter { (_, stack) ->
+        stack.any { it.className.startsWith("uniffi.") || it.className.contains(".reader.rust.") }
+    }
+    .joinToString("\n") { (thread, stack) ->
+        val top = stack.take(12).joinToString(" < ") { "${it.className.substringAfterLast('.')}.${it.methodName}" }
+        "${thread.name} [${thread.state}]: $top"
+    }
+    .ifEmpty { "nothing" }
 
 private fun visibleText(node: SemanticsNode): List<String> {
     val config = node.config
