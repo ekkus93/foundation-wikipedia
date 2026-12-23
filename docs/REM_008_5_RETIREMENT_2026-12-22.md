@@ -53,3 +53,12 @@ Exact head `e904d220cbaaab4a472420def9eed74a0a6aa4fa` (`4e73f506`, `66ef8c66`, t
 ## Shard reader removal (2026-12-23)
 
 Callers were checked again across the whole repository: only `tests/shard_io.rs` and the Windows/macOS workflow used `shard_io`. Format, clippy with `-D warnings`, `cargo test --workspace --locked`, the script tests and fixture provenance passed locally. Exact-head CI had not been checked when this was written.
+
+**CI for the shard reader removal (2026-12-23).** Exact head `34dd8e8dc086645bd371fa60662b654469476cf5`, all passed:
+- Rust workspace 51306783827;
+- Android FFI bridge 51306783676;
+- Android record codec probe 51306783922;
+- Android Rust ABI qualification 51306783784;
+- Pack inputs on Windows and macOS 51306783796;
+- Platform shells 51306783869;
+- Desktop Windows and macOS 51306806705, started by hand.
