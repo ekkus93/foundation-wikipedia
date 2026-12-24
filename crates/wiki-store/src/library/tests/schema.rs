@@ -7,6 +7,8 @@
 use rusqlite::Connection;
 
 use super::*;
+use crate::fault::{self, Op};
+use crate::library::schema::{FREE_BYTES, NEW_DATABASE, OLD_DATABASE};
 use crate::library::SearchHealth;
 
 /// What `create_schema` ran in version 6 (commit 8da2f612), its saved
@@ -395,6 +397,393 @@ fn a_version_6_library_migrates_and_answers_the_same() {
         .find(|pack| pack.lineage == "enwiki/extra/01")
         .unwrap();
     library.remove(&extra.digest).unwrap();
-    assert!(library.article("enwiki", 40).unwrap().is_none());
+    assert_eq!(library.packs().unwrap().len(), 3, "without the extra pack");
+    assert!(search_titles(&library, "ribosomes").is_empty());
     assert_eq!(library.check_search(true), SearchHealth::Ready);
+}
+
+thread_local! {
+    static STATEMENTS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn record(sql: &str) {
+    STATEMENTS.with(|statements| statements.borrow_mut().push(sql.to_owned()));
+}
+
+/// The tables that grow with the library.
+const LARGE_TABLES: [&str; 5] = ["articles", "titles", "images", "image_volume_of", "docsize"];
+
+/// Every statement the library runs on its read, install, update and removal
+/// paths searches the large tables by an index; none walks one.
+#[test]
+fn no_statement_walks_a_large_table() {
+    let root = temp_root("plans");
+    used_library(&root);
+    let library = open(&root);
+    library.conn.lock().unwrap().trace(Some(record));
+    let _ = every_answer(&library);
+    let pack = install(
+        &library,
+        &ArticlePack::new(
+            "enwiki/plans/01",
+            vec![(article(70, "Plan", 1, "A planned cell."), vec!["Plans"])],
+        )
+        .bytes(),
+    )
+    .unwrap();
+    assert!(library.article_pack("enwiki", 70).unwrap().is_some());
+    library
+        .visit_articles::<LibraryError>(&pack.digest, |_| Ok(()))
+        .unwrap();
+    library
+        .saved_images_to_add(&ArticleKey {
+            project: "enwiki".into(),
+            page_id: 12,
+        })
+        .unwrap();
+    library.remove(&pack.digest).unwrap();
+    let conn = library.conn.lock().unwrap();
+    for (sql, index) in [
+        (
+            crate::library::REDIRECT_TITLES_SQL,
+            "titles_by_pack (pack=? AND page_id=?)",
+        ),
+        (
+            "SELECT i.bytes FROM images i CROSS JOIN packs p ON p.id=i.pack
+             WHERE i.sha256=?1 AND p.state='ready' ORDER BY p.digest",
+            "images_by_sha (sha256=?)",
+        ),
+    ] {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let plan: Vec<String> = stmt
+            .query_map(
+                rusqlite::params_from_iter(vec![1; stmt.parameter_count()]),
+                |row| row.get(3),
+            )
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(plan.iter().any(|step| step.contains(index)), "{plan:#?}");
+    }
+    let mut statements = STATEMENTS.with(|statements| statements.take());
+    statements.sort();
+    statements.dedup();
+    assert!(statements.len() > 40, "{}", statements.len());
+    for sql in statements {
+        // The counts behind `check_search` read every entry by design, and
+        // FTS5's own statements on its own tables are not ours.
+        let counted = sql.contains("count(*) FROM articles")
+            || sql.contains("SELECT DISTINCT a.project, a.page_id FROM articles")
+            || sql.contains("article_fts_")
+            || sql.starts_with("--");
+        let Ok(mut stmt) = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")) else {
+            continue;
+        };
+        let plan: Vec<String> = stmt
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for step in &plan {
+            let Some(rest) = step.strip_prefix("SCAN ") else {
+                continue;
+            };
+            let name = rest.split(' ').next().unwrap();
+            let large = LARGE_TABLES.iter().any(|table| name.ends_with(table))
+                || ["a", "t", "i", "m", "o", "n"].contains(&name);
+            assert!(!large || counted, "{sql}\n{plan:#?}");
+        }
+        // A search by the project alone walks everything the library holds.
+        assert!(
+            counted || !plan.iter().any(|step| step.ends_with("(project=?)")),
+            "{sql}\n{plan:#?}"
+        );
+    }
+}
+
+/// Removing a pack makes SQLite look for its rows in every table that refers
+/// to packs, and in those that refer to them: each needs an index that
+/// begins with the referring columns.
+#[test]
+fn every_foreign_key_has_an_index() {
+    let root = temp_root("fk-index");
+    let library = open(&root);
+    let conn = library.conn.lock().unwrap();
+    let strings = |sql: &str| -> Vec<String> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let mut keys = 0;
+    for table in strings("SELECT name FROM sqlite_master WHERE type='table'") {
+        for column in strings(&format!(
+            "SELECT \"from\" FROM pragma_foreign_key_list('{table}') WHERE seq=0"
+        )) {
+            keys += 1;
+            let leading = strings(&format!(
+                "SELECT i.name FROM pragma_index_list('{table}') l
+                 JOIN pragma_index_info(l.name) i ON i.seqno=0"
+            ));
+            assert!(leading.contains(&column), "{table}.{column}: {leading:?}");
+        }
+    }
+    assert_eq!(keys, 7);
+}
+
+/// The version 6 fixture of [`used_library`] and what it answers.
+fn fixture(name: &str) -> (PathBuf, Vec<String>) {
+    let root = temp_root(name);
+    used_library(&root);
+    let expected = every_answer(&open(&root));
+    as_version_6(&root, 50);
+    (root, expected)
+}
+
+fn copy_of(fixture: &Path, name: &str) -> PathBuf {
+    let root = temp_root(name);
+    std::fs::remove_dir(&root).unwrap();
+    copy_tree(fixture, &root);
+    root
+}
+
+/// The library at `root` opens at version 8, answers as before, and keeps no
+/// other database file.
+fn opens_as_before(root: &Path, expected: &[String], at: &str) {
+    {
+        let library = open(root);
+        assert_eq!(every_answer(&library), expected, "{at}");
+    }
+    assert_compact(root);
+    for name in [NEW_DATABASE, OLD_DATABASE] {
+        assert!(!root.join(name).exists(), "{at}: {name} is left");
+    }
+}
+
+#[test]
+fn a_migration_that_fails_at_any_step_finishes_at_a_later_open() {
+    let (base, expected) = fixture("migrate-faults");
+    for op in [Op::Commit, Op::Sync, Op::Rename, Op::DirSync, Op::Remove] {
+        for nth in 0.. {
+            let root = copy_of(&base, "migrate-fault");
+            fault::arm(op, nth, 5);
+            drop(Library::open(&root, &keyring()));
+            let fired = fault::disarm();
+            opens_as_before(&root, &expected, &format!("{op:?} {nth}"));
+            std::fs::remove_dir_all(&root).unwrap();
+            if !fired {
+                assert!(nth > 0, "{op:?} is never reached");
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_migration_whose_storage_goes_away_finishes_at_a_later_open() {
+    let (base, expected) = fixture("migrate-gone");
+    for nth in 0.. {
+        let root = copy_of(&base, "migrate-gone-copy");
+        fault::arm_storage_gone(nth, 5);
+        drop(Library::open(&root, &keyring()));
+        let fired = fault::disarm();
+        opens_as_before(&root, &expected, &format!("gone after {nth}"));
+        std::fs::remove_dir_all(&root).unwrap();
+        if !fired {
+            break;
+        }
+    }
+}
+
+const KILL_ROOT: &str = "WIKI_LIBRARY_UPGRADE_ROOT";
+/// `op <n>` or `progress <n>`: where the child ends itself.
+const KILL_AT: &str = "WIKI_LIBRARY_UPGRADE_KILL";
+
+/// The process the kill test ends; does nothing when run as a test.
+#[test]
+fn migration_child() {
+    let (Ok(root), Ok(at)) = (std::env::var(KILL_ROOT), std::env::var(KILL_AT)) else {
+        return;
+    };
+    let (kind, nth) = at.split_once(' ').unwrap();
+    let nth: u32 = nth.parse().unwrap();
+    let calls = std::cell::Cell::new(0);
+    if kind == "op" {
+        fault::arm_kill(nth);
+    }
+    let progress = |_, _| {
+        if kind == "progress" && calls.replace(calls.get() + 1) == nth {
+            std::process::abort();
+        }
+    };
+    Library::open_with_progress(Path::new(&root), &keyring(), &progress).unwrap();
+}
+
+/// A process ended before each write step, and part of the way through the
+/// copy, leaves a library the next open reads whole.
+#[test]
+fn a_migration_killed_anywhere_finishes_at_a_later_open() {
+    let (base, expected) = fixture("migrate-kill");
+    for kind in ["progress", "op"] {
+        for nth in 0.. {
+            let root = copy_of(&base, "migrate-killed");
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "library::tests::schema::migration_child"])
+                .env(KILL_ROOT, &root)
+                .env(KILL_AT, format!("{kind} {nth}"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            opens_as_before(&root, &expected, &format!("killed at {kind} {nth}"));
+            std::fs::remove_dir_all(&root).unwrap();
+            if status.success() {
+                assert!(nth > 3, "{kind}: only {nth} steps");
+                break;
+            }
+        }
+    }
+}
+
+/// The states a power loss can leave, a half-written new database included.
+#[test]
+fn what_an_interrupted_migration_leaves_is_finished_or_discarded() {
+    let (base, expected) = fixture("migrate-states");
+    let migrated = copy_of(&base, "migrate-states-new");
+    drop(open(&migrated));
+    let new = std::fs::read(migrated.join(DATABASE)).unwrap();
+    let half = &new[..new.len() / 2];
+    let old = std::fs::read(base.join(DATABASE)).unwrap();
+    type Files<'a> = &'a [(&'a str, &'a [u8])];
+    let states: [(&str, Files); 5] = [
+        ("half written", &[(DATABASE, &old), (NEW_DATABASE, half)]),
+        ("written", &[(DATABASE, &old), (NEW_DATABASE, &new)]),
+        (
+            "between renames",
+            &[(OLD_DATABASE, &old), (NEW_DATABASE, &new)],
+        ),
+        ("new one lost", &[(OLD_DATABASE, &old)]),
+        ("old one left", &[(DATABASE, &new), (OLD_DATABASE, &old)]),
+    ];
+    for (at, files) in states {
+        let root = copy_of(&base, "migrate-state");
+        std::fs::remove_file(root.join(DATABASE)).unwrap();
+        for (name, bytes) in files {
+            std::fs::write(root.join(name), bytes).unwrap();
+        }
+        opens_as_before(&root, &expected, at);
+    }
+}
+
+#[test]
+fn a_migration_without_room_is_refused_and_changes_nothing() {
+    let (root, expected) = fixture("migrate-full");
+    let before = std::fs::read(root.join(DATABASE)).unwrap();
+    FREE_BYTES.set(Some(1 << 20));
+    let refused = Library::open(&root, &keyring());
+    FREE_BYTES.set(None);
+    match refused {
+        Err(LibraryError::NoRoomToUpgrade { needed, free }) => {
+            assert_eq!(free, 1 << 20);
+            assert!(needed > 64 << 20);
+        }
+        Err(other) => panic!("expected NoRoomToUpgrade, got {other}"),
+        Ok(_) => panic!("migrated without room"),
+    }
+    assert_eq!(std::fs::read(root.join(DATABASE)).unwrap(), before);
+    assert!(!root.join(NEW_DATABASE).exists());
+    opens_as_before(&root, &expected, "with room");
+}
+
+#[test]
+fn a_migration_reports_its_progress_and_only_a_migration() {
+    let (root, _) = fixture("migrate-progress");
+    let seen = std::cell::RefCell::new(Vec::new());
+    let report = |done, total| seen.borrow_mut().push((done, total));
+    drop(Library::open_with_progress(&root, &keyring(), &report).unwrap());
+    let calls = seen.take();
+    let (done, total) = *calls.last().unwrap();
+    assert_eq!(done, total);
+    assert!(total > 0 && calls[0] == (0, total));
+    assert!(calls.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+    drop(Library::open_with_progress(&root, &keyring(), &report).unwrap());
+    assert!(seen.borrow().is_empty());
+}
+
+/// An index too damaged to copy does not keep the library shut: everything
+/// else is migrated and search asks to be rebuilt.
+#[test]
+fn an_unreadable_index_is_left_out_of_the_migration() {
+    let (root, expected) = fixture("migrate-damaged-index");
+    let database = root.join(DATABASE);
+    let (page, size) = {
+        let conn = Connection::open(&database).unwrap();
+        let page = count(
+            &conn,
+            "SELECT rootpage FROM sqlite_master WHERE name='article_fts_data'",
+        );
+        (page as usize, count(&conn, "PRAGMA page_size") as usize)
+    };
+    let mut bytes = std::fs::read(&database).unwrap();
+    bytes[(page - 1) * size..page * size].fill(0xA5);
+    std::fs::write(&database, bytes).unwrap();
+    let library = open(&root);
+    assert!(matches!(
+        library.search_health(),
+        SearchHealth::NeedsRebuild(_)
+    ));
+    assert!(library.article("enwiki", 40).unwrap().is_some());
+    quiet_rebuild(&library);
+    assert_eq!(library.packs().unwrap().len(), 4);
+    assert_eq!(every_answer(&library).len(), expected.len());
+    assert_eq!(library.check_search(true), SearchHealth::Ready);
+}
+
+/// The split layout (REM-021.5): the index's file, its binding and its
+/// change counter carry over, so nothing is rebuilt.
+#[test]
+fn a_library_with_its_index_apart_migrates_without_a_rebuild() {
+    let root = temp_root("migrate-split");
+    let index = temp_root("migrate-split-index");
+    let split = || Library::open_with_search_dir(&root, &keyring(), &index).unwrap();
+    install(&split(), &biology().bytes()).unwrap();
+    let expected = every_answer(&split());
+    as_version_6(&root, 0);
+    let library = split();
+    assert_eq!(library.search_health(), SearchHealth::Ready);
+    assert_eq!(every_answer(&library), expected);
+    assert_eq!(library.check_search(true), SearchHealth::Ready);
+}
+
+#[test]
+fn free_pages_are_given_back_in_steps() {
+    let root = temp_root("reclaim");
+    used_library(&root);
+    let library = open(&root);
+    let expected = every_answer(&library);
+    library
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE filler (bytes BLOB);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+             INSERT INTO filler SELECT randomblob(4000) FROM n;
+             DROP TABLE filler;",
+        )
+        .unwrap();
+    let pages =
+        |name: &str| -> i64 { count(&library.conn.lock().unwrap(), &format!("PRAGMA {name}")) };
+    let free = pages("freelist_count");
+    assert!(free > 4_000);
+    // Below what is worth keeping, and when stopped, nothing is released.
+    library.merge_search_index(&|| false).unwrap();
+    library.reclaim_beyond(0, &|| true).unwrap();
+    let before = pages("page_count");
+    assert!(pages("freelist_count") >= 4_000);
+    library.reclaim_beyond(0, &|| false).unwrap();
+    assert!(pages("freelist_count") <= pages("page_count") / 16);
+    assert!(pages("page_count") < before - 3_500);
+    assert_eq!(every_answer(&library), expected);
 }

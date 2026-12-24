@@ -113,7 +113,9 @@ impl From<store::LibraryError> for LibraryError {
             E::Io(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
                 Self::VerificationFailed
             }
-            E::Io(_) | E::Sql(_) | E::UnsafeDirectory(_) => Self::Storage,
+            E::Io(_) | E::Sql(_) | E::UnsafeDirectory(_) | E::NoRoomToUpgrade { .. } => {
+                Self::Storage
+            }
             E::Container(ContainerError::UnsupportedFormat { newer: true }) => Self::NeedsNewerApp,
             E::Container(ContainerError::UnsupportedFormat { newer: false }) => {
                 Self::FormatNoLongerSupported

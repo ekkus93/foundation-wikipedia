@@ -13,10 +13,7 @@ use wiki_pack_format::v2::manifest::{
 use wiki_pack_format::v2::records::{Record, RecordTable, TitleEntry};
 use wiki_pack_format::v2::signature::{sign, Trust};
 
-use super::{
-    InstalledTrust, Library, LibraryError, DATABASE, RANKED_SQL, SCHEMA_VERSION,
-    UNRELEASED_SCHEMA_VERSION,
-};
+use super::{InstalledTrust, Library, LibraryError, DATABASE, RANKED_SQL, SCHEMA_VERSION};
 use crate::pack_media::{encode_media_index, PackImage};
 use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
@@ -414,14 +411,14 @@ fn a_library_in_the_previous_format_upgrades_keeping_its_packs() {
         let library = open(&root);
         install(&library, &biology().bytes()).unwrap();
     }
+    schema::as_version_6(&root, 0);
     {
         let conn = rusqlite::Connection::open(root.join(DATABASE)).unwrap();
         conn.execute_batch(
             "DROP TABLE image_volume_of; DELETE FROM search_meta WHERE key='verified';",
         )
         .unwrap();
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION - 1)
-            .unwrap();
+        conn.pragma_update(None, "user_version", 5).unwrap();
     }
     let library = open(&root);
     assert_eq!(library.packs().unwrap().len(), 1);
@@ -1234,7 +1231,7 @@ fn a_pack_with_an_article_too_complex_to_display_is_refused() {
 fn a_library_from_a_newer_app_is_named_and_left_untouched() {
     let root = temp_root("newer-library");
     drop(Library::open(&root, &keyring()).unwrap());
-    let newer = UNRELEASED_SCHEMA_VERSION + 1;
+    let newer = SCHEMA_VERSION + 1;
     let database = root.join(DATABASE);
     rusqlite::Connection::open(&database)
         .unwrap()
@@ -1516,6 +1513,7 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         install(&library, &images).unwrap();
         install(&library, &articles).unwrap();
     }
+    schema::as_version_6(&root, 0);
     {
         let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
         conn.execute_batch(
@@ -1562,9 +1560,9 @@ fn a_schema_1_library_is_migrated_keeping_its_packs() {
         .unwrap()
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    // Schema 5 adds the saved store (REM-008), 6 the image-volume map
-    // (REM-014).
-    assert_eq!(version, 6);
+    // Schema 5 added the saved store (REM-008), 6 the image-volume map
+    // (REM-014), 8 the integer pack keys (REM-021.4).
+    assert_eq!(version, SCHEMA_VERSION);
 }
 
 /// REM-004 (F04): an unsigned custom pack claiming an official family's
@@ -1904,7 +1902,8 @@ fn an_interrupted_custom_replacement_is_finished_on_open() {
     rusqlite::Connection::open(root.join("library.sqlite"))
         .unwrap()
         .execute(
-            "INSERT INTO replacements (new, old) VALUES (?1, ?2)",
+            "INSERT INTO replacements (new, old)
+             SELECT n.id, o.id FROM packs n, packs o WHERE n.digest=?1 AND o.digest=?2",
             [&new, &old],
         )
         .unwrap();
@@ -3605,7 +3604,7 @@ fn bounded_search_leaves_out_words_in_nearly_every_article() {
 const JOINED_BEFORE_RANKING: &str = "SELECT a.project, a.page_id, a.revision_id, a.title,
                     bm25(article_fts, 8.0, 1.0) AS rank
              FROM article_fts JOIN articles a ON a.fts_rowid = article_fts.rowid
-             JOIN packs p ON p.digest = a.pack
+             JOIN packs p ON p.id = a.pack
              WHERE article_fts MATCH ?1 AND p.state = 'ready'
              ORDER BY rank, a.project, a.page_id LIMIT ?2";
 

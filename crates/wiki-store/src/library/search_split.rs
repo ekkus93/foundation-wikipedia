@@ -58,7 +58,7 @@ impl Library {
         keyring: &[TrustedKey],
         search_dir: &Path,
     ) -> Result<Self, LibraryError> {
-        Self::open_at(root, keyring, Some(search_dir))
+        Self::open_at(root, keyring, Some(search_dir), &|_, _| {})
     }
 }
 
@@ -98,6 +98,12 @@ pub(super) fn attach(conn: &Connection, dir: &Path) -> Result<(), LibraryError> 
 
 fn attach_file(conn: &Connection, name: &str) -> rusqlite::Result<()> {
     conn.execute("ATTACH DATABASE ?1 AS idx", params![name])?;
+    // A new index file can give pages back (REM-021.4).
+    conn.pragma_update(
+        Some(rusqlite::DatabaseName::Attached("idx")),
+        "auto_vacuum",
+        "INCREMENTAL",
+    )?;
     conn.pragma_update(
         Some(rusqlite::DatabaseName::Attached("idx")),
         "journal_mode",

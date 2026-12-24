@@ -281,7 +281,7 @@ impl Library {
             "SELECT EXISTS(
                  SELECT 1 FROM saved_images s WHERE s.project=?1 AND s.page_id=?2
                   AND NOT EXISTS(SELECT 1 FROM saved_objects o WHERE o.sha256=s.sha256)
-                  AND EXISTS(SELECT 1 FROM images i JOIN packs p ON p.digest=i.pack
+                  AND EXISTS(SELECT 1 FROM images i JOIN packs p ON p.id=i.pack
                              WHERE i.sha256=s.sha256 AND p.state='ready'))",
             params![key.project, as_i64(key.page_id)?],
             |row| row.get(0),

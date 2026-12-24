@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::fault::{self, Op};
+use crate::library::DATABASE;
 use crate::library::{lock, INCOMING_DIR, SAVED_OBJECTS_DIR};
 
 const VOLUME: &str = "enwiki/images/biology/01";
@@ -266,31 +267,35 @@ fn a_library_from_before_saves_kept_a_licence_gains_the_column() {
     let library = open(&root);
     installed(&library);
     library.save_pack_article(&key(), 1).unwrap().unwrap();
-    lock(&library.conn)
-        .execute_batch("ALTER TABLE saved DROP COLUMN text_license; PRAGMA user_version = 6;")
-        .unwrap();
     drop(library);
+    super::schema::as_version_6(&root, 0);
+    rusqlite::Connection::open(root.join(DATABASE))
+        .unwrap()
+        .execute_batch("ALTER TABLE saved DROP COLUMN text_license")
+        .unwrap();
     let library = open(&root);
     assert_eq!(library.saved_text_license(&key()).unwrap(), None);
     reads_whole(&library, "upgraded");
 }
 
-/// Unreleased builds wrote version 7 for the same tables; such a library
-/// still opens, and older builds can open it again.
+/// Unreleased builds wrote version 7 for the version 6 tables; such a
+/// library is migrated like a version 6 one.
 #[test]
-fn a_version_7_library_opens_and_returns_to_version_6() {
+fn a_version_7_library_is_migrated() {
     let root = temp_root("pack-save-v7");
     let library = open(&root);
     installed(&library);
     library.save_pack_article(&key(), 1).unwrap().unwrap();
-    lock(&library.conn)
+    drop(library);
+    super::schema::as_version_6(&root, 0);
+    rusqlite::Connection::open(root.join(DATABASE))
+        .unwrap()
         .pragma_update(None, "user_version", 7)
         .unwrap();
-    drop(library);
     let library = open(&root);
     let version: i64 = lock(&library.conn)
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 6);
-    reads_whole(&library, "reopened");
+    assert_eq!(version, 8);
+    reads_whole(&library, "migrated");
 }

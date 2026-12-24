@@ -75,10 +75,6 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
-const SCHEMA_VERSION: i64 = 6;
-/// A version only unreleased builds of 2026-12-22 wrote, with the same tables:
-/// opened and relabelled. The next schema version is 8.
-const UNRELEASED_SCHEMA_VERSION: i64 = 7;
 /// Bump when what a search row holds or how it is tokenized changes: an
 /// index made under another format is rebuilt (REM-006).
 const SEARCH_FORMAT: i64 = 1;
@@ -161,6 +157,12 @@ pub enum LibraryError {
     NewerLibrary {
         version: i64,
     },
+    /// Migrating an older library needs more free space than its storage
+    /// has. Nothing was changed; it is tried again at the next open.
+    NoRoomToUpgrade {
+        needed: u64,
+        free: u64,
+    },
     /// A volume still used by installed article packs.
     VolumeInUse(Vec<String>),
     /// The search index is missing, stale, incomplete or damaged
@@ -208,6 +210,12 @@ impl std::fmt::Display for LibraryError {
                     "the library was written by a newer app version (format {version})"
                 )
             }
+            Self::NoRoomToUpgrade { needed, free } => write!(
+                f,
+                "updating the library needs {} MB of free storage; {} MB are free",
+                needed.div_ceil(1 << 20),
+                free >> 20
+            ),
             Self::VolumeInUse(packs) => {
                 write!(f, "images still used by {} installed pack(s)", packs.len())
             }
@@ -758,7 +766,7 @@ const RANKED_SQL: &str = "WITH ranked AS MATERIALIZED (
                FROM article_fts WHERE article_fts MATCH ?1 ORDER BY rank)
              SELECT a.project, a.page_id, a.revision_id, a.title, ranked.rank
              FROM ranked JOIN articles a ON a.fts_rowid = ranked.entry
-             JOIN packs p ON p.digest = a.pack
+             JOIN packs p ON p.id = a.pack
              WHERE p.state = 'ready'
                AND ranked.rank <= COALESCE(
                    (SELECT rank FROM ranked ORDER BY rank LIMIT 1 OFFSET ?2 - 1),
@@ -769,8 +777,22 @@ impl Library {
     /// Open (creating if needed) the library at `root`, trusting `keyring`
     /// for official packs, and clear anything an interrupted install or
     /// removal left behind.
+    ///
+    /// A library of an earlier schema is migrated first, which takes time
+    /// ([`Library::open_with_progress`] reports it).
     pub fn open(root: &Path, keyring: &[TrustedKey]) -> Result<Self, LibraryError> {
-        Self::open_at(root, keyring, None)
+        Self::open_at(root, keyring, None, &|_, _| {})
+    }
+
+    /// [`Library::open`], reporting the migration of an older library as
+    /// (work done, work in all), in rows copied. Not called when there is
+    /// nothing to migrate.
+    pub fn open_with_progress(
+        root: &Path,
+        keyring: &[TrustedKey],
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<Self, LibraryError> {
+        Self::open_at(root, keyring, None, progress)
     }
 
     /// [`Library::open`], with the directory holding the search index if it
@@ -779,6 +801,7 @@ impl Library {
         root: &Path,
         keyring: &[TrustedKey],
         search_dir: Option<&Path>,
+        progress: &dyn Fn(u64, u64),
     ) -> Result<Self, LibraryError> {
         fs::create_dir_all(root)?;
         let plain_dir = |path: &Path| {
@@ -803,14 +826,32 @@ impl Library {
                 return Err(LibraryError::UnsafeDirectory(path));
             }
         }
+        schema::recover_upgrade(root)?;
         let database = root.join(DATABASE);
         if fs::symlink_metadata(&database).is_ok_and(|meta| !meta.is_file()) {
             return Err(LibraryError::UnsafeDirectory(database));
         }
-        let conn = Connection::open(root.join(DATABASE))?;
         // One process owns the library, so no shared-memory file has to be
         // mapped through the phone's FUSE layer.
-        conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+        let connect = || -> Result<Connection, LibraryError> {
+            let conn = Connection::open(&database)?;
+            conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+            conn.busy_timeout(std::time::Duration::from_secs(10))?;
+            Ok(conn)
+        };
+        let mut conn = connect()?;
+        // Nothing of a library a later version wrote is changed (UPD-004).
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version > SCHEMA_VERSION {
+            return Err(LibraryError::NewerLibrary { version });
+        }
+        if schema::is_old(&conn)? {
+            schema::upgrade(conn, root, progress)?;
+            conn = connect()?;
+        }
+        // Takes effect only on a new, empty database, and only before the
+        // log is turned on.
+        conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "FULL")?;
         // macOS: a plain fsync stops at the drive's cache. Ignored elsewhere.
@@ -823,7 +864,6 @@ impl Library {
         conn.pragma_update(None, "wal_autocheckpoint", CHECKPOINT_PAGES)?;
         conn.pragma_update(None, "journal_size_limit", LOG_LIMIT_BYTES)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        conn.busy_timeout(std::time::Duration::from_secs(10))?;
         Self::create_schema(&conn, search_dir.is_some())?;
         if let Some(dir) = search_dir {
             search_split::attach(&conn, dir)?;
@@ -855,136 +895,15 @@ impl Library {
     /// The tables of the library database; its own search index too, unless
     /// the index is `split` into another file, attached afterwards.
     fn create_schema(conn: &Connection, split: bool) -> Result<(), LibraryError> {
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > SCHEMA_VERSION && version != UNRELEASED_SCHEMA_VERSION {
-            return Err(LibraryError::NewerLibrary { version });
-        }
-        if (1..=3).contains(&version) {
-            Self::migrate_packs_table(conn)?;
-        }
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS packs (
-               digest TEXT PRIMARY KEY,
-               kind TEXT NOT NULL CHECK (kind IN ('articles','images')),
-               pack_id TEXT NOT NULL,
-               project TEXT NOT NULL,
-               snapshot TEXT NOT NULL,
-               lineage TEXT NOT NULL,
-               version INTEGER NOT NULL,
-               publisher TEXT,
-               key_id TEXT,
-               articles INTEGER NOT NULL,
-               images INTEGER NOT NULL,
-               bytes INTEGER NOT NULL,
-               image_volumes TEXT NOT NULL,
-               text_license TEXT NOT NULL,
-               -- staging: being installed, never read; ready; missing:
-               -- its file has gone; untrusted: its header no longer
-               -- verifies under the current keyring; damaged: full
-               -- validation failed. Only ready packs are read; the others
-               -- are restored by importing the same pack again (REM-005).
-               state TEXT NOT NULL
-                 CHECK (state IN ('staging','ready','missing','untrusted','damaged')),
-               -- REM-004: 'official:<publisher>' or 'custom'. A family is
-               -- (project, kind, authority, lineage).
-               authority TEXT NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS articles (
-               pack TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
-               project TEXT NOT NULL,
-               page_id INTEGER NOT NULL,
-               title TEXT NOT NULL,
-               revision_id INTEGER NOT NULL,
-               wikidata_id TEXT,
-               frame_offset INTEGER NOT NULL,
-               frame_bytes INTEGER NOT NULL,
-               frame_sha256 BLOB NOT NULL,
-               fts_rowid INTEGER UNIQUE,
-               PRIMARY KEY (project, page_id, pack)
-             );
-             -- One version per official family; custom packs are claims and
-             -- may share a lineage and version.
-             CREATE UNIQUE INDEX IF NOT EXISTS official_versions
-               ON packs(project, kind, authority, lineage, version)
-               WHERE authority <> 'custom';
-             CREATE INDEX IF NOT EXISTS packs_by_family
-               ON packs(project, kind, authority, lineage);
-             -- An explicit or official replacement, recorded before the new
-             -- pack is published so recovery can finish it after a crash.
-             CREATE TABLE IF NOT EXISTS replacements (
-               new TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
-               old TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
-               PRIMARY KEY (new, old)
-             );
-             CREATE INDEX IF NOT EXISTS replacements_by_old ON replacements(old);
-             CREATE INDEX IF NOT EXISTS articles_by_pack ON articles(pack);
-             CREATE INDEX IF NOT EXISTS articles_by_wikidata ON articles(project, wikidata_id);
-             CREATE TABLE IF NOT EXISTS titles (
-               pack TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
-               project TEXT NOT NULL,
-               normalized TEXT NOT NULL,
-               page_id INTEGER NOT NULL,
-               PRIMARY KEY (project, normalized, pack)
-             );
-             CREATE INDEX IF NOT EXISTS titles_by_pack ON titles(pack);
-             CREATE TABLE IF NOT EXISTS images (
-               sha256 BLOB NOT NULL,
-               pack TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
-               mime TEXT NOT NULL,
-               offset INTEGER NOT NULL,
-               bytes INTEGER NOT NULL,
-               PRIMARY KEY (sha256, pack)
-             );
-             CREATE INDEX IF NOT EXISTS images_by_pack ON images(pack);
-             -- Version 6 (REM-014): which of an article pack's volumes holds
-             -- each image it uses, from its optional image-volume map;
-             -- `volume` indexes the pack's `image_volumes`. A pack without
-             -- a map has no rows.
-             CREATE TABLE IF NOT EXISTS image_volume_of (
-               pack TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
-               sha256 BLOB NOT NULL,
-               volume INTEGER NOT NULL,
-               PRIMARY KEY (pack, sha256)
-             ) WITHOUT ROWID;
-             CREATE TABLE IF NOT EXISTS search_meta (
-               key TEXT PRIMARY KEY,
-               value INTEGER NOT NULL
-             );
-             -- What a rebuild a crash interrupted left; the published index
-             -- is untouched.
-             DROP TABLE IF EXISTS article_fts_rebuild;
-             DROP TABLE IF EXISTS search_rebuild;",
-        )?;
+        conn.execute_batch(schema::TABLES_SQL)?;
         conn.execute_batch(saved::SAVED_SCHEMA_SQL)?;
-        saved::add_text_license_column(conn)?;
-        // REM-017: whether search coverage was counted and found complete
-        // since the last change to articles or packs. Each such change
-        // clears it in its own transaction, so opening an unchanged library
-        // skips the count. A library from before this (or any schema
-        // upgrade) is counted once.
-        if version < SCHEMA_VERSION {
-            conn.execute("DELETE FROM search_meta WHERE key='verified'", [])?;
-        }
+        conn.execute_batch(schema::INDEXES_SQL)?;
+        // What a rebuild a crash interrupted left; the published index is
+        // untouched. REM-017: coverage is counted once after a change.
         conn.execute_batch(
-            "INSERT OR IGNORE INTO search_meta (key, value) VALUES ('verified', 0);
-             CREATE TRIGGER IF NOT EXISTS search_unverified_article_in
-               AFTER INSERT ON articles BEGIN
-               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
-             CREATE TRIGGER IF NOT EXISTS search_unverified_article_out
-               AFTER DELETE ON articles BEGIN
-               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
-             CREATE TRIGGER IF NOT EXISTS search_unverified_article_entry
-               AFTER UPDATE OF fts_rowid ON articles BEGIN
-               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
-             CREATE TRIGGER IF NOT EXISTS search_unverified_pack_in
-               AFTER INSERT ON packs BEGIN
-               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
-             CREATE TRIGGER IF NOT EXISTS search_unverified_pack_out
-               AFTER DELETE ON packs BEGIN
-               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;
-             CREATE TRIGGER IF NOT EXISTS search_unverified_pack_state
-               AFTER UPDATE OF state ON packs BEGIN
-               UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0; END;",
+            "DROP TABLE IF EXISTS article_fts_rebuild;
+             DROP TABLE IF EXISTS search_rebuild;
+             INSERT OR IGNORE INTO search_meta (key, value) VALUES ('verified', 0);",
         )?;
         let has_fts: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='article_fts')",
@@ -1007,67 +926,6 @@ impl Library {
             }
         }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        Ok(())
-    }
-
-    /// Version 1 had no `untrusted` state (REM-003), versions before 4 no
-    /// `damaged` state (REM-005); versions 1 and 2 made
-    /// `(lineage, version)` unique across every authority and had no
-    /// `authority` (REM-004). SQLite cannot change constraints in place, so
-    /// the packs table is rebuilt, keeping every row: each pack's authority
-    /// comes from the publisher it recorded. Nothing is deleted, so data an
-    /// older version let collide stays side by side.
-    fn migrate_packs_table(conn: &Connection) -> Result<(), LibraryError> {
-        conn.pragma_update(None, "foreign_keys", "OFF")?;
-        let migrated = conn.execute_batch(
-            "BEGIN IMMEDIATE;
-             CREATE TABLE packs_v3 (
-               digest TEXT PRIMARY KEY,
-               kind TEXT NOT NULL CHECK (kind IN ('articles','images')),
-               pack_id TEXT NOT NULL,
-               project TEXT NOT NULL,
-               snapshot TEXT NOT NULL,
-               lineage TEXT NOT NULL,
-               version INTEGER NOT NULL,
-               publisher TEXT,
-               key_id TEXT,
-               articles INTEGER NOT NULL,
-               images INTEGER NOT NULL,
-               bytes INTEGER NOT NULL,
-               image_volumes TEXT NOT NULL,
-               text_license TEXT NOT NULL,
-               state TEXT NOT NULL
-                 CHECK (state IN ('staging','ready','missing','untrusted','damaged')),
-               -- REM-004: 'official:<publisher>' or 'custom'. A family is
-               -- (project, kind, authority, lineage).
-               authority TEXT NOT NULL
-             );
-             INSERT INTO packs_v3 (digest,kind,pack_id,project,snapshot,lineage,version,
-                                   publisher,key_id,articles,images,bytes,image_volumes,
-                                   text_license,state,authority)
-               SELECT digest,kind,pack_id,project,snapshot,lineage,version,publisher,key_id,
-                      articles,images,bytes,image_volumes,text_license,state,
-                      CASE WHEN publisher IS NULL THEN 'custom'
-                           ELSE 'official:' || publisher END
-               FROM packs;
-             DROP TABLE packs;
-             ALTER TABLE packs_v3 RENAME TO packs;
-             PRAGMA user_version = 4;
-             COMMIT;",
-        );
-        if migrated.is_err() {
-            let _ = conn.execute_batch("ROLLBACK");
-        }
-        let broken: Option<String> = conn
-            .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
-            .optional()?;
-        conn.pragma_update(None, "foreign_keys", "ON")?;
-        migrated?;
-        if let Some(table) = broken {
-            return Err(LibraryError::Corrupt(format!(
-                "library migration left a dangling reference in {table}"
-            )));
-        }
         Ok(())
     }
 
@@ -1190,8 +1048,9 @@ impl Library {
                   AND new.version>old.version AND new.state='ready'
                  WHERE old.authority<>'custom'
                  UNION
-                 SELECT r.old FROM replacements r JOIN packs new
-                   ON new.digest=r.new AND new.state='ready'",
+                 SELECT old.digest FROM replacements r
+                   JOIN packs new ON new.id=r.new AND new.state='ready'
+                   JOIN packs old ON old.id=r.old",
             )?;
             let rows = stmt.query_map([], |row| row.get(0))?;
             rows.collect::<Result<_, _>>()?
@@ -1220,12 +1079,16 @@ impl Library {
         )?;
         for old in replaces {
             tx.execute(
-                "INSERT OR IGNORE INTO replacements (new, old) VALUES (?1, ?2)",
+                "INSERT OR IGNORE INTO replacements (new, old)
+                 SELECT n.id, o.id FROM packs n, packs o WHERE n.digest=?1 AND o.digest=?2",
                 params![digest, old],
             )?;
         }
         let pages: Vec<(String, i64)> = {
-            let mut stmt = tx.prepare("SELECT project, page_id FROM articles WHERE pack=?1")?;
+            let mut stmt = tx.prepare(
+                "SELECT project, page_id FROM articles
+                 WHERE pack=(SELECT id FROM packs WHERE digest=?1)",
+            )?;
             let rows = stmt.query_map(params![digest], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect::<Result<_, _>>()?
         };
@@ -1252,7 +1115,8 @@ impl Library {
         let tx = conn.transaction()?;
         tx.execute(
             "DELETE FROM article_fts WHERE rowid IN
-               (SELECT fts_rowid FROM articles WHERE pack=?1 AND fts_rowid IS NOT NULL)",
+               (SELECT fts_rowid FROM articles
+                WHERE pack=(SELECT id FROM packs WHERE digest=?1) AND fts_rowid IS NOT NULL)",
             params![digest],
         )?;
         tx.execute(
@@ -1565,7 +1429,8 @@ impl Library {
         )?;
         for old in &replaces {
             tx.execute(
-                "INSERT INTO replacements (new, old) VALUES (?1, ?2)",
+                "INSERT INTO replacements (new, old)
+                 SELECT n.id, o.id FROM packs n, packs o WHERE n.digest=?1 AND o.digest=?2",
                 params![digest, old],
             )?;
         }
@@ -1695,7 +1560,8 @@ impl Library {
         let tx = staging.0.transaction()?;
         {
             let mut insert = tx.prepare(
-                "INSERT INTO image_volume_of (pack, sha256, volume) VALUES (?1, ?2, ?3)",
+                "INSERT INTO image_volume_of (pack, sha256, volume)
+                 VALUES ((SELECT id FROM packs WHERE digest=?1), ?2, ?3)",
             )?;
             for (sha, volume) in &entries {
                 insert.execute(params![digest, &sha[..], volume])?;
@@ -1717,7 +1583,7 @@ impl Library {
             "DELETE FROM article_fts WHERE rowid IN
                (SELECT o.fts_rowid FROM articles n JOIN articles o
                   ON o.project=n.project AND o.page_id=n.page_id AND o.pack<>n.pack
-                WHERE n.pack=?1 AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
+                WHERE n.pack=(SELECT id FROM packs WHERE digest=?1) AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
             params![digest],
         )?;
         // Driven by the new pack's articles, so its cost does not grow with
@@ -1726,7 +1592,7 @@ impl Library {
             "UPDATE articles SET fts_rowid=NULL WHERE rowid IN
                (SELECT o.rowid FROM articles n JOIN articles o
                   ON o.project=n.project AND o.page_id=n.page_id AND o.pack<>n.pack
-                WHERE n.pack=?1 AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
+                WHERE n.pack=(SELECT id FROM packs WHERE digest=?1) AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
             params![digest],
         )?;
         tx.execute(
@@ -1757,7 +1623,8 @@ impl Library {
             let tx = staging.0.transaction()?;
             {
                 let mut insert = tx.prepare(
-                    "INSERT INTO images (sha256,pack,mime,offset,bytes) VALUES (?1,?2,?3,?4,?5)",
+                    "INSERT INTO images (sha256,pack,mime,offset,bytes)
+                     VALUES (?1, (SELECT id FROM packs WHERE digest=?2), ?3, ?4, ?5)",
                 )?;
                 for (raw, mime, offset, bytes) in pending.drain(..) {
                     insert.execute(params![
@@ -1871,7 +1738,8 @@ impl Library {
             let tx = staging.0.transaction()?;
             {
                 let mut insert = tx.prepare(
-                    "INSERT INTO titles (pack,project,normalized,page_id) VALUES (?1,?2,?3,?4)",
+                    "INSERT INTO titles (pack,project,normalized,page_id)
+                     VALUES ((SELECT id FROM packs WHERE digest=?1), ?2, ?3, ?4)",
                 )?;
                 for title in batch {
                     insert.execute(params![
@@ -1956,7 +1824,7 @@ impl Library {
                 tx.execute(
                     "INSERT INTO articles (pack,project,page_id,title,revision_id,wikidata_id,
                                            frame_offset,frame_bytes,frame_sha256)
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                     VALUES ((SELECT id FROM packs WHERE digest=?1),?2,?3,?4,?5,?6,?7,?8,?9)",
                     params![
                         digest,
                         manifest.project,
@@ -1973,10 +1841,10 @@ impl Library {
                 // beats it, it gets a search entry, unseen until publish.
                 let current: Option<(i64, i64, String)> = tx
                     .query_row(
-                        "SELECT a.revision_id, p.version, a.pack FROM articles a
-                         JOIN packs p ON p.digest=a.pack
+                        "SELECT a.revision_id, p.version, p.digest FROM articles a
+                         JOIN packs p ON p.id=a.pack
                          WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
-                         ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC LIMIT 1",
+                         ORDER BY a.revision_id DESC, p.version DESC, p.digest ASC LIMIT 1",
                         params![manifest.project, page],
                         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                     )
@@ -2042,8 +1910,10 @@ impl Library {
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
         let pages: Vec<(String, i64, Option<i64>)> = {
-            let mut stmt =
-                tx.prepare("SELECT project, page_id, fts_rowid FROM articles WHERE pack=?1")?;
+            let mut stmt = tx.prepare(
+                "SELECT project, page_id, fts_rowid FROM articles
+                     WHERE pack=(SELECT id FROM packs WHERE digest=?1)",
+            )?;
             let rows = stmt.query_map(params![digest], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?;
@@ -2175,9 +2045,9 @@ impl Library {
         let conn = lock(&self.conn);
         let winner: Option<(String, String)> = conn
             .query_row(
-                "SELECT a.pack, p.text_license FROM articles a JOIN packs p ON p.digest=a.pack
+                "SELECT p.digest, p.text_license FROM articles a JOIN packs p ON p.id=a.pack
                  WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
-                 ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC LIMIT 1",
+                 ORDER BY a.revision_id DESC, p.version DESC, p.digest ASC LIMIT 1",
                 params![project, page],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -2201,9 +2071,9 @@ impl Library {
     ) -> Result<Option<String>, LibraryError> {
         Ok(lock(&self.conn)
             .query_row(
-                "SELECT a.pack FROM articles a JOIN packs p ON p.digest=a.pack
+                "SELECT p.digest FROM articles a JOIN packs p ON p.id=a.pack
                  WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
-                 ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC LIMIT 1",
+                 ORDER BY a.revision_id DESC, p.version DESC, p.digest ASC LIMIT 1",
                 params![project, as_i64(page_id)?],
                 |row| row.get(0),
             )
@@ -2220,7 +2090,10 @@ impl Library {
         let pages: Vec<(String, i64)> = {
             let conn = lock(&self.conn);
             let mut stmt = conn
-                .prepare("SELECT project, page_id FROM articles WHERE pack=?1 ORDER BY page_id")
+                .prepare(
+                    "SELECT project, page_id FROM articles
+                     WHERE pack=(SELECT id FROM packs WHERE digest=?1) ORDER BY page_id",
+                )
                 .map_err(LibraryError::from)?;
             let rows = stmt
                 .query_map(params![digest], |row| Ok((row.get(0)?, row.get(1)?)))
@@ -2289,9 +2162,9 @@ impl Library {
         let key = wikipedia_title_key(title);
         let page: Option<i64> = lock(&self.conn)
             .query_row(
-                "SELECT t.page_id FROM titles t JOIN packs p ON p.digest=t.pack
+                "SELECT t.page_id FROM titles t JOIN packs p ON p.id=t.pack
                  WHERE t.project=?1 AND t.normalized=?2 AND p.state='ready'
-                 ORDER BY p.version DESC, t.pack ASC LIMIT 1",
+                 ORDER BY p.version DESC, p.digest ASC LIMIT 1",
                 params![project, key],
                 |row| row.get(0),
             )
@@ -2329,13 +2202,15 @@ impl Library {
             })
             .unwrap_or_default();
         let mut shown = conn.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM images i JOIN packs p ON p.digest=i.pack
+            "SELECT EXISTS(SELECT 1 FROM images i JOIN packs p ON p.id=i.pack
                             WHERE i.sha256=?1 AND p.state='ready')
                  OR EXISTS(SELECT 1 FROM saved_objects
                             WHERE sha256=?1 AND mime IS NOT NULL)",
         )?;
-        let mut mapped =
-            conn.prepare_cached("SELECT volume FROM image_volume_of WHERE pack=?1 AND sha256=?2")?;
+        let mut mapped = conn.prepare_cached(
+            "SELECT volume FROM image_volume_of
+             WHERE pack=(SELECT id FROM packs WHERE digest=?1) AND sha256=?2",
+        )?;
         let mut missing = Vec::new();
         let mut seen = BTreeSet::new();
         for sha in images {
@@ -2370,9 +2245,9 @@ impl Library {
         };
         let found: Option<(String, String, i64, i64)> = lock(&self.conn)
             .query_row(
-                "SELECT i.pack, i.mime, i.offset, i.bytes FROM images i
-                 JOIN packs p ON p.digest=i.pack
-                 WHERE i.sha256=?1 AND p.state='ready' LIMIT 1",
+                "SELECT p.digest, i.mime, i.offset, i.bytes FROM images i
+                 CROSS JOIN packs p ON p.id=i.pack
+                 WHERE i.sha256=?1 AND p.state='ready' ORDER BY p.digest LIMIT 1",
                 params![raw.to_vec()],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
@@ -2739,7 +2614,7 @@ impl Library {
                  CREATE TABLE search_rebuild (
                    project TEXT NOT NULL,
                    page_id INTEGER NOT NULL,
-                   pack TEXT NOT NULL,
+                   pack INTEGER NOT NULL,
                    fts_rowid INTEGER NOT NULL,
                    PRIMARY KEY (project, page_id)
                  );",
@@ -2765,7 +2640,7 @@ impl Library {
             let pages: Vec<(String, i64)> = {
                 let mut stmt = tx.prepare(
                     "SELECT DISTINCT a.project, a.page_id FROM articles a
-                     JOIN packs p ON p.digest=a.pack
+                     JOIN packs p ON p.id=a.pack
                      WHERE p.state='ready' AND (a.project, a.page_id) > (?1, ?2)
                      ORDER BY a.project, a.page_id LIMIT ?3",
                 )?;
@@ -2781,9 +2656,9 @@ impl Library {
             for (project, page) in &pages {
                 let copies: Vec<String> = {
                     let mut stmt = tx.prepare(
-                        "SELECT a.pack FROM articles a JOIN packs p ON p.digest=a.pack
+                        "SELECT p.digest FROM articles a JOIN packs p ON p.id=a.pack
                          WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
-                         ORDER BY a.revision_id DESC, p.version DESC, a.pack ASC",
+                         ORDER BY a.revision_id DESC, p.version DESC, p.digest ASC",
                     )?;
                     let rows = stmt.query_map(params![project, page], |row| row.get(0))?;
                     rows.collect::<Result<_, _>>()?
@@ -2805,7 +2680,7 @@ impl Library {
                             let rowid = tx.last_insert_rowid();
                             tx.execute(
                                 "INSERT INTO search_rebuild (project, page_id, pack, fts_rowid)
-                                 VALUES (?1, ?2, ?3, ?4)",
+                                 VALUES (?1, ?2, (SELECT id FROM packs WHERE digest=?3), ?4)",
                                 params![project, page, pack, rowid],
                             )?;
                             break;
@@ -2953,7 +2828,7 @@ fn read_article_copy(
 ) -> Result<Article, LibraryError> {
     let (offset, bytes, sha): (i64, i64, Vec<u8>) = conn.query_row(
         "SELECT frame_offset, frame_bytes, frame_sha256 FROM articles
-         WHERE project=?1 AND page_id=?2 AND pack=?3",
+         WHERE project=?1 AND page_id=?2 AND pack=(SELECT id FROM packs WHERE digest=?3)",
         params![project, page, pack],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
@@ -2971,7 +2846,7 @@ fn read_article_copy(
 /// How many distinct articles ready packs hold: each needs one search entry.
 const READABLE_PAGES_COUNT: &str = "SELECT count(*) FROM (
        SELECT DISTINCT a.project, a.page_id FROM articles a
-       JOIN packs p ON p.digest=a.pack WHERE p.state='ready')";
+       JOIN packs p ON p.id=a.pack WHERE p.state='ready')";
 
 /// [`Library::check_search`] on an open connection; an SQLite error is
 /// the caller's to treat as a damaged index.
@@ -3056,7 +2931,7 @@ fn counted_search_health(
     }
     let expected: i64 = conn.query_row(READABLE_PAGES_COUNT, [], |row| row.get(0))?;
     let indexed_ready: i64 = conn.query_row(
-        "SELECT count(*) FROM articles a JOIN packs p ON p.digest=a.pack
+        "SELECT count(*) FROM articles a JOIN packs p ON p.id=a.pack
          WHERE p.state='ready' AND a.fts_rowid IS NOT NULL",
         [],
         |row| row.get(0),
@@ -3142,8 +3017,10 @@ fn add_entries(conn: &Connection, entries: Vec<Entry>) -> Result<(), LibraryErro
             entry.pack,
         ));
     }
-    let mut record = conn
-        .prepare("UPDATE articles SET fts_rowid=?1 WHERE project=?2 AND page_id=?3 AND pack=?4")?;
+    let mut record = conn.prepare(
+        "UPDATE articles SET fts_rowid=?1
+             WHERE project=?2 AND page_id=?3 AND pack=(SELECT id FROM packs WHERE digest=?4)",
+    )?;
     for (row, project, page, pack) in rows {
         record.execute(params![row, project, page, pack])?;
     }
@@ -3178,10 +3055,10 @@ fn settle_winner(
 ) -> Result<Option<Entry>, LibraryError> {
     let copies: Vec<(String, Option<i64>, bool)> = {
         let mut stmt = conn.prepare(
-            "SELECT a.pack, a.fts_rowid, p.state='ready' FROM articles a
-             JOIN packs p ON p.digest=a.pack
+            "SELECT p.digest, a.fts_rowid, p.state='ready' FROM articles a
+             JOIN packs p ON p.id=a.pack
              WHERE a.project=?1 AND a.page_id=?2 AND p.state<>'staging'
-             ORDER BY p.state='ready' DESC, a.revision_id DESC, p.version DESC, a.pack ASC",
+             ORDER BY p.state='ready' DESC, a.revision_id DESC, p.version DESC, p.digest ASC",
         )?;
         let rows = stmt.query_map(params![project, page], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -3193,7 +3070,8 @@ fn settle_winner(
         if let Some(row) = row {
             conn.execute("DELETE FROM article_fts WHERE rowid=?1", params![row])?;
             conn.execute(
-                "UPDATE articles SET fts_rowid=NULL WHERE project=?1 AND page_id=?2 AND pack=?3",
+                "UPDATE articles SET fts_rowid=NULL
+                 WHERE project=?1 AND page_id=?2 AND pack=(SELECT id FROM packs WHERE digest=?3)",
                 params![project, page, pack],
             )?;
         }
@@ -3214,6 +3092,13 @@ fn settle_winner(
     }))
 }
 
+/// One pack's titles of one page. `+project` keeps SQLite on the pack's
+/// index: the table's own order begins with the project and would be walked
+/// whole.
+const REDIRECT_TITLES_SQL: &str = "SELECT normalized FROM titles
+     WHERE +project=?1 AND page_id=?2 AND pack=(SELECT id FROM packs WHERE digest=?3)
+     ORDER BY normalized";
+
 /// The redirect titles a pack records for a page: its titles other than the
 /// article's own title and aliases.
 fn redirect_titles(
@@ -3228,10 +3113,7 @@ fn redirect_titles(
     for alias in &article.aliases {
         known.insert(wikipedia_title_key(alias));
     }
-    let mut stmt = conn.prepare(
-        "SELECT normalized FROM titles WHERE project=?1 AND page_id=?2 AND pack=?3
-         ORDER BY normalized",
-    )?;
+    let mut stmt = conn.prepare(REDIRECT_TITLES_SQL)?;
     let rows = stmt.query_map(params![project, page, pack], |row| row.get::<_, String>(0))?;
     let mut out = Vec::new();
     for row in rows {
@@ -3266,6 +3148,8 @@ mod title_search;
 pub use title_search::{title_match, TitleMatch};
 mod saved;
 pub use saved::{SavedMigration, SAVED_OBJECTS_DIR};
+mod schema;
+use schema::SCHEMA_VERSION;
 mod search_merge;
 
 mod search_split;

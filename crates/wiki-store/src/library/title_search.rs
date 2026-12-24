@@ -124,13 +124,13 @@ pub(super) const PROJECTS_SQL: &str = "SELECT DISTINCT project FROM packs WHERE 
 
 /// The winning copy of a page among ready packs.
 pub(super) const PAGE_SQL: &str = "SELECT a.revision_id, a.title, a.fts_rowid, d.sz
-             FROM articles a JOIN packs p ON p.digest = a.pack
+             FROM articles a JOIN packs p ON p.id = a.pack
              JOIN article_fts_docsize d ON d.id = a.fts_rowid
              WHERE a.project = ?1 AND a.page_id = ?2 AND p.state = 'ready' LIMIT 1";
 
 /// The article a search entry stands for, if its pack is ready.
 pub(super) const ENTRY_SQL: &str = "SELECT a.project, a.page_id, a.revision_id, a.title
-             FROM articles a JOIN packs p ON p.digest = a.pack
+             FROM articles a JOIN packs p ON p.id = a.pack
              WHERE a.fts_rowid = ?1 AND p.state = 'ready'";
 
 /// Every entry whose title matches, with its token counts. No bm25: nothing
@@ -140,9 +140,9 @@ pub(super) const TITLE_ENTRIES_SQL: &str = "SELECT article_fts.rowid, d.sz
              WHERE article_fts MATCH ?1";
 
 pub(super) const TITLE_KEY_SQL: &str =
-    "SELECT t.page_id FROM titles t JOIN packs p ON p.digest = t.pack
+    "SELECT t.page_id FROM titles t JOIN packs p ON p.id = t.pack
              WHERE t.project = ?1 AND t.normalized = ?2 AND p.state = 'ready'
-             ORDER BY p.version DESC, t.pack ASC LIMIT 1";
+             ORDER BY p.version DESC, p.digest ASC LIMIT 1";
 
 pub(super) const TITLE_RANGE_SQL: &str = "SELECT page_id, normalized FROM titles
              WHERE project = ?1 AND normalized >= ?2 AND normalized < ?3

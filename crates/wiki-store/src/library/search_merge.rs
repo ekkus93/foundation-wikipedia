@@ -23,6 +23,8 @@
 //! - Between steps no lock is held, so searches, reads, installs and
 //!   removals interleave with a merge. A step holds the database for the
 //!   time it takes to merge a few thousand pages.
+//! - Free database pages beyond what is worth keeping are then given back,
+//!   in steps too (`Library::reclaim_free_pages`, REM-021.4).
 //! - The work is the log-structured kind: segments of a level merge into
 //!   the next level, so a pack added to a settled library merges only with
 //!   segments of its own size, not with the whole index, and the write
@@ -148,6 +150,7 @@ impl Library {
             settled: false,
         };
         if matches!(*lock(&self.search_health), SearchHealth::NeedsRebuild(_)) {
+            self.reclaim_free_pages(cancelled)?;
             return Ok(report);
         }
         {
@@ -182,6 +185,8 @@ impl Library {
             report.steps += 1;
             std::thread::sleep(STEP_PAUSE);
         }
+        // Last: merging segments is itself a source of free pages.
+        self.reclaim_free_pages(cancelled)?;
         report.segments_after = self.search_segments()?;
         Ok(report)
     }
