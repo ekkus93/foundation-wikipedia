@@ -238,3 +238,21 @@ fn every_title_statement_searches_an_index() {
     drop(conn);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// REM-021.5: the title statements reach an index kept in its own file.
+#[test]
+fn titles_are_ordered_the_same_with_the_index_in_its_own_file() {
+    let root = temp_root("title-split");
+    let library =
+        Library::open_with_search_dir(&root.join("library"), &keyring(), &root.join("search"))
+            .unwrap();
+    let mut articles = many(1_000, 30, "Water accord {}", "water water water");
+    articles.push((long(1, "Water", "water", 3_000), vec![]));
+    install(
+        &library,
+        &ArticlePack::new("enwiki/titles/01", articles).bytes(),
+    )
+    .unwrap();
+    assert_eq!(found(&library, "water", LIMIT)[0], "Water");
+    let _ = std::fs::remove_dir_all(&root);
+}
