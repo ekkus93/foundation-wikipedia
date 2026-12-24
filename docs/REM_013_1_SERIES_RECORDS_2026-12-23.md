@@ -140,3 +140,8 @@ python3 scripts/science_series_records.py notices --jobs "$CARD/enwiki-20261101/
 **Nothing substantive is left for the records part of REM-013.1.** Whether the losses above are acceptable, and whether to tick REM-013.1, is the owner's decision.
 2. ~~Full selection-table digests~~: done (see "Source pins").
 3. **The three initial topics:** maths, physics and CS are PACK-005's three curated seeds (`PACK_005_CURATED_SIMPLE_ENGLISH_2026-12-02.md`). The enwiki packs that replaced the Simple English measurements are recorded here like the other three subjects, so nothing more is needed for them.
+
+## CI and owner decision
+
+- **Exact-head CI:** `b73df356` (records): Rust workspace 51521061469 and Platform shells 51521061628 passed. `d2bf163e` (notice receipts and table digests): Rust workspace 51524575307 and Platform shells 51524575354 passed.
+- **Ticked by the owner on 2026-12-23**, accepting the two recorded losses: physics's image notices, and the earlier-run image notices of 22 resumed members.
