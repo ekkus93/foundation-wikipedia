@@ -1,7 +1,6 @@
 package org.foundationlibrary.reader
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -255,20 +252,22 @@ internal fun OfflineSheetContent(
         val shown = status
         if (shown == null && message == null) Text("Checking…")
         if (shown != null) {
-            Column(
-                modifier = Modifier.sheetCard().semantics(mergeDescendants = true) {
-                    stateDescription = shown.label
-                }.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(shown.label, style = MaterialTheme.typography.titleSmall)
-                Text(shown.description, style = MaterialTheme.typography.bodyMedium)
-                shown.saved?.let {
-                    Text(
-                        "Saved copy: ${OfflineArticleText.summary(it)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                        stateDescription = shown.label
+                    }.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(shown.label, style = MaterialTheme.typography.titleSmall)
+                    Text(shown.description, style = MaterialTheme.typography.bodyMedium)
+                    shown.saved?.let {
+                        Text(
+                            "Saved copy: ${OfflineArticleText.summary(it)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -329,26 +328,19 @@ internal fun OfflineSheetContent(
                 Text(OfflineArticleText.WORK_OFFLINE_BLOCKS_SAVE, style = MaterialTheme.typography.bodySmall)
             }
         }
-        Row(
-            modifier = Modifier.sheetCard().switchRow(
-                checked = workOffline,
-                enabled = !saving,
-                onCheckedChange = onWorkOffline,
-            ).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Work offline (no network)", modifier = Modifier.weight(1f))
-            Switch(checked = workOffline, enabled = !saving, onCheckedChange = null)
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.switchRow(
+                    checked = workOffline,
+                    enabled = !saving,
+                    onCheckedChange = onWorkOffline,
+                ).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Work offline (no network)", modifier = Modifier.weight(1f))
+                Switch(checked = workOffline, enabled = !saving, onCheckedChange = null)
+            }
         }
     }
 }
 
-/** The app's card: a hairline rim and rounded corners. */
-@Composable
-private fun Modifier.sheetCard(): Modifier {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
-    return fillMaxWidth().clip(shape)
-        .background(colors.surfaceContainerLowest)
-        .border(1.dp, colors.outlineVariant, shape)
-}

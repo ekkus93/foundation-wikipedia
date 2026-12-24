@@ -25,7 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -176,7 +175,7 @@ fun ReaderBottomBar(
                         offlineArticleShown -> ASK_ARTICLE
                         else -> ASK_CHAT
                     }
-                    InkButton(
+                    AccentButton(
                         onClick = { if (askAboutSelection) controls.askAboutSelection() else onChat() },
                         modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = spoken },
                         icon = if (askIcon) ChatBubble else null,
@@ -210,9 +209,9 @@ fun ReaderActionsMenu(
     ) {
         Column(modifier = Modifier.width(IntrinsicSize.Max)) {
             MenuRow(ChatBubble, "Chat", onChat, Modifier.focusRequester(chatFocus))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HairlineDivider()
             MenuRow(SaveOffline, "Offline", onOffline)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HairlineDivider()
             MenuRow(Icons.Filled.Settings, "Settings", onSettings)
         }
     }

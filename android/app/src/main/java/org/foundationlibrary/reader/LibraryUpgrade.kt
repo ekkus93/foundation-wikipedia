@@ -202,6 +202,7 @@ fun LibraryUpgradeCard(upgrade: LibraryUpgrade, onRetry: () -> Unit, modifier: M
                                 ),
                             )
                         }
+                        // TODO: HeroButton, once the theme has it.
                         PaperButton(onClick = onRetry) { Text(stringResource(R.string.library_upgrade_retry)) }
                     }
                 }

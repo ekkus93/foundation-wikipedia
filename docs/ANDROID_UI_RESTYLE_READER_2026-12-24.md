@@ -44,7 +44,11 @@ full-width band.
 
 **Library upgrade card** (`LibraryUpgrade.kt`, shared with the pack manager).
 The dark hero card, a thin progress bar, and a warning icon on the no-room
-state. Behaviour, state and strings are unchanged.
+state. Behaviour, state and strings are unchanged. "Try again" is a
+`PaperButton` until the theme has a `HeroButton`.
+
+Ask is the `AccentButton`. The shared buttons are flat until the theme adds
+their machined face.
 
 ## Behaviour change: Ask is always in the toolbar
 

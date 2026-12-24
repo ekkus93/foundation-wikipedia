@@ -193,7 +193,7 @@ private fun SourceButton(online: Boolean, workingOffline: Boolean, onChooseSourc
                         if (online) {
                             Modifier.border(1.5.dp, colors.onSurfaceVariant, CircleShape)
                         } else {
-                            Modifier.background(colors.tertiary, CircleShape)
+                            Modifier.background(colors.onTertiaryContainer, CircleShape)
                         },
                     ),
                 )
