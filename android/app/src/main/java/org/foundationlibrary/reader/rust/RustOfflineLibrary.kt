@@ -26,6 +26,7 @@ import uniffi.wiki_ffi.HostedChatRequest
 import uniffi.wiki_ffi.ArticleChat
 import uniffi.wiki_ffi.InstallReviewer
 import uniffi.wiki_ffi.LibraryPack
+import uniffi.wiki_ffi.LibraryUpgradeObserver
 import uniffi.wiki_ffi.PackNotices
 import uniffi.wiki_ffi.LibraryException
 import uniffi.wiki_ffi.LocalChatRequest
@@ -123,13 +124,26 @@ class RustOfflineLibrary private constructor(
         /** Quiet time after the last change before the search index is merged. */
         private const val SEARCH_MERGE_DELAY_MS = 5_000L
 
-        /** Open (creating if needed) the library in an app-private directory. */
+        /**
+         * Open (creating if needed) the library in an app-private directory.
+         * A library an earlier app version wrote is upgraded first, which can
+         * take many minutes; [onUpgrade] then gets (done, total), total 0
+         * until counted. Cancelling does not stop it, and loses the opened
+         * library: the app opens through [SharedOpening], which is not
+         * cancelled with its callers.
+         */
         suspend fun open(
             dataDir: File,
             dispatcher: CoroutineDispatcher = Dispatchers.IO,
+            onUpgrade: (done: Long, total: Long) -> Unit = { _, _ -> },
         ): RustOfflineLibrary = withContext(dispatcher) {
             requireOffMainThread()
-            RustOfflineLibrary(OfflineLibrary(dataDir.absolutePath), dispatcher, dataDir)
+            val observer = object : LibraryUpgradeObserver {
+                override fun progress(done: ULong, total: ULong) =
+                    onUpgrade(done.toLong(), total.toLong())
+            }
+            val library = OfflineLibrary.newReportingUpgrade(dataDir.absolutePath, observer)
+            RustOfflineLibrary(library, dispatcher, dataDir)
                 .also {
                     it.warmSearch()
                     it.merges.changed()

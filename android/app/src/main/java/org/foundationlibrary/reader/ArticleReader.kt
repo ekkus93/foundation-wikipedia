@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -259,7 +262,10 @@ fun ArticleReader(
     // Search live Wikipedia or the installed packs: the user's choice, else
     // the packs when any is installed (offline first) and Wikipedia otherwise.
     var searchOnline by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var hasPacks by remember { mutableStateOf(false) }
+    // Null until the library has opened and listed them.
+    var hasPacks by remember { mutableStateOf<Boolean?>(null) }
+    // REM-021.4: an older library being upgraded, or refused for lack of space.
+    val upgrade by OfflineLibraryHolder.upgrade.collectAsState()
     val offlineNow by rememberUpdatedState(workingOffline)
     // Read on WebView background threads: no online image while offline.
     val offlineFlag = remember { java.util.concurrent.atomic.AtomicBoolean(workingOffline) }
@@ -309,8 +315,9 @@ fun ArticleReader(
 
     // Rechecked on returning from Settings, where packs may be installed.
     LaunchedEffect(library, hidden) {
+        val lib = library ?: return@LaunchedEffect
         hasPacks = try {
-            library?.let { it.listPacks().isNotEmpty() } == true
+            lib.listPacks().isNotEmpty()
         } catch (ignored: Exception) {
             ignored.rethrowIfCancelled()
             false
@@ -325,9 +332,14 @@ fun ArticleReader(
             OfflineLibraryHolder.get(context).also { imageLibrary.set(it) }
         } catch (_: LinkageError) {
             onMessage("The offline reader is not available in this build.", null)
+            hasPacks = false
+            null
+        } catch (_: LibraryException.NoRoomToUpgrade) {
+            // The upgrade card says so; the packs are still there.
             null
         } catch (error: Exception) {
             error.rethrowIfCancelled()
+            hasPacks = false
             if (error is LibraryUnavailableException) libraryProblem = packErrorMessage(error)
             onMessage(packErrorMessage(error), null)
             null
@@ -544,7 +556,11 @@ fun ArticleReader(
         }
     }
 
-    val online = (searchOnline ?: !hasPacks) && !workingOffline
+    val online = searchesOnline(searchOnline, hasPacks, workingOffline)
+    // The upgrade card covers the reader unless what it shows is from
+    // Wikipedia, which needs no library.
+    val shownOnline = navigation.results?.online ?: (content is ReaderContent.Online)
+    val upgradeCard = upgrade?.takeUnless { hidden || shownOnline }
 
     /** Search Wikipedia or the packs; null (with the reason shown) when it fails. */
     suspend fun findHits(text: String, online: Boolean): List<SearchResult>? {
@@ -665,6 +681,11 @@ fun ArticleReader(
                 online = online,
                 ready = online || library != null,
                 opening = library == null && libraryProblem == null,
+                libraryNote = when (upgrade) {
+                    is LibraryUpgrade.Running -> stringResource(R.string.library_upgrade_title)
+                    is LibraryUpgrade.NoRoom -> stringResource(R.string.library_upgrade_search_closed)
+                    null -> null
+                },
                 busy = busy,
                 workingOffline = workingOffline,
                 onSearch = { search() },
@@ -872,7 +893,9 @@ fun ArticleReader(
                     }
                     view.setBackgroundColor(ReaderBackground.argb(dark))
                     view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-                    view.importantForAccessibility = if (hidden || hideFromAccessibility) {
+                    view.importantForAccessibility = if (
+                        hidden || hideFromAccessibility || upgradeCard != null
+                    ) {
                         View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     } else {
                         View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -948,6 +971,17 @@ fun ArticleReader(
                         }
                     }
                 }
+            }
+            // Last, so that nothing restored beneath it shows through.
+            upgradeCard?.let {
+                LibraryUpgradeCard(
+                    it,
+                    onRetry = OfflineLibraryHolder::retry,
+                    modifier = Modifier.fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                )
             }
         }
     }

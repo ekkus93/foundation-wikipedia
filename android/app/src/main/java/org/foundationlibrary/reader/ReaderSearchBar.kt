@@ -55,6 +55,8 @@ internal fun ReaderSearchBar(
     workingOffline: Boolean,
     onSearch: () -> Unit,
     onChooseSource: (online: Boolean) -> Unit,
+    /** REM-021.4: why the offline library is not open yet, if it is upgrading. */
+    libraryNote: String? = null,
 ) {
     // Large text on a phone leaves no room to type beside the source, so
     // it moves under the field (REM-016.3).
@@ -82,6 +84,7 @@ internal fun ReaderSearchBar(
                 Text(
                     when {
                         online -> "Search Wikipedia"
+                        libraryNote != null -> libraryNote
                         opening -> "Opening your offline library…"
                         else -> "Search offline articles"
                     },

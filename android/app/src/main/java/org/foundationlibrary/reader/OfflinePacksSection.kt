@@ -44,8 +44,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import uniffi.wiki_ffi.LibraryException
 import uniffi.wiki_ffi.LibraryPack
@@ -58,10 +56,13 @@ import uniffi.wiki_ffi.SearchIndexState
 
 /** One Rust library per process: it owns its data directory exclusively. */
 object OfflineLibraryHolder {
-    private val lock = Mutex()
-    private var library: RustOfflineLibrary? = null
     private val embeddingModel = CompletableDeferred<Boolean>()
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutableGeneration = MutableStateFlow(0)
+    private val opening = SharedOpening<RustOfflineLibrary>(background) { mutableGeneration.value += 1 }
+
+    /** REM-021.4: the upgrade the screens show, if any. */
+    val upgrade: StateFlow<LibraryUpgrade?> = opening.upgrade
 
     /**
      * The library at the chosen location (MOBPACK-004). Throws
@@ -75,22 +76,20 @@ object OfflineLibraryHolder {
         testLibrary = library
     }
 
-    suspend fun get(context: Context): RustOfflineLibrary = testLibrary ?: lock.withLock {
-        library ?: run {
-            val opening = android.os.SystemClock.elapsedRealtime()
-            RustOfflineLibrary.open(LibraryLocation.libraryDir(context)).also {
-                val took = android.os.SystemClock.elapsedRealtime() - opening
-                Log.i("FoundationLibrary", "Opened the offline library in $took ms")
-            }
-        }.also { opened ->
-            library = opened
+    suspend fun get(context: Context): RustOfflineLibrary = testLibrary ?: run {
+        val app = context.applicationContext
+        opening.get { report ->
+            val started = android.os.SystemClock.elapsedRealtime()
+            val opened = RustOfflineLibrary.open(LibraryLocation.libraryDir(app), onUpgrade = report)
+            val took = android.os.SystemClock.elapsedRealtime() - started
+            Log.i("FoundationLibrary", "Opened the offline library in $took ms")
             // ADR 0010: load the bundled embedding model without delaying
             // the reader; chat uses keyword search until it is ready.
-            val app = context.applicationContext
             background.launch {
                 val loaded = EmbeddingModel.install(app, opened)
                 if (!embeddingModel.isCompleted) embeddingModel.complete(loaded)
             }
+            opened
         }
     }
 
@@ -99,24 +98,27 @@ object OfflineLibraryHolder {
      * with nothing open, then let the next [get] reopen it wherever the
      * choice now points. Used to move the library (MOBPACK-004).
      */
-    suspend fun <T> whileClosed(work: suspend () -> T): T = lock.withLock {
-        library?.close()
-        library = null
-        OnDeviceModelsHolder.forget()
-        try {
-            work()
-        } finally {
-            // Whoever kept the closed object fetches the reopened one.
-            mutableGeneration.value += 1
+    suspend fun <T> whileClosed(work: suspend () -> T): T =
+        opening.whileClosed(close = { it.close() }) {
+            OnDeviceModelsHolder.forget()
+            try {
+                work()
+            } finally {
+                // Whoever kept the closed object fetches the reopened one.
+                mutableGeneration.value += 1
+            }
         }
+
+    /** Have the screens open the library again after it was refused. */
+    fun retry() {
+        mutableGeneration.value += 1
     }
 
-    private val mutableGeneration = MutableStateFlow(0)
-
     /**
-     * Changes each time the library is closed by [whileClosed]; a screen
-     * that keeps the library (the reader) gets it again when this changes,
-     * rather than calling a destroyed object (REL-002, found on the A54).
+     * Changes each time the library is closed by [whileClosed], asked for
+     * again by [retry], or opens after failing; a screen that keeps the
+     * library (the reader) gets it again when this changes, rather than
+     * calling a destroyed object (REL-002, found on the A54).
      */
     val generation: StateFlow<Int> = mutableGeneration
 
@@ -171,6 +173,11 @@ fun packErrorMessage(
     is LibraryException.SourceFailed, is java.io.IOException ->
         "The selected file could not be read."
     is LibraryException.Storage -> "Storage error. Check free space and try again."
+    is LibraryException.NoRoomToUpgrade ->
+        "There is not enough free space to upgrade your library: " +
+            "${OfflineArticleText.bytes(error.neededBytes.toLong())} is needed and " +
+            "${OfflineArticleText.bytes(error.freeBytes.toLong())} is free. " +
+            "Your packs are untouched."
     is LibraryException.InvalidInput -> "That request was not valid."
     is LibraryException.Network ->
         "The download failed. Check your connection and try again; it will resume."
@@ -278,7 +285,9 @@ fun OfflinePacksSection(
         volumeIds = lineages.associateWith { runCatching { lib.officialVolumePackId(it) }.getOrNull() }
     }
 
-    LaunchedEffect(Unit) {
+    val upgrade by OfflineLibraryHolder.upgrade.collectAsState()
+    val generation by OfflineLibraryHolder.generation.collectAsState()
+    LaunchedEffect(generation) {
         try {
             val lib = OfflineLibraryHolder.get(context)
             library = lib
@@ -286,6 +295,8 @@ fun OfflinePacksSection(
         } catch (error: LinkageError) {
             // Debug builds without libwiki_ffi.so packaged in jniLibs.
             unavailable = true
+        } catch (_: LibraryException.NoRoomToUpgrade) {
+            // The card below says so, with the sizes.
         } catch (error: Exception) {
             error.rethrowIfCancelled()
             message = packErrorMessage(error)
@@ -460,6 +471,10 @@ fun OfflinePacksSection(
         return
     }
     Spacer(Modifier.height(4.dp))
+    upgrade?.let {
+        LibraryUpgradeCard(it, onRetry = OfflineLibraryHolder::retry)
+        Spacer(Modifier.height(10.dp))
+    }
     InkButton(
         onClick = { picker.launch(arrayOf("*/*")) },
         enabled = library != null && !busy && !folderRunning,
