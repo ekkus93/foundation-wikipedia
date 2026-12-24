@@ -30,6 +30,7 @@ mod locked;
 mod merge;
 mod pack_saves;
 mod redirect_names;
+mod schema;
 mod split;
 mod title_ranking;
 
