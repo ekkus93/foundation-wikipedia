@@ -265,7 +265,7 @@ fun OnDeviceModelSection() {
                             Icon(
                                 Icons.Filled.Check,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.size(18.dp),
                             )
                         }

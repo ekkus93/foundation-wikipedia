@@ -14,12 +14,12 @@ content descriptions and test tags are unchanged.
 | About text | `AboutSection.kt` | One card, a hairline between statements. |
 | Open-source licences button and full-screen dialog | `OpenSourceNotices.kt` | `PaperButton`; dialog on the background colour; "Close" is a `PaperButton`. |
 | Privacy switch and disclosures | `PrivacyNetworkSection.kt` | Switch in a card; disclosures in one card with hairlines. Material 3 switch roles (monochrome `primary`) kept. |
-| Hosted AI provider radios, key state, two text fields, buttons, message | `HostedAiSection.kt` | Radios in a card; a crimson check marks a saved key; fields 14 dp; save `InkButton`, delete `DangerButton`, test `PaperButton`. |
+| Hosted AI provider radios, key state, two text fields, buttons, message | `HostedAiSection.kt` | Radios in a card; an accent check marks a saved key; fields 14 dp; save `InkButton`, delete `DangerButton`, test `PaperButton`. |
 | Delete key dialog | `HostedAiSection.kt` | `AppDialog`: card surface, 24 dp corners, rim; `DangerButton` and `PaperButton`. |
 | Protocol, found-model and saved-model radios, address field, Find / Test / Remove | `LocalAiSection.kt` | Cards with hairlines; `PaperButton` and `DangerButton`. |
 | Remove profile dialog | `LocalAiSection.kt` | `AppDialog`. |
 | `LocalAiProfiles.kt` | | No UI. |
-| Model rows, status, problems, progress bar, Download / Resume / Use / Verify / Don't use / Stop / Remove | `OnDeviceModelSection.kt` | One card, the pack list's row language: `TintButton` for the row action, thin bar with numbers, crimson check for an installed model, `PaperButton` for Stop and Don't use, `DangerButton` for Remove. |
+| Model rows, status, problems, progress bar, Download / Resume / Use / Verify / Don't use / Stop / Remove | `OnDeviceModelSection.kt` | One card, the pack list's row language: `TintButton` for the row action, thin bar with numbers, accent check for an installed model, `PaperButton` for Stop and Don't use, `DangerButton` for Remove. |
 | Download disclosure and remove dialogs | `OnDeviceModelSection.kt` | `AppDialog`; "Continue" is an `InkButton`. |
 | History switch, bookmarks, history, Remove, Clear history, dialog | `SavedContentSection.kt` | Cards with hairlines; `DangerButton` for Clear history, confirmation kept in `AppDialog`. |
 | Error lines | `ErrorLine` | A warning icon, words and the error colour; never colour alone. |
