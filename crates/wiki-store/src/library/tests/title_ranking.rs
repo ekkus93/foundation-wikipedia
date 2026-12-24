@@ -302,3 +302,161 @@ fn the_longer_of_two_disambiguated_articles_comes_first() {
     assert_eq!(titles[0], "Graph (discrete mathematics)", "{titles:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Every class of match, more of each than the longer list holds.
+#[test]
+fn a_shorter_result_list_is_the_start_of_a_longer_one() {
+    // The longest of the titles beginning with the query are late in the
+    // alphabet, and longer titles elsewhere fill the other matches.
+    let mut articles: Vec<(Article, Vec<&'static str>)> = (0..40)
+        .map(|n| {
+            let title = format!("Water accord {n:02}");
+            (long(1_000 + n, &title, "water", 10 * n as usize), vec![])
+        })
+        .collect();
+    articles.extend((0..40).map(|n| {
+        let title = format!("Heavy water {n}");
+        (long(2_000 + n, &title, "water", 600), vec![])
+    }));
+    articles.extend(many(3_000, 40, "Water (band {})", "water"));
+    articles.extend((0..40).map(|n| {
+        let title = format!("Zeta{n} water treaty");
+        (long(4_000 + n, &title, "water", 40 * n as usize), vec![])
+    }));
+    articles.extend(many(5_000, 40, "Treaty {}", "about water"));
+    articles.push((long(1, "Water", "water", 3_000), vec![]));
+    let (root, library) = library_of("title-limits", articles);
+
+    let all = found(&library, "water", 100);
+    for limit in [1, 2, 5, 10, 20, 50] {
+        assert_eq!(found(&library, "water", limit), all[..limit], "{limit}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A version 3 pack holds an article's redirect names beside its title.
+#[test]
+fn an_article_is_listed_once_however_many_of_its_names_match() {
+    let mut articles = many(1_000, 20, "Water accord {}", "water");
+    articles.push((
+        long(1, "Water", "water", 3_000),
+        vec!["Water (molecule)", "Water molecule", "Water water"],
+    ));
+    articles.push((
+        long(2, "Hydrology", "study of water", 300),
+        vec!["Water science", "Water studies"],
+    ));
+    let (root, library) = library_of("title-names", articles);
+
+    let titles = found(&library, "water", 100);
+    assert_eq!(titles.iter().filter(|t| *t == "Water").count(), 1);
+    // A redirect that only begins with the query does not make its article a
+    // title match: the article is listed by its body, after the titles.
+    assert_eq!(titles.last().unwrap(), "Hydrology", "{titles:?}");
+    assert_eq!(found(&library, "water science", LIMIT)[0], "Hydrology");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Beyond the bound, what is left out is chosen by the ranking (the shortest
+/// articles), not by where a title falls in the alphabet.
+#[test]
+fn past_the_candidate_bound_the_longest_articles_are_kept_not_the_first_titles() {
+    const BOUND: u64 = 1_000;
+    let mut articles = many(1_000, BOUND + 50, "Water accord {}", "water");
+    articles.push((long(1, "Water zzz", "water", 300), vec![]));
+    articles.push((long(2, "Water yyy", "water", 200), vec![]));
+    // The query's own article is kept however short it is.
+    articles.push((article(3, "Water", 1, "water"), vec![]));
+    let (root, library) = library_of("title-bound", articles);
+
+    let titles = found(&library, "water", 100);
+    assert_eq!(
+        titles[..3],
+        ["Water", "Water zzz", "Water yyy"],
+        "{titles:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Found on the version 3 packs: "Vector (math)", a redirect, sorts just
+/// before the title of its article, and "Vector (mathematics and physics)"
+/// was not among 100 results for "vector".
+#[test]
+fn a_redirect_name_beside_a_title_does_not_hide_the_article() {
+    let mut articles = many(1_000, 40, "Water (band {})", "water");
+    articles.push((
+        long(1, "Water (mathematics and physics)", "water", 3_000),
+        vec!["Water (math)"],
+    ));
+    let (root, library) = library_of("title-redirect-beside", articles);
+
+    for limit in [LIMIT, 100] {
+        let titles = found(&library, "water", limit);
+        assert_eq!(titles[0], "Water (mathematics and physics)", "{titles:?}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The order below the titles that are the query, as the real cases behind
+/// it: a long article holding the word comes before a short one beginning
+/// with it ("Stem cell", "Gravity bong"), a long article beginning with it
+/// before a short disambiguated one ("Water politics", "Water (journal)"),
+/// and a disambiguated one before longer articles that only hold the word.
+#[test]
+fn length_and_form_together_order_titles_that_only_hold_the_query() {
+    let articles = vec![
+        (long(1, "Water", "water", 10), vec![]),
+        (long(2, "Water (element)", "water", 900), vec![]),
+        (long(3, "Water politics", "water", 1_500), vec![]),
+        (long(4, "Heavy water", "water", 2_000), vec![]),
+        (long(5, "Water (journal)", "water", 100), vec![]),
+        (long(6, "Water bong", "water", 100), vec![]),
+        (
+            long(7, "Representation of water molecules", "water", 2_000),
+            vec![],
+        ),
+    ];
+    let (root, library) = library_of("title-order", articles);
+
+    assert_eq!(
+        found(&library, "water", LIMIT),
+        [
+            "Water",
+            "Water (element)",
+            "Water politics",
+            "Heavy water",
+            "Water (journal)",
+            "Representation of water molecules",
+            "Water bong",
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// "CELL" redirects to "Cell (processor)": typed in lower case, "cell" does
+/// not name it more than it names the other articles called that.
+#[test]
+fn a_redirect_in_capitals_is_one_meaning_of_the_word_unless_typed_so() {
+    let articles = vec![
+        (long(1, "Cell (processor)", "cell", 200), vec!["CELL"]),
+        (long(2, "Cell (biology)", "cell", 3_000), vec![]),
+        (
+            long(3, "Adenosine triphosphate", "energy", 500),
+            vec!["ATP"],
+        ),
+        (long(4, "ATP tour", "atp", 100), vec![]),
+    ];
+    let (root, library) = library_of("title-capitals", articles);
+
+    for query in ["cell", "Cell"] {
+        assert_eq!(
+            found(&library, query, LIMIT),
+            ["Cell (biology)", "Cell (processor)"],
+            "{query}"
+        );
+    }
+    assert_eq!(found(&library, "CELL", LIMIT)[0], "Cell (processor)");
+    // With nothing else called that, the acronym still finds its article.
+    assert_eq!(found(&library, "atp", LIMIT)[0], "Adenosine triphosphate");
+    let _ = std::fs::remove_dir_all(&root);
+}
