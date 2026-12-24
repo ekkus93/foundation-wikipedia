@@ -1,0 +1,7 @@
+subject	jobs_built	articles_packed_v1	left_out_with_notice	why	source
+maths	69	29352	2	1 deleted since the dump, 1 text hidden	docs/REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md
+physics	46	18344	7	7 deleted since the dump	docs/REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md
+cs	24	6250	0		docs/REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md
+biology	148	69586	26	25 deleted since the dump, 1 not in the dump	docs/REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md
+chemistry	72	31613	16	12 deleted since the dump, 4 not in the dump	docs/REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md
+earthspace	165	78000	25	16 deleted since the dump, 5 text hidden, 4 not in the dump	docs/REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md

@@ -1,0 +1,257 @@
+{
+  "generation": "2026-11-01",
+  "inventory": "enwiki-2026-11-01.SHA256SUMS",
+  "inventory_sha256": "7175bc0a122f1be94b45a4af9441b7581c204a74f937cba11c8b3fe83bca2175",
+  "subjects": {
+    "maths": {
+      "manifest": "maths-d5-no-bio.pages.tsv",
+      "manifest_sha256": "2566aa0acd6718070a33095780e536ee0949364ae8a3f71238651e655fd04431",
+      "selected_pages": 29368,
+      "outside_every_member": 5,
+      "removed_from_definitions_by_hand": [],
+      "in_definitions": 29363,
+      "excluded_by_hand": [
+        {
+          "page_id": 1626747,
+          "title": "Financial econometrics"
+        },
+        {
+          "page_id": 9237855,
+          "title": "Singapore math"
+        },
+        {
+          "page_id": 12846728,
+          "title": "Society for Quantitative Analysis of Behavior"
+        },
+        {
+          "page_id": 80668537,
+          "title": "Viterbi semiring"
+        },
+        {
+          "page_id": 81741865,
+          "title": "Agentive logic"
+        },
+        {
+          "page_id": 82473472,
+          "title": "Quantum geometry (condensed matter)"
+        },
+        {
+          "page_id": 82512540,
+          "title": "Continuous binomial distribution"
+        },
+        {
+          "page_id": 83009160,
+          "title": "Prevalence threshold"
+        },
+        {
+          "page_id": 83747776,
+          "title": "Snapology"
+        }
+      ],
+      "built_from": 29354,
+      "built_from_page_ids_sha256": "50af7c01d845c58cd0860b9635ee1c257109b296768c1079f8b318ddc1276524",
+      "series_members": 69,
+      "dump_members_used": 19,
+      "series_members_per_dump_member": {
+        "enwiki-2026-11-01-p10p1108870.xml.bz2": 12,
+        "enwiki-2026-11-01-p1108872p3856167.xml.bz2": 9,
+        "enwiki-2026-11-01-p13004135p18449442.xml.bz2": 4,
+        "enwiki-2026-11-01-p18449444p23662496.xml.bz2": 4,
+        "enwiki-2026-11-01-p23662497p28635110.xml.bz2": 3,
+        "enwiki-2026-11-01-p28635111p33726592.xml.bz2": 3,
+        "enwiki-2026-11-01-p33726593p38775512.xml.bz2": 4,
+        "enwiki-2026-11-01-p3856168p7952925.xml.bz2": 6,
+        "enwiki-2026-11-01-p38775513p43447715.xml.bz2": 3,
+        "enwiki-2026-11-01-p43447717p48234152.xml.bz2": 2,
+        "enwiki-2026-11-01-p48234153p53377742.xml.bz2": 2,
+        "enwiki-2026-11-01-p53377744p58091702.xml.bz2": 2,
+        "enwiki-2026-11-01-p58091703p62793777.xml.bz2": 2,
+        "enwiki-2026-11-01-p62793778p67100832.xml.bz2": 2,
+        "enwiki-2026-11-01-p67100833p71248853.xml.bz2": 1,
+        "enwiki-2026-11-01-p71248854p75691483.xml.bz2": 2,
+        "enwiki-2026-11-01-p75691485p80168733.xml.bz2": 2,
+        "enwiki-2026-11-01-p7952928p13004134.xml.bz2": 5,
+        "enwiki-2026-11-01-p80168734p84667105.xml.bz2": 1
+      }
+    },
+    "physics": {
+      "manifest": "physics-d5-no-bio-no-maths.pages.tsv",
+      "manifest_sha256": "c5556b89953d38f605a774f7c5a4c1333ec5a27af53e167da4b72e492865b6b2",
+      "selected_pages": 18351,
+      "outside_every_member": 0,
+      "removed_from_definitions_by_hand": [],
+      "in_definitions": 18351,
+      "excluded_by_hand": [],
+      "built_from": 18351,
+      "built_from_page_ids_sha256": "8bd7c3267363fac6f4464dab19ed755bce0c3adb5dc4fe35b1fdda59da15e573",
+      "series_members": 46,
+      "dump_members_used": 19,
+      "series_members_per_dump_member": {
+        "enwiki-2026-11-01-p10p1108870.xml.bz2": 7,
+        "enwiki-2026-11-01-p1108872p3856167.xml.bz2": 7,
+        "enwiki-2026-11-01-p13004135p18449442.xml.bz2": 3,
+        "enwiki-2026-11-01-p18449444p23662496.xml.bz2": 3,
+        "enwiki-2026-11-01-p23662497p28635110.xml.bz2": 2,
+        "enwiki-2026-11-01-p28635111p33726592.xml.bz2": 2,
+        "enwiki-2026-11-01-p33726593p38775512.xml.bz2": 2,
+        "enwiki-2026-11-01-p3856168p7952925.xml.bz2": 4,
+        "enwiki-2026-11-01-p38775513p43447715.xml.bz2": 2,
+        "enwiki-2026-11-01-p43447717p48234152.xml.bz2": 1,
+        "enwiki-2026-11-01-p48234153p53377742.xml.bz2": 2,
+        "enwiki-2026-11-01-p53377744p58091702.xml.bz2": 2,
+        "enwiki-2026-11-01-p58091703p62793777.xml.bz2": 1,
+        "enwiki-2026-11-01-p62793778p67100832.xml.bz2": 1,
+        "enwiki-2026-11-01-p67100833p71248853.xml.bz2": 1,
+        "enwiki-2026-11-01-p71248854p75691483.xml.bz2": 1,
+        "enwiki-2026-11-01-p75691485p80168733.xml.bz2": 1,
+        "enwiki-2026-11-01-p7952928p13004134.xml.bz2": 3,
+        "enwiki-2026-11-01-p80168734p84667105.xml.bz2": 1
+      }
+    },
+    "cs": {
+      "manifest": "cs-d5-no-bio-no-maths-no-physics.pages.tsv",
+      "manifest_sha256": "203e78fac891b6618587c2af4cb2ff4aec259088b154e5aea8650665edda588f",
+      "selected_pages": 6252,
+      "outside_every_member": 2,
+      "removed_from_definitions_by_hand": [],
+      "in_definitions": 6250,
+      "excluded_by_hand": [],
+      "built_from": 6250,
+      "built_from_page_ids_sha256": "51d9c54756eaf5c0a198a88c54b0a1d2286afb25cd33039386e15ec1780d086e",
+      "series_members": 24,
+      "dump_members_used": 19,
+      "series_members_per_dump_member": {
+        "enwiki-2026-11-01-p10p1108870.xml.bz2": 4,
+        "enwiki-2026-11-01-p1108872p3856167.xml.bz2": 2,
+        "enwiki-2026-11-01-p13004135p18449442.xml.bz2": 1,
+        "enwiki-2026-11-01-p18449444p23662496.xml.bz2": 1,
+        "enwiki-2026-11-01-p23662497p28635110.xml.bz2": 1,
+        "enwiki-2026-11-01-p28635111p33726592.xml.bz2": 1,
+        "enwiki-2026-11-01-p33726593p38775512.xml.bz2": 1,
+        "enwiki-2026-11-01-p3856168p7952925.xml.bz2": 2,
+        "enwiki-2026-11-01-p38775513p43447715.xml.bz2": 1,
+        "enwiki-2026-11-01-p43447717p48234152.xml.bz2": 1,
+        "enwiki-2026-11-01-p48234153p53377742.xml.bz2": 1,
+        "enwiki-2026-11-01-p53377744p58091702.xml.bz2": 1,
+        "enwiki-2026-11-01-p58091703p62793777.xml.bz2": 1,
+        "enwiki-2026-11-01-p62793778p67100832.xml.bz2": 1,
+        "enwiki-2026-11-01-p67100833p71248853.xml.bz2": 1,
+        "enwiki-2026-11-01-p71248854p75691483.xml.bz2": 1,
+        "enwiki-2026-11-01-p75691485p80168733.xml.bz2": 1,
+        "enwiki-2026-11-01-p7952928p13004134.xml.bz2": 1,
+        "enwiki-2026-11-01-p80168734p84667105.xml.bz2": 1
+      }
+    },
+    "biology": {
+      "manifest": "biology-d4-no-bio-no-earlier.pages.tsv",
+      "manifest_sha256": "7da0bb4a99754850dbef607fb33f15fd1109965b89bc6cec333c46ee339f2630",
+      "selected_pages": 69636,
+      "outside_every_member": 22,
+      "removed_from_definitions_by_hand": [
+        {
+          "page_id": 81340544,
+          "title": "Seung-beom Kim"
+        },
+        {
+          "page_id": 84291851,
+          "title": "Bibliography about the history of death and funerary practices"
+        }
+      ],
+      "in_definitions": 69612,
+      "excluded_by_hand": [],
+      "built_from": 69612,
+      "built_from_page_ids_sha256": "aaa01217e4ffe9cd8b7c3e731e98c5869a968935cbb0bf16b0d5d60988fe015b",
+      "series_members": 148,
+      "dump_members_used": 19,
+      "series_members_per_dump_member": {
+        "enwiki-2026-11-01-p10p1108870.xml.bz2": 10,
+        "enwiki-2026-11-01-p1108872p3856167.xml.bz2": 10,
+        "enwiki-2026-11-01-p13004135p18449442.xml.bz2": 29,
+        "enwiki-2026-11-01-p18449444p23662496.xml.bz2": 6,
+        "enwiki-2026-11-01-p23662497p28635110.xml.bz2": 5,
+        "enwiki-2026-11-01-p28635111p33726592.xml.bz2": 6,
+        "enwiki-2026-11-01-p33726593p38775512.xml.bz2": 7,
+        "enwiki-2026-11-01-p3856168p7952925.xml.bz2": 10,
+        "enwiki-2026-11-01-p38775513p43447715.xml.bz2": 10,
+        "enwiki-2026-11-01-p43447717p48234152.xml.bz2": 5,
+        "enwiki-2026-11-01-p48234153p53377742.xml.bz2": 9,
+        "enwiki-2026-11-01-p53377744p58091702.xml.bz2": 8,
+        "enwiki-2026-11-01-p58091703p62793777.xml.bz2": 6,
+        "enwiki-2026-11-01-p62793778p67100832.xml.bz2": 5,
+        "enwiki-2026-11-01-p67100833p71248853.xml.bz2": 4,
+        "enwiki-2026-11-01-p71248854p75691483.xml.bz2": 3,
+        "enwiki-2026-11-01-p75691485p80168733.xml.bz2": 2,
+        "enwiki-2026-11-01-p7952928p13004134.xml.bz2": 11,
+        "enwiki-2026-11-01-p80168734p84667105.xml.bz2": 2
+      }
+    },
+    "chemistry": {
+      "manifest": "chemistry-no-formula-index.pages.tsv",
+      "manifest_sha256": "468306ff97afad8dfaaa1e5a9a022d7171ca07f85ae2afe6724ca8c4c5e5a20e",
+      "selected_pages": 31644,
+      "outside_every_member": 15,
+      "removed_from_definitions_by_hand": [],
+      "in_definitions": 31629,
+      "excluded_by_hand": [],
+      "built_from": 31629,
+      "built_from_page_ids_sha256": "92d6172494f2d1e6f604a9e59b2ee0d6d95ceb17eabccef4b1e143fef72e122f",
+      "series_members": 72,
+      "dump_members_used": 19,
+      "series_members_per_dump_member": {
+        "enwiki-2026-11-01-p10p1108870.xml.bz2": 4,
+        "enwiki-2026-11-01-p1108872p3856167.xml.bz2": 7,
+        "enwiki-2026-11-01-p13004135p18449442.xml.bz2": 4,
+        "enwiki-2026-11-01-p18449444p23662496.xml.bz2": 5,
+        "enwiki-2026-11-01-p23662497p28635110.xml.bz2": 4,
+        "enwiki-2026-11-01-p28635111p33726592.xml.bz2": 3,
+        "enwiki-2026-11-01-p33726593p38775512.xml.bz2": 4,
+        "enwiki-2026-11-01-p3856168p7952925.xml.bz2": 5,
+        "enwiki-2026-11-01-p38775513p43447715.xml.bz2": 4,
+        "enwiki-2026-11-01-p43447717p48234152.xml.bz2": 3,
+        "enwiki-2026-11-01-p48234153p53377742.xml.bz2": 3,
+        "enwiki-2026-11-01-p53377744p58091702.xml.bz2": 3,
+        "enwiki-2026-11-01-p58091703p62793777.xml.bz2": 2,
+        "enwiki-2026-11-01-p62793778p67100832.xml.bz2": 2,
+        "enwiki-2026-11-01-p67100833p71248853.xml.bz2": 3,
+        "enwiki-2026-11-01-p71248854p75691483.xml.bz2": 3,
+        "enwiki-2026-11-01-p75691485p80168733.xml.bz2": 4,
+        "enwiki-2026-11-01-p7952928p13004134.xml.bz2": 4,
+        "enwiki-2026-11-01-p80168734p84667105.xml.bz2": 5
+      }
+    },
+    "earthspace": {
+      "manifest": "earthspace-d4-no-bio-no-earlier.pages.tsv",
+      "manifest_sha256": "f9f0b441f00d7e9ed5ae60492b607dbcc58213c7cbd464e312de293a1a7aa6a5",
+      "selected_pages": 78050,
+      "outside_every_member": 25,
+      "removed_from_definitions_by_hand": [],
+      "in_definitions": 78025,
+      "excluded_by_hand": [],
+      "built_from": 78025,
+      "built_from_page_ids_sha256": "b90bea61e1023254fb62c64ba9bfa28f78e0a82a994ec8df23d69efe92273a7d",
+      "series_members": 165,
+      "dump_members_used": 19,
+      "series_members_per_dump_member": {
+        "enwiki-2026-11-01-p10p1108870.xml.bz2": 13,
+        "enwiki-2026-11-01-p1108872p3856167.xml.bz2": 18,
+        "enwiki-2026-11-01-p13004135p18449442.xml.bz2": 11,
+        "enwiki-2026-11-01-p18449444p23662496.xml.bz2": 9,
+        "enwiki-2026-11-01-p23662497p28635110.xml.bz2": 10,
+        "enwiki-2026-11-01-p28635111p33726592.xml.bz2": 7,
+        "enwiki-2026-11-01-p33726593p38775512.xml.bz2": 8,
+        "enwiki-2026-11-01-p3856168p7952925.xml.bz2": 10,
+        "enwiki-2026-11-01-p38775513p43447715.xml.bz2": 14,
+        "enwiki-2026-11-01-p43447717p48234152.xml.bz2": 5,
+        "enwiki-2026-11-01-p48234153p53377742.xml.bz2": 7,
+        "enwiki-2026-11-01-p53377744p58091702.xml.bz2": 7,
+        "enwiki-2026-11-01-p58091703p62793777.xml.bz2": 6,
+        "enwiki-2026-11-01-p62793778p67100832.xml.bz2": 6,
+        "enwiki-2026-11-01-p67100833p71248853.xml.bz2": 6,
+        "enwiki-2026-11-01-p71248854p75691483.xml.bz2": 6,
+        "enwiki-2026-11-01-p75691485p80168733.xml.bz2": 7,
+        "enwiki-2026-11-01-p7952928p13004134.xml.bz2": 8,
+        "enwiki-2026-11-01-p80168734p84667105.xml.bz2": 7
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+pack_id	page_id	title	how	reason	source
+enwiki-maths-15	1626747	Financial econometrics	exclude list	not in the dump	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-32	9237855	Singapore math	exclude list	not in the dump	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-32	12846728	Society for Quantitative Analysis of Behavior	exclude list	deleted since the dump (2026-11-28)	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-69	81741865	Agentive logic	exclude list	deleted since the dump (2026-11-26)	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-69	82512540	Continuous binomial distribution	exclude list	deleted since the dump (2026-11-24)	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-69	82473472	Quantum geometry (condensed matter)	exclude list	deleted since the dump (2026-12-06)	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-69	83009160	Prevalence threshold	exclude list	deleted since the dump (2026-12-02)	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-69	83747776	Snapology	exclude list	deleted since the dump (2026-11-25)	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-maths-69	80668537	Viterbi semiring	exclude list	deleted since the dump (2026-11-26)	docs/PACK_005_REDUCED_IMAGES_2026-12-05.md
+enwiki-biology-148	81340544	Seung-beom Kim	removed from include	Wikidata soft-redirect stub: renders with no readable text	docs/REM_013_2_RECREATED_AND_EMPTY_ARTICLES_2026-12-18.md
+enwiki-biology-147	84291851	Bibliography about the history of death and funerary practices	removed from include	re-created on the wiki since the dump (now page 84745924)	docs/REM_013_2_RECREATED_AND_EMPTY_ARTICLES_2026-12-18.md
