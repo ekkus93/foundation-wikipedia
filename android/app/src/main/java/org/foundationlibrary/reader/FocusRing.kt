@@ -1,23 +1,28 @@
-@file:OptIn(ExperimentalFoundationApi::class)
-
 package org.foundationlibrary.reader
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.onFocusedBoundsChanged
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusTargetModifierNode
+import androidx.compose.ui.focus.Focusability
+import androidx.compose.ui.focus.getFocusedRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireView
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.dp
 
@@ -32,34 +37,84 @@ private val RING_GAP = 2.dp
  * window's edge). Nothing is drawn while the screen is being touched.
  */
 fun Modifier.focusRing(): Modifier = composed {
-    val color = MaterialTheme.colorScheme.primary
-    val input = LocalInputModeManager.current
-    var own by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var focused by remember { mutableStateOf<Rect?>(null) }
-    onGloballyPositioned { own = it }
-        .onFocusedBoundsChanged { child ->
-            val root = own
-            focused = if (child != null && child.isAttached && root != null && root.isAttached) {
-                root.localBoundingBoxOf(child)
-            } else {
-                null
-            }
+    this then FocusRingElement(MaterialTheme.colorScheme.primary)
+}
+
+private data class FocusRingElement(val color: Color) : ModifierNodeElement<FocusRingNode>() {
+    override fun create() = FocusRingNode(color)
+
+    override fun update(node: FocusRingNode) {
+        node.color = color
+        node.invalidateDraw()
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "focusRing"
+        properties["color"] = color
+    }
+}
+
+/**
+ * Compose no longer reports where focus is as it moves, only on request. So
+ * after every frame the window draws (which a focus move or a scroll causes)
+ * the focused rectangle is asked for again, and the ring redrawn if it moved.
+ */
+private class FocusRingNode(var color: Color) :
+    DelegatingNode(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    // Never focused itself: it only asks which part of its content is.
+    private val target = delegate(FocusTargetModifierNode(focusability = Focusability.Never))
+    private var view: View? = null
+    private var drawn: Rect? = null
+
+    private val check = Runnable {
+        if (isAttached && ringBounds() != drawn) invalidateDraw()
+    }
+
+    // Runs before the frame is laid out; the check is posted to run after it.
+    private val onFrame = ViewTreeObserver.OnPreDrawListener {
+        view?.run {
+            removeCallbacks(check)
+            post(check)
         }
-        .drawWithContent {
-            drawContent()
-            val bounds = focused ?: return@drawWithContent
-            // Clipped away entirely: scrolled out of sight.
-            if (input.inputMode != InputMode.Keyboard || bounds.isEmpty) return@drawWithContent
-            val width = RING_WIDTH.toPx()
-            // The stroke is centred on its rectangle.
-            val out = RING_GAP.toPx() + width / 2
-            val ring = bounds.inflate(out).intersect(Rect(0f, 0f, size.width, size.height).deflate(width / 2))
-            drawRoundRect(
-                color = color,
-                topLeft = ring.topLeft,
-                size = ring.size,
-                cornerRadius = CornerRadius(10.dp.toPx()),
-                style = Stroke(width),
-            )
+        true
+    }
+
+    override fun onAttach() {
+        view = requireView().also { it.viewTreeObserver.addOnPreDrawListener(onFrame) }
+    }
+
+    override fun onDetach() {
+        view?.run {
+            removeCallbacks(check)
+            viewTreeObserver.removeOnPreDrawListener(onFrame)
         }
+        view = null
+        drawn = null
+    }
+
+    /** The focused control, or null when there is no ring to draw. */
+    private fun ringBounds(): Rect? {
+        val input: InputModeManager = currentValueOf(LocalInputModeManager)
+        if (input.inputMode != InputMode.Keyboard) return null
+        // Empty: scrolled out of sight.
+        return target.getFocusedRect()?.takeUnless { it.isEmpty }
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        val bounds = ringBounds()
+        drawn = bounds
+        if (bounds == null) return
+        val width = RING_WIDTH.toPx()
+        // The stroke is centred on its rectangle.
+        val out = RING_GAP.toPx() + width / 2
+        val ring = bounds.inflate(out).intersect(Rect(0f, 0f, size.width, size.height).deflate(width / 2))
+        drawRoundRect(
+            color = color,
+            topLeft = ring.topLeft,
+            size = ring.size,
+            cornerRadius = CornerRadius(10.dp.toPx()),
+            style = Stroke(width),
+        )
+    }
 }

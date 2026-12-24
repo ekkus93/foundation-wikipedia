@@ -2,6 +2,7 @@ package org.foundationlibrary.reader.a11y
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -57,7 +58,7 @@ class LabelsAndTargetsTest {
                         onSearch = {}, onChooseSource = {},
                     )
                     ReaderActionsMenu(
-                        modifier = androidx.compose.ui.Modifier, chatFocus = FocusRequester(),
+                        modifier = androidx.compose.ui.Modifier, chatFocus = remember { FocusRequester() },
                         onChat = {}, onOffline = {}, onSettings = {},
                     )
                     AskAboutThisButton(onClick = {})

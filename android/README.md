@@ -2,7 +2,7 @@
 
 This is the native Kotlin/Jetpack Compose Android app (a development preview; release qualification is open). It reads installed offline packs, and live Wikipedia pages while Work offline is off, in a restricted WebView.
 
-Prerequisites: Android SDK Platform 35, build-tools 35.x, JDK 17, Gradle 8.11.1 (there is no Gradle wrapper), and `models/all-minilm.gguf` (`python3 scripts/fetch_embedding_model.py`; `preBuild` fails without it).
+Prerequisites: Android SDK Platform 37.1, build-tools 36.x, JDK 17, Gradle 9.5.0 (there is no Gradle wrapper), and `models/all-minilm.gguf` (`python3 scripts/fetch_embedding_model.py`; `preBuild` fails without it).
 From `android/`:
 
 ```sh

@@ -7,6 +7,10 @@ import android.view.View
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -24,6 +28,7 @@ import org.foundationlibrary.reader.InkAndPaperDark
 import org.foundationlibrary.reader.InkAndPaperLight
 import org.foundationlibrary.reader.InkButton
 import org.foundationlibrary.reader.focusRing
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -97,6 +102,49 @@ class FocusRingTest {
     @Test
     fun aFocusedButtonIsOutlinedInTheDarkTheme() =
         assertRing(changedPixelsLeftOfTheButton(InkAndPaperDark, InputMode.Keyboard))
+
+    /** Focus moving inside the ringed content moves the outline, and leaves none behind. */
+    @Test
+    fun theOutlineFollowsFocusFromOneControlToAnother() {
+        val first = FocusRequester()
+        val second = FocusRequester()
+        lateinit var request: () -> Unit
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            val input = LocalInputModeManager.current
+            request = { input.requestInputMode(InputMode.Keyboard) }
+            AppTheme(scheme = InkAndPaperLight) {
+                Column(Modifier.size(240.dp, 160.dp).focusRing().padding(20.dp)) {
+                    InkButton(onClick = {}, modifier = Modifier.size(120.dp, 48.dp).focusRequester(first)) {
+                        Text("First")
+                    }
+                    Spacer(Modifier.height(24.dp))
+                    InkButton(onClick = {}, modifier = Modifier.size(120.dp, 48.dp).focusRequester(second)) {
+                        Text("Second")
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { request() }
+        // The outline's left side, 3.5 dp out from each button's middle.
+        fun outlined(middle: Int): Boolean {
+            compose.waitForIdle()
+            val drawn = compose.runOnIdle {
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    .also { view.draw(Canvas(it)) }
+            }
+            return with(compose.density) {
+                Color(drawn.getPixel(16.5.dp.roundToPx(), middle.dp.roundToPx())) == InkAndPaperLight.primary
+            }
+        }
+        compose.runOnIdle { first.requestFocus() }
+        assertTrue("first", outlined(44))
+        assertFalse("second before", outlined(116))
+        compose.runOnIdle { second.requestFocus() }
+        assertTrue("second", outlined(116))
+        assertFalse("first after", outlined(44))
+    }
 
     @Test
     fun theOutlineColourStandsOutFromEverySurfaceInBothThemes() {

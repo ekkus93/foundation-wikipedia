@@ -47,7 +47,7 @@ jobs:
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
           fi
           test -x "$SDKMANAGER"
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" 'ndk;27.2.12479018'
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-37.1" "build-tools;36.0.0" 'ndk;27.2.12479018'
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - name: Committed Kotlin bindings match the Rust exports
         run: |
@@ -61,7 +61,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.11.1"
+          gradle-version: "9.5.0"
       - name: Build app and instrumented test APKs
         working-directory: android
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon

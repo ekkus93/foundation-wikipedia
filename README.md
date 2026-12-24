@@ -38,7 +38,7 @@ npm install
 npm run build
 npm run tauri dev
 
-# Android app (JDK 17, SDK 35, Gradle 8.11.1; needs models/all-minilm.gguf)
+# Android app (JDK 17, SDK 37.1, Gradle 9.5.0; needs models/all-minilm.gguf)
 cd ../android
 gradle :app:assembleDebug :app:testDebugUnitTest
 ```

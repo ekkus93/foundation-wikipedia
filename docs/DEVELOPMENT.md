@@ -71,7 +71,7 @@ The React app reads installed offline packs, reads Wikipedia online only while W
 
 ## Android (Kotlin / Compose / WebView)
 
-Requires **JDK 17**, **Gradle 8.11.1**, Android SDK Platform 35 and build-tools 35.0.0. The APK uses minimum API 26. Install Gradle and the Android SDK separately; the repository has no Gradle wrapper (`gradlew`). `models/all-minilm.gguf` must exist: the `checkEmbeddingModel` task, which `preBuild` depends on, fails the build without it (`python3 scripts/fetch_embedding_model.py`).
+Requires **JDK 17**, **Gradle 9.5.0**, Android SDK Platform 37.1 and build-tools 36.0.0. The APK uses minimum API 26. Install Gradle and the Android SDK separately; the repository has no Gradle wrapper (`gradlew`). `models/all-minilm.gguf` must exist: the `checkEmbeddingModel` task, which `preBuild` depends on, fails the build without it (`python3 scripts/fetch_embedding_model.py`).
 
 ```sh
 cd android

@@ -14,13 +14,14 @@ val releaseSigning: Properties? = System.getenv("FOUNDATION_ANDROID_SIGNING")
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "org.foundationlibrary.reader"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "org.foundationlibrary.reader"
@@ -34,9 +35,9 @@ android {
     sourceSets {
         // MOB-001 instrumented tests read the committed synthetic fixture
         // pack directly from the repository's provenance-tracked fixtures.
-        getByName("androidTest").assets.srcDir(rootProject.file("../fixtures/synthetic/wpack"))
+        getByName("androidTest").assets.directories.add(rootProject.file("../fixtures/synthetic/wpack").path)
         // ADR 0010: the bundled embedding model (scripts/fetch_embedding_model.py).
-        getByName("main").assets.srcDir(rootProject.file("../models"))
+        getByName("main").assets.directories.add(rootProject.file("../models").path)
     }
 
     androidResources {
@@ -72,9 +73,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
     }
     buildFeatures {
         compose = true
@@ -150,7 +148,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     // REM-009.3: a WorkManager for the folder import's JVM tests.
     testImplementation("androidx.work:work-testing:2.10.1")
-    testImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     // Espresso 3.7 / runner 1.7: injects input on Android 16+ (the A54's
     // Android 17 removed InputManager.getInstance, which 3.5 called).
@@ -162,14 +160,16 @@ dependencies {
     // MOB-003: long-press real WebView text and use its selection menu.
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     // MOB-002 reader UI test (versions from the Compose BOM).
-    androidTestImplementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4-accessibility")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
-    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    // Material 3 stopped bringing the core icons in 1.4.0; the version comes from the BOM.
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
