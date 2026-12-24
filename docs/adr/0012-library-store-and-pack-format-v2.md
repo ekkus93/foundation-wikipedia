@@ -3,7 +3,8 @@
 **Status:** Accepted (owner, 2026-12-11), including the four open decisions as recommended: v1 support is dropped rather than converted on the device; article packs hold about 5,000 articles (one per subject when smaller); superseded versions are removed automatically once the new one is ready; the rebuilt series is signed as official with the pinned publisher key and stays local until the owner approves a release. Not yet implemented at acceptance; built since (see *Implementation status* below).  
 **Date:** 2026-12-11  
 **Requirements:** ARCH-001 (scale review), PACK-001, PACK-005, TRUST-001, TRUST-003, MOBPACK-002, MOBPACK-004, STORE-002, STORE-003, UPD-001  
-**Replaces when accepted:** the on-device parts of ADR 0006 (one FTS index per pack) and ADR 0007's `FWPACK01` framing for new packs; ADR 0008's detached signature file.
+**Replaces when accepted:** the on-device parts of ADR 0006 (one FTS index per pack) and ADR 0007's `FWPACK01` framing for new packs; ADR 0008's detached signature file.  
+**Amended by:** [ADR 0013](0013-library-ingest-path-and-schema-8.md) (2026-12-24): the ingest write path, database schema 8 and search-index merging.
 
 **Note (2026-12-20).** The ADR is accepted and built. The headings "Decision (proposed)" and "Replaces when accepted" are the original wording and were not changed.
 
