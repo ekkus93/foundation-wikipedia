@@ -237,6 +237,16 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - [ ] **REM-020.5** Reconcile canonical completion only for genuinely satisfied criteria. Keep this final parent and affected product/release acceptance open while any required defect, implementation or external/manual criterion remains unmet.
   - **Accept:** no reproduced defect remains, the declared current product journey is qualified, and all original review gaps have truthful evidence-backed closure or an explicitly accepted scope change. Open required gates are never represented as completed remediation.
 
+- [ ] **REM-021 — Make pack install, update and removal efficient at full-library scale.** Requirement: [R-021](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-021). Original: ARCH-001, MOBPACK-004, UPD-002. Coordinate REM-006/009/017; blocks REM-017.2/.5 and the A54 import of the version 2 packs (paused at 20 of 49 on 2026-12-23).
+  - [ ] **REM-021.1** Reproduce and attribute the cost: per-pack time, bytes written, syncs and temporary-file use for fresh install, update and removal, on the host and on the A54 test app (exFAT card and internal storage); confirm or refute each cause listed in R-021, including the 14–23 minute stalls.
+  - [ ] **REM-021.2** Record the design in an ADR (amending ADR 0012 where it changes): library-wide index with bulk ingest, shipped tokenised term lists, or another measured option; state why per-pack query fan-out is or is not acceptable at about 540 packs.
+  - [ ] **REM-021.3** Implement the ingest path: failing regression first (write budget, no on-disk temporary file, no merge during a batch), then the fix; keep per-article verification, crash safety and search repair.
+  - [ ] **REM-021.4** Compact the schema (integer pack keys, no redundant per-pack secondary indexes, space reclaimed after update and removal) with a migration for existing libraries that keeps packs, saves and state.
+  - [ ] **REM-021.5** Decide and implement where the Android library database lives relative to the packs (internal storage versus the card), including library move and card transfer.
+  - [ ] **REM-021.6** Requalify on the A54: finish the 49-pack update, measure a fresh full-library import, cold and warm search, and rerun the power-loss and repair checks; exact-head CI.
+  - **Accept:** install, update and removal cost follows the pack, not the library; the full science library installs and updates within owner-accepted budgets on the A54 with unchanged search results.
+  - Found 2026-12-24 ([R-021](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-021) has the measurements). Nothing implemented yet.
+
 **Coverage register — review entries requiring action or evidence**
 
 This register preserves the review's stable entry labels. `L<n>` and `accept-L<n>` refer to line numbers in the canonical TODO at the baseline SHA; they are not promises that line numbers never change. The parent/task ID and requirement text identify the enduring requirement. All 120 unresolved main-ledger entries appear below; the 15 unresolved supplemental entries follow. A mapping is ownership of follow-up, not a completion assertion.

@@ -248,3 +248,21 @@ The final candidate journey is: discover/import an authoritative source on deskt
 Run repository gates in CI order, applicable platform/negative/integration tests and scoped manual/device checks. Evidence names the exact code SHA, artifact/dataset digests, commands/results, CI URLs with matching head SHA, device/OS/storage and limits. A documentation-only evidence commit may cite the exact tested code SHA if its implementation bytes are unchanged, with that relationship recorded. Mark complete only after committed qualification; follow the canonical master/CI discipline and re-read ambiguous remote write state before retrying any mutation.
 
 Acceptance: a committed current qualification/reconciliation report accounts for every remediation requirement and the remaining canonical v0.1 gates. All demonstrated defects are resolved; outstanding external/manual work is visible and does not masquerade as completed product acceptance.
+
+<a id="r-021"></a>
+
+**R-021 — Make pack install, update and removal efficient at full-library scale**
+
+Found 2026-12-23/24 while updating the owner's A54 to the version 2 science packs: about 7 minutes a pack on average (2–4 minutes typical, with stalls of 14–23 minutes) for 64–76 MB article packs. Measured on a Linux host in a 6-pack library (150 MB database, `crates/wiki-store/examples/install_timing.rs` under `strace`): a fresh install of a 62 MB pack wrote 433 MB and synced 90 times; an update of a 64 MB pack wrote 622 MB and synced 100 times. The A54's `library.sqlite` is 1.78 GB with a 352 MB write-ahead log for 3.3 GB of article packs, on exFAT behind FUSE.
+
+Causes read from `crates/wiki-store/src/library.rs` (measured where stated, otherwise to be confirmed by REM-021.1):
+- every article is re-hashed, decoded, has its text extracted and is inserted into the one library-wide FTS5 index on the device; that index is 86% of the database (measured);
+- a pack is committed in about 20 batches of 256 articles, each adding an index segment that FTS5 then merges repeatedly, and the Android app starts a further merge 5 seconds after every pack, so merges overlap the next install;
+- every page is written to the write-ahead log and again to the database, and 160–190 MB a pack goes to a SQLite temporary file (measured; believed to be the statement journal, no `temp_store` is set);
+- an update indexes the new pack and then deletes the old pack's index entries one by one; freed pages are never reclaimed (a third of the host database after two updates, measured);
+- every row and index of `articles`, `titles`, `images` and `image_volume_of` carries the pack's 64-character digest as text, and keys land at random places in large B-trees;
+- `synchronous=FULL` applies to staging work that can be redone, and on Android every sync goes through FUSE to exFAT.
+
+Install, update and removal cost must be proportional to the pack being changed, not to the library, and must not rewrite the same data several times. Search must keep library-wide ranking and must not fan out one query per pack: ADR 0012 replaced per-pack indexes for that reason at the declared scale (about 540 packs) and rejected a prebuilt SQLite index per pack; its named fallback is shipping each pack's tokenised term lists. Any design that changes this must amend ADR 0012 with measurements. Crash safety (R-009), verification of every article against its signed digest, search-repair (R-006) and existing installed libraries must be preserved; a pack format change must keep already published version 2 packs installable.
+
+Acceptance: an ADR records the chosen design and the rejected ones with measurements; on the host, installing or updating one article pack into the full science library writes no more than a recorded small multiple of the pack's own bytes and uses no SQLite temporary file on disk; on the A54 (exFAT card and internal storage) the full 49-pack update and a fresh full-library import meet owner-accepted time budgets with no multi-minute stall; search results and ranking are unchanged or the change is measured and accepted; removal and update leave no unreclaimed space beyond a recorded bound; power-loss and repair regressions still pass.
