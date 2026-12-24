@@ -52,3 +52,5 @@ rcgen = "0.14.7"
 # REM-014.3: a synthetic PNG-wrapping SVG stands in for a real diagram.
 base64 = "0.22"
 sha1 = "0.10"
+# REM-021.4: a test makes a version 6 library to upgrade.
+rusqlite = { version = "0.32", features = ["bundled"] }

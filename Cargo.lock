@@ -2474,6 +2474,7 @@ dependencies = [
  "bzip2",
  "jni",
  "rcgen",
+ "rusqlite",
  "rustls",
  "rustls-platform-verifier",
  "serde_json",

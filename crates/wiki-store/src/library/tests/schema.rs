@@ -705,7 +705,10 @@ fn a_migration_reports_its_progress_and_only_a_migration() {
     let calls = seen.take();
     let (done, total) = *calls.last().unwrap();
     assert_eq!(done, total);
-    assert!(total > 0 && calls[0] == (0, total));
+    // Said at once, before the rows are counted, which itself takes minutes
+    // on a large library: the apps must know an upgrade is running.
+    assert_eq!(calls[0], (0, 0));
+    assert!(total > 0 && calls[1] == (0, total));
     assert!(calls.windows(2).all(|pair| pair[0].0 <= pair[1].0));
     drop(Library::open_with_progress(&root, &keyring(), &report).unwrap());
     assert!(seen.borrow().is_empty());

@@ -3445,6 +3445,86 @@ impl OfflineLibrary {
 }
 
 #[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+    use crate::official_packs::tests::temp;
+
+    #[derive(Default)]
+    struct Seen(std::sync::Mutex<Vec<(u64, u64)>>);
+    impl LibraryUpgradeObserver for Seen {
+        fn progress(&self, done: u64, total: u64) {
+            self.0.lock().unwrap().push((done, total));
+        }
+    }
+
+    /// The smallest version 6 library: one pack and one article, keyed by the
+    /// pack's digest. The migration itself is tested in wiki-store.
+    fn version_6_library(root: &std::path::Path) {
+        let dir = root.join(LIBRARY_DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = rusqlite::Connection::open(dir.join("library.sqlite")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE packs (
+               digest TEXT PRIMARY KEY, kind TEXT NOT NULL, pack_id TEXT NOT NULL,
+               project TEXT NOT NULL, snapshot TEXT NOT NULL, lineage TEXT NOT NULL,
+               version INTEGER NOT NULL, publisher TEXT, key_id TEXT,
+               articles INTEGER NOT NULL, images INTEGER NOT NULL, bytes INTEGER NOT NULL,
+               image_volumes TEXT NOT NULL, text_license TEXT NOT NULL, state TEXT NOT NULL,
+               authority TEXT NOT NULL);
+             CREATE TABLE articles (
+               pack TEXT NOT NULL REFERENCES packs(digest) ON DELETE CASCADE,
+               project TEXT NOT NULL, page_id INTEGER NOT NULL, title TEXT NOT NULL,
+               revision_id INTEGER NOT NULL, wikidata_id TEXT, frame_offset INTEGER NOT NULL,
+               frame_bytes INTEGER NOT NULL, frame_sha256 BLOB NOT NULL,
+               fts_rowid INTEGER UNIQUE, PRIMARY KEY (project, page_id, pack));
+             INSERT INTO packs VALUES ('aa', 'articles', 'old-pack', 'enwiki', '2026-01-01',
+               'old-pack', 1, NULL, NULL, 1, 0, 1, '[]', 'CC-BY-SA-4.0', 'ready', 'custom');
+             INSERT INTO articles VALUES ('aa', 'enwiki', 1, 'Atom', 2, NULL, 0, 1,
+               zeroblob(32), NULL);
+             PRAGMA user_version = 6;",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn opening_an_older_library_reports_its_upgrade() {
+        let dir = temp("ffi-upgrade");
+        let data = dir.join("data");
+        version_6_library(&data);
+        let seen = Arc::new(Seen::default());
+        let open = || {
+            OfflineLibrary::new_reporting_upgrade(data.display().to_string(), seen.clone()).unwrap()
+        };
+        let library = open();
+        let calls = std::mem::take(&mut *seen.0.lock().unwrap());
+        assert_eq!(calls.first(), Some(&(0, 0)));
+        let (done, total) = *calls.last().unwrap();
+        assert!(total > 0 && done == total);
+        assert_eq!(library.list_packs().unwrap()[0].pack_id, "old-pack");
+        drop(library);
+        // Nothing to upgrade the second time.
+        drop(open());
+        assert!(seen.0.lock().unwrap().is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn no_room_to_upgrade_says_how_much_is_needed_and_free() {
+        let error = LibraryError::from(store::LibraryError::NoRoomToUpgrade {
+            needed: 1_500,
+            free: 20,
+        });
+        assert_eq!(
+            error,
+            LibraryError::NoRoomToUpgrade {
+                needed_bytes: 1_500,
+                free_bytes: 20
+            }
+        );
+    }
+}
+
+#[cfg(test)]
 mod official_pack_tests {
     use super::*;
     use crate::official_packs::tests::{keyring, serve, temp, Published};
