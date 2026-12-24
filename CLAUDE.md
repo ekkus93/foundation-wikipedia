@@ -21,7 +21,7 @@ python3 -m venv .rag003-venv && .rag003-venv/bin/python -m pip install -r script
 ```
 
 - CI also runs `cargo run -p wiki-search --example synthetic_retrieval_gate --locked`; see `.github/workflows/rust.yml` for the full list.
-- Android: `cd android && gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` (JDK 17, Gradle 8.11.1 as CI pins it, no wrapper; `models/all-minilm.gguf` must exist because `preBuild` checks it). Desktop: `cd desktop && npm install && npm run lint && npm run build` (the build also runs the Node tests).
+- Android: `cd android && gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon` (JDK 17, Gradle 9.5.0 as CI pins it, no wrapper; `models/all-minilm.gguf` must exist because `preBuild` checks it). Desktop: `cd desktop && npm install && npm run lint && npm run build` (the build also runs the Node tests).
 - Run `cargo fmt --all` before committing. Formatting failures have broken CI before (`docs/CI_FORMAT_FIX_2026-10-09.md`).
 - Unit tests need no network, LLM, or downloaded dataset.
 - Every file under `fixtures/` needs a `<filename>.provenance.json` sidecar (source type, license, SHA-256 of exact bytes; Wikimedia fixtures also record URL, project, page ID, revision ID). A missing or mismatched sidecar must fail validation.
