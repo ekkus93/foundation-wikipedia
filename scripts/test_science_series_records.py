@@ -68,6 +68,28 @@ class CommittedRecords(unittest.TestCase):
                 self.assertEqual(packed, int(build["articles_packed_v1"]))
                 self.assertEqual(packed, v2_articles[subject])
 
+    def test_notice_receipts_cover_every_member_and_match_the_build_totals(self):
+        for subject in records.SUBJECTS:
+            with self.subTest(subject=subject):
+                rows = read_tsv(ROOT / subject / "notices.tsv")
+                members = {row["pack_id"] for row in read_tsv(ROOT / subject / "members.tsv")}
+                self.assertLessEqual({row["pack_id"] for row in rows}, members)
+                self.assertNotIn("other", {row["kind"] for row in rows})
+                left_out = sum(row["kind"] == "article left out" for row in rows)
+                self.assertEqual(left_out, int(self.builds[subject]["left_out_with_notice"]))
+
+    def test_selection_tables_match_wikimedias_published_sha1(self):
+        rows = read_tsv(ROOT / "selection-tables.tsv")
+        names = {row["file"] for row in rows}
+        for table in ("page", "linktarget", "categorylinks", "redirect"):
+            self.assertIn(f"enwiki-20261101-{table}.sql.gz", names)
+        for row in rows:
+            with self.subTest(table=row["file"]):
+                self.assertRegex(row["sha256"], r"^[0-9a-f]{64}$")
+                self.assertRegex(row["sha1"], r"^[0-9a-f]{40}$")
+                self.assertEqual(row["sha1"], row["sha1_published"])
+                self.assertGreater(int(row["bytes"]), 0)
+
     def test_the_official_v2_set_has_49_article_packs(self):
         counts = {}
         for row in self.v2:
@@ -95,6 +117,18 @@ class NoticeParsing(unittest.TestCase):
                 "File:Flag of Spain.svg: kept as its 500 px rendering, not as a vector"
             ),
             ("image kept as rendering", "File:Flag of Spain.svg", "kept as its 500 px rendering, not as a vector"),
+        )
+
+    def test_renamed_article_notices(self):
+        self.assertEqual(
+            records.classify_notice(
+                'ELP3: renamed since the dump to "Elongator complex protein 3"; packed under its dump title'
+            ),
+            (
+                "article renamed",
+                "ELP3",
+                'renamed since the dump to "Elongator complex protein 3"; packed under its dump title',
+            ),
         )
 
     def test_unknown_notices_are_kept_whole(self):
@@ -231,11 +265,68 @@ class SyntheticSeries(unittest.TestCase):
             self.assertEqual(
                 text.splitlines()[1:],
                 [
-                    "enwiki-cs-01\tsucceeded\tarticle left out\tAlpha\tdeleted since the dump",
-                    "enwiki-cs-02\tsucceeded\timage kept as rendering\tFile:G.svg\tkept as its 500 px rendering",
+                    "enwiki-cs-01\tsucceeded\tjob record\tarticle left out\tAlpha\tdeleted since the dump",
+                    "enwiki-cs-02\tsucceeded\tjob record\timage kept as rendering\tFile:G.svg\tkept as its 500 px rendering",
                 ],
             )
             (second / "log.jsonl").unlink()
+            _, missing = records.notices_output(root, jobs, "cs")
+            self.assertEqual(missing, ["enwiki-cs-02"])
+
+    def test_notices_fall_back_to_console_output_then_the_driver_log(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = make_root(folder)
+            jobs = Path(folder) / "card" / "jobs"
+            jobs.mkdir(parents=True)
+            # cs-01's job folder is gone; a failed run and a later successful one remain.
+            (jobs / "enwiki-cs-01.run-100.out").write_text(
+                "[1/2] Alpha\nthe build stopped: could not build \"Alpha\"\n", encoding="utf-8"
+            )
+            (jobs / "enwiki-cs-01.run-99.out").write_text(
+                "Writing and verifying the pack\u2026\nStale: article left out: old run\nWrote x.wpack\n",
+                encoding="utf-8",
+            )
+            (jobs / "enwiki-cs-01.run-200.out").write_text(
+                "[1/2] Alpha\n[2/2] Beta\nWriting and verifying the pack\u2026\n"
+                "Alpha: article left out: deleted since the dump\n"
+                "File:G.svg: kept as its 500 px rendering\n"
+                "Wrote /card/jobs/enwiki-cs-01/pack.wpack (enwiki-cs-01): 1 articles\n"
+                "Pack file 1.0 MB\n",
+                encoding="utf-8",
+            )
+            # cs-02 has only the driver log, which records articles left out but not image notices.
+            (jobs.parent / "build-cs.log").write_text(
+                "2026-12-08 08:35:52 start: 1 members\n"
+                "2026-12-08 09:00:00 enwiki-cs-02: Gamma: article left out: not in the dump\n"
+                "2026-12-08 09:18:40 enwiki-cs-02 built in 1347s: 9 articles, 3 images, 100 bytes\n"
+                "2026-12-08 09:19:00 enwiki-cs-01: Alpha: article left out: deleted since the dump\n",
+                encoding="utf-8",
+            )
+            text, missing = records.notices_output(root, jobs, "cs")
+            self.assertEqual(missing, [])
+            self.assertEqual(
+                text.splitlines()[1:],
+                [
+                    "enwiki-cs-01\tsucceeded\tconsole output\tarticle left out\tAlpha\tdeleted since the dump",
+                    "enwiki-cs-01\tsucceeded\tconsole output\timage kept as rendering\tFile:G.svg\tkept as its 500 px rendering",
+                    "enwiki-cs-02\tsucceeded\tdriver log (articles only)\tarticle left out\tGamma\tnot in the dump",
+                ],
+            )
+            # Members built by hand before the driver kept run.out, run2.out, ... instead.
+            for path in jobs.glob("enwiki-cs-01.run-*.out"):
+                path.unlink()
+            (jobs / "enwiki-cs-01.run.out").write_text("the build stopped\n", encoding="utf-8")
+            (jobs / "enwiki-cs-01.run2.out").write_text(
+                "Writing and verifying the pack\u2026\nOld: article left out: run two\nWrote a.wpack\n",
+                encoding="utf-8",
+            )
+            (jobs / "enwiki-cs-01.run10.out").write_text(
+                "Writing and verifying the pack\u2026\nNew: article left out: run ten\nWrote b.wpack\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(records.console_notices(jobs, "enwiki-cs-01"), ["New: article left out: run ten"])
+            # Without a built line in the driver log, the member has no receipt at all.
+            (jobs.parent / "build-cs.log").write_text("2026-12-08 08:35:52 start: 1 members\n", encoding="utf-8")
             _, missing = records.notices_output(root, jobs, "cs")
             self.assertEqual(missing, ["enwiki-cs-02"])
 

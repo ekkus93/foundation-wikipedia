@@ -7,7 +7,7 @@ This adds records for each series member to the receipts committed on 2026-12-20
 **Result in short:**
 - Source pins, selection, coverage, fan-out and page-ID records are committed for all six subjects and all 524 series members.
 - For every subject, the counts agree from the selection through to the 49 published version 2 packs.
-- **Not done:** the list of notices for each series member. The build card was not mounted on this computer today, so the job records that hold the notices (`jobs/enwiki-<subject>-NN/job.json`, `log.jsonl`) could not be read. The tool to extract them is committed and tested (see "Still open").
+- **Notices for each series member (added the same evening, once the build card was mounted again):** committed for all six subjects and all 524 members, 9,980 notices in all. Each subject's "article left out" rows equal `builds.tsv`. See "Notices for each series member" below.
 
 ## What was added
 
@@ -52,10 +52,10 @@ The existing checks in `scripts/test_science_series_data.py` still pass.
 
 Every subject reads all 19 members.
 
-**Selection tables (`page`, `linktarget`, `categorylinks`, `redirect`):**
-- The repository records only shortened SHA-256s (`PACK_005_WIKIPROJECT_TAGGED_SCIENCE_2026-12-05.md`).
-- The full digests are in `tables/enwiki-20261101-sha1sums.txt` and each `measure/<subject>/tags.json` on the card.
-- They were not readable today (see "Still open").
+**Selection tables (`page`, `linktarget`, `categorylinks`, `redirect`, plus `category` and `page_props`):**
+- **Full digests committed (2026-12-23, evening):** `data/science-series/enwiki-20261101/selection-tables.tsv` gives each table's bytes, full SHA-256 and SHA-1, read from the build card's `tables/` folder.
+- **Each SHA-1 matches Wikimedia's published `enwiki-20261101-sha1sums.txt`** (that file's SHA-256 is `81610e0dba71448dd548b7f4014a8ab82d56e3a8de55bdb49ddd54e4d2ff74d5`). The test suite checks that the two columns agree.
+- **The four shortened SHA-256s** in `PACK_005_WIKIPROJECT_TAGGED_SCIENCE_2026-12-05.md` (`page` `c06b89b5…343b`, `linktarget` `e12f4e10…f9e0`, `categorylinks` `682a2079…33ab`, `redirect` `61395840…bb27`) match the full digests, so the tables read today are the ones the selection was measured from.
 
 ## Selection, coverage and fan-out
 
@@ -101,19 +101,42 @@ Every subject reads all 19 members.
 
 - **Per subject:** 76 articles were left out by the jobs with a notice, with the reasons in `builds.tsv`. In total that is 61 deleted since the dump, 9 not in the dump and 6 whose text was hidden on the wiki since the dump. The split by subject is in `builds.tsv`.
 - **The counts agree:** for each subject, pages built from − left out with a notice = packed, and that equals the articles in the published version 2 packs. So no article went missing without a notice, and no extra one appeared.
-- **Per series member: not recorded.** Which series member left out which article, and the media notices (images kept as renderings, images left out for licence or size), are only in the job records on the build card.
+- **Per series member:** see the next section.
+
+## Notices for each series member (added 2026-12-23, evening)
+
+`<subject>/notices.tsv` lists every notice each series member reported, one row per notice: the member, its job state, the **source** the notice was read from, its kind, what it is about, and the reason. Members with no notices have no rows.
+
+**Sources.** The command reads the best record that survives for each member, in this order:
+1. **Job record** (`jobs/<member>/job.json`, or the `succeeded` event in `log.jsonl`). Chemistry and earth and space still have these.
+2. **Console output** of the member's last successful run (`jobs/<member>.run-<time>.out`, or `run.out`, `run2.out`, … for maths-01, which was built by hand before the driver existed). The job folders of maths, CS and biology were deleted after their packs moved to the A54, but their console output remains. The run prints its notices between "Writing and verifying the pack…" and "Wrote …".
+   - **Checked:** for all 237 chemistry and earth-and-space members, the console output lists exactly the same notices as the job record.
+3. **Driver log** (`build-<subject>.log`), only if it records the member as built. Physics was built in shared passes that saved no console output for each job, and its job folders are gone, so only the driver log remains. **It records articles left out, not image notices, so physics's image notices are lost.**
+
+| Subject | Members | Source | Articles left out | Articles renamed | Images kept as rendering | Images left out | Rows |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| maths | 69 | console output | 2 | 5 | 1395 | 10 | 1412 |
+| physics | 46 | driver log (articles only) | 7 | 0 | 0 | 0 | 7 |
+| cs | 24 | console output | 0 | 5 | 162 | 1 | 168 |
+| biology | 148 | console output | 26 | 199 | 1502 | 28 | 1755 |
+| chemistry | 72 | job record | 16 | 21 | 564 | 13 | 614 |
+| earthspace | 165 | job record | 25 | 44 | 4407 | 1548 | 6024 |
+| **All** | **524** | | **76** | **274** | **8030** | **1600** | **9980** |
+
+- **Every member has a receipt.** The command exits with status 2 and names any member with no usable record; it exited 0 for all six subjects.
+- **The article notices agree with `builds.tsv`** for every subject (76 in all). `scripts/test_science_series_records.py` now checks this, and that no notice is left unclassified.
+- **"Article renamed"** (274 notices, new kind): the article was renamed on Wikipedia after the dump and packed under its dump title. Nothing is lost; the notice is informational.
+- **Known gap, image notices of resumed members:** 22 members failed once and were resumed (maths 11, biology 3, chemistry 4, earth and space 4). All ran before the REM-013.4 fix (2026-12-21) that keeps media notices across a resume, so their receipts may miss image notices from the earlier runs. Article notices survive resumes, and they match the totals.
+
+Regenerate with:
+```
+python3 scripts/science_series_records.py notices --jobs "$CARD/enwiki-20261101/jobs" --subject <subject>   # --check to verify
+```
 
 ## Still open for REM-013.1
 
-1. **Notices for each series member:**
-   - Mount the build card and run, for each subject:
-     ```
-     python3 scripts/science_series_records.py notices --jobs "$CARD/enwiki-20261101/jobs" --subject <subject>
-     ```
-     It exits with status 2, naming the series members, if any job record is missing or has no report. Those would have to come from `build-<subject>.log`.
-   - Then commit the six `notices.tsv` files and check that each subject's "article left out" rows equal `builds.tsv`.
-   - **Expected gap:** every series job ran (2026-12-05 to 12-14) before media notices were saved for resumed runs (REM-013.4 fix, 2026-12-21), so a job that was interrupted and resumed may under-report media notices. Article notices survive resumes (`resume/selection.json`).
-2. **Full selection-table digests:** copy `tables/enwiki-20261101-sha1sums.txt` and the per-table SHA-256s from `measure/<subject>/tags.json` into `data/science-series/enwiki-20261101/`.
-3. **The three initial topics:** maths, physics and CS are PACK-005's three curated seeds (`PACK_005_CURATED_SIMPLE_ENGLISH_2026-12-02.md`). The enwiki packs that replaced the Simple English measurements are recorded here like the other three subjects, so nothing more is needed for them.
+1. ~~Notices for each series member~~: done, above. Physics's image notices and the earlier-run image notices of 22 resumed members are lost, and recorded as such.
 
-Point 1 is the substantive gap. REM-013.1 should stay unticked until the notice files are committed.
+**Nothing substantive is left for the records part of REM-013.1.** Whether the losses above are acceptable, and whether to tick REM-013.1, is the owner's decision.
+2. ~~Full selection-table digests~~: done (see "Source pins").
+3. **The three initial topics:** maths, physics and CS are PACK-005's three curated seeds (`PACK_005_CURATED_SIMPLE_ENGLISH_2026-12-02.md`). The enwiki packs that replaced the Simple English measurements are recorded here like the other three subjects, so nothing more is needed for them.

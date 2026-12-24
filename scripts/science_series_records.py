@@ -46,11 +46,12 @@ MEMBER_COLUMNS = (
     "last_page_id",
 )
 V2_COLUMNS = ("pack_id", "bucket", "format", "bytes", "articles", "identity_sha256")
-NOTICE_COLUMNS = ("pack_id", "job_state", "kind", "subject", "reason")
+NOTICE_COLUMNS = ("pack_id", "job_state", "source", "kind", "subject", "reason")
 
 ARTICLE_LEFT_OUT = ": article left out: "
 IMAGE_LEFT_OUT = re.compile(r"^(?P<article>.+): (?P<file>(?:File|Image):.+?) left out: (?P<reason>.+)$")
 KEPT_AS = re.compile(r"^(?P<file>(?:File|Image):.+?): (?P<reason>kept as .+)$")
+RENAMED = re.compile(r'^(?P<title>.+?): (?P<reason>renamed since the dump to ".+"; packed under its dump title)$')
 V2_LINE = re.compile(
     r"^(?P<pack>enwiki-[a-z]+-\d+) (?P<bucket>enwiki/[a-z]+/\d+) (?P<format>v\d+) "
     r"(?P<bytes>\d+) bytes, (?P<articles>\d+) articles,(?: \d+ images,)? (?P<digest>[0-9a-f]{64})$"
@@ -252,6 +253,9 @@ def classify_notice(notice):
     match = KEPT_AS.match(notice)
     if match:
         return "image kept as rendering", match["file"], match["reason"]
+    match = RENAMED.match(notice)
+    if match:
+        return "article renamed", match["title"], match["reason"]
     return "other", "", notice
 
 
@@ -278,24 +282,84 @@ def job_notices(job_dir):
     return state, notices
 
 
+RUN_OUTPUT = re.compile(r"\.run-?(\d*)\.out$")
+WRITING = "Writing and verifying the pack"
+
+
+def console_notices(jobs, pack):
+    """Notices printed by the member's last successful run, from its saved console output."""
+    runs = []
+    for path in Path(jobs).glob(f"{pack}.run*.out"):
+        match = RUN_OUTPUT.search(path.name)
+        if match:
+            runs.append((int(match[1] or 1), path))
+    for _, path in sorted(runs, reverse=True):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        wrote = [i for i, line in enumerate(lines) if line.startswith("Wrote ")]
+        if not wrote:
+            continue
+        end = wrote[-1]
+        start = max((i for i in range(end) if lines[i].startswith(WRITING)), default=None)
+        if start is None:
+            raise RecordError(f"{path.name}: a pack was written without the notice block before it")
+        return [line for line in lines[start + 1 : end] if line.strip()]
+    return None
+
+
+def driver_log_notices(jobs, subject, pack):
+    """Articles the driver log records as left out, if it records the member as built.
+
+    The driver log does not record image notices, so these receipts are partial.
+    """
+    log = Path(jobs).parent / f"build-{subject}.log"
+    if not log.exists():
+        return None
+    built, notices = False, []
+    prefix = f"{pack}: "
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) < 3:
+            continue
+        rest = parts[2]
+        if rest.startswith(f"{pack} built in "):
+            built = True
+        elif rest.startswith(prefix) and ARTICLE_LEFT_OUT in rest:
+            notices.append(rest[len(prefix) :])
+    return notices if built else None
+
+
+def member_notices(jobs, subject, pack):
+    """(job state, source, notices) from the best record left for one member, or None."""
+    job_dir = Path(jobs) / pack
+    if (job_dir / "job.json").exists():
+        state, notices = job_notices(job_dir)
+        if notices is not None:
+            return state, "job record", notices
+    notices = console_notices(jobs, pack)
+    if notices is not None:
+        return "succeeded", "console output", notices
+    notices = driver_log_notices(jobs, subject, pack)
+    if notices is not None:
+        return "succeeded", "driver log (articles only)", notices
+    return None
+
+
 def notices_output(root, jobs, subject):
     rows, missing = [], []
     for name, _, definition in read_definitions(root, subject):
         pack = definition["pack_id"]
-        job_dir = Path(jobs) / pack
-        if not (job_dir / "job.json").exists():
+        found = member_notices(jobs, subject, pack)
+        if found is None:
             missing.append(pack)
             continue
-        state, notices = job_notices(job_dir)
-        if notices is None:
-            missing.append(pack)
-            continue
+        state, source, notices = found
         for notice in notices:
             kind, what, reason = classify_notice(notice)
             rows.append(
                 {
                     "pack_id": pack,
                     "job_state": state,
+                    "source": source,
                     "kind": kind,
                     "subject": " ".join(what.split()),
                     "reason": " ".join(reason.split()),

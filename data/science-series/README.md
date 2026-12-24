@@ -14,8 +14,9 @@ The selections the official core-science packs were built from, kept so the seri
 - `coverage.json` (generated): per subject, the selection, the pages outside every member, the pages left out by hand, the pages the jobs were asked to build (with a page-ID digest) and the fan-out over dump members.
 - `left-out-by-hand.tsv`: the 11 pages taken out of definitions by hand during the build, with the reason and the doc that records it.
 - `builds.tsv`: per subject, the jobs built, the articles packed and the articles left out with a notice, as read from the driver logs on 2026-12-20.
+- `selection-tables.tsv`: the six SQL tables the selection was measured from, with bytes, full SHA-256 and SHA-1; each SHA-1 matches Wikimedia's published `enwiki-20261101-sha1sums.txt`. Read from the build card on 2026-12-23.
 - `v2-packs.tsv`: the 49 official version 2 article packs (bucket, bytes, articles, identity digest), parsed from the conversion logs of 2026-12-23.
-- `<subject>/notices.tsv`, once made: every notice each series member's job reported. It needs the build card's `jobs/` folder (`scripts/science_series_records.py notices --jobs "$CARD/enwiki-20261101/jobs" --subject <subject>`).
+- `<subject>/notices.tsv` (generated from the build card, 2026-12-23): every notice each series member reported, with the record it was read from (`source`): the job record, the console output of the member's last successful run, or for physics only the driver log, which keeps articles left out but no image notices. Regenerate or `--check` with `scripts/science_series_records.py notices --jobs "$CARD/enwiki-20261101/jobs" --subject <subject>`.
 
 `scripts/science_series_records.py members` regenerates `members.tsv` and `coverage.json` from the files above (`--check` verifies them); `v2-packs <log>...` regenerates `v2-packs.tsv`. The record is `docs/REM_013_1_SERIES_RECORDS_2026-12-23.md`.
 
