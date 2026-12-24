@@ -695,7 +695,8 @@ internal fun ChatRequestButtons(
             running -> PaperButton(onClick = onStop, icon = AppIcons.Stop) { Text("Stop") }
             reviewed -> {
                 AccentButton(onClick = onSend, icon = Icons.AutoMirrored.Filled.Send) { Text("Send") }
-                PaperButton(onClick = onDiscard) { Text("Don't send") }
+                // The height of the button beside it (a main button's).
+                PaperButton(onClick = onDiscard, modifier = Modifier.heightIn(min = 54.dp)) { Text("Don't send") }
             }
             else -> InkButton(enabled = canReview, onClick = onReview, icon = AppIcons.Eye) { Text("Review request") }
         }

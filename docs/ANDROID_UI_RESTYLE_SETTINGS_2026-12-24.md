@@ -62,7 +62,7 @@ One test changed: the drag handle's contrast is measured against
 
 ## Unverified
 
-Nothing has been seen on a phone or emulator. Instrumented tests were compiled
-but not run. The on-device model rows, bookmarks, history and the dialogs were
+Nothing has been seen on a phone. CI ran the instrumented tests on its API 35
+emulator for `1db7f684`: 95 passed. The on-device model rows, bookmarks, history and the dialogs were
 not rendered. TalkBack, keyboard focus, landscape, RTL and font scale 1.3 have
 not been checked on a device.
