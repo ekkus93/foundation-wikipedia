@@ -120,3 +120,71 @@ Proposed: keep all five ticked, and add the CI line to the 014.1, 018.1, 018.2 a
 | Receipts index, rows marked **C** for 2026-12-18 heads | GitHub no longer returns several of them |
 | Remediation TODO | Header still says every item is unchecked; the REM-002 progress note still says .5 is open (rows of section E remain) |
 | Dark-mode image backing `d7932840` | Described only in passing in the REM-019.1 doc; the REM-016.3 docs do not record it |
+
+## Update 2026-12-23 (evening)
+
+Added on master after `78e120dafd98b54730d17a823d018aee09301079`. Sections A–H above are kept as written. **No box was ticked or unticked by this update.** CI receipts are in the [receipts index](REM_018_4_RECEIPTS_INDEX_2026-12-21.md#update-2026-12-23-evening). Neither checklist's box states changed between the morning pass and this one except by the owner ticks below; the canonical TODO was not edited today.
+
+### Resolved since the morning
+
+| Entry | Resolution | Commit (CI) |
+| --- | --- | --- |
+| F1 (REM-009.4), and B2 before it | Ticked by the owner 2026-12-23. The note keeps the limit: card removal on the device was skipped by owner decision | `be63b4476c280285e3059e61d47f88b794518d18` (2/2) |
+| F2 (REM-013.4) | Ticked by the owner 2026-12-23. Per-series-member notice receipts stay with REM-013.1 | `be63b447` (2/2) |
+| F3 (REM-014.3), and B1 before it | Ticked by the owner 2026-12-23. The note keeps the limits: diagram and formula appearance by eye and pinch zoom on the A54 not recorded; Android image zoom on the emulator only | `8ae96d8b738d181c3628489db1f3de12d481e998` (2/2) |
+| F4 (parent REM-002) | Ticked by the owner 2026-12-23 | `2069be47ba775bf153b2a5b338c027aef7c57eba` (2/2) |
+| (not proposed) parent REM-014 | Ticked by the owner 2026-12-23 after 014.3; all four children ticked | `573237846796d01d77506977a67b44be25aad997` (2/2) |
+
+These were the owner's decisions, not promotions by this pass. With them, the unticked remediation parents are REM-008, 009, 011, 012, 013, 015, 016, 017, 018, 019 and 020; each still has at least one open child (008.5, 009.5, 011.1/.3/.4, 012.x, 013.1, 015.x, 016.3/.4, 017.2–.5, 018.3/.4, 019.x, 020.2–.5).
+
+### Earlier entries re-checked
+
+| Entry | State on 2026-12-23 evening |
+| --- | --- |
+| A1–A7 | Ticked by owner decision 18e (morning record); unchanged |
+| B3, B4 | Resolved in the morning record (008.4, 002.5 ticked) |
+| B5 RAG-002, B6 UPD-001 sub-box, B7 ARCH-001 v1-store boxes, B8 ARCH-001 interrupted imports, B9 parents held by SRC-002 | **Still open**, unchanged. B9's list of stale "Not yet" notes grows: MOBPACK-001 still says a real Wikipedia pack is "not yet", while signed official version 2 packs for six subjects now exist (REM_019_3) |
+| C1 REM-017.4 | Resolved in the morning record (unticked by decision 18d) |
+| C2 PACK-003 | **Still open.** Real-pack airplane-mode evidence still predates format v2. See also I4 |
+| C3 BOOT/MOD/SRC-001/AI-001 pointers, MOD-002 record | **Still open**, unchanged |
+| D (open by evidence) | Unchanged, except that 009.4 and 013.4 have left the list. REM-015.5 and REM-016.3 gained evidence today and stay open (live traffic; Android items and the owner questions) |
+| E (stale text) | **Still open.** Today's TODO edits left the header ("every implementation/qualification item below is unchecked") and the REM-002, REM-011 and REM-018 progress lines as they were |
+| G 014.1, 018.1, 018.2, 020.1 CI lines | **Still open**; no evidence doc was changed for them |
+| H viewer fix `62f707d5` unrecorded | **Still open** |
+| H REM_014_3 visuals and credits docs, stale "open" lines | **Still open.** The owner's tick of 014.3 (`8ae96d8b`) now makes them more visibly stale |
+| H register R-002, R-008 | **Resolved** in the [register update](REM_018_2_REQUIREMENTS_REGISTER_2026-12-22.md#update-2026-12-23-evening) |
+| H receipts rows marked C that GitHub no longer returns | Recorded in the receipts index; **not re-checked** today (the `gh` token was invalid) |
+| H remediation TODO header and REM-002 progress note | **Still open** (as E) |
+| H dark-mode backing `d7932840` | **Still open** |
+
+### I. New discrepancies found
+
+| # | Where | Problem | Evidence |
+| --- | --- | --- | --- |
+| I1 | Remediation REM-007 [x] and REM-007.2 [x] | A defect in REM-007.2's scope was found on 2026-12-23: a registry written before versioning made the converter publish a changed conversion as version 1 again, and a change only to the image-volume map could never raise the version. It is fixed with a regression test that failed before the fix. It is recorded only in the REM-019.3 doc; neither the REM-007 notes nor `REM_007_2_MONOTONIC_VERSIONING_2026-12-17.md` mention it | Fix `2475ed6956f5100ef677e8be022096aaac586034` (4/5; Pack inputs failed for an unrelated reason); converter tests on Windows and macOS first green at `6b0c5bf99f0ad09cc2286e0d3b6b9b95a9c704c5` (3/3) |
+| I2 | `REM_015_5_AI_CONSENT_AND_CITATIONS_2026-12-22.md`, section "Two test gaps closed" | No CI recorded for `6678fda3`. Its docs-only head `2f8a9866` **failed** Android FFI bridge (51385031271, the emulator step, first head with the 95-test count) and Pack inputs (51385031291). The section still says the instrumented test "was compiled locally, not run" | The same Android workflow passed on the next head `0c0a9b4e` (51385668946); Pack inputs first passed with the new test at `6b0c5bf9`. The Android failure's cause was not read |
+| I3 | Reader fixes `0c0a9b4e` (exact-title open of saved articles) and `455768c4` (element infobox micro periodic table) | Product fixes in both apps with no evidence doc and no REM item; only the handoffs describe them. `0c0a9b4e`'s Pack inputs run (51385668923) failed in the same step as I2's, not recorded anywhere | `455768c4` 6/6; `0c0a9b4e` 9/10 |
+| I4 | Remediation REM-014 [x] and REM-014.1 [x] ("provide named missing dependency/repair actions"); canonical PACK-003 [x] | The official packs installed on the A54 (12 December) predate the image-volume map, so for some images the app cannot name the volume that holds them ("an image volume this pack does not name", REM_019_1). The version 2 packs that fix this are built and copied to the phone but **not installed** (HANDOFF_2026-12-23). The tests and the fixtures meet the box; the owner's real library does not yet | REM_019_1 release candidates; REM_019_3 |
+| I5 | `1c3b1a6e` is labelled `feat(rem-014)` | Landed after REM-014 was ticked; it is REM-019.3 work (it changes no REM-014 behaviour, it adds the map to old packs). Traceability only; no box change | `1c3b1a6e` 5/5 |
+| I6 | Canonical UPD-002 [ ] and its sub-box "preserve previous version" [x]; Progress (2026-12-03) "the earlier version is kept for rollback or removal" | Written against the v1 store. In the ADR 0012 library an installed update retires the earlier version: each REM_019_3 upgrade check ends "only version 2 article packs remain". The UPD-002 Accept ("failure leaves last working version usable") is a different, narrower claim | REM_019_3 upgrade checks (scratch libraries, not kept) |
+| I7 | `REM_013_1_SCIENCE_SERIES_RECEIPTS_2026-12-20.md`, table "Current-format (v2) packs" | Out of date: chemistry and earth and space are now version 2 packs in place of those listed; maths, physics, CS and biology version 2 article packs are in `series-v2-core-2026-12-23`; the earth-and-space row's verify file `scratch/a54-transfer-2026-12-17/earthspace-verify.txt` was deleted | REM_019_3; HANDOFF_2026-12-23 (disk clean-up) |
+| I8 | REM-007.1–.3 and REM-013.4 evidence docs | Raw data they cite on the build card (`scratch/rem-007-*`, `enwiki-20261101/rem013-4-rebuild`) was deleted in today's clean-up (owner's OK). The boxes rest on the docs' quoted output and the permanent tests; listed under unavailable artifacts in the receipts index | HANDOFF_2026-12-23 |
+
+### Proposals for the owner (2026-12-23 evening)
+
+No box is proposed for ticking. The open children named above still lack required evidence or owner input.
+
+| # | Box or doc | Proposal | Reason |
+| --- | --- | --- | --- |
+| P1 | REM-007 [x] | Keep it ticked; add a dated note under REM-007 and in the REM-007.2 evidence doc recording I1 (fix `2475ed69`, regression test, CI at `6b0c5bf9`) | The defect is fixed and tested, and the fix is in the converter that REM-007 qualified. Unticking would not add evidence. The box should not read as if nothing was found later |
+| P2 | REM-015.5 doc | Add a CI paragraph for `6678fda3`: the two failures on `2f8a9866`, the Android pass on `0c0a9b4e`, the Pack inputs pass on `6b0c5bf9`; correct "compiled locally, not run" | I2. REM-015.5 stays open regardless (live traffic) |
+| P3 | Reader fixes `0c0a9b4e`, `455768c4` | Record them in a short evidence note under REM-019.2 (candidate acceptance fixes), or say that the handoff record is enough | I3 |
+| P4 | REM-014 [x], REM-014.1 [x], PACK-003 [x] | Keep ticked; record the A54 import of the version 2 packs (with an element article such as Sulfur showing named volumes) in REM_019_3 as the real-library check of I4 | The software meets the box; the owner's installed set does not until the import |
+| P5 | Canonical UPD-002 | Decide whether the earlier version is still meant to be kept after a successful update. If not, reword the sub-box and progress text when UPD-002 is next touched (as already proposed for STORE-003 in section D) | I6 |
+| P6 | `REM_013_1` v2 table | Allow it to be updated to the version 2 locations, with I7's deleted verify file noted | I7; REM-013.1 stays open |
+| P7 | Official registry | Keep a copy of `tmp/series-v2/registry.json` (and the two older registries) somewhere durable, for example in `~/foundation-wikipedia-backups/` or committed under `data/science-series/` | It decides every future version number and lives only in gitignored scratch and on the card (receipts index) |
+| P8 | Still open from earlier | Answer B5 (RAG-002), B6 (UPD-001 sub-box), B7 and B8 (ARCH-001), B9 (the SRC-002 dependency), C3 (MOD-002 record), the G proposal (CI lines in four docs), section E (the agent may make those text-only edits) and receipts gap 1 ("recorded only" CI for 38 ticked children) | Unchanged since 2026-12-22 |
+
+### REM-018.3 and REM-018.4 themselves
+
+Both stay open. REM-018.3 waits on the owner's answers above and on the text fixes they allow. REM-018.4 still has receipts gap 1 (older CI recorded only in the docs), today's deleted card data and the registry's custody (P7), and the older heads were not re-checked in this pass.

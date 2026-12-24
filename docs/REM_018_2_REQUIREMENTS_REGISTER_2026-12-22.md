@@ -60,3 +60,40 @@ One row for each requirement in the [remediation spec](WIKIPEDIA_AI_READER_REMED
 | R-001 to R-020 | 7 (001, 003–007, 010) | 11 (002, 008, 009, 011, 013, 014, 016–020) | 2 (012, 015) |
 | STORE-004, TRUST-001, TRUST-002, PACK-003 | 3 | 1 (PACK-003) | 0 |
 | **All 24** | **10** | **12** | **2** |
+
+## Update 2026-12-23 (evening)
+
+Added on master after `78e120dafd98b54730d17a823d018aee09301079`. The tables above are the 2026-12-22 state and are kept. This update replaces the rows below; rows not listed are unchanged. It ticks nothing. Receipts are in the [receipts index](REM_018_4_RECEIPTS_INDEX_2026-12-21.md#update-2026-12-23-evening); new discrepancies (I1–I8) and proposals (P1–P8) are in [REM-018.3](REM_018_3_STATUS_DISCREPANCIES_2026-12-22.md#update-2026-12-23-evening).
+
+CI codes as above, plus **C23** = confirmed on GitHub on 2026-12-23 (evening pass). Older **C** rows were not re-checked in this pass.
+
+| Req. | Evidence added since 2026-12-22 | Commit (CI) | Status (was) | Gaps and limits now |
+| --- | --- | --- | --- | --- |
+| R-002 | [GUI/CLI equivalence](REM_002_5_GUI_CLI_EQUIVALENCE_2026-12-22.md); REM-002.5 and the parent ticked (owner, 2026-12-23) | `55d4dcf8` (C); owner tick `2069be47` (C23) | **Qualified** (Partial) | One build job cannot yield several article packs (500-article limit, by design). The older "no single record" gap is closed by the equivalence doc |
+| R-007 | Defect in the versioning of a reconversion over a pre-versioning registry, found and fixed under REM-019.3 ([REM_019_3](REM_019_3_CHEMISTRY_RECONVERSION_2026-12-23.md)) | `2475ed69` (C23, 4/5: unrelated Pack inputs failure); `6b0c5bf9` (C23) | Qualified (unchanged) | Defect I1 is recorded only in the REM-019.3 doc (P1). Production-key export still the owner's step |
+| R-008 | [mixed libraries](REM_008_4_MIXED_LIBRARIES_2026-12-22.md), [retirement](REM_008_5_RETIREMENT_2026-12-22.md); 008.4 ticked | `232723a2`, `34dd8e8d`, `c31d437f` (C) | Partial (unchanged) | 008.5: only the media group (`media_gc`, `shared_media`, `media_lease`, `legacy_store` and their CLI) is left; it waits for STORE-002. The 2026-12-22 row's 008.4 gaps are closed |
+| R-009 | [interrupted imports](REM_009_3_INTERRUPTED_IMPORTS_2026-12-22.md), [library move](REM_009_4_A54_LIBRARY_MOVE_2026-12-21.md), [failure coverage](REM_009_5_FAILURE_COVERAGE_2026-12-22.md); 009.3 and 009.4 ticked (owner, 2026-12-23) | `23318514`, `c16f3bd3`, `7518c619` (C); owner tick `be63b447` (C23) | Partial (unchanged) | 009.5: power loss is not tested and needs the owner's choice (HANDOFF_2026-12-23, item 1). Card removal on the device skipped by owner decision for 009.3 and 009.4 |
+| R-013 | 013.4 ticked (owner, 2026-12-23); all six subjects now have signed version 2 article packs with the image-volume map ([REM_019_3](REM_019_3_CHEMISTRY_RECONVERSION_2026-12-23.md)) | `52d3277b`, `1376d638`, `232723a2` (C); `1c3b1a6e` (C23) | Partial (unchanged) | 013.1: source pins, coverage and page-ID manifests for each official subject and per-series-member notice receipts are not recorded; the REM_013_1 v2 table is out of date (I7). Card data of the REM-013.4 rebuild was deleted (I8) |
+| R-014 | 014.3 and the parent ticked (owner, 2026-12-23); [credits and fixtures](REM_014_3_CREDITS_AND_FIXTURES_2026-12-22.md), [save from packs](REM_014_SAVE_FROM_PACKS_2026-12-22.md) | `ab892df9`, `c3eb9c5b` (C); owner ticks `8ae96d8b`, `57323784` (C23) | **Qualified** (Partial) | Not recorded: diagram and formula appearance by eye and pinch zoom on the A54; Android image zoom on the emulator only. The official packs on the A54 cannot name the volume of some images until the version 2 import (I4, P4) |
+| R-015 | [REM-015.5](REM_015_5_AI_CONSENT_AND_CITATIONS_2026-12-22.md) host and emulator tests, including the full-text toggle and a failed on-device model (`6678fda3`) | `4e787433` (C); `6678fda3` first under `2f8a9866` (C23, **6/8, two failures**), Android passed on `0c0a9b4e`, Pack inputs on `6b0c5bf9` (C23) | **Partial** (Open) | 015.1 no human marks; 015.4 no live hosted or secure-store round trip; 015.5 no live traffic evidence and its doc records no CI for `6678fda3` (I2, P2); 015.2 and 015.3 deferred |
+| R-016 | [desktop accessibility](REM_016_3_DESKTOP_ACCESSIBILITY_2026-12-21.md) keyboard pass over the real Linux app; [Android accessibility](REM_016_3_ANDROID_ACCESSIBILITY_2026-12-22.md) | `1cd65e38` (C23, 3/5: CRLF test defect), `d0226022` (C23, 5/5); `8dab20ed` (C) | Partial (unchanged) | 016.3: unlinked images by keyboard and Android rotation await the owner; Settings at 2× text, zoom inside an article frame, WebView2/WKWebView and the A/V player not checked. 016.4: live TalkBack and desktop screen readers (owner). Viewer fix `62f707d5` unrecorded |
+| R-018 | This update, the REM-018.3 and receipts updates | `9637d0ca` (C23, 2/2) | Partial (unchanged) | 018.3 waits on the owner's answers (P1–P8); 018.4: older CI is recorded only in the docs, card data deleted on 2026-12-23, the official registry is not durable (P7) |
+| R-019 | [REM_019_3](REM_019_3_CHEMISTRY_RECONVERSION_2026-12-23.md): 49 signed version 2 article packs with SHA-256, upgrade checks in scratch libraries, copied to the A54 and verified there, not installed | `2475ed69`, `6b0c5bf9`, `1c3b1a6e` (C23) | Partial (unchanged) | 019.3: no signed catalog for the version 2 packs; transfer, resume and failed-update checks through the clients not run; A54 import pending. 019.1: Windows/macOS installers (owner). 019.2, 019.4, 019.5 open |
+
+| ID | Change | Status (was) | Gaps and limits now |
+| --- | --- | --- | --- |
+| PACK-003 | REM-014.3 ticked; the drawn-map rule decided (18a) | Partial (unchanged) | Airplane-mode acceptance on real packs still predates format v2; the A54's official packs lack the image-volume map until the import (I4). The canonical tick stands by owner decision D6 |
+
+### Settings claims
+
+Unchanged, except: the chat review's "Show the full text that is sent" now has an instrumented test (`ChatReviewFullTextUiTest`, run in the Android FFI bridge emulator job) and a desktop source test.
+
+### Counts (2026-12-23 evening)
+
+| Set | Qualified | Partial | Open |
+| --- | --- | --- | --- |
+| R-001 to R-020 | 9 (001–007, 010, 014) | 10 (008, 009, 011, 013, 015–020) | 1 (012, deferred) |
+| STORE-004, TRUST-001, TRUST-002, PACK-003 | 3 | 1 (PACK-003) | 0 |
+| **All 24** | **12** | **11** | **1** |
+
+"Qualified" here is the register's evidence rating, not owner acceptance. R-002 and R-014 moved to Qualified only after the owner ticked every child and the parent; R-015 moved from Open to Partial on host and emulator tests, not on human marks or live traffic.

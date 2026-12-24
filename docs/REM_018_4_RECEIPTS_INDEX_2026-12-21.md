@@ -244,3 +244,99 @@ AppImages built locally and not kept in the repository; SHA-256 as recorded in t
 | --- | --- | --- |
 | Small test library (recorded at `f8492dc828cab76e34ef6be206101cabc9f4aa48`) | `272b856d`, `4a8f450dd0e0a7a73f4a9e50a4dbbbb35f73f71af3defe11569342d48f882a8c` | `ab1490e5`, `20b2390dfe1eab80365f5fb5601a5f325da1e93ee350f4256ef0257a2c10e41b` |
 | Official chemistry packs (recorded at `2939e21bb8d54ce98b760cae77c70b7b46a214fc`) | `272b856d`, `9f361f436fcae63fa031c61dd901ea143f2cdd056df4fd204cc2cba1761e9adb` | `7b2e0da7`, `8aea30ae96499d324907b3f672e34aeda4f7153201630c7e902a315117d8326e` |
+
+## Update 2026-12-23 (evening)
+
+Added on master after `78e120dafd98b54730d17a823d018aee09301079`. Everything above is kept as written. This section covers the morning pass `9637d0cad360447422d2f63464efebb8cc71b411` and the 31 commits after it, up to `78e120da`. It changes no code and ticks nothing.
+
+**Method.** Each commit was listed with `gh run list --commit <full SHA> --json name,databaseId,status,conclusion,event` on 2026-12-23; failed runs were looked up with `gh api .../actions/runs/<id>/jobs`. Docs-only was checked by listing each commit's files (`git show --name-only`): every commit not marked code below changes only `docs/`. Counts are runs that concluded `success` out of runs on that exact head; hand-started (`workflow_dispatch`) runs are counted and marked.
+
+**Limits of this pass.**
+
+- The `gh` token on the development computer was found invalid during this pass. The run lists above were read without authentication, until GitHub's limit for unauthenticated clients (60 requests an hour) was reached. Because of that, the older heads were **not** re-checked; the "Older receipts lost" note above is the latest check of them.
+- Logs of the failed runs could not be read: downloading a job log needs an authenticated client. The failed step is known from the job record; the cause is stated only where an evidence doc already records it.
+
+### Code commits and the head their CI is on
+
+| Code or test commit | Work | Ran CI itself | Docs-only head that recorded it | Exact-head CI |
+| --- | --- | --- | --- | --- |
+| `6678fda37e5b163db9f5bfb0591ec0804af932a4` | REM-015.5 tests (full-text toggle, failed on-device model) | no; pushed with its doc | `2f8a98668fc61f00351497a526941d1a1579aec7` | 6/8 on `2f8a9866`: **Android FFI bridge and Pack inputs failed**. Not recorded in the REM-015.5 doc |
+| `0c0a9b4e37d3f937229fc11bd9f3703e459fac15` | reader: open a saved article by exact title | yes | none (handoff notes only) | 9/10 (one hand-started): **Pack inputs failed** |
+| `455768c4c4c9ec789843f19b73a221f110b9958d` | reader: micro periodic table as small cells | yes | none (handoff notes only) | 6/6 (one hand-started) |
+| `c262b75c`, `de528a75`, `dab3a083`, `b814f049` (tests); `e5dc8e7b`, `ad7cc779`, `265be92c` (fixes) | REM-016.3 desktop keyboard pass | no; pushed together | `1cd65e3829e51514b75da36c346c07a44d29f8cb` | 3/5 on `1cd65e38`: **Desktop Windows and macOS failed twice** (Windows, CRLF test defect) |
+| `d02260222e864f4dd81a9fcac46a8f4af0be8937` | REM-016.3 test fix (`/\r?\n/`) | yes | `12fdc8231b6c5797d79c742547c0522236360ebc` | 5/5 (one hand-started) |
+| `2475ed6956f5100ef677e8be022096aaac586034` | converter: version above a pre-versioning registry (REM-007 scope, found under REM-019.3) | yes | `ce747a1869546ccd3b9b5768717075dd42b3d949` | 4/5 (one hand-started): **Pack inputs failed** (missing test model, recorded in REM_019_3) |
+| `6b0c5bf99f0ad09cc2286e0d3b6b9b95a9c704c5` | CI: fetch the test chat model for Pack inputs | yes | `aa8fd33dba2df9cc183c8a098802896010404e91` | 3/3 |
+| `1c3b1a6e261aadf52b6871e0e23708620f2959a4` | `wiki-pack add-image-map` | yes | `189f8081e46f681bc1719ac3283eb897d5326e42` | 5/5 (one hand-started) |
+
+`1c3b1a6e` is the first head that contains all of today's code and on which every workflow that ran passed (Rust workspace, Pack inputs, Android FFI bridge, Platform shells, Desktop Windows and macOS). The path-filtered workflows Desktop launch smoke, Android install smoke, Android Rust ABI qualification and Android record codec probe did not run there.
+
+### Exact-head CI records
+
+| Head | Head is | Passed | Workflows and run IDs | Recorded in |
+| --- | --- | --- | --- | --- |
+| `9637d0cad360447422d2f63464efebb8cc71b411` | docs-only (morning REM-018 pass) | 2/2 | Rust workspace 51381666856, Platform shells 51381666979 | this section |
+| `2f8a98668fc61f00351497a526941d1a1579aec7` | docs-only on `6678fda3` | 6/8 | Desktop launch smoke 51385031317, Platform shells 51385031162, Android install smoke 51385031266, Android FFI bridge 51385031271 **failure**, Pack inputs on Windows and macOS 51385031291 **failure**, Rust workspace 51385031344, Android Rust ABI qualification 51385031222, Desktop Windows and macOS 51385031258 | none |
+| `0c0a9b4e37d3f937229fc11bd9f3703e459fac15` | code | 9/10 | Android install smoke 51385668902, Android record codec probe 51385668785, Rust workspace 51385669000, Desktop Windows and macOS 51385668807 and 51385667796 (hand-started), Pack inputs on Windows and macOS 51385668923 **failure**, Android FFI bridge 51385668946, Android Rust ABI qualification 51385669018, Platform shells 51385668960, Desktop launch smoke 51385669040 | HANDOFF_2026-12-22_LATE (fix only, no CI) |
+| `455768c4c4c9ec789843f19b73a221f110b9958d` | code | 6/6 | Rust workspace 51388020407, Android FFI bridge 51388020418, Desktop Windows and macOS 51388020347 and 51388018158 (hand-started), Desktop launch smoke 51388020193, Platform shells 51388020593 | HANDOFF_2026-12-22_LATE |
+| `1cd65e3829e51514b75da36c346c07a44d29f8cb` | docs-only on the keyboard pass | 3/5 | Desktop Windows and macOS 51388701663 **failure** and 51388791620 (hand-started) **failure**, Desktop launch smoke 51388699730, Platform shells 51388699319, Rust workspace 51388701076 | REM_016_3_DESKTOP_ACCESSIBILITY_2026-12-21 |
+| `c017fd17075e5081db42ad6ecdb13c9540d46de0` | docs-only (handoff) | 2/2 | Platform shells 51389163070, Rust workspace 51389163054 | this section |
+| `d02260222e864f4dd81a9fcac46a8f4af0be8937` | test | 5/5 | Rust workspace 51392005297, Platform shells 51392005398, Desktop Windows and macOS 51392005338 and 51392003964 (hand-started), Desktop launch smoke 51392005259 | REM_016_3_DESKTOP_ACCESSIBILITY_2026-12-21 |
+| `be63b4476c280285e3059e61d47f88b794518d18` | docs-only (owner ticks 009.4, 013.4) | 2/2 | Rust workspace 51392947510, Platform shells 51392947805 | this section |
+| `2069be47ba775bf153b2a5b338c027aef7c57eba` | docs-only (owner tick REM-002) | 2/2 | Platform shells 51393909265, Rust workspace 51393909167 | this section |
+| `8ae96d8b738d181c3628489db1f3de12d481e998` | docs-only (owner tick 014.3) | 2/2 | Rust workspace 51394047858, Platform shells 51394047623 | this section |
+| `573237846796d01d77506977a67b44be25aad997` | docs-only (owner tick REM-014) | 2/2 | Platform shells 51394099906, Rust workspace 51394099964 | this section |
+| `12fdc8231b6c5797d79c742547c0522236360ebc` | docs-only | 2/2 | Rust workspace 51396757009, Platform shells 51396756897 | this section |
+| `2475ed6956f5100ef677e8be022096aaac586034` | code | 4/5 | Android FFI bridge 51399182805, Platform shells 51399181948, Rust workspace 51399182458, Pack inputs on Windows and macOS 51399181694 **failure**, Desktop Windows and macOS 51399179410 (hand-started) | REM_019_3_CHEMISTRY_RECONVERSION_2026-12-23 |
+| `ce747a1869546ccd3b9b5768717075dd42b3d949` | docs-only | 2/2 | Platform shells 51400112593, Rust workspace 51400112504 | this section |
+| `6b0c5bf99f0ad09cc2286e0d3b6b9b95a9c704c5` | CI workflow | 3/3 | Pack inputs on Windows and macOS 51403691455, Rust workspace 51403691651, Platform shells 51403691982 | REM_019_3_CHEMISTRY_RECONVERSION_2026-12-23 |
+| `d801de65d3f9179bb5272fe7e76cee30f89a116d` | docs-only | 2/2 | Rust workspace 51403741299, Platform shells 51403741306 | this section |
+| `aa8fd33dba2df9cc183c8a098802896010404e91` | docs-only | 2/2 | Platform shells 51407324279, Rust workspace 51407324250 | this section |
+| `b55455c320cbb4ea8650578bd526b12b21932d5b` | docs-only | 2/2 | Rust workspace 51411313241, Platform shells 51411313178 | this section |
+| `1c3b1a6e261aadf52b6871e0e23708620f2959a4` | code | 5/5 | Platform shells 51413313301, Desktop Windows and macOS 51413312612 (hand-started), Pack inputs on Windows and macOS 51413313287, Rust workspace 51413313346, Android FFI bridge 51413313427 | REM_019_3_CHEMISTRY_RECONVERSION_2026-12-23 |
+| `2d0d25b07b08941a863f24bcefcf38fa94f87fdd` | docs-only | 2/2 | Platform shells 51415263275, Rust workspace 51415263061 | this section |
+| `ad4785f4b3885a1270a58283dd0520dc8b7902dd` | docs-only | 2/2 | Platform shells 51415884099, Rust workspace 51415884315 | this section |
+| `189f8081e46f681bc1719ac3283eb897d5326e42` | docs-only | 2/2 | Platform shells 51417258220, Rust workspace 51417258328 | this section |
+| `9887774c1df5e2afc0f8f7c7d11cfce9cbb70b6e` | docs-only (handoff) | 2/2 | Platform shells 51423093911, Rust workspace 51423093746 | this section |
+| `78e120dafd98b54730d17a823d018aee09301079` | docs-only (handoff ETAs) | 2/2 | Platform shells 51423593545, Rust workspace 51423593466 | this section |
+
+No run of its own: `6678fda3`, `c262b75c`, `de528a75`, `dab3a083`, `b814f049`, `e5dc8e7b`, `ad7cc779`, `265be92c` (each pushed under a later head, named above).
+
+### Failures on these heads
+
+| Head | What failed (failed step) | Disposition |
+| --- | --- | --- |
+| `2f8a9866` | Android FFI bridge 51385031271, job `android-ffi-bridge`, step "Run Rust bridge instrumented tests on API 35 emulator". It was the first head with `ChatReviewFullTextUiTest` and the new required count `OK (95 tests)` | **Not recorded in any evidence doc; cause not read** (log needs authentication). The next head `0c0a9b4e`, which does not touch Android tests or that workflow, passed the same workflow (51385668946), so the new count passed there. Not re-run on `2f8a9866` |
+| `2f8a9866`, `0c0a9b4e` | Pack inputs on Windows and macOS 51385031291, 51385668923, both systems, step "Downloads, interrupted imports and mixed libraries" | **Not recorded in any evidence doc.** Same step and systems as the `2475ed69` failure, whose cause REM_019_3 records: the new REM-015.5 test (`6678fda3`) needs `models/test-stories260K.gguf`, which that workflow did not download. That this is the same cause is an inference: the logs were not read. Fixed in the workflow at `6b0c5bf9` (3/3) |
+| `1cd65e38` | Desktop Windows and macOS 51388701663, 51388791620 (Windows only) | Test defect (stylesheet split on `"\n"` under CRLF), recorded in REM_016_3 desktop; fixed at `d0226022` (5/5) |
+| `2475ed69` | Pack inputs on Windows and macOS 51399181694 | Recorded in REM_019_3 (missing test model); fixed at `6b0c5bf9` |
+
+### Evidence docs added or changed
+
+| Doc | REM items | Tested commits | Exact-head CI in the doc | Digests and data |
+| --- | --- | --- | --- | --- |
+| REM_015_5_AI_CONSENT_AND_CITATIONS_2026-12-22 (section "Two test gaps closed") | 015.5 | `6678fda3` | **none.** The section still says the instrumented test "was compiled locally, not run" | synthetic fixture `fixtures/synthetic/wpack/android-long-passage.wpack` with its provenance sidecar |
+| REM_016_3_DESKTOP_ACCESSIBILITY_2026-12-21 (keyboard pass) | 016.3 | `e5dc8e7b`, `ad7cc779`, `265be92c`, test fix `d0226022` | `1cd65e38` (3/5, failure recorded), `d0226022` (5/5) | screenshots not committed (development-computer scratch) |
+| REM_019_3_CHEMISTRY_RECONVERSION_2026-12-23 (new) | 019.3; also 007.2 (defect), 013.1 | `2475ed69`, `6b0c5bf9`, `1c3b1a6e` | all three, failures recorded | SHA-256 of all 49 version 2 article packs (7 chemistry, 16 earth and space, 26 core) in the doc and in `series-v2-chemistry.sha256`, `series-v2-earthspace.sha256`, `series-v2-core.sha256` beside the packs on the build card; signing key id `ee24d083334a607f`; registry versions |
+| DEVELOPMENT.md | 018.1 (docs currency) | `add-image-map` usage line, added with `1c3b1a6e` | (covered by `1c3b1a6e`) | |
+| WIKIPEDIA_AI_READER_REMEDIATION_TODO.md | 002, 009.4, 013.4, 014, 014.3 | owner ticks `be63b447`, `2069be47`, `8ae96d8b`, `57323784` | each 2/2 (docs-only) | |
+| HANDOFF_2026-12-22_LATE, HANDOFF_2026-12-23 | — | name `0c0a9b4e`, `455768c4` with CI for `455768c4` only | | |
+
+### Artifacts and records that are no longer available
+
+Gap 9 above said the raw data on the build card was not durable. The disk clean-up of 2026-12-23 (owner's OK, recorded in HANDOFF_2026-12-23) removed some of it:
+
+| Removed | Evidence doc that cites it | What is left |
+| --- | --- | --- |
+| `scratch/rem-007-1/`, `scratch/rem-007-2/`, `scratch/rem-007-3/` on the build card (input `SHA256SUMS`, converter reports, verbatim CLI output, test libraries, registries) | REM_007_1, REM_007_2, REM_007_3 ("Build card `scratch/rem-007-*`") | The verbatim output quoted in each doc; the permanent tests in `convert_v2/tests.rs` |
+| `scratch/a54-transfer-2026-12-17/` (including `earthspace-verify.txt`) | REM_013_1 (earth and space row) | The result as stated in REM_013_1 |
+| `enwiki-20261101/rem013-4-rebuild` on the card | REM_013_4 (rebuild comparison) | The comparison counts and digest prefixes quoted in REM_013_4 |
+| The 12 December chemistry article packs and the 14 December earth-and-space article packs (version 1 of the official v2 series), deleted once their version 2 replacements verified | REM_013_1 (v2 table), REM_019_1 (chemistry update check) | Copies installed on the A54 until the pending import retires them; maths, physics, CS and biology version 1 stay in `~/foundation-wikipedia-backups/series-v2-official-2026-12-12` |
+| v1 job outputs for maths, physics, CS and biology (already gone, now confirmed by REM_019_3) | REM_013_1 | Job folders, definitions and manifests in `data/science-series/` |
+
+Also not durable:
+
+- **The official registry**, which decides every future version number, is `tmp/series-v2/registry.json` in the main checkout (gitignored scratch), with copies beside the packs in `series-v2-core-2026-12-23` and `series-v2-earthspace` on the card. Earlier registries are kept beside it (`registry.2026-12-14.json`, `registry.before-map-2026-12-23.json`). No copy is in the repository or the backup folder.
+- **The maths, physics, CS and biology image volumes** (14 volumes, 12.5 GB) exist only in `~/foundation-wikipedia-backups/series-v2-official-2026-12-12` and on the A54. They are not on the card.
+- **Scratch libraries** used for the upgrade checks in REM_019_3 were not kept; the row counts are in the doc.
+- **The logs of the failed runs** 51385031271, 51385031291 and 51385668923 were not read (see "Limits of this pass"). The runs were still listed on 2026-12-23.
