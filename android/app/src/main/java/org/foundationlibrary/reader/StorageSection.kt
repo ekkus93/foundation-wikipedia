@@ -10,11 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,6 +26,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -138,7 +136,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
     val missing = current != null && !current.available
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ScreenTitle("Storage", summary = null)
-        GroupHeading("Where offline data is kept")
+        GroupHeading("Where offline data is kept", Modifier.semantics { heading() })
         Text(
             "Installed packs, saved articles, their images and on-device AI models are kept together. " +
                 "Moving copies everything, checks every file, and only then removes the old copy.",
@@ -147,7 +145,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
         )
         if (current != null && missing) {
             AttentionCard(hero = true) {
-                WarningLine(StorageText.unavailable(current.name))
+                ErrorLine(StorageText.unavailable(current.name))
                 AccentButton(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -168,10 +166,7 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
                     "Copying and checking… ${OfflineArticleText.bytes(done)} of ${OfflineArticleText.bytes(total)}",
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                LinearProgressIndicator(
-                    progress = { if (total > 0) done.toFloat() / total else 0f },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                ThinProgress(if (total > 0) done.toFloat() / total else 0f)
             }
         }
         // One card for the places; its rows touch.
@@ -216,19 +211,14 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
     }
 
     confirm?.let { target ->
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Move offline data to ${target.name}?") },
-            text = {
-                Text(
-                    "${used?.let { OfflineArticleText.bytes(it) } ?: "Your offline data"} will be copied " +
-                        "and checked, then removed from its current place. Keep the app open until it " +
-                        "finishes." + if (target.removable) " ${StorageText.CARD_NOTE}" else "",
-                )
-            },
-            confirmButton = { TextButton(onClick = { confirm = null; move(target) }) { Text("Move") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            title = "Move offline data to ${target.name}?",
+            text = "${used?.let { OfflineArticleText.bytes(it) } ?: "Your offline data"} will be copied " +
+                "and checked, then removed from its current place. Keep the app open until it " +
+                "finishes." + if (target.removable) " ${StorageText.CARD_NOTE}" else "",
+            confirmButton = { InkButton(onClick = { confirm = null; move(target) }) { Text("Move") } },
+            dismissButton = { PaperButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
     }
 }

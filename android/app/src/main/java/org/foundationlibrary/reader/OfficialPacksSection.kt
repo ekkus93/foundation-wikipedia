@@ -11,13 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.widthIn
@@ -36,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -251,13 +249,12 @@ internal fun rememberOfficialPacks(
     LaunchedEffect(catalog) { onCatalogChanged() }
 
     askDisclosure?.let { proceed ->
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { askDisclosure = null },
-            title = { Text("Download from GitHub?") },
-            text = { Text(OFFICIAL_PACK_DISCLOSURE) },
+            title = "Download from GitHub?",
+            text = OFFICIAL_PACK_DISCLOSURE,
             confirmButton = {
-                TextButton(onClick = {
+                InkButton(onClick = {
                     askDisclosure = null
                     val saved = prefs.edit()
                         .putString(
@@ -274,7 +271,7 @@ internal fun rememberOfficialPacks(
                 }) { Text("Continue") }
             },
             dismissButton = {
-                TextButton(onClick = { askDisclosure = null }) { Text("Not now") }
+                PaperButton(onClick = { askDisclosure = null }) { Text("Not now") }
             },
         )
     }
@@ -333,7 +330,7 @@ internal fun LazyListScope.officialPackItems(official: OfficialPacks, updatesOnl
             Modifier.padding(top = 24.dp, bottom = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            GroupHeading("Official packs")
+            GroupHeading("Official packs", Modifier.semantics { heading() })
             Text(
                 "Packs published by the project, checked against the publisher's signature " +
                     "before they are installed. Its signature and every file are checked after " +
@@ -469,10 +466,7 @@ internal fun OfficialPackRow(
         }
     }
     progress?.let {
-        LinearProgressIndicator(
-            progress = { if (it.total > 0) it.done.toFloat() / it.total else 0f },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        ThinProgress(if (it.total > 0) it.done.toFloat() / it.total else 0f)
     }
     if (!pack.installed) {
         pack.updatesVersion?.let { previous ->
@@ -506,10 +500,7 @@ internal fun DownloadStatus(progress: DownloadProgress, onCancel: () -> Unit) {
     val text = "Downloading ${progress.packId}: ${formatStorage(progress.done)} of " +
         formatStorage(progress.total)
     AttentionTitle(text)
-    LinearProgressIndicator(
-        progress = { fraction },
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = text },
-    )
+    ThinProgress(fraction, Modifier.semantics { contentDescription = text })
     // TODO(android-ui): HeroButton on the dark card, once AppButtons has it.
     PaperButton(onClick = onCancel, icon = AppIcons.Stop) { Text("Cancel download") }
 }

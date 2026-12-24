@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -320,16 +319,6 @@ internal fun ScreenTitle(title: String, summary: String?, modifier: Modifier = M
     }
 }
 
-/** A heading over a group of rows. */
-@Composable
-internal fun GroupHeading(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-        modifier = modifier.semantics { heading() },
-    )
-}
-
 /** A quiet status with an accent check. */
 @Composable
 internal fun CheckStatus(text: String, modifier: Modifier = Modifier) {
@@ -342,20 +331,6 @@ internal fun CheckStatus(text: String, modifier: Modifier = Modifier) {
             color = color,
             modifier = Modifier.padding(start = 6.dp),
         )
-    }
-}
-
-/** A message about something that went wrong: an icon as well as the words. */
-@Composable
-internal fun WarningLine(text: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(
-            Icons.Filled.Warning,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
 

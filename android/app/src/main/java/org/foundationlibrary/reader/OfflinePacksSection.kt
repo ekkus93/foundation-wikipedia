@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.CancellationException
@@ -592,26 +591,17 @@ fun OfflinePacksSection(
                     PackAttention.VERIFYING -> {
                         AttentionTitle(message ?: "Verifying pack…")
                         val description = "Verifying pack"
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth()
-                                .semantics { contentDescription = description },
-                        )
+                        ThinProgress(null, Modifier.semantics { contentDescription = description })
                         PackTrustBadge(PackTrust.NOT_YET_CHECKED)
                     }
                     PackAttention.IMPORTING -> {
                         folderRun.message?.let { AttentionTitle(it) }
-                        val progress = folderRun.progress
-                        val bar = Modifier.fillMaxWidth()
-                            .semantics { contentDescription = "Folder import progress" }
-                        if (progress == null) {
-                            LinearProgressIndicator(modifier = bar)
-                        } else {
-                            val (done, total) = progress
-                            LinearProgressIndicator(
-                                progress = { if (total > 0) done.toFloat() / total else 0f },
-                                modifier = bar,
-                            )
-                        }
+                        ThinProgress(
+                            folderRun.progress?.let { (done, total) ->
+                                if (total > 0) done.toFloat() / total else 0f
+                            },
+                            Modifier.semantics { contentDescription = "Folder import progress" },
+                        )
                         Text(
                             "The import goes on if you switch to another app.",
                             style = MaterialTheme.typography.bodySmall,
@@ -637,16 +627,10 @@ fun OfflinePacksSection(
                                 else -> "Rebuilding search: $done of $total articles"
                             },
                         )
-                        val bar = Modifier.fillMaxWidth()
-                            .semantics { contentDescription = "Search rebuild progress" }
-                        if (total == 0L) {
-                            LinearProgressIndicator(modifier = bar)
-                        } else {
-                            LinearProgressIndicator(
-                                progress = { done.toFloat() / total },
-                                modifier = bar,
-                            )
-                        }
+                        ThinProgress(
+                            if (total == 0L) null else done.toFloat() / total,
+                            Modifier.semantics { contentDescription = "Search rebuild progress" },
+                        )
                         PaperButton(
                             enabled = !stoppingRebuild,
                             icon = AppIcons.Stop,
@@ -657,7 +641,7 @@ fun OfflinePacksSection(
                         ) { Text("Cancel rebuild") }
                     }
                     PackAttention.UNFINISHED_IMPORT -> {
-                        folderRun.message?.let { WarningLine(it) }
+                        folderRun.message?.let { ErrorLine(it) }
                         FolderImportControls(
                             run = folderRun,
                             libraryReady = library != null,
@@ -752,7 +736,10 @@ fun OfflinePacksSection(
             }
             if (packs.isNotEmpty()) {
                 item(key = "installed-head") {
-                    GroupHeading("Installed packs", Modifier.padding(top = 16.dp, bottom = 10.dp))
+                    GroupHeading(
+                        "Installed packs",
+                        Modifier.semantics { heading() }.padding(top = 8.dp, bottom = 10.dp),
+                    )
                 }
             }
             itemsIndexed(packs, key = { _, pack -> "installed-${pack.digest}" }) { index, pack ->
@@ -829,20 +816,15 @@ fun OfflinePacksSection(
     }
 
     if (confirmLegacy) {
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { confirmLegacy = false },
-            title = { Text("Remove the old packs?") },
-            text = {
-                Text(
-                    "Every pack in the old format is deleted. Installed packs, saved articles " +
-                        "with their images, bookmarks and history are kept.",
-                )
-            },
+            title = "Remove the old packs?",
+            text = "Every pack in the old format is deleted. Installed packs, saved articles " +
+                "with their images, bookmarks and history are kept.",
             confirmButton = {
-                TextButton(onClick = {
+                DangerButton(onClick = {
                     confirmLegacy = false
-                    val lib = library ?: return@TextButton
+                    val lib = library ?: return@DangerButton
                     scope.launch {
                         busy = true
                         message = try {
@@ -858,31 +840,26 @@ fun OfflinePacksSection(
                     }
                 }) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { confirmLegacy = false }) { Text("Cancel") } },
+            dismissButton = { PaperButton(onClick = { confirmLegacy = false }) { Text("Cancel") } },
         )
     }
 
     confirmRemove?.let { pack ->
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove ${pack.packId}?") },
-            text = {
-                Text(
-                    when (pack.kind) {
-                        PackKind.ARTICLES ->
-                            "Its articles will no longer be available offline. Bookmarks and " +
-                                "history are kept. You can install the pack again later."
-                        PackKind.IMAGES ->
-                            "Its images will no longer be shown. It can be removed only when no " +
-                                "installed article pack uses it."
-                    },
-                )
+            title = "Remove ${pack.packId}?",
+            text = when (pack.kind) {
+                PackKind.ARTICLES ->
+                    "Its articles will no longer be available offline. Bookmarks and " +
+                        "history are kept. You can install the pack again later."
+                PackKind.IMAGES ->
+                    "Its images will no longer be shown. It can be removed only when no " +
+                        "installed article pack uses it."
             },
             confirmButton = {
-                TextButton(onClick = {
+                DangerButton(onClick = {
                     confirmRemove = null
-                    val lib = library ?: return@TextButton
+                    val lib = library ?: return@DangerButton
                     scope.launch {
                         busy = true
                         message = try {
@@ -898,35 +875,26 @@ fun OfflinePacksSection(
                     }
                 }) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+            dismissButton = { PaperButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
         )
     }
 
     val folderToConfirm = chosenFolder?.takeUnless { folderAccepted }?.let(Uri::parse)
     val filesToConfirm = folderFiles
     if (folderToConfirm != null && filesToConfirm != null) {
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { forgetFolder() },
-            title = {
-                Text(
-                    if (filesToConfirm.size == 1) "Install 1 pack?" else "Install ${filesToConfirm.size} packs?",
-                )
-            },
-            text = {
-                Text(
-                    "Each pack is checked for integrity before it is installed, and only packs " +
-                        "that pass are installed. Custom packs are never shown as coming from a " +
-                        "verified publisher. Packs already installed are skipped.",
-                )
-            },
+            title = if (filesToConfirm.size == 1) "Install 1 pack?" else "Install ${filesToConfirm.size} packs?",
+            text = "Each pack is checked for integrity before it is installed, and only packs " +
+                "that pass are installed. Custom packs are never shown as coming from a " +
+                "verified publisher. Packs already installed are skipped.",
             confirmButton = {
-                TextButton(onClick = {
-                    val lib = library ?: return@TextButton
+                InkButton(onClick = {
+                    val lib = library ?: return@InkButton
                     importFolder(lib, folderToConfirm, filesToConfirm)
                 }) { Text("Install") }
             },
-            dismissButton = { TextButton(onClick = { forgetFolder() }) { Text("Cancel") } },
+            dismissButton = { PaperButton(onClick = { forgetFolder() }) { Text("Cancel") } },
         )
     }
 
@@ -971,11 +939,11 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
         },
         confirmButton = {
             if (installable) {
-                TextButton(onClick = { onDecision(true) }) { Text("Install") }
+                InkButton(onClick = { onDecision(true) }) { Text("Install") }
             }
         },
         dismissButton = {
-            TextButton(onClick = { onDecision(false) }) { Text("Cancel") }
+            PaperButton(onClick = { onDecision(false) }) { Text("Cancel") }
         },
     )
 }
@@ -1015,7 +983,7 @@ internal fun InstalledPackStatus(pack: LibraryPack) {
                 pack.trust == PackTrust.NOT_YET_CHECKED,
         )
     }
-    conditionNote(pack.condition)?.let { WarningLine(it) }
+    conditionNote(pack.condition)?.let { ErrorLine(it) }
 }
 
 /** What to do about an installed pack that is not read (REM-003, REM-005). */
