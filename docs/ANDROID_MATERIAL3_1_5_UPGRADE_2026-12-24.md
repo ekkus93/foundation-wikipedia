@@ -63,6 +63,10 @@ on a device or screenshot.**
   default focus style (the new inset focus rings are opt-in); the text field
   minimum height. Smaller buttons for mouse pointers exist behind a flag
   that is off.
+- **Native libraries are now stripped** when the NDK that AGP 9.3 asks for
+  (28.2) is installed: in a local release APK `libwiki_ffi.so` went from
+  about 18.9 MB to 14.3 MB. The APK carries the same libraries for the same
+  ABIs as before.
 - **Bottom sheet.** The release notes change partial-expansion anchoring;
   the app's one `ModalBottomSheet` skips the partial state.
 - **Not reviewed:** the Compose UI and foundation release notes from 1.8 to
@@ -102,6 +106,7 @@ chips, segmented or toggle buttons, or Material button groups.
 | Offline packs | `InkButton` | Import a .wpack file |
 | Offline packs | `PaperButton` | Import a folder, Stop after this pack, image volume actions, Cancel/rebuild, Retry, Forget import |
 | Offline packs | `DangerButton` | Remove…, Remove old packs… |
+| Library upgrade card (`LibraryUpgrade`) | `PaperButton` | Try a failed library upgrade again |
 | Offline packs dialogs | `TextButton`s | Confirm or cancel install and removal |
 | Official packs | `InkButton`, `PaperButton`, `TextButton` | Check for packs, Download/Resume/Update, Cancel download, disclosure dialog |
 | On-device model | `InkButton` | Download/Resume, Use for chat, Verify |
@@ -146,6 +151,7 @@ shorter than that visually), the contrast checks in `ThemeContrastTest` and
 
 Run locally with Gradle 9.5.0 and JDK 17: `:app:assembleDebug`,
 `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebugAndroidTest`,
-`:app:assembleRelease` (unsigned). Instrumented tests were compiled but not
+`:app:assembleRelease` (unsigned), again after rebasing onto the library
+upgrade screen, which needed no change. 237 unit tests passed. Instrumented tests were compiled but not
 run locally; CI's Android FFI bridge runs them on an emulator. Nothing was
 checked on a phone.
