@@ -4011,3 +4011,137 @@ mod on_device_failure_tests {
         std::fs::remove_dir_all(dir).ok();
     }
 }
+
+#[cfg(test)]
+mod title_order_tests {
+    //! REM-022.2: the order both apps show, at a scale where the titles
+    //! holding the query far outnumber the result limit.
+    use super::*;
+    use crate::official_packs::tests::{keyring, temp};
+    use wiki_model::{Article, ArticleKey, Block, BlockContent, Revision, ARTICLE_SCHEMA_VERSION};
+    use wiki_pack_builder::v2_pack::{article_pack, PackLabel};
+    use wiki_pack_format::manifest::{Origin, SourceKind, SourceSnapshot};
+
+    struct Approve;
+    impl InstallReviewer for Approve {
+        fn approve(&self, _: PackReview) -> bool {
+            true
+        }
+    }
+
+    fn article(page_id: u64, title: &str, text: String) -> Article {
+        Article {
+            schema_version: ARTICLE_SCHEMA_VERSION,
+            key: ArticleKey {
+                project: "enwiki".into(),
+                page_id,
+            },
+            revision: Revision {
+                revision_id: 1,
+                timestamp: "2026-10-10T00:00:00Z".into(),
+                content_sha256: "a".repeat(64),
+            },
+            title: title.into(),
+            display_title: title.into(),
+            language: "en".into(),
+            namespace: 0,
+            aliases: vec![],
+            wikidata_id: None,
+            lead: vec![Block {
+                ordinal: 0,
+                content: BlockContent::Paragraph(text.clone()),
+            }],
+            sections: vec![],
+            references: vec![],
+            links: vec![],
+            media: vec![],
+            rendered_html: format!("<p>{text}</p>"),
+            is_disambiguation: false,
+            omitted_media: Vec::new(),
+        }
+    }
+
+    fn pack(articles: Vec<Article>) -> Vec<u8> {
+        let label = PackLabel {
+            pack_id: "enwiki-titles-01".into(),
+            project: "enwiki".into(),
+            snapshot: "20261101".into(),
+            origin: Origin::Custom {
+                definition_id: "titles".into(),
+            },
+            lineage: "enwiki/titles/01".into(),
+            version: 1,
+            source: SourceSnapshot {
+                kind: SourceKind::PublicDump,
+                snapshot_id: "enwiki-20261101".into(),
+                manifest_sha256: "a".repeat(64),
+            },
+            definition_sha256: "b".repeat(64),
+            text_spdx: "CC-BY-SA-4.0".into(),
+        };
+        article_pack(
+            &label,
+            articles.into_iter().map(|a| (a, vec![])).collect(),
+            vec![],
+        )
+        .unwrap()
+        .bytes(None)
+        .unwrap()
+    }
+
+    #[test]
+    fn both_apps_list_the_named_article_first_with_saved_titles_in_the_same_order() {
+        let dir = temp("ffi-title-order");
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let library = OfflineLibrary::open_with_keyring(root, &keyring()).unwrap();
+        let mut articles: Vec<Article> = (0..300)
+            .map(|n| {
+                article(
+                    1_000 + n,
+                    &format!("Water accord {n}"),
+                    "water water water".into(),
+                )
+            })
+            .collect();
+        let filler: String = (0..3_000).map(|n| format!("filler{n} ")).collect();
+        articles.push(article(1, "Water", format!("{filler}water")));
+        let path = dir.join("titles.wpack");
+        std::fs::write(&path, pack(articles)).unwrap();
+        library
+            .install_pack_file(path.display().to_string(), Arc::new(Approve), 1 << 30)
+            .unwrap();
+        let titles = |query: &str, limit: u32| -> Vec<String> {
+            library
+                .search(query.into(), limit)
+                .unwrap()
+                .into_iter()
+                .map(|hit| hit.title)
+                .collect()
+        };
+
+        for query in ["Water", "water"] {
+            let found = titles(query, 20);
+            assert_eq!(found[0], "Water", "{found:?}");
+            assert_eq!(found.len(), 20);
+        }
+
+        // A saved article no pack holds takes the same place its title
+        // would take in a pack, although the pack hits fill the limit.
+        let images = dir.join("no-images");
+        std::fs::create_dir_all(&images).unwrap();
+        for (page_id, title) in [(5_000, "Water (molecule)"), (5_001, "Accord on water use")] {
+            library
+                .library
+                .save_article(&article(page_id, title, "Saved.".into()), &images, 1)
+                .unwrap();
+        }
+        let found = titles("water", 20);
+        assert_eq!(found[..2], ["Water", "Water (molecule)"], "{found:?}");
+        assert_eq!(found.len(), 20);
+        assert!(!found.contains(&"Accord on water use".to_string()));
+        let exact = titles("water (molecule)", 20);
+        assert_eq!(exact[0], "Water (molecule)", "{exact:?}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+}

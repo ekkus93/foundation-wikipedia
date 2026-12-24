@@ -29,6 +29,7 @@ mod locked;
 mod merge;
 mod pack_saves;
 mod split;
+mod title_ranking;
 
 /// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
 const SECRET: [u8; 32] = [7; 32];
