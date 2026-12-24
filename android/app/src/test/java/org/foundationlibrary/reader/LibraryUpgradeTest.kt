@@ -41,7 +41,7 @@ class LibraryUpgradeTest {
     }
 
     @Test
-    fun theUpgradeIsShownUntilTheLibraryIsOpen() = runBlocking {
+    fun theUpgradeIsShownUntilTheLibraryIsOpen(): Unit = runBlocking {
         val opening = SharedOpening<String>(scope)
         val slow = SlowOpen()
         assertNull(opening.upgrade.value)
@@ -57,7 +57,7 @@ class LibraryUpgradeTest {
 
     /** A recreated activity gives up waiting; the upgrade goes on, once. */
     @Test
-    fun aCallerThatGivesUpNeitherStopsNorRepeatsTheUpgrade() = runBlocking {
+    fun aCallerThatGivesUpNeitherStopsNorRepeatsTheUpgrade(): Unit = runBlocking {
         val opening = SharedOpening<String>(scope)
         val slow = SlowOpen()
         val gone = launch(Dispatchers.Default) { opening.get(slow.open) }
@@ -72,7 +72,7 @@ class LibraryUpgradeTest {
     }
 
     @Test
-    fun noRoomIsKeptOnScreenAndALaterTryOpens() = runBlocking {
+    fun noRoomIsKeptOnScreenAndALaterTryOpens(): Unit = runBlocking {
         var recovered = 0
         val opening = SharedOpening<String>(scope) { recovered += 1 }
         val refused = runCatching {
@@ -87,7 +87,7 @@ class LibraryUpgradeTest {
     }
 
     @Test
-    fun anotherFailureShowsNoUpgradeAndIsTriedAgain() = runBlocking {
+    fun anotherFailureShowsNoUpgradeAndIsTriedAgain(): Unit = runBlocking {
         val opening = SharedOpening<String>(scope)
         val failed = runCatching {
             opening.get { report ->
@@ -102,7 +102,7 @@ class LibraryUpgradeTest {
 
     /** Moving the library waits for the upgrade before closing what it opened. */
     @Test
-    fun closingWaitsForARunningUpgrade() = runBlocking {
+    fun closingWaitsForARunningUpgrade(): Unit = runBlocking {
         val opening = SharedOpening<String>(scope)
         val slow = SlowOpen()
         launch(Dispatchers.Default) { opening.get(slow.open) }
