@@ -19,6 +19,20 @@
 //! makes the pack *ready*. A crash at any point leaves either the old
 //! library or the new one; [`Library::open`] removes leftovers.
 //!
+//! **What is flushed (R-021).** The database is in WAL mode, `synchronous =
+//! FULL`, so a commit is on the disk when it returns, except the staging
+//! commits of an install, which run at `NORMAL`: a power loss may roll back
+//! the latest of them (never an earlier one alone, and never damaging the
+//! database), and the pack they belong to is staging, so it is discarded on
+//! open in any case. The commit that publishes the pack is `FULL`; it
+//! flushes the log up to and including itself, staging rows and all. Search
+//! merge steps are relaxed the same way: a lost step is merged again.
+//!
+//! With the index in its own file ([`Library::open_with_search_dir`]) the
+//! article batches, which advance both files' generations, stay `FULL`: a
+//! roll-back of the library alone would leave the two files disagreeing and
+//! the whole index to be rebuilt. The attached index is always `FULL`.
+//!
 //! **Concurrency.** One `Library` per directory per process. Every method
 //! takes `&self`: reads share one connection, each holding it only for its
 //! query; installs and removals run one at a time.
@@ -101,6 +115,16 @@ const MAX_SEARCH_TEXT_BYTES: usize = 4 << 20;
 const ARTICLE_BATCH: usize = 256;
 /// Images written per staging transaction.
 const IMAGE_BATCH: usize = 2_000;
+/// The page cache, in KiB. An install's B-tree pages are rewritten many
+/// times; SQLite's 2 MB default spills them to the log again and again.
+const CACHE_KIB: i64 = 32 << 10;
+/// Log pages (4 KiB each) that trigger a checkpoint. A page rewritten by
+/// several commits is copied into the database once per checkpoint, and each
+/// checkpoint flushes twice; SQLite's default is 1,000.
+const CHECKPOINT_PAGES: i64 = 8_192;
+/// The log file is cut back to this after a checkpoint, so one large
+/// transaction does not leave its size behind.
+const LOG_LIMIT_BYTES: i64 = 64 << 20;
 
 #[derive(Debug)]
 pub enum LibraryError {
@@ -646,8 +670,8 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// The `synchronous` level of every commit made on this thread, for the
-/// tests of which commits are flushed (R-021).
+// The `synchronous` level of every commit made on this thread, for the
+// tests of which commits are flushed (R-021).
 #[cfg(test)]
 thread_local! {
     static COMMIT_LEVELS: std::cell::RefCell<Vec<i64>> =
@@ -663,6 +687,32 @@ fn commit(tx: rusqlite::Transaction<'_>) -> Result<(), LibraryError> {
     }
     tx.commit()?;
     Ok(())
+}
+
+/// A connection whose commits are not flushed one by one (`synchronous =
+/// NORMAL`), back to `FULL` when dropped. Only for work that is redone or
+/// discarded if a power loss rolls it back (module docs).
+struct Unflushed<'a>(&'a mut Connection);
+
+impl<'a> Unflushed<'a> {
+    fn new(conn: &'a mut Connection) -> Result<Self, LibraryError> {
+        Self::when(conn, true)
+    }
+
+    /// Unflushed only if `relax`; otherwise commits stay `FULL`.
+    fn when(conn: &'a mut Connection, relax: bool) -> Result<Self, LibraryError> {
+        if relax {
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        Ok(Self(conn))
+    }
+}
+
+impl Drop for Unflushed<'_> {
+    fn drop(&mut self) {
+        // It cannot fail outside a transaction; publishing sets it again.
+        let _ = self.0.pragma_update(None, "synchronous", "FULL");
+    }
 }
 
 fn as_i64(value: u64) -> Result<i64, LibraryError> {
@@ -765,11 +815,23 @@ impl Library {
         conn.pragma_update(None, "synchronous", "FULL")?;
         // macOS: a plain fsync stops at the drive's cache. Ignored elsewhere.
         conn.pragma_update(None, "fullfsync", "ON")?;
+        // R-021: statement journals otherwise spill to a temporary file, a
+        // third of what an install wrote (Android's build already keeps
+        // them in memory).
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        conn.pragma_update(None, "cache_size", -CACHE_KIB)?;
+        conn.pragma_update(None, "wal_autocheckpoint", CHECKPOINT_PAGES)?;
+        conn.pragma_update(None, "journal_size_limit", LOG_LIMIT_BYTES)?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         Self::create_schema(&conn, search_dir.is_some())?;
         if let Some(dir) = search_dir {
             search_split::attach(&conn, dir)?;
+            // These two are per database file; the ones above set only the
+            // library's.
+            let index = Some(rusqlite::DatabaseName::Attached("idx"));
+            conn.pragma_update(index, "cache_size", -CACHE_KIB)?;
+            conn.pragma_update(index, "journal_size_limit", LOG_LIMIT_BYTES)?;
         }
         let library = Self {
             root: root.to_path_buf(),
@@ -1167,9 +1229,7 @@ impl Library {
             let rows = stmt.query_map(params![digest], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect::<Result<_, _>>()?
         };
-        for (project, page) in pages {
-            settle_winner(&tx, &self.root, &project, page)?;
-        }
+        settle_winners(&tx, &self.root, &pages)?;
         commit(tx)?;
         Ok(())
     }
@@ -1478,7 +1538,8 @@ impl Library {
             return Err(LibraryError::Signature(SignatureError::Unsigned));
         }
         let mut conn = lock(&self.conn);
-        let tx = conn.transaction()?;
+        let staging = Unflushed::new(&mut conn)?;
+        let tx = staging.0.transaction()?;
         tx.execute(
             "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,publisher,
                                 key_id,articles,images,bytes,image_volumes,text_license,state,
@@ -1509,6 +1570,7 @@ impl Library {
             )?;
         }
         commit(tx)?;
+        drop(staging);
         drop(conn);
         let final_path = self
             .root
@@ -1629,7 +1691,8 @@ impl Library {
         let entries = image_volume_map::decode(map, header.manifest.image_volumes.len())
             .map_err(|error| LibraryError::Corrupt(format!("image-volume map: {error:?}")))?;
         let mut conn = lock(&self.conn);
-        let tx = conn.transaction()?;
+        let staging = Unflushed::new(&mut conn)?;
+        let tx = staging.0.transaction()?;
         {
             let mut insert = tx.prepare(
                 "INSERT INTO image_volume_of (pack, sha256, volume) VALUES (?1, ?2, ?3)",
@@ -1646,6 +1709,9 @@ impl Library {
     /// entries of the copies they beat.
     fn publish(&self, digest: &str) -> Result<(), LibraryError> {
         let mut conn = lock(&self.conn);
+        // This commit makes the pack readable, so it must be on the disk
+        // with everything staged before it.
+        conn.pragma_update(None, "synchronous", "FULL")?;
         let tx = conn.transaction()?;
         tx.execute(
             "DELETE FROM article_fts WHERE rowid IN
@@ -1687,7 +1753,8 @@ impl Library {
                 return Ok(());
             }
             let mut conn = lock(&self.conn);
-            let tx = conn.transaction()?;
+            let staging = Unflushed::new(&mut conn)?;
+            let tx = staging.0.transaction()?;
             {
                 let mut insert = tx.prepare(
                     "INSERT INTO images (sha256,pack,mime,offset,bytes) VALUES (?1,?2,?3,?4,?5)",
@@ -1800,7 +1867,8 @@ impl Library {
         }
         for batch in table.titles.chunks(ARTICLE_BATCH) {
             let mut conn = lock(&self.conn);
-            let tx = conn.transaction()?;
+            let staging = Unflushed::new(&mut conn)?;
+            let tx = staging.0.transaction()?;
             {
                 let mut insert = tx.prepare(
                     "INSERT INTO titles (pack,project,normalized,page_id) VALUES (?1,?2,?3,?4)",
@@ -1816,6 +1884,7 @@ impl Library {
             }
             commit(tx)?;
         }
+        search_merge::configure(&lock(&self.conn))?;
         part.seek(SeekFrom::Start(shard_offset))?;
         let mut frame = Vec::new();
         for batch in table.records.chunks(ARTICLE_BATCH) {
@@ -1877,7 +1946,10 @@ impl Library {
                 prepared.push((record, article.revision.revision_id, row));
             }
             let mut conn = lock(&self.conn);
-            let tx = conn.transaction()?;
+            // Split: these rows advance the index's generation too.
+            let staging = Unflushed::when(&mut conn, !self.split)?;
+            let tx = staging.0.transaction()?;
+            let mut winners = Vec::with_capacity(prepared.len());
             for (record, revision, (title, body)) in prepared {
                 let page = as_i64(record.page_id)?;
                 let revision = as_i64(revision)?;
@@ -1914,18 +1986,16 @@ impl Library {
                         < (Reverse(rev), Reverse(ver), pack.as_str())
                 });
                 if wins {
-                    tx.execute(
-                        "INSERT INTO article_fts (title, body) VALUES (?1, ?2)",
-                        params![title, body],
-                    )?;
-                    let row = tx.last_insert_rowid();
-                    tx.execute(
-                        "UPDATE articles SET fts_rowid=?1
-                         WHERE project=?2 AND page_id=?3 AND pack=?4",
-                        params![row, manifest.project, page, digest],
-                    )?;
+                    winners.push(Entry {
+                        project: manifest.project.clone(),
+                        page,
+                        pack: digest.to_owned(),
+                        title,
+                        body,
+                    });
                 }
             }
+            add_entries(&tx, winners)?;
             commit(tx)?;
         }
         Ok(())
@@ -1986,11 +2056,12 @@ impl Library {
         }
         tx.execute("DELETE FROM packs WHERE digest=?1", params![digest])?;
         // A page another pack also holds is searchable again through it.
-        for (project, page, row) in &pages {
-            if row.is_some() {
-                settle_winner(&tx, &self.root, project, *page)?;
-            }
-        }
+        let searched: Vec<(String, i64)> = pages
+            .into_iter()
+            .filter(|(_, _, row)| row.is_some())
+            .map(|(project, page, _)| (project, page))
+            .collect();
+        settle_winners(&tx, &self.root, &searched)?;
         commit(tx)?;
         drop(conn);
         match remove_file(&self.pack_path(pack.kind, digest)) {
@@ -3043,15 +3114,68 @@ fn counted_search_health(
     Ok(SearchHealth::Ready)
 }
 
+/// A search entry to be written, for one pack's copy of a page.
+struct Entry {
+    project: String,
+    page: i64,
+    pack: String,
+    title: String,
+    body: String,
+}
+
+/// Write `entries` to the search index and record each one's row on its
+/// article.
+///
+/// Every index insert comes before any other statement: SQLite opens a
+/// savepoint for a statement that could fail part way, FTS5 writes its
+/// pending terms out as a segment at each savepoint, and so a statement
+/// between two inserts made a segment of every article (R-021).
+fn add_entries(conn: &Connection, entries: Vec<Entry>) -> Result<(), LibraryError> {
+    let mut rows = Vec::with_capacity(entries.len());
+    let mut insert = conn.prepare("INSERT INTO article_fts (title, body) VALUES (?1, ?2)")?;
+    for entry in entries {
+        insert.execute(params![entry.title, entry.body])?;
+        rows.push((
+            conn.last_insert_rowid(),
+            entry.project,
+            entry.page,
+            entry.pack,
+        ));
+    }
+    let mut record = conn
+        .prepare("UPDATE articles SET fts_rowid=?1 WHERE project=?2 AND page_id=?3 AND pack=?4")?;
+    for (row, project, page, pack) in rows {
+        record.execute(params![row, project, page, pack])?;
+    }
+    Ok(())
+}
+
+/// Settle which copy of each page is searched ([`settle_winner`]).
+fn settle_winners(
+    conn: &Connection,
+    root: &Path,
+    pages: &[(String, i64)],
+) -> Result<(), LibraryError> {
+    for batch in pages.chunks(ARTICLE_BATCH) {
+        let mut entries = Vec::new();
+        for (project, page) in batch {
+            entries.extend(settle_winner(conn, root, project, *page)?);
+        }
+        add_entries(conn, entries)?;
+    }
+    Ok(())
+}
+
 /// Make the search index hold exactly the winning copy of a page among
 /// ready and missing packs: the winner, if its pack is ready, has the only
-/// search entry. Staging copies are left alone.
+/// search entry. Staging copies are left alone. Other copies' entries go
+/// now; the winner's, if it has none, is returned for [`add_entries`].
 fn settle_winner(
     conn: &Connection,
     root: &Path,
     project: &str,
     page: i64,
-) -> Result<(), LibraryError> {
+) -> Result<Option<Entry>, LibraryError> {
     let copies: Vec<(String, Option<i64>, bool)> = {
         let mut stmt = conn.prepare(
             "SELECT a.pack, a.fts_rowid, p.state='ready' FROM articles a
@@ -3075,22 +3199,19 @@ fn settle_winner(
         }
     }
     let Some((winner, None, _)) = winner else {
-        return Ok(());
+        return Ok(None);
     };
     let article = read_article_copy(conn, root, project, page, &winner)?;
     let redirects = redirect_titles(conn, project, page, &winner, &article)?;
     let refs: Vec<&str> = redirects.iter().map(String::as_str).collect();
     let (title, body) = search_row(&article, &refs)?;
-    conn.execute(
-        "INSERT INTO article_fts (title, body) VALUES (?1, ?2)",
-        params![title, body],
-    )?;
-    let row = conn.last_insert_rowid();
-    conn.execute(
-        "UPDATE articles SET fts_rowid=?1 WHERE project=?2 AND page_id=?3 AND pack=?4",
-        params![row, project, page, winner],
-    )?;
-    Ok(())
+    Ok(Some(Entry {
+        project: project.to_owned(),
+        page,
+        pack: winner,
+        title,
+        body,
+    }))
 }
 
 /// The redirect titles a pack records for a page: its titles other than the

@@ -8,16 +8,18 @@
 //! each. Merging them roughly halves that, and changes no result (the
 //! merge rewrites the index, never what it says).
 //!
-//! The merge is not done inside an install. [`Library::merge_search_index`]
+//! The merge is not done inside an install (FTS5's `automerge` is off, so
+//! an install only adds its segments). [`Library::merge_search_index`]
 //! is a separate call the apps make after an install or a removal, and
 //! when they open, so one merge serves a whole batch of installs and no
 //! install has to wait for it:
 //!
 //! - It runs in steps of [`MERGE_STEP_PAGES`] pages of FTS5's own `merge`
 //!   command, each step its own transaction, committed (WAL, `synchronous =
-//!   FULL`) before the next starts. A crash or a stop between or inside
-//!   steps leaves a valid index: the step in flight rolls back, the steps
-//!   before it stay. The next call carries on.
+//!   NORMAL`, R-021) before the next starts. A crash or a stop between or
+//!   inside steps leaves a valid index: the step in flight rolls back, the
+//!   steps before it stay (a power loss may also roll back the latest of
+//!   those). The next call carries on.
 //! - Between steps no lock is held, so searches, reads, installs and
 //!   removals interleave with a merge. A step holds the database for the
 //!   time it takes to merge a few thousand pages.
@@ -26,6 +28,10 @@
 //!   segments of its own size, not with the whole index, and the write
 //!   volume stays proportional to what was added (times the number of
 //!   levels), not to the library. A settled library costs one cheap step.
+//! - An update or removal only marks its entries deleted. FTS5 rewrites a
+//!   segment to drop them once [`DELETE_MERGE_PERCENT`] of it is deleted;
+//!   for the large segments that is a rewrite of most of the index, so it
+//!   must not happen for every few packs updated (R-021).
 
 use super::*;
 
@@ -41,6 +47,38 @@ const STEP_PAUSE: std::time::Duration = std::time::Duration::from_millis(4);
 
 /// Segments of a level FTS5 merges at once (two is the least it allows).
 const USER_MERGE: i64 = 2;
+
+/// The share of a segment that must be deleted entries before it is
+/// rewritten without them. FTS5's default, 10, rewrote the whole index
+/// after three packs of a 25-pack library were updated; dead entries cost
+/// space until then, not correctness.
+const DELETE_MERGE_PERCENT: i64 = 40;
+
+/// Set the index's merge options. They are kept in the index, so a value
+/// already there costs one read; an index made again has none.
+pub(super) fn configure(conn: &Connection) -> Result<(), LibraryError> {
+    for (key, value) in [
+        // No merging inside an insert or delete: the merge call does it.
+        ("automerge", 0),
+        ("usermerge", USER_MERGE),
+        ("deletemerge", DELETE_MERGE_PERCENT),
+    ] {
+        let set: Option<i64> = conn
+            .query_row(
+                "SELECT v FROM article_fts_config WHERE k = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if set != Some(value) {
+            conn.execute(
+                "INSERT INTO article_fts(article_fts, rank) VALUES(?1, ?2)",
+                params![key, value],
+            )?;
+        }
+    }
+    Ok(())
+}
 
 /// The most steps one call runs, so a call is bounded however the index
 /// was left; a later call carries on.
@@ -114,24 +152,9 @@ impl Library {
         }
         {
             // FTS5 merges a level only once it holds `usermerge` segments
-            // (4 by default, so up to three would stay at every level). The
-            // setting is kept in the index, so it is written once and a
-            // settled library's call writes nothing.
+            // (4 by default, so up to three would stay at every level).
             let _writer = lock(&self.writer);
-            let conn = lock(&self.conn);
-            let set: Option<i64> = conn
-                .query_row(
-                    "SELECT v FROM article_fts_config WHERE k = 'usermerge'",
-                    [],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if set != Some(USER_MERGE) {
-                conn.execute(
-                    "INSERT INTO article_fts(article_fts, rank) VALUES('usermerge', ?1)",
-                    params![USER_MERGE],
-                )?;
-            }
+            configure(&lock(&self.conn))?;
         }
         while report.steps < MAX_STEPS {
             if cancelled() {
@@ -142,14 +165,15 @@ impl Library {
             // steps so they can run between two.
             let more = {
                 let _writer = lock(&self.writer);
-                let conn = lock(&self.conn);
-                let changes = conn.total_changes();
-                conn.execute(
+                let mut guard = lock(&self.conn);
+                let conn = Unflushed::new(&mut guard)?;
+                let changes = conn.0.total_changes();
+                conn.0.execute(
                     "INSERT INTO article_fts(article_fts, rank) VALUES('merge', ?1)",
                     params![MERGE_STEP_PAGES],
                 )?;
                 // FTS5: fewer than two changed rows means no work was left.
-                conn.total_changes() - changes >= 2
+                conn.0.total_changes() - changes >= 2
             };
             if !more {
                 report.settled = true;

@@ -173,3 +173,88 @@ fn search_results_do_not_depend_on_how_the_index_was_written() {
     drop(library);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// With the index in its own file the article batches stay flushed (they
+/// advance both files' generations), and both files get the cache.
+#[test]
+fn a_split_index_keeps_its_article_batches_flushed() {
+    let root = temp_root("ingest-split");
+    let index = temp_root("ingest-split-index");
+    let library = Library::open_with_search_dir(&root, &keyring(), &index).unwrap();
+    assert_eq!(pragma(&library, "temp_store"), 2, "MEMORY");
+    assert_eq!(pragma(&library, "idx.cache_size"), -32 * 1024, "KiB");
+    assert_eq!(pragma(&library, "idx.journal_size_limit"), 64 << 20);
+    let first = pack("enwiki/ingest/01", 1, 1..600);
+    // The pack row and the titles, then three article batches and publish.
+    let levels = levels_of(|| {
+        install(&library, &first).unwrap();
+    });
+    assert_eq!(levels, [vec![NORMAL; 4], vec![FULL; 4]].concat());
+    assert_eq!(pragma(&library, "synchronous"), FULL);
+    assert_eq!(pragma(&library, "idx.synchronous"), FULL);
+    drop(library);
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&index);
+}
+
+/// The segments of the index, and their ids.
+fn segments(library: &Library) -> Vec<i64> {
+    let conn = lock(&library.conn);
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT segid FROM article_fts_idx ORDER BY segid")
+        .unwrap();
+    let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+/// An install adds a segment a batch, not one an article, and merges none:
+/// that is the separate merge call's, which no install waits for.
+#[test]
+fn installs_merge_nothing() {
+    let root = temp_root("ingest-no-merge");
+    let library = open(&root);
+    for n in 0..9u64 {
+        let lineage: &'static str = Box::leak(format!("enwiki/ingest/m{n}").into_boxed_str());
+        install(&library, &pack(lineage, 1, 100 * n + 1..100 * n + 41)).unwrap();
+    }
+    assert_eq!(segments(&library).len(), 9);
+    // Three batches, three segments; a rebuild adds one a batch too.
+    install(&library, &pack("enwiki/ingest/big", 1, 2001..2601)).unwrap();
+    assert_eq!(segments(&library).len(), 12);
+    library.rebuild_search(&|| false, &|_, _| {}).unwrap();
+    let rebuilt = segments(&library).len();
+    assert!(rebuilt <= 4, "{rebuilt} segments for 960 articles");
+    drop(library);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Updating a small part of the library leaves its large merged segment as it
+/// is: FTS5's default would rewrite it once a tenth of it was deleted.
+#[test]
+fn an_update_of_a_fifth_does_not_rewrite_the_merged_index() {
+    let root = temp_root("ingest-tombstones");
+    let library = open(&root);
+    let lineages = [
+        "enwiki/ingest/t0",
+        "enwiki/ingest/t1",
+        "enwiki/ingest/t2",
+        "enwiki/ingest/t3",
+        "enwiki/ingest/t4",
+    ];
+    for (n, lineage) in (0u64..).zip(lineages) {
+        install(&library, &pack(lineage, 1, 1000 * n + 1..1000 * n + 201)).unwrap();
+    }
+    library.merge_search_index(&|| false).unwrap();
+    let merged = segments(&library);
+    assert_eq!(merged.len(), 1, "{merged:?}");
+    install(&library, &pack(lineages[0], 2, 1..201)).unwrap();
+    library.merge_search_index(&|| false).unwrap();
+    assert!(
+        segments(&library).contains(&merged[0]),
+        "segment {} was rewritten: {:?}",
+        merged[0],
+        segments(&library)
+    );
+    drop(library);
+    let _ = std::fs::remove_dir_all(&root);
+}

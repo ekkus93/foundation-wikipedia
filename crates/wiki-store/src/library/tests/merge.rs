@@ -115,24 +115,36 @@ fn a_pack_added_to_a_merged_library_does_not_rewrite_it() {
             .unwrap()
     };
     let merged = pages(&library);
-    let big_segment = |library: &Library| -> Option<i64> {
+    // Merged into one segment, which this is; a new segment may be given a
+    // lower number than it.
+    let has = |library: &Library, segment: i64| -> bool {
         library
             .conn
             .lock()
             .unwrap()
-            .query_row("SELECT min(segid) FROM article_fts_idx", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM article_fts_idx WHERE segid = ?1)",
+                [segment],
+                |row| row.get(0),
+            )
             .unwrap()
     };
-    let first = big_segment(&library);
+    assert_eq!(segments_in_index(&library), 1);
+    let first: i64 = library
+        .conn
+        .lock()
+        .unwrap()
+        .query_row("SELECT min(segid) FROM article_fts_idx", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
     install_many_from(&library, 12, 1, 40);
     let report = library.merge_search_index(&|| false).unwrap();
     assert!(report.settled);
     assert!(pages(&library) >= merged);
     // The old segment is still the one the index began with: the new pack
     // joined segments of its own size, not the whole index.
-    assert_eq!(big_segment(&library), first);
+    assert!(has(&library, first));
     assert!(report.segments_after.unwrap() >= 2);
     let _ = std::fs::remove_dir_all(&root);
 }
