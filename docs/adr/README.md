@@ -16,3 +16,4 @@ Each ADR documents a decision, its alternatives, consequences, validation eviden
 | 0010 | Semantic/hybrid retrieval | Accepted, in use |
 | 0011 | On-device chat model | Accepted, in use |
 | 0012 | Library database, image volumes, `FWPACK02` | Built; see its implementation-status note for differences and open items |
+| 0013 | Library ingest path and schema 8 | Built 2026-12-24; search index location and the write budget remain owner decisions |
