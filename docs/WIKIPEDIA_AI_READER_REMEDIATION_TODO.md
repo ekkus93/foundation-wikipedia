@@ -247,6 +247,15 @@ Use documented Python dependencies/test-directory permissions and pinned model p
   - **Accept:** install, update and removal cost follows the pack, not the library; the full science library installs and updates within owner-accepted budgets on the A54 with unchanged search results.
   - Found 2026-12-24 ([R-021](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-021) has the measurements). Nothing implemented yet.
 
+- [ ] **REM-022 — Make full-library search return the right article at bounded cost.** Requirement: [R-022](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-022). Original: STORE-004, MOBPACK-002, UX-004, ARCH-001. Coordinate REM-006/017/021.
+  - [ ] **REM-022.1** Reproduce in the app on the A54 with a recorded query set (for example DNA, Water, Gravity, Evolution, Cell, Electron) and commit a failing regression at realistic scale: many title matches and a long main article that must come first.
+  - [ ] **REM-022.2** Fix title ranking: exact and near-exact titles are found directly and are never cut by the result limit; title matches are not penalised for article length; both apps and the saved-title merge keep one ordering.
+  - [ ] **REM-022.3** Measure cold and warm search on the A54 (card and internal storage) for the query set plus common-word and phrase queries; attribute reads; decide with measurements whether the index needs a leaner format, with REM-021.4 so the index is rebuilt at most once.
+  - [ ] **REM-022.4** Verify offline navigation through redirect titles on the full library; fix or record the gap.
+  - [ ] **REM-022.5** Measure whether the single database lock delays article and image reads during a slow search or an install; fix only if measured.
+  - **Accept:** on the full science library a query naming an article returns it first, and search meets owner-accepted cold and warm budgets on the A54.
+  - Found 2026-12-24 ([R-022](WIKIPEDIA_AI_READER_REMEDIATION_SPEC.md#r-022) has the measurements). Nothing implemented yet.
+
 **Coverage register — review entries requiring action or evidence**
 
 This register preserves the review's stable entry labels. `L<n>` and `accept-L<n>` refer to line numbers in the canonical TODO at the baseline SHA; they are not promises that line numbers never change. The parent/task ID and requirement text identify the enduring requirement. All 120 unresolved main-ledger entries appear below; the 15 unresolved supplemental entries follow. A mapping is ownership of follow-up, not a completion assertion.
