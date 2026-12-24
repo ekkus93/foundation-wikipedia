@@ -2,6 +2,11 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
@@ -11,12 +16,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,93 +109,104 @@ fun HostedAiSection() {
         }
     }
 
-    Text("Hosted AI provider", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Optional. Hosted models run on the provider's servers: questions and article " +
-            "excerpts you send leave this device. Keys are encrypted with the Android " +
-            "Keystore and are never shown again or included in backups.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    for (option in HostedAiProvider.entries) {
-        Row(
-            modifier = Modifier.choiceRow(selected = provider == option, enabled = !busy) {
-                provider = option
-                message = null
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupHeading("Hosted AI provider")
+        Note(
+            "Optional. Hosted models run on the provider's servers: questions and article " +
+                "excerpts you send leave this device. Keys are encrypted with the Android " +
+                "Keystore and are never shown again or included in backups.",
+        )
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            HostedAiProvider.entries.forEachIndexed { index, option ->
+                if (index > 0) HairlineDivider()
+                Row(
+                    modifier = Modifier.choiceRow(selected = provider == option, enabled = !busy) {
+                        provider = option
+                        message = null
+                    }.padding(horizontal = CARD_INSET),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(selected = provider == option, onClick = null)
+                    Text(option.title())
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (configured == true) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(
+                when (configured) {
+                    true -> "An API key is saved for ${provider.title()}."
+                    false -> "No API key is saved for ${provider.title()}."
+                    null -> "Checking saved key…"
+                },
+            )
+        }
+        OutlinedTextField(
+            value = keyInput,
+            onValueChange = { keyInput = it },
+            label = { Text("${provider.title()} API key") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
+            shape = FieldShape,
+            colors = appFieldColors(),
+            modifier = Modifier.fillMaxWidth().fieldName("${provider.title()} API key"),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InkButton(enabled = !busy && keyInput.isNotBlank(), onClick = {
+                val entered = keyInput
+                perform {
+                    hosted.saveKey(provider, entered)
+                    keyInput = ""
+                    configured = true
+                    "Saved the ${provider.title()} key."
+                }
+            }) { Text(if (configured == true) "Replace key" else "Save key") }
+            if (configured == true) {
+                DangerButton(enabled = !busy, icon = Icons.Filled.Delete, onClick = { confirmDelete = true }) { Text("Delete key…") }
+            }
+        }
+        OutlinedTextField(
+            value = model,
+            onValueChange = { model = it },
+            label = { Text("Model name") },
+            singleLine = true,
+            shape = FieldShape,
+            colors = appFieldColors(),
+            modifier = Modifier.fillMaxWidth().fieldName("Model name"),
+        )
+        PaperButton(
+            enabled = !busy && configured == true && model.isNotBlank(),
+            onClick = {
+                val chosen = model
+                perform {
+                    val check = hosted.checkConnection(provider, chosen)
+                    "Connected. The model replied: “${check.reply.take(80)}”"
+                }
             },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = provider == option, onClick = null)
-            Text(option.title())
-        }
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Test connection") }
+        Note("Test connection sends a short test message and your key to ${provider.host}.")
+        message?.let { Text(it) }
     }
-    Text(
-        when (configured) {
-            true -> "An API key is saved for ${provider.title()}."
-            false -> "No API key is saved for ${provider.title()}."
-            null -> "Checking saved key…"
-        },
-    )
-    OutlinedTextField(
-        value = keyInput,
-        onValueChange = { keyInput = it },
-        label = { Text("${provider.title()} API key") },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
-        modifier = Modifier.fillMaxWidth().fieldName("${provider.title()} API key"),
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        InkButton(enabled = !busy && keyInput.isNotBlank(), onClick = {
-            val entered = keyInput
-            perform {
-                hosted.saveKey(provider, entered)
-                keyInput = ""
-                configured = true
-                "Saved the ${provider.title()} key."
-            }
-        }) { Text(if (configured == true) "Replace key" else "Save key") }
-        if (configured == true) {
-            DangerButton(enabled = !busy, icon = Icons.Filled.Delete, onClick = { confirmDelete = true }) { Text("Delete key…") }
-        }
-    }
-    OutlinedTextField(
-        value = model,
-        onValueChange = { model = it },
-        label = { Text("Model name") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().fieldName("Model name"),
-    )
-    PaperButton(
-        enabled = !busy && configured == true && model.isNotBlank(),
-        onClick = {
-            val chosen = model
-            perform {
-                val check = hosted.checkConnection(provider, chosen)
-                "Connected. The model replied: “${check.reply.take(80)}”"
-            }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text("Test connection") }
-    Text(
-        "Test connection sends a short test message and your key to ${provider.host}.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    message?.let { Text(it) }
 
     if (confirmDelete) {
         val chosen = provider
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete the ${chosen.title()} key?") },
-            text = {
-                Text(
-                    "The key is removed from this device's secure storage. Questions can no " +
-                        "longer go to ${chosen.title()} until you enter a key again.",
-                )
-            },
+            title = "Delete the ${chosen.title()} key?",
+            text = "The key is removed from this device's secure storage. Questions can no " +
+                "longer go to ${chosen.title()} until you enter a key again.",
             confirmButton = {
-                TextButton(onClick = {
+                DangerButton(icon = Icons.Filled.Delete, onClick = {
                     confirmDelete = false
                     perform {
                         hosted.deleteKey(chosen)
@@ -201,7 +215,7 @@ fun HostedAiSection() {
                     }
                 }) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { PaperButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }

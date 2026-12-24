@@ -1,5 +1,11 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,18 +30,28 @@ fun AboutSection() {
         ignored.rethrowIfCancelled()
         null
     }
-    Text("About", style = MaterialTheme.typography.titleLarge)
-    Text("Foundation Library ${version?.let { "version $it " } ?: ""}— development preview.")
-    Text(NON_AFFILIATION)
-    Text(
-        "Article text is available under the Creative Commons Attribution-ShareAlike licence " +
-            "(CC BY-SA 4.0) from its authors; each article shows the exact revision it came from. " +
-            "Images have their own licences, shown at the end of each article and under " +
-            "Wikipedia & Offline Data › Licence and credits.",
-    )
-    Text(ON_DEVICE_SEARCH_CREDITS)
-    Text(FONT_CREDITS)
-    OpenSourceLicences()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("About", style = MaterialTheme.typography.titleLarge)
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            val row = Modifier.padding(CARD_INSET)
+            Text("Foundation Library ${version?.let { "version $it " } ?: ""}— development preview.", row)
+            HairlineDivider()
+            Text(NON_AFFILIATION, row)
+            HairlineDivider()
+            Text(
+                "Article text is available under the Creative Commons Attribution-ShareAlike licence " +
+                    "(CC BY-SA 4.0) from its authors; each article shows the exact revision it came from. " +
+                    "Images have their own licences, shown at the end of each article and under " +
+                    "Wikipedia & Offline Data › Licence and credits.",
+                row,
+            )
+            HairlineDivider()
+            Text(ON_DEVICE_SEARCH_CREDITS, row)
+            HairlineDivider()
+            Text(FONT_CREDITS, row)
+        }
+        OpenSourceLicences()
+    }
 }
 
 /** ADR 0010: the on-device passage search model and runtime the app ships. */

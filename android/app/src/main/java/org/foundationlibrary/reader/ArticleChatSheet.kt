@@ -2,6 +2,8 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
@@ -22,7 +24,6 @@ import uniffi.wiki_ffi.ChatProgressUpdate
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CardDefaults
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,9 +33,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -483,7 +481,7 @@ fun ArticleChatSheet(
             val last = conversation?.takeIf { it.target == target }?.exchanges?.lastOrNull()
             when {
                 request != null -> inFlight(false)
-                message != null -> Text(message!!, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                message != null -> ErrorLine(message!!, maxLines = 2)
                 last != null -> Text(
                     last.segments?.joinToString("") { (it as? ChatSegment.Text)?.text ?: "" }?.trim()
                         ?.let { chatMarkdown(it) }
@@ -497,11 +495,10 @@ fun ArticleChatSheet(
             return@Column
         }
         if (selection != null) {
-            Card(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Selected text" }) {
+            AppCard(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Selected text" }) {
                 Row(modifier = Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    Note(
                         "Asking about: “${selection.take(160)}${if (selection.length > 160) "…" else ""}”",
-                        style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(enabled = !busy, onClick = {
@@ -543,17 +540,21 @@ fun ArticleChatSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (available != null && available.size > 1) {
-                for (option in available) {
-                    Row(
-                        modifier = Modifier.choiceRow(selected = choice == option, enabled = !busy) {
-                            choice = option
-                            if (option is ChatChoice.Hosted) model = HostedAiModelPreference.load(context, option.provider)
-                            discardPreview()
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = choice == option, onClick = null)
-                        Text(option.label)
+                AppCard(modifier = Modifier.fillMaxWidth()) {
+                    available.forEachIndexed { index, option ->
+                        if (index > 0) HairlineDivider()
+                        Row(
+                            modifier = Modifier.choiceRow(selected = choice == option, enabled = !busy) {
+                                choice = option
+                                if (option is ChatChoice.Hosted) model = HostedAiModelPreference.load(context, option.provider)
+                                discardPreview()
+                            }.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            RadioButton(selected = choice == option, onClick = null)
+                            Text(option.label)
+                        }
                     }
                 }
             }
@@ -567,16 +568,13 @@ fun ArticleChatSheet(
                     label = { Text("${chosen.provider.label()} model") },
                     singleLine = true,
                     enabled = !busy,
+                    shape = FieldShape,
+                    colors = appFieldColors(),
                     modifier = Modifier.fillMaxWidth().fieldName("${chosen.provider.label()} model"),
                 )
-                is ChatChoice.Local -> Text(
-                    "Model ${chosen.local.model} at ${chosen.local.endpoint}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                is ChatChoice.OnDevice -> Text(
-                    "Model ${chosen.modelId} on this phone. Nothing is sent over the network.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                is ChatChoice.Local -> Note("Model ${chosen.local.model} at ${chosen.local.endpoint}")
+                is ChatChoice.OnDevice ->
+                    Note("Model ${chosen.modelId} on this phone. Nothing is sent over the network.")
                 null -> {}
             }
             val exchanges = conversation?.takeIf { it.target == target }?.exchanges.orEmpty()
@@ -652,6 +650,8 @@ fun ArticleChatSheet(
             label = { Text("Question") },
             maxLines = 4,
             enabled = !busy,
+            shape = FieldShape,
+            colors = appFieldColors(),
             modifier = Modifier.fillMaxWidth().fieldName("Question"),
         )
         ChatRequestButtons(
@@ -668,14 +668,10 @@ fun ArticleChatSheet(
         // end of the scrolling conversation they were out of sight on a short
         // sheet, so a failed review seemed to do nothing (A54, 2026-11-30).
         if (busy && request == null) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            ThinProgress(null)
         }
         message?.let {
-            Text(
-                it,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            ErrorLine(it, textModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (request != null) {
             Text("Closing the chat stops the request.", style = MaterialTheme.typography.bodySmall)
@@ -698,7 +694,7 @@ internal fun ChatRequestButtons(
         when {
             running -> PaperButton(onClick = onStop, icon = AppIcons.Stop) { Text("Stop") }
             reviewed -> {
-                InkButton(onClick = onSend, icon = Icons.AutoMirrored.Filled.Send) { Text("Send") }
+                AccentButton(onClick = onSend, icon = Icons.AutoMirrored.Filled.Send) { Text("Send") }
                 PaperButton(onClick = onDiscard) { Text("Don't send") }
             }
             else -> InkButton(enabled = canReview, onClick = onReview, icon = AppIcons.Eye) { Text("Review request") }
@@ -714,10 +710,7 @@ const val DRAFT_LABEL = "Draft – citations not checked yet"
  */
 @Composable
 private fun DraftAnswer(draft: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-    ) {
+    AppCard(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
         Column(
             modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -742,11 +735,11 @@ private fun DraftAnswer(draft: String) {
 private fun ResponseProgress(estimate: ResponseEstimate, elapsedMs: Long) {
     val fraction = estimate.fraction
     if (fraction == null) {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Working" })
+        ThinProgress(null, Modifier.semantics { contentDescription = "Working" })
     } else {
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier.fillMaxWidth().semantics {
+        ThinProgress(
+            fraction,
+            Modifier.semantics {
                 contentDescription = "About ${(fraction * 100).toInt()} percent done"
             },
         )
@@ -798,7 +791,7 @@ private fun DisclosureCard(chat: ArticleChat, question: String) {
     val selected = chat.selectedPassage()
     val toSummarise = chat.turnsToSummarise()
     var showFull by remember(chat) { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Request review" }) {
+    AppCard(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Request review" }) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 if (chat.locality() == ChatLocality.ON_DEVICE) {
@@ -858,35 +851,47 @@ private fun ExchangeView(
     target: ArticleChatTarget,
     onCitation: (CitationRequest) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(exchange.question, fontWeight = FontWeight.SemiBold)
-        val segments = exchange.segments
-        if (segments == null) {
-            Text("The article passages do not answer this question.")
-            return@Column
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The question is the reader's own bubble: ink, set in from the start.
+        Surface(
+            modifier = Modifier.align(Alignment.End).padding(start = 32.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        ) {
+            Text(exchange.question, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
         }
-        Text(
-            chatMarkdown(
-                segments.joinToString("") { segment ->
-                    when (segment) {
-                        is ChatSegment.Text -> segment.text
-                        is ChatSegment.Cite -> " [${segment.citation.number}]"
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val segments = exchange.segments
+                if (segments == null) {
+                    Text("The article passages do not answer this question.")
+                    return@Column
+                }
+                Text(
+                    chatMarkdown(
+                        segments.joinToString("") { segment ->
+                            when (segment) {
+                                is ChatSegment.Text -> segment.text
+                                is ChatSegment.Cite -> " [${segment.citation.number}]"
+                            }
+                        }.trim(),
+                    ),
+                )
+                for (citation in exchange.citations) {
+                    TextButton(
+                        onClick = {
+                            onCitation(CitationRequest(target, citation.blockId, System.nanoTime()))
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription =
+                                "Show cited passage ${citation.number}, ${citation.place}, in the article"
+                        },
+                    ) {
+                        Text("[${citation.number}] ${citation.place}", style = MaterialTheme.typography.labelLarge)
                     }
-                }.trim(),
-            ),
-        )
-        for (citation in exchange.citations) {
-            TextButton(
-                onClick = {
-                    onCitation(CitationRequest(target, citation.blockId, System.nanoTime()))
-                },
-                modifier = Modifier.semantics {
-                    contentDescription = "Show cited passage ${citation.number}, ${citation.place}, in the article"
-                },
-            ) {
-                Text("[${citation.number}] ${citation.place}", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
-        HorizontalDivider()
     }
 }

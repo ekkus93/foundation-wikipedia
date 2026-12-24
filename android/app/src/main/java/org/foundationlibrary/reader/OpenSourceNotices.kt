@@ -75,14 +75,17 @@ fun OpenSourceLicences() {
         onDismissRequest = { open = false },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(modifier = Modifier.fillMaxSize().focusRing()) {
+        Surface(
+            modifier = Modifier.fillMaxSize().focusRing(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
             Column(modifier = Modifier.safeDrawingPadding().padding(16.dp)) {
                 Text(
                     "Open-source licences",
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() },
                 )
-                LinkButton(onClick = { open = false }) { Text("Close") }
+                PaperButton(onClick = { open = false }, modifier = Modifier.padding(vertical = 8.dp)) { Text("Close") }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(blocks ?: listOf("Reading…")) { block ->
                         Text(block, style = MaterialTheme.typography.bodySmall)

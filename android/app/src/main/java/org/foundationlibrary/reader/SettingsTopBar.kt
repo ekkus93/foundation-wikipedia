@@ -2,6 +2,9 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -28,7 +31,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun SettingsTopBar(title: String, backLabel: String, onBack: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
+    Surface(color = MaterialTheme.colorScheme.background) {
         FlowRow(
             modifier = Modifier.fillMaxWidth()
                 .windowInsetsPadding(TopAppBarDefaults.windowInsets)
@@ -37,10 +40,18 @@ internal fun SettingsTopBar(title: String, backLabel: String, onBack: () -> Unit
             verticalArrangement = Arrangement.Center,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onBack) { Text(backLabel) }
+            TextButton(
+                onClick = onBack,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+            ) { Text(backLabel, fontWeight = FontWeight.SemiBold) }
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.02).em,
+                ),
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
         }

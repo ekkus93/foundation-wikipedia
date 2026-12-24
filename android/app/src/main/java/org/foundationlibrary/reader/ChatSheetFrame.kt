@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -141,7 +142,7 @@ fun ChatSheetFrame(
         val target = if (dragging) dragged else anchors.of(shown)
         val animated by animateDpAsState(
             targetValue = with(density) { target.toDp() },
-            animationSpec = if (dragging || reduceMotion) snap() else spring(dampingRatio = 0.85f, stiffness = 500f),
+            animationSpec = if (dragging || reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 700f),
             label = "chat sheet height",
         )
         val drag = rememberDraggableState { delta ->
@@ -151,9 +152,9 @@ fun ChatSheetFrame(
         val steps = ChatSheetHeight.entries
         Surface(
             modifier = Modifier.fillMaxWidth().height(animated),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 3.dp,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 8.dp,
         ) {
             Column {

@@ -2,6 +2,10 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
@@ -12,12 +16,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -230,12 +230,11 @@ fun OnDeviceModelSection() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("On-device model", style = MaterialTheme.typography.titleMedium)
-        Text(
+        GroupHeading("On-device model")
+        Note(
             "A small model you download once and run on this phone. Questions and article " +
                 "passages never leave the phone, and it works with no connection. Answers are " +
                 "slower and simpler than a computer's or a hosted model's.",
-            style = MaterialTheme.typography.bodySmall,
         )
         if (unavailable) {
             Text("On-device models are not available in this build.")
@@ -246,40 +245,49 @@ fun OnDeviceModelSection() {
             Text("Checking this phone…")
             return@Column
         }
-        for (model in all) {
-            val running = progress?.takeIf { it.id == model.id }
-            Card(modifier = Modifier.fillMaxWidth().semantics { contentDescription = "On-device model ${model.name}" }) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            all.forEachIndexed { index, model ->
+                if (index > 0) HairlineDivider()
+                val running = progress?.takeIf { it.id == model.id }
+                val installed = model.state is OnDeviceModelState.Installed
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .semantics { contentDescription = "On-device model ${model.name}" }
+                        .padding(CARD_INSET),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Text(
                         model.name + if (model.recommended) " (recommended)" else " (better answers, slower)",
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    Text(onDeviceModelStatus(model), style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "Licence ${model.license}. From ${model.source}.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    val problems = model.downloadProblems
-                    val installed = model.state is OnDeviceModelState.Installed
-                    if (problems.isNotEmpty() && !installed) {
-                        for (problem in problems) {
-                            Text(onDeviceProblemText(problem), color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (installed) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
+                        Note(onDeviceModelStatus(model))
+                    }
+                    Note("Licence ${model.license}. From ${model.source}.")
+                    val problems = model.downloadProblems
+                    if (problems.isNotEmpty() && !installed) {
+                        for (problem in problems) ErrorLine(onDeviceProblemText(problem))
                     }
                     if (running != null) {
                         val fraction = if (running.total > 0) running.done.toFloat() / running.total else 0f
-                        Text(
+                        Note(
                             (if (running.phase == ModelTaskPhase.VERIFYING) "Checking " else "Downloading ") +
                                 "${formatStorage(running.done)} of ${formatStorage(running.total)}",
-                            style = MaterialTheme.typography.bodySmall,
                         )
-                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        ThinProgress(fraction)
                         PaperButton(onClick = { job?.cancel() }, icon = AppIcons.Stop) { Text("Stop") }
                     } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val idle = job == null
                         when (model.state) {
-                            is OnDeviceModelState.NotDownloaded, is OnDeviceModelState.Partial -> InkButton(
+                            is OnDeviceModelState.NotDownloaded, is OnDeviceModelState.Partial -> TintButton(
                                 enabled = idle && problems.isEmpty(),
                                 onClick = { download(model) },
                                 icon = AppIcons.Download,
@@ -291,11 +299,11 @@ fun OnDeviceModelSection() {
                                     task(model) { it.select(null); "On-device chat is off. The model stays installed." }
                                 }) { Text("Don't use") }
                             } else {
-                                InkButton(enabled = idle, icon = Icons.Filled.Check, onClick = {
+                                TintButton(enabled = idle, icon = Icons.Filled.Check, onClick = {
                                     task(model) { it.select(model.id); "${model.name} will be used for chat on this device." }
                                 }) { Text("Use for chat") }
                             }
-                            is OnDeviceModelState.NeedsCheck -> InkButton(enabled = idle, onClick = {
+                            is OnDeviceModelState.NeedsCheck -> TintButton(enabled = idle, onClick = {
                                 task(model) { handle ->
                                     val ok = handle.verify(model.id) { phase, done, total ->
                                         progress = TaskProgress(model.id, phase, done, total)
@@ -306,7 +314,9 @@ fun OnDeviceModelSection() {
                             }) { Text("Verify") }
                         }
                         if (model.state !is OnDeviceModelState.NotDownloaded) {
-                            TextButton(enabled = idle, onClick = { confirmRemove = model }) { Text("Remove") }
+                            DangerButton(enabled = idle, icon = Icons.Filled.Delete, onClick = { confirmRemove = model }) {
+                                Text("Remove")
+                            }
                         }
                     }
                 }
@@ -318,13 +328,12 @@ fun OnDeviceModelSection() {
     }
 
     askDisclosure?.let { proceed ->
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { askDisclosure = null },
-            title = { Text("Download from Hugging Face?") },
-            text = { Text(ON_DEVICE_MODEL_DISCLOSURE) },
+            title = "Download from Hugging Face?",
+            text = ON_DEVICE_MODEL_DISCLOSURE,
             confirmButton = {
-                TextButton(onClick = {
+                InkButton(onClick = {
                     prefs.edit().putString(
                         OnDeviceModelPreference.DISCLOSURE_KEY,
                         OnDeviceModelPreference.encodeDisclosure(),
@@ -333,27 +342,22 @@ fun OnDeviceModelSection() {
                     proceed()
                 }) { Text("Continue") }
             },
-            dismissButton = { TextButton(onClick = { askDisclosure = null }) { Text("Cancel") } },
+            dismissButton = { PaperButton(onClick = { askDisclosure = null }) { Text("Cancel") } },
         )
     }
     confirmRemove?.let { model ->
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove ${model.name}?") },
-            text = {
-                Text(
-                    "This frees ${formatStorage(model.bytes.toLong())}. Chat on this device stops " +
-                        "until a model is downloaded again.",
-                )
-            },
+            title = "Remove ${model.name}?",
+            text = "This frees ${formatStorage(model.bytes.toLong())}. Chat on this device stops " +
+                "until a model is downloaded again.",
             confirmButton = {
-                TextButton(onClick = {
+                DangerButton(icon = Icons.Filled.Delete, onClick = {
                     confirmRemove = null
                     task(model) { it.remove(model.id); "${model.name} was removed." }
                 }) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
+            dismissButton = { PaperButton(onClick = { confirmRemove = null }) { Text("Cancel") } },
         )
     }
 }

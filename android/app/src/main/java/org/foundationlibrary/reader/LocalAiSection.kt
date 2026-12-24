@@ -2,6 +2,8 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
@@ -13,12 +15,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -163,149 +163,158 @@ fun LocalAiSection() {
     var models by remember { mutableStateOf<List<String>?>(null) }
     var locality by remember { mutableStateOf<ChatLocality?>(null) }
 
-    Text("Local or LAN model", style = MaterialTheme.typography.titleMedium)
-    Text(
-        "Optional. Use a model server you run, such as Ollama on a computer on the same " +
-            "network. Questions and article excerpts go to that computer, not the internet. " +
-            "On the Android emulator, the computer running it is http://10.0.2.2:11434.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    for (option in LocalAiProtocol.entries) {
-        Row(
-            modifier = Modifier.choiceRow(selected = protocol == option, enabled = !busy) {
-                protocol = option
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupHeading("Local or LAN model")
+        Note(
+            "Optional. Use a model server you run, such as Ollama on a computer on the same " +
+                "network. Questions and article excerpts go to that computer, not the internet. " +
+                "On the Android emulator, the computer running it is http://10.0.2.2:11434.",
+        )
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            LocalAiProtocol.entries.forEachIndexed { index, option ->
+                if (index > 0) HairlineDivider()
+                Row(
+                    modifier = Modifier.choiceRow(selected = protocol == option, enabled = !busy) {
+                        protocol = option
+                        models = null
+                    }.padding(horizontal = CARD_INSET, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(selected = protocol == option, onClick = null)
+                    Text(option.label())
+                }
+            }
+        }
+        OutlinedTextField(
+            value = endpoint,
+            onValueChange = {
+                endpoint = it.take(200).trim()
                 models = null
             },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = protocol == option, onClick = null)
-            Text(option.label())
-        }
-    }
-    OutlinedTextField(
-        value = endpoint,
-        onValueChange = {
-            endpoint = it.take(200).trim()
-            models = null
-        },
-        label = { Text("Server address") },
-        placeholder = { Text("http://192.168.1.20:11434") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false),
-        modifier = Modifier.fillMaxWidth().fieldName("Server address"),
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PaperButton(enabled = !busy && endpoint.isNotBlank(), icon = Icons.Filled.Search, onClick = {
-            scope.launch {
-                busy = true
-                message = null
-                try {
-                    val server = local.discover(protocol, endpoint)
-                    models = server.models()
-                    locality = server.locality()
-                    server.close()
-                } catch (error: Exception) {
-                    error.rethrowIfCancelled()
-                    models = null
-                    message = localAiErrorMessage(error)
-                } catch (error: LinkageError) {
-                    message = localAiErrorMessage(error)
-                } finally {
-                    busy = false
-                }
-            }
-        }) { Text("Find models") }
-    }
-    Text(
-        "Find models asks the server for its model list; no question or article text is sent.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    models?.let { found ->
-        locality?.let { Text("This server is ${it.describe()}.") }
-        for (model in found) {
-            Row(
-                modifier = Modifier.choiceRow(
-                    selected = choice?.model == model && choice?.endpoint == endpoint,
-                ) {
-                    val chosen = LocalAiChoice(protocol, endpoint, model)
-                    val next = profiles.saveAndActivate(chosen)
-                    if (next == null) {
-                        message = "Up to ${LocalAiProfiles.MAX} models can be saved. Remove one first."
-                    } else {
-                        update(next, "Saved. Chat will use $model.")
-                    }
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
-                    selected = choice?.model == model && choice?.endpoint == endpoint,
-                    onClick = null,
-                )
-                Text(model)
-            }
-        }
-    }
-    if (profiles.profiles.isNotEmpty()) {
-        Text("Saved models", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.choiceRow(selected = choice == null, enabled = !busy) {
-                update(profiles.deactivate(), "Local chat is off. Saved models are kept.")
-            },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = choice == null, onClick = null)
-            Text("Off — don't use a local model")
-        }
-        for (profile in profiles.profiles) {
-            Row(
-                modifier = Modifier.choiceRow(selected = profile == choice, enabled = !busy) {
-                    update(profiles.activate(profile), "Chat will use ${profile.model}.")
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = profile == choice, onClick = null)
-                Text("${profile.model} at ${profile.endpoint}", modifier = Modifier.weight(1f))
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PaperButton(enabled = !busy, onClick = { test(profile) }) {
-                    Text("Test")
-                }
-                DangerButton(enabled = !busy, icon = Icons.Filled.Delete, onClick = { confirmRemove = profile }) {
-                    Text("Remove")
-                }
-            }
-        }
-        Text(
-            "Test asks the server for its model list; no question or article text is sent.",
-            style = MaterialTheme.typography.bodySmall,
+            label = { Text("Server address") },
+            placeholder = { Text("http://192.168.1.20:11434") },
+            singleLine = true,
+            shape = FieldShape,
+            colors = appFieldColors(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false),
+            modifier = Modifier.fillMaxWidth().fieldName("Server address"),
         )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PaperButton(enabled = !busy && endpoint.isNotBlank(), icon = Icons.Filled.Search, onClick = {
+                scope.launch {
+                    busy = true
+                    message = null
+                    try {
+                        val server = local.discover(protocol, endpoint)
+                        models = server.models()
+                        locality = server.locality()
+                        server.close()
+                    } catch (error: Exception) {
+                        error.rethrowIfCancelled()
+                        models = null
+                        message = localAiErrorMessage(error)
+                    } catch (error: LinkageError) {
+                        message = localAiErrorMessage(error)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text("Find models") }
+        }
+        Note("Find models asks the server for its model list; no question or article text is sent.")
+        models?.let { found ->
+            locality?.let { Text("This server is ${it.describe()}.") }
+            if (found.isNotEmpty()) AppCard(modifier = Modifier.fillMaxWidth()) {
+                found.forEachIndexed { index, model ->
+                    if (index > 0) HairlineDivider()
+                    Row(
+                        modifier = Modifier.choiceRow(
+                            selected = choice?.model == model && choice?.endpoint == endpoint,
+                        ) {
+                            val chosen = LocalAiChoice(protocol, endpoint, model)
+                            val next = profiles.saveAndActivate(chosen)
+                            if (next == null) {
+                                message = "Up to ${LocalAiProfiles.MAX} models can be saved. Remove one first."
+                            } else {
+                                update(next, "Saved. Chat will use $model.")
+                            }
+                        }.padding(horizontal = CARD_INSET, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(
+                            selected = choice?.model == model && choice?.endpoint == endpoint,
+                            onClick = null,
+                        )
+                        Text(model)
+                    }
+                }
+            }
+        }
+        if (profiles.profiles.isNotEmpty()) {
+            GroupHeading("Saved models")
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.choiceRow(selected = choice == null, enabled = !busy) {
+                        update(profiles.deactivate(), "Local chat is off. Saved models are kept.")
+                    }.padding(horizontal = CARD_INSET, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(selected = choice == null, onClick = null)
+                    Text("Off — don't use a local model")
+                }
+                for (profile in profiles.profiles) {
+                    HairlineDivider()
+                    Row(
+                        modifier = Modifier.choiceRow(selected = profile == choice, enabled = !busy) {
+                            update(profiles.activate(profile), "Chat will use ${profile.model}.")
+                        }.padding(horizontal = CARD_INSET, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(selected = profile == choice, onClick = null)
+                        Text("${profile.model} at ${profile.endpoint}", modifier = Modifier.weight(1f))
+                    }
+                    FlowRow(
+                        modifier = Modifier.padding(start = CARD_INSET, end = CARD_INSET, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PaperButton(enabled = !busy, onClick = { test(profile) }) {
+                            Text("Test")
+                        }
+                        DangerButton(enabled = !busy, icon = Icons.Filled.Delete, onClick = { confirmRemove = profile }) {
+                            Text("Remove")
+                        }
+                    }
+                }
+            }
+            Note("Test asks the server for its model list; no question or article text is sent.")
+        }
+        choice?.let { Text("Chat can use ${it.model} at ${it.endpoint}.") }
+            ?: Text("Chat does not use a local model.")
+        message?.let { Text(it) }
     }
-    choice?.let { Text("Chat can use ${it.model} at ${it.endpoint}.") }
-        ?: Text("Chat does not use a local model.")
-    message?.let { Text(it) }
 
     confirmRemove?.let { profile ->
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove ${profile.model}?") },
-            text = {
-                Text(
-                    if (profile == choice) {
-                        "Chat is using it. Afterwards no local model is used until you choose one."
-                    } else {
-                        "It is removed from this list. Nothing changes on the server."
-                    },
-                )
+            title = "Remove ${profile.model}?",
+            text = if (profile == choice) {
+                "Chat is using it. Afterwards no local model is used until you choose one."
+            } else {
+                "It is removed from this list. Nothing changes on the server."
             },
             confirmButton = {
-                TextButton(onClick = {
+                DangerButton(icon = Icons.Filled.Delete, onClick = {
                     confirmRemove = null
                     update(profiles.remove(profile), "Removed ${profile.model}.")
                 }) { Text("Remove") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRemove = null }) { Text("Cancel") }
+                PaperButton(onClick = { confirmRemove = null }) { Text("Cancel") }
             },
         )
     }

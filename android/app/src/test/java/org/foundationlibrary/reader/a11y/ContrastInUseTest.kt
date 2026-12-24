@@ -30,8 +30,8 @@ class ContrastInUseTest {
     val compose = createComposeRule()
 
     private fun handle(s: ColorScheme) = contrast(
-        s.onSurfaceVariant.copy(alpha = CHAT_HANDLE_ALPHA).compositeOver(s.surfaceContainerLow),
-        s.surfaceContainerLow,
+        s.onSurfaceVariant.copy(alpha = CHAT_HANDLE_ALPHA).compositeOver(s.surfaceContainerLowest),
+        s.surfaceContainerLowest,
     )
 
     @Test

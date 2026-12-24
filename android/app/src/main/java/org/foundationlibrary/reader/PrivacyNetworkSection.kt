@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import android.content.Context
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,40 +63,49 @@ fun PrivacyNetworkSection() {
         )
     }
     var saveFailed by remember { mutableStateOf(false) }
-    Text("Privacy & Network", style = MaterialTheme.typography.titleLarge)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = MIN_TOUCH_ROW)
-            .toggleable(
-                value = allowMobileData,
-                role = Role.Switch,
-                onValueChange = { allowed ->
-                    val saved = prefs.edit()
-                        .putString(
-                            OfficialPackPreference.MOBILE_DATA_KEY,
-                            OfficialPackPreference.encodeMobileData(allowed),
-                        )
-                        .commit()
-                    if (saved) allowMobileData = allowed
-                    saveFailed = !saved
-                },
-            )
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Download packs over mobile data", modifier = Modifier.weight(1f))
-        Switch(checked = allowMobileData, onCheckedChange = null)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Privacy & Network", style = MaterialTheme.typography.titleLarge)
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = MIN_TOUCH_ROW)
+                    .toggleable(
+                        value = allowMobileData,
+                        role = Role.Switch,
+                        onValueChange = { allowed ->
+                            val saved = prefs.edit()
+                                .putString(
+                                    OfficialPackPreference.MOBILE_DATA_KEY,
+                                    OfficialPackPreference.encodeMobileData(allowed),
+                                )
+                                .commit()
+                            if (saved) allowMobileData = allowed
+                            saveFailed = !saved
+                        },
+                    )
+                    .padding(horizontal = CARD_INSET, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Download packs over mobile data", modifier = Modifier.weight(1f))
+                Switch(checked = allowMobileData, onCheckedChange = null)
+            }
+        }
+        Note(
+            if (allowMobileData) {
+                "Pack downloads and audio or video may use mobile data and count toward your data plan."
+            } else {
+                "Pack downloads and audio or video wait for Wi-Fi or another unmetered connection."
+            },
+        )
+        if (saveFailed) ErrorLine("This choice could not be saved; the previous setting stays.")
+        GroupHeading("What goes over the network")
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            ANDROID_NETWORK_DISCLOSURES.forEachIndexed { index, line ->
+                if (index > 0) HairlineDivider()
+                Text("• $line", modifier = Modifier.padding(CARD_INSET))
+            }
+        }
     }
-    Text(
-        if (allowMobileData) {
-            "Pack downloads and audio or video may use mobile data and count toward your data plan."
-        } else {
-            "Pack downloads and audio or video wait for Wi-Fi or another unmetered connection."
-        },
-        style = MaterialTheme.typography.bodySmall,
-    )
-    if (saveFailed) Text("This choice could not be saved; the previous setting stays.")
-    Text("What goes over the network", style = MaterialTheme.typography.titleMedium)
-    for (line in ANDROID_NETWORK_DISCLOSURES) Text("• $line")
 }

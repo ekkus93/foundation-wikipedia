@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -116,72 +114,83 @@ fun SavedContentSection(
         }
     }
 
-    Text("History & Saved Content", style = MaterialTheme.typography.titleLarge)
-    Row(
-        modifier = Modifier.switchRow(checked = historyEnabled, onCheckedChange = onHistoryChoice),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Save reading history", modifier = Modifier.weight(1f))
-        Switch(checked = historyEnabled, onCheckedChange = null)
-    }
-    Text(
-        if (historyEnabled) {
-            "Articles you open are saved in your history on this device, and chats are saved."
-        } else {
-            "Articles you open are not recorded and chats are not saved. Existing history " +
-                "stays until you clear it."
-        },
-        style = MaterialTheme.typography.bodySmall,
-    )
-    if (historyPersistenceFailed) {
-        Text(
-            "Could not save this choice. History stays off for this session; an older " +
-                "saved choice may return after restart.",
-            color = MaterialTheme.colorScheme.error,
-        )
-    }
-    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-    val content = saved
-    HorizontalDivider()
-    Text("Bookmarks", style = MaterialTheme.typography.titleMedium)
-    when {
-        content == null -> Text("Loading…")
-        content.bookmarks.isEmpty() -> Text(
-            "No bookmarks. Use Bookmark in the reader's actions to add the open article.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        else -> for (page in content.bookmarks) {
-            BookmarkRow(page, onOpen) { act { it.removeBookmark(page.project, page.pageId.toLong()) } }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("History & Saved Content", style = MaterialTheme.typography.titleLarge)
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.switchRow(checked = historyEnabled, onCheckedChange = onHistoryChoice)
+                    .padding(horizontal = CARD_INSET, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Save reading history", modifier = Modifier.weight(1f))
+                Switch(checked = historyEnabled, onCheckedChange = null)
+            }
         }
-    }
-
-    HorizontalDivider()
-    Text("History", style = MaterialTheme.typography.titleMedium)
-    when {
-        content == null -> {}
-        content.history.isEmpty() -> Text(
-            if (historyEnabled) "No articles opened yet." else "No saved history.",
-            style = MaterialTheme.typography.bodySmall,
+        Note(
+            if (historyEnabled) {
+                "Articles you open are saved in your history on this device, and chats are saved."
+            } else {
+                "Articles you open are not recorded and chats are not saved. Existing history " +
+                    "stays until you clear it."
+            },
         )
-        else -> {
-            for (page in content.history) PageRow(page, Modifier.fillMaxWidth(), onOpen)
-            DangerButton(onClick = { confirmClear = true }, icon = Icons.Filled.Delete) { Text("Clear history") }
+        if (historyPersistenceFailed) {
+            ErrorLine(
+                "Could not save this choice. History stays off for this session; an older " +
+                    "saved choice may return after restart.",
+            )
+        }
+        message?.let { ErrorLine(it) }
+
+        val content = saved
+        GroupHeading("Bookmarks")
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            when {
+                content == null -> Text("Loading…", modifier = Modifier.padding(CARD_INSET))
+                content.bookmarks.isEmpty() -> Note(
+                    "No bookmarks. Use Bookmark in the reader's actions to add the open article.",
+                    modifier = Modifier.padding(CARD_INSET),
+                )
+                else -> content.bookmarks.forEachIndexed { index, page ->
+                    if (index > 0) HairlineDivider()
+                    BookmarkRow(page, onOpen) { act { it.removeBookmark(page.project, page.pageId.toLong()) } }
+                }
+            }
+        }
+
+        GroupHeading("History")
+        if (content != null) {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                if (content.history.isEmpty()) {
+                    Note(
+                        if (historyEnabled) "No articles opened yet." else "No saved history.",
+                        modifier = Modifier.padding(CARD_INSET),
+                    )
+                } else {
+                    content.history.forEachIndexed { index, page ->
+                        if (index > 0) HairlineDivider()
+                        PageRow(page, Modifier.fillMaxWidth(), onOpen)
+                    }
+                }
+            }
+            if (content.history.isNotEmpty()) {
+                DangerButton(onClick = { confirmClear = true }, icon = Icons.Filled.Delete) { Text("Clear history") }
+            }
         }
     }
     if (confirmClear) {
-        AlertDialog(
-            modifier = Modifier.focusRing(),
+        AppDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear history?") },
-            text = { Text("This deletes the list of articles you opened on this device. Bookmarks are kept.") },
+            title = "Clear history?",
+            text = "This deletes the list of articles you opened on this device. Bookmarks are kept.",
             confirmButton = {
-                TextButton(onClick = {
+                DangerButton(icon = Icons.Filled.Delete, onClick = {
                     confirmClear = false
                     act { it.clearHistory() }
                 }) { Text("Clear") }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { PaperButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
     }
 }
@@ -205,18 +214,15 @@ private fun PageRow(page: SavedPage, modifier: Modifier, onOpen: (ReaderEntry) -
         modifier = modifier
             .heightIn(min = 48.dp)
             .clickable(enabled = entry != null, role = Role.Button) { entry?.let(onOpen) }
-            .padding(vertical = 6.dp),
+            .padding(horizontal = CARD_INSET, vertical = 10.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(page.label())
         if (entry?.online == true) {
-            Text("Wikipedia online", style = MaterialTheme.typography.bodySmall)
+            Note("Wikipedia online")
         }
         page.visitedAt?.let {
-            Text(
-                DateUtils.getRelativeTimeSpanString(it * 1000).toString(),
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Note(DateUtils.getRelativeTimeSpanString(it * 1000).toString())
         }
         val context = LocalContext.current
         bookmarkSavedText(page.savedAt) { millis ->
@@ -225,6 +231,6 @@ private fun PageRow(page: SavedPage, modifier: Modifier, onOpen: (ReaderEntry) -
                 millis,
                 DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH,
             )
-        }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }?.let { Note(it) }
     }
 }
