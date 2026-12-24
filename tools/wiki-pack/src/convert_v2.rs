@@ -5,8 +5,13 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use wiki_pack_builder::build_job::ImageCleanupResult;
-use wiki_pack_builder::convert_v2::{add_image_volume_map, convert, ConvertOptions, SubjectInput};
+use wiki_pack_builder::convert_v2::{
+    add_image_volume_map, add_redirect_titles, convert, ConvertOptions, SubjectInput,
+};
+use wiki_pack_builder::dump_categories::DumpCategoryTables;
+use wiki_pack_builder::dump_redirect_names::RedirectTables;
 use wiki_pack_builder::wiki_pack_format::signature::{key_id, public_key, OFFICIAL_KEYS};
+use wiki_pack_builder::wiki_pack_format::v2::container::read_header;
 
 pub const USAGE: &str = "wiki-pack convert-v2 [--sign <secret-key-file>] [--registry <dir>] [--per-pack <articles>] <out-dir> --subject <name> <v1.wpack>... [--subject <name> <v1.wpack>...]";
 
@@ -152,6 +157,133 @@ pub fn add_map(args: Vec<OsString>) -> Result<(), String> {
         report.packs.len(),
         report.images_mapped,
         report.images_unknown
+    );
+    Ok(())
+}
+
+pub const ADD_REDIRECTS_USAGE: &str = "wiki-pack add-redirect-titles --sign <secret-key-file> --registry <dir> --tables <dump-tables-dir> --digests <selection-tables.tsv> <out-dir> <article.wpack>...";
+
+/// The `file` and `sha256` columns of a dump-tables list such as
+/// `data/science-series/<dump>/selection-tables.tsv`.
+fn table_digest(list: &str, file: &str) -> Result<String, String> {
+    list.lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            (fields.next() == Some(file))
+                .then(|| fields.nth(1))
+                .flatten()
+        })
+        .find(|sha| sha.len() == 64)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("the digest list has no SHA-256 for {file}"))
+}
+
+/// Add their articles' redirect titles to official article packs, as each
+/// subject's next version (REM-022.4).
+pub fn add_redirects(args: Vec<OsString>) -> Result<(), String> {
+    let usage = || format!("usage: {ADD_REDIRECTS_USAGE}");
+    let (mut signer, mut registry, mut tables, mut digests) = (None, None, None, None);
+    let mut rest: Vec<PathBuf> = Vec::new();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().map(PathBuf::from).ok_or_else(usage);
+        match arg.to_str() {
+            Some("--sign") => {
+                let secret = crate::signing::read_secret(&value()?)?;
+                let id = key_id(&public_key(&secret));
+                let pinned = OFFICIAL_KEYS
+                    .iter()
+                    .find(|key| key.key_id() == id)
+                    .ok_or("that signing key is not pinned in the app")?;
+                signer = Some((pinned.publisher.to_owned(), secret));
+            }
+            Some("--registry") => registry = Some(value()?),
+            Some("--tables") => tables = Some(value()?),
+            Some("--digests") => digests = Some(value()?),
+            _ => rest.push(PathBuf::from(arg)),
+        }
+    }
+    let (Some(signer), Some(registry), Some(tables), Some(digests)) =
+        (signer, registry, tables, digests)
+    else {
+        return Err(usage());
+    };
+    if rest.len() < 2 {
+        return Err(usage());
+    }
+    let out = rest.remove(0);
+    // The tables are those of the packs' own dump.
+    let header = read_header(
+        &mut std::io::BufReader::new(
+            std::fs::File::open(&rest[0])
+                .map_err(|error| format!("{}: {error}", rest[0].display()))?,
+        ),
+        u64::MAX,
+    )
+    .map_err(|error| format!("{}: {error}", rest[0].display()))?;
+    let (project, date) = (&header.manifest.project, &header.manifest.snapshot);
+    let list = std::fs::read_to_string(&digests)
+        .map_err(|error| format!("{}: {error}", digests.display()))?;
+    let table = |name| {
+        let file = DumpCategoryTables::file_name(project, date, name);
+        table_digest(&list, &file).map(|sha| (tables.join(&file), file, sha))
+    };
+    let (page, page_file, page_sha256) = table("page")?;
+    let (redirect, redirect_file, redirect_sha256) = table("redirect")?;
+    println!("table {page_file} sha256 {page_sha256}");
+    println!("table {redirect_file} sha256 {redirect_sha256}");
+    let report = add_redirect_titles(
+        &rest,
+        &RedirectTables {
+            page,
+            page_sha256,
+            redirect,
+            redirect_sha256,
+        },
+        &out,
+        &registry,
+        &signer,
+        OFFICIAL_KEYS,
+        &mut |table, pass| eprintln!("reading the {table} table, pass {pass}"),
+    )
+    .map_err(|error| error.to_string())?;
+    for (pack, count) in report.packs.iter().zip(&report.counts) {
+        println!(
+            "{} {} v{} {} bytes, {} articles, {} names added, records.bin {} -> {} bytes, {}",
+            pack.pack_id,
+            pack.lineage,
+            pack.version,
+            pack.bytes,
+            pack.articles,
+            count.names_added,
+            count.record_bytes_before,
+            count.record_bytes_after,
+            pack.digest
+        );
+    }
+    for subject in &report.unchanged_subjects {
+        println!("{subject}: no redirect names, nothing published");
+    }
+    let dump = &report.dump;
+    println!(
+        "{} packs; names added {} ({} to a section); redirect pages found {}, longest chain {}",
+        report.packs.len(),
+        report.counts.iter().map(|c| c.names_added).sum::<u64>(),
+        report.section_names,
+        dump.names.len(),
+        dump.names.iter().map(|n| n.hops).max().unwrap_or(0)
+    );
+    println!(
+        "skipped: {} name an article, {} held by another page, {} not navigation titles",
+        report.skipped_shadowing, report.skipped_taken, report.skipped_invalid
+    );
+    println!(
+        "dump: articles matched by page ID {}, by title {}; interwiki redirects {}, from other namespaces {}, stale rows {}",
+        dump.matched_by_id,
+        dump.matched_by_title,
+        dump.interwiki,
+        dump.other_namespace,
+        dump.stale
     );
     Ok(())
 }

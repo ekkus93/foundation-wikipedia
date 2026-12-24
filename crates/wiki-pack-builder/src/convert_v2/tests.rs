@@ -2089,6 +2089,8 @@ fn redirect_titles_are_added_to_published_packs_as_their_next_version() {
     let report = run_add_redirects(&old, &tables, &registry_dir, "redirect-out").unwrap();
 
     assert_eq!(report.packs.len(), old.len());
+    // Algebraic maths, Algebra basics, Cell wall, Analysis situs, Enzymes.
+    assert_eq!(report.counts.iter().map(|c| c.names_added).sum::<u64>(), 5);
     assert_eq!(report.skipped_shadowing, 1, "Enzyme names an article");
     assert_eq!(report.skipped_invalid, 1);
     assert_eq!(report.section_names, 1);
@@ -2100,9 +2102,16 @@ fn redirect_titles_are_added_to_published_packs_as_their_next_version() {
         assert_eq!(after.version, 2, "{}", after.pack_id);
         let (mut old_objects, mut new_objects) =
             (object_digests(before), object_digests(&after.path));
-        assert_ne!(
-            old_objects.remove("records.bin"),
-            new_objects.remove("records.bin")
+        // A pack whose articles gain nothing still moves with its subject.
+        let gained = report
+            .counts
+            .iter()
+            .find(|c| c.pack_id == after.pack_id)
+            .unwrap()
+            .names_added;
+        assert_eq!(
+            old_objects.remove("records.bin") == new_objects.remove("records.bin"),
+            gained == 0
         );
         assert_eq!(old_objects, new_objects, "every other object is unchanged");
         let (old_table, old_manifest) = record_table(before);

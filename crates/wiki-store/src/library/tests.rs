@@ -29,6 +29,7 @@ mod kill;
 mod locked;
 mod merge;
 mod pack_saves;
+mod redirect_names;
 mod split;
 mod title_ranking;
 
