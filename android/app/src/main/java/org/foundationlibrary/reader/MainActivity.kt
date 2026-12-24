@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 
@@ -334,6 +333,11 @@ private fun FoundationApp(session: ChatSession) {
                         takeFocus = returnFocus && !covered,
                         onFocusTaken = { returnFocus = false },
                         onBookmark = { toggleBookmark() },
+                        offlineArticleShown = chatTarget != null,
+                        onChat = {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            shell = shell.showChat()
+                        },
                         onActions = {
                             // A message would cover the menu above the bar.
                             snackbarHostState.currentSnackbarData?.dismiss()
@@ -358,17 +362,6 @@ private fun FoundationApp(session: ChatSession) {
                         }
                     },
             ) {
-                if (SelectionMenu.showAskButton(
-                        selecting = readerControls.selecting,
-                        offlineArticleShown = chatTarget != null,
-                        coveredByChatOrSettings = shell.settingsOpen || shell.chatOpen || shell.actionsOpen,
-                    )
-                ) {
-                    AskAboutThisButton(
-                        onClick = { readerControls.askAboutSelection() },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).zIndex(1f),
-                    )
-                }
                 // Keep the reader mounted while Settings is open: no reload or
                 // loss of the current scroll position.
                 ArticleReader(

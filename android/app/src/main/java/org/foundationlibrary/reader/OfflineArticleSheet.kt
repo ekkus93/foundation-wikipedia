@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +19,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -155,7 +158,13 @@ fun OfflineArticleSheet(
     // Opens fully: half expanded, the lower controls ran off the screen under
     // three-button navigation, where a tap pressed Home instead.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(modifier = Modifier.focusRing(), onDismissRequest = { if (saving == null) onDismiss() }, sheetState = sheetState) {
+    ModalBottomSheet(
+        modifier = Modifier.focusRing(),
+        onDismissRequest = { if (saving == null) onDismiss() },
+        sheetState = sheetState,
+        // The page's own ground, so the cards on it stand out.
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
         OfflineSheetContent(
             title = page.title,
             status = status,
@@ -238,7 +247,7 @@ internal fun OfflineSheetContent(
     Column(
         // Scrolls: with large text or sideways the sheet is taller than the screen.
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Offline", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
@@ -247,13 +256,20 @@ internal fun OfflineSheetContent(
         if (shown == null && message == null) Text("Checking…")
         if (shown != null) {
             Column(
-                modifier = Modifier.semantics(mergeDescendants = true) {
+                modifier = Modifier.sheetCard().semantics(mergeDescendants = true) {
                     stateDescription = shown.label
-                },
+                }.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(shown.label, style = MaterialTheme.typography.titleSmall)
                 Text(shown.description, style = MaterialTheme.typography.bodyMedium)
-                shown.saved?.let { Text("Saved copy: ${OfflineArticleText.summary(it)}") }
+                shown.saved?.let {
+                    Text(
+                        "Saved copy: ${OfflineArticleText.summary(it)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         val offer = shown?.let { OfflineArticleText.saveOffer(it, online) }
@@ -284,7 +300,7 @@ internal fun OfflineSheetContent(
                     "Downloading the article and its images… ${OfflineArticleText.bytes(downloaded)} so far.",
                     modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                PaperButton(onClick = onCancel) { Text("Cancel") }
             }
         }
         message?.let {
@@ -300,7 +316,7 @@ internal fun OfflineSheetContent(
                     ) { Text(offer.label) }
                 }
                 if (shown.saved != null) {
-                    PaperButton(
+                    DangerButton(
                         modifier = Modifier.heightIn(min = 48.dp),
                         onClick = onRemove,
                     ) { Text("Remove saved copy") }
@@ -314,15 +330,25 @@ internal fun OfflineSheetContent(
             }
         }
         Row(
-            modifier = Modifier.switchRow(
+            modifier = Modifier.sheetCard().switchRow(
                 checked = workOffline,
                 enabled = !saving,
                 onCheckedChange = onWorkOffline,
-            ),
+            ).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Work offline (no network)", modifier = Modifier.weight(1f))
             Switch(checked = workOffline, enabled = !saving, onCheckedChange = null)
         }
     }
+}
+
+/** The app's card: a hairline rim and rounded corners. */
+@Composable
+private fun Modifier.sheetCard(): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    return fillMaxWidth().clip(shape)
+        .background(colors.surfaceContainerLowest)
+        .border(1.dp, colors.outlineVariant, shape)
 }

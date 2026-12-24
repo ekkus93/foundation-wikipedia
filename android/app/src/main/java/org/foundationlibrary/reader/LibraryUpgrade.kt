@@ -1,10 +1,17 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -117,67 +124,87 @@ internal fun searchesOnline(chosen: Boolean?, hasPacks: Boolean?, workingOffline
 /** What the reader and the pack manager show about an upgrade. */
 @Composable
 fun LibraryUpgradeCard(upgrade: LibraryUpgrade, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when (upgrade) {
-            is LibraryUpgrade.Running -> {
-                // Said once by a screen reader, when it appears; the bar
-                // holds how far it is, without announcing every step.
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.semantics(mergeDescendants = true) {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                ) {
-                    Text(
-                        stringResource(R.string.library_upgrade_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(stringResource(R.string.library_upgrade_safe))
+    // The dark hero card, inside whatever space the screen gives it.
+    Column(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            // Sets it apart on the dark ground, where the card is as dark.
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val ink = MaterialTheme.colorScheme.onPrimaryContainer
+                when (upgrade) {
+                    is LibraryUpgrade.Running -> {
+                        // Said once by a screen reader, when it appears; the bar
+                        // holds how far it is, without announcing every step.
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            Text(
+                                stringResource(R.string.library_upgrade_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(stringResource(R.string.library_upgrade_safe))
+                        }
+                        val description = stringResource(R.string.library_upgrade_progress)
+                        val bar = Modifier.fillMaxWidth().semantics { contentDescription = description }
+                        val percent = upgrade.percent
+                        if (percent == null) {
+                            LinearProgressIndicator(modifier = bar, color = ink, trackColor = ink.copy(alpha = 0.24f))
+                            Text(stringResource(R.string.library_upgrade_preparing))
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { percent / 100f },
+                                modifier = bar,
+                                color = ink,
+                                trackColor = ink.copy(alpha = 0.24f),
+                            )
+                            Text(stringResource(R.string.library_upgrade_percent, percent))
+                        }
+                        Text(
+                            stringResource(R.string.library_upgrade_slow),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        // A screen that turns off puts the app in the background,
+                        // where Android may stop it.
+                        val view = LocalView.current
+                        DisposableEffect(view) {
+                            view.keepScreenOn = true
+                            onDispose { view.keepScreenOn = false }
+                        }
+                    }
+                    is LibraryUpgrade.NoRoom -> {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        ) {
+                            // An icon as well as the wording: never colour alone.
+                            Icon(Icons.Filled.Warning, contentDescription = null)
+                            Text(
+                                stringResource(R.string.library_upgrade_no_room_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.library_upgrade_no_room,
+                                    OfflineArticleText.bytes(upgrade.neededBytes),
+                                    OfflineArticleText.bytes(upgrade.freeBytes),
+                                ),
+                            )
+                        }
+                        PaperButton(onClick = onRetry) { Text(stringResource(R.string.library_upgrade_retry)) }
+                    }
                 }
-                val description = stringResource(R.string.library_upgrade_progress)
-                val bar = Modifier.fillMaxWidth().semantics { contentDescription = description }
-                val percent = upgrade.percent
-                if (percent == null) {
-                    LinearProgressIndicator(modifier = bar)
-                    Text(stringResource(R.string.library_upgrade_preparing))
-                } else {
-                    LinearProgressIndicator(progress = { percent / 100f }, modifier = bar)
-                    Text(stringResource(R.string.library_upgrade_percent, percent))
-                }
-                Text(
-                    stringResource(R.string.library_upgrade_slow),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                // A screen that turns off puts the app in the background,
-                // where Android may stop it.
-                val view = LocalView.current
-                DisposableEffect(view) {
-                    view.keepScreenOn = true
-                    onDispose { view.keepScreenOn = false }
-                }
-            }
-            is LibraryUpgrade.NoRoom -> {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.semantics(mergeDescendants = true) {
-                        liveRegion = LiveRegionMode.Polite
-                    },
-                ) {
-                    Text(
-                        stringResource(R.string.library_upgrade_no_room_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        stringResource(
-                            R.string.library_upgrade_no_room,
-                            OfflineArticleText.bytes(upgrade.neededBytes),
-                            OfflineArticleText.bytes(upgrade.freeBytes),
-                        ),
-                    )
-                }
-                PaperButton(onClick = onRetry) { Text(stringResource(R.string.library_upgrade_retry)) }
             }
         }
     }

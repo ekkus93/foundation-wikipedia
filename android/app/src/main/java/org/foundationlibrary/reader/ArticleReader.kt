@@ -1,6 +1,5 @@
 package org.foundationlibrary.reader
 
-import androidx.compose.ui.semantics.Role
 import android.annotation.SuppressLint
 import android.util.Log
 import android.view.GestureDetector
@@ -12,7 +11,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,12 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -653,19 +650,13 @@ fun ArticleReader(
 
     Column(modifier = modifier.fillMaxSize()) {
         if (!hidden && libraryProblem != null) {
-            Text(
-                libraryProblem!!,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            )
+            ReaderErrorLine(libraryProblem!!)
         }
         val problem = searchProblem
         if (!hidden && problem != null) {
-            Text(
+            ReaderErrorLine(
                 problem,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    .testTag("reader-search-problem")
+                modifier = Modifier.testTag("reader-search-problem")
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -951,23 +942,11 @@ fun ArticleReader(
                                 )
                             }
                         }
-                        items(hits, key = { "${it.entry.online}:${it.entry.project}:${it.entry.pageId}" }) { result ->
+                        itemsIndexed(hits, key = { _, it -> "${it.entry.online}:${it.entry.project}:${it.entry.pageId}" }) { index, result ->
                             val hit = result.entry
-                            Column(
-                                modifier = Modifier.fillMaxWidth()
-                                    .clickable(role = Role.Button) { openPage(hit.project, hit.pageId, hit.title, hit.online) }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                            ) {
-                                Text(hit.title, style = MaterialTheme.typography.titleMedium)
-                                result.source?.let { source ->
-                                    Text(
-                                        source,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                            SearchResultRow(result, first = index == 0, last = index == hits.lastIndex) {
+                                openPage(hit.project, hit.pageId, hit.title, hit.online)
                             }
-                            HorizontalDivider()
                         }
                     }
                 }

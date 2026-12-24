@@ -1,8 +1,12 @@
 package org.foundationlibrary.reader
 
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -44,9 +49,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
 /*
- * The reader's bottom bar (2026-12-09 redesign): Back, Forward, Bookmark and
- * the menu, where a thumb reaches them. Replaces the floating "Actions"
- * button. The bar's colour reaches under the phone's navigation bar.
+ * The reader's bottom bar: Back, Forward, Bookmark and the menu, where a thumb
+ * reaches them, and Ask. It floats inset from the screen's edges above the
+ * phone's navigation bar; the space it takes is kept free of the article.
  */
 
 /**
@@ -68,7 +73,13 @@ object ReaderChrome {
 
     fun isCompact(windowHeightDp: Int): Boolean = windowHeightDp < COMPACT_HEIGHT_DP
 
-    fun bottomBarMinHeightDp(compact: Boolean): Int = if (compact) MIN_TARGET_DP else 56
+    fun bottomBarMinHeightDp(compact: Boolean): Int = if (compact) 52 else 64
+
+    /** The gap above and below the floating bar. */
+    fun bottomBarMarginDp(compact: Boolean): Int = if (compact) 4 else 10
+
+    /** Narrower than this inside, Ask drops its icon to keep its word whole. */
+    const val ASK_ICON_MIN_WIDTH_DP = 300
 
     // The search field keeps its own height (56 dp) even when compact: the
     // Material text field's built-in padding clipped the query at 48 dp
@@ -91,6 +102,10 @@ fun ReaderBottomBar(
     /** Give the menu button keyboard focus: what it opened has closed. */
     takeFocus: Boolean = false,
     onFocusTaken: () -> Unit = {},
+    /** An article from the offline packs is shown: the only kind chat reads. */
+    offlineArticleShown: Boolean = false,
+    /** Open the chat, as the menu's Chat does. */
+    onChat: () -> Unit = {},
 ) {
     val menuFocus = remember { FocusRequester() }
     LaunchedEffect(takeFocus) {
@@ -100,66 +115,82 @@ fun ReaderBottomBar(
         }
     }
     val compact = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .heightIn(min = ReaderChrome.bottomBarMinHeightDp(compact).dp)
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(enabled = controls.canGoBack, onClick = { controls.goBack() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                IconButton(enabled = controls.canGoForward, onClick = { controls.goForward() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
-                }
-                IconButton(enabled = pageShown, onClick = onBookmark) {
-                    Icon(
-                        if (bookmarked) BookmarkFilled else BookmarkOutline,
-                        contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark",
-                        tint = if (bookmarked) MaterialTheme.colorScheme.secondary else LocalIconTint(),
-                    )
-                }
-                IconButton(onClick = onActions, modifier = Modifier.focusRequester(menuFocus)) {
-                    Icon(
-                        Icons.Filled.MoreVert,
-                        contentDescription = if (actionsOpen) "Close reader actions" else "Open reader actions",
-                    )
+    val margin = ReaderChrome.bottomBarMarginDp(compact).dp
+    val colors = MaterialTheme.colorScheme
+    val askAboutSelection = SelectionMenu.showAskButton(
+        selecting = controls.selecting,
+        offlineArticleShown = offlineArticleShown,
+        coveredByChatOrSettings = actionsOpen,
+    )
+    Box(
+        modifier = Modifier.fillMaxWidth()
+            .background(colors.background)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 12.dp, vertical = margin),
+    ) {
+        val shape = RoundedCornerShape(22.dp)
+        Surface(
+            // Nearly opaque: there is no blur behind it on older phones.
+            color = colors.surfaceContainerLowest.copy(alpha = 0.92f),
+            contentColor = colors.onSurface,
+            shape = shape,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            BoxWithConstraints {
+                val askIcon = maxWidth >= ReaderChrome.ASK_ICON_MIN_WIDTH_DP.dp
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .heightIn(min = ReaderChrome.bottomBarMinHeightDp(compact).dp)
+                        .padding(start = 6.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(enabled = controls.canGoBack, onClick = { controls.goBack() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                        IconButton(enabled = controls.canGoForward, onClick = { controls.goForward() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward")
+                        }
+                        IconButton(enabled = pageShown, onClick = onBookmark) {
+                            Icon(
+                                if (bookmarked) BookmarkFilled else BookmarkOutline,
+                                contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark",
+                            )
+                        }
+                        IconButton(onClick = onActions, modifier = Modifier.focusRequester(menuFocus)) {
+                            Icon(
+                                Icons.Filled.MoreVert,
+                                contentDescription = if (actionsOpen) "Close reader actions" else "Open reader actions",
+                            )
+                        }
+                    }
+                    // The one accent: ask about the selection, else open the chat.
+                    val spoken = when {
+                        askAboutSelection -> ASK_SELECTION
+                        offlineArticleShown -> ASK_ARTICLE
+                        else -> ASK_CHAT
+                    }
+                    InkButton(
+                        onClick = { if (askAboutSelection) controls.askAboutSelection() else onChat() },
+                        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = spoken },
+                        icon = if (askIcon) ChatBubble else null,
+                    ) { Text("Ask", maxLines = 1) }
                 }
             }
         }
     }
 }
 
-/**
- * The reader's own "Ask about this", shown while text is selected, so asking
- * does not depend on the phone's selection menu.
- */
-@Composable
-fun AskAboutThisButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = ReaderChrome.MIN_TARGET_DP.dp)
-            .semantics { contentDescription = "Ask about this" },
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shadowElevation = 6.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(ChatBubble, contentDescription = null)
-            Text("Ask about this", style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
+/** What TalkBack and voice control hear for Ask; each begins with the word shown. */
+internal const val ASK_SELECTION = "Ask about selection"
+internal const val ASK_ARTICLE = "Ask about this article"
+internal const val ASK_CHAT = "Ask, open chat"
 
 /** The menu opened from the bar's ⋮: Chat, Offline and Settings. */
 @Composable
@@ -172,14 +203,16 @@ fun ReaderActionsMenu(
 ) {
     Surface(
         modifier = modifier.widthIn(min = 200.dp, max = 320.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 6.dp,
-        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 8.dp,
     ) {
-        Column(modifier = Modifier.width(IntrinsicSize.Max).padding(vertical = 8.dp)) {
+        Column(modifier = Modifier.width(IntrinsicSize.Max)) {
             MenuRow(ChatBubble, "Chat", onChat, Modifier.focusRequester(chatFocus))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             MenuRow(SaveOffline, "Offline", onOffline)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             MenuRow(Icons.Filled.Settings, "Settings", onSettings)
         }
     }
@@ -189,19 +222,23 @@ fun ReaderActionsMenu(
 private fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 54.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 16.dp, end = 28.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 14.dp, end = 28.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        // The icon sits in a small well.
+        Box(
+            modifier = Modifier.size(30.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
-
-@Composable
-private fun LocalIconTint(): Color = androidx.compose.material3.LocalContentColor.current
 
 /** A 24-dp icon from Material path data (the core icon set lacks these). */
 private fun materialIcon(name: String, pathData: String): ImageVector =

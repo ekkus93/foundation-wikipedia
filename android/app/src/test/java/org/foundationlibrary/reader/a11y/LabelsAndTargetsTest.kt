@@ -14,14 +14,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import org.foundationlibrary.reader.AskAboutThisButton
 import org.foundationlibrary.reader.ImageAvailabilityText
 import org.foundationlibrary.reader.ImageNotices
 import org.foundationlibrary.reader.ReaderActionsMenu
 import org.foundationlibrary.reader.ReaderBottomBar
 import org.foundationlibrary.reader.ReaderControls
 import org.foundationlibrary.reader.ReaderSearchBar
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,7 +62,6 @@ class LabelsAndTargetsTest {
                         modifier = androidx.compose.ui.Modifier, chatFocus = remember { FocusRequester() },
                         onChat = {}, onOffline = {}, onSettings = {},
                     )
-                    AskAboutThisButton(onClick = {})
                     ReaderBottomBar(
                         controls = ReaderControls().apply { canGoBack = true },
                         bookmarked = false, pageShown = true, actionsOpen = false,
@@ -83,6 +83,51 @@ class LabelsAndTargetsTest {
             val touch = node.touchBoundsInRoot
             assertTrue("${node.spoken()}: ${touch.width} x ${touch.height}", touch.width >= min && touch.height >= min)
         }
+    }
+
+    /** The bar alone, recording which way Ask went. */
+    private fun ask(selecting: Boolean, offlineArticle: Boolean): Pair<String, List<String>> {
+        val went = mutableListOf<String>()
+        val controls = ReaderControls().apply {
+            this.selecting = selecting
+            askAboutSelection = { went.add("selection") }
+        }
+        compose.setContent {
+            AppTheme {
+                ReaderBottomBar(
+                    controls = controls, bookmarked = false, pageShown = offlineArticle,
+                    actionsOpen = false, onBookmark = {}, onActions = {},
+                    offlineArticleShown = offlineArticle, onChat = { went += "chat" },
+                )
+            }
+        }
+        val button = compose.onNodeWithContentDescription("Ask", substring = true)
+        val spoken = button.fetchSemanticsNode().spoken()
+        button.performClick()
+        compose.waitForIdle()
+        return spoken to went
+    }
+
+    @Test
+    fun askWithTextSelectedAsksAboutTheSelection() {
+        val (spoken, went) = ask(selecting = true, offlineArticle = true)
+        assertTrue(spoken, spoken.startsWith("Ask about selection"))
+        assertEquals(listOf("selection"), went)
+    }
+
+    @Test
+    fun askWithNothingSelectedOpensTheChat() {
+        val (spoken, went) = ask(selecting = false, offlineArticle = true)
+        assertTrue(spoken, spoken.startsWith("Ask about this article"))
+        assertEquals(listOf("chat"), went)
+    }
+
+    /** Chat reads only offline articles, so a selection elsewhere just opens it. */
+    @Test
+    fun askOutsideAnOfflineArticleOpensTheChat() {
+        val (spoken, went) = ask(selecting = true, offlineArticle = false)
+        assertTrue(spoken, spoken.startsWith("Ask, open chat"))
+        assertEquals(listOf("chat"), went)
     }
 
     @Test
