@@ -159,6 +159,9 @@ pub(crate) struct Published {
     pub catalog_sig: Vec<u8>,
     /// Release files by name (`<pack_id>.wpack`).
     pub files: HashMap<String, Vec<u8>>,
+    /// Cut the next asset response after this many body bytes, as a
+    /// dropped connection does (the header still promises the full size).
+    pub cut: Option<usize>,
 }
 
 impl Published {
@@ -188,6 +191,7 @@ impl Published {
             catalog,
             catalog_sig,
             files,
+            cut: None,
         }
     }
 
@@ -201,17 +205,22 @@ impl Published {
 
 pub(crate) fn serve(published: Arc<Mutex<Published>>) -> (OfficialSource, Seen) {
     let server = fake_github(move |sni, head| {
-        let published = published.lock().unwrap();
+        let mut published = published.lock().unwrap();
         let path = head.split(' ').nth(1).unwrap_or_default();
         if sni != RELEASE_HOST {
             let name = path
                 .strip_prefix("/asset/")
                 .and_then(|rest| rest.split('?').next())
                 .unwrap_or_default();
-            return match published.files.get(name) {
+            let mut response = match published.files.get(name) {
                 Some(body) => ranged(body, head),
-                None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
+                None => return b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec(),
             };
+            if let Some(cut) = published.cut.take() {
+                let body = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+                response.truncate(body + cut);
+            }
+            return response;
         }
         let name = path.rsplit('/').next().unwrap_or_default();
         if published.files.contains_key(name) {
@@ -578,5 +587,310 @@ fn a_missing_official_volume_is_downloaded_alone_by_its_lineage() {
     assert_eq!(restored.len(), 1);
     assert_eq!(restored[0].digest, volume.digest);
     assert_eq!(article(&library)[0].status, store::VolumeStatus::Present);
+    fs::remove_dir_all(dir).ok();
+}
+
+/// A source with no connectivity, as in airplane mode: nothing listens on
+/// the address it connects to, so every connection is refused.
+fn offline(source: &OfficialSource) -> OfficialSource {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = closed.local_addr().unwrap();
+    drop(closed);
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(rustls::RootCertStore::empty())
+    .with_no_client_auth();
+    OfficialSource {
+        connector: Arc::new(crate::pack_download::TlsConnector::for_test(tls, address)),
+        keyring: source.keyring.clone(),
+        catalog_url: source.catalog_url.clone(),
+        catalog_signature_url: source.catalog_signature_url.clone(),
+    }
+}
+
+fn no_network<T>(result: Result<T, OfficialError>) -> bool {
+    matches!(
+        result,
+        Err(OfficialError::Download(DownloadError::Transport))
+    )
+}
+
+fn lineage_versions(library: &Library, lineage: &str) -> Vec<u64> {
+    library
+        .packs()
+        .unwrap()
+        .into_iter()
+        .filter(|pack| pack.lineage == lineage)
+        .map(|pack| pack.version)
+        .collect()
+}
+
+/// REM-019.3: with no connectivity a catalog refresh or a download fails as
+/// a network error and changes nothing; an update cut off mid-transfer
+/// keeps the installed version and what arrived, and resumes from there
+/// once the network is back.
+#[test]
+fn no_connectivity_or_an_interrupted_update_keeps_the_installed_pack_and_the_download_resumes() {
+    let dir = temp("offline-update");
+    let (root, library) = root_and_library(&dir);
+    let published = Arc::new(Mutex::new(Published::science(2, 1)));
+    let (source, seen) = serve(published.clone());
+    let airplane = offline(&source);
+
+    // First use without a network: nothing is stored or installed.
+    assert!(no_network(refresh_catalog(&root, &airplane, NEVER)));
+    assert!(stored_catalog(&root, &source.keyring).is_none());
+    refresh_catalog(&root, &source, NEVER).unwrap();
+    install(&root, &library, &source, "enwiki-science-01").unwrap();
+
+    // Version 2 is published; offline, the refresh fails and the stored
+    // catalog and installed pack stay as they were.
+    *published.lock().unwrap() = Published::science(3, 2);
+    assert!(no_network(refresh_catalog(&root, &airplane, NEVER)));
+    let stored = stored_catalog(&root, &source.keyring).unwrap();
+    assert_eq!(stored.sequence, 2);
+    assert!(available_updates(&library, &stored).is_empty());
+    assert_eq!(search(&library, "v1"), ["Atom"]);
+
+    // Online, the update is offered; its transfer is cut off half way.
+    let catalog = refresh_catalog(&root, &source, NEVER).unwrap();
+    assert_eq!(available_updates(&library, &catalog).len(), 1);
+    let size = published.lock().unwrap().files["enwiki-science-01.wpack"].len();
+    published.lock().unwrap().cut = Some(size / 2);
+    assert!(no_network(install(
+        &root,
+        &library,
+        &source,
+        "enwiki-science-01"
+    )));
+    assert_eq!(partial_bytes(&root, "enwiki-science-01"), (size / 2) as u64);
+    // A retry without a network fails the same way and keeps what arrived.
+    assert!(no_network(install(
+        &root,
+        &library,
+        &airplane,
+        "enwiki-science-01"
+    )));
+    assert_eq!(partial_bytes(&root, "enwiki-science-01"), (size / 2) as u64);
+    // The installed version was never touched.
+    assert_eq!(lineage_versions(&library, ARTICLES), [1]);
+    assert_eq!(search(&library, "v1"), ["Atom"]);
+    assert_eq!(available_updates(&library, &catalog).len(), 1);
+
+    // Back online: the download resumes where it stopped and replaces v1.
+    seen.lock().unwrap().clear();
+    install(&root, &library, &source, "enwiki-science-01").unwrap();
+    let resumed = format!("Range: bytes={}-", size / 2);
+    assert!(seen
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(_, head)| head.contains(&resumed)));
+    assert_eq!(lineage_versions(&library, ARTICLES), [2]);
+    assert_eq!(search(&library, "v2"), ["Atom"]);
+    assert_eq!(partial_bytes(&root, "enwiki-science-01"), 0);
+    assert_eq!(fs::read_dir(root.join(HOLDING_DIR)).unwrap().count(), 0);
+    fs::remove_dir_all(dir).ok();
+}
+
+/// REM-019.3, opt-in: the real signed catalog and real official packs go
+/// through the client's catalog, download and update code against a local
+/// stand-in for the release host (the real host is never contacted).
+///
+/// - `FOUNDATION_REAL_CATALOG_DIR`: holds `catalog.json` and
+///   `catalog.json.sig`.
+/// - `FOUNDATION_REAL_PACK_DIRS`: `:`-separated folders holding the listed
+///   `<pack_id>.wpack` files.
+/// - `FOUNDATION_REAL_PACK_ID`: the article pack to download (default
+///   `enwiki-cs-01`).
+/// - `FOUNDATION_REAL_OLD_PACK_DIR` (optional): an older version of that
+///   pack and its image volumes, installed first so the download is an
+///   update. Files are read, never moved.
+/// - `FOUNDATION_REHEARSAL_CATALOG_KEY` (optional): the public key (hex)
+///   of a throwaway key that signed a rehearsal catalog. It is trusted for
+///   that catalog only, never pinned; the packs still have to verify
+///   against the pinned publisher key.
+#[test]
+#[ignore = "needs the real signed catalog and packs (REM-019.3)"]
+fn the_real_signed_catalog_downloads_resumes_and_updates_through_the_client() {
+    use wiki_pack_format::signature::OFFICIAL_KEYS;
+    let Ok(catalog_dir) = std::env::var("FOUNDATION_REAL_CATALOG_DIR") else {
+        eprintln!("FOUNDATION_REAL_CATALOG_DIR is not set; skipped");
+        return;
+    };
+    let catalog_dir = PathBuf::from(catalog_dir);
+    let pack_dirs: Vec<PathBuf> = std::env::var("FOUNDATION_REAL_PACK_DIRS")
+        .expect("FOUNDATION_REAL_PACK_DIRS")
+        .split(':')
+        .map(PathBuf::from)
+        .collect();
+    let pack_id =
+        std::env::var("FOUNDATION_REAL_PACK_ID").unwrap_or_else(|_| "enwiki-cs-01".into());
+    let find = |name: &str| {
+        pack_dirs
+            .iter()
+            .map(|dir| dir.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| panic!("{name} is in none of FOUNDATION_REAL_PACK_DIRS"))
+    };
+    let catalog_bytes = fs::read(catalog_dir.join("catalog.json")).unwrap();
+    let catalog_sig = fs::read(catalog_dir.join("catalog.json.sig")).unwrap();
+    let mut keyring = OFFICIAL_KEYS.to_vec();
+    if let Ok(public) = std::env::var("FOUNDATION_REHEARSAL_CATALOG_KEY") {
+        let bytes: Vec<u8> = (0..public.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&public[at..at + 2], 16).unwrap())
+            .collect();
+        keyring.push(TrustedKey {
+            publisher: "foundation-wikipedia",
+            public_key: bytes.try_into().expect("a 32-byte public key"),
+            valid_from: "20260101",
+            valid_until: None,
+            revoked: false,
+        });
+        eprintln!("rehearsal: the catalog is signed by a throwaway key");
+    }
+
+    // Accepted by a client that already holds the published sequence 1.
+    let offered = publisher_catalog::verify(
+        &catalog_bytes,
+        &CatalogSignature::parse(&catalog_sig).unwrap(),
+        &keyring,
+        Some(1),
+    )
+    .unwrap();
+    assert!(offered.sequence > 1);
+    let release = format!("https://{RELEASE_HOST}{RELEASE_PATH_PREFIX}");
+    assert!(offered
+        .packs
+        .iter()
+        .all(|pack| pack.url.starts_with(&release)
+            && pack.url.ends_with(&format!("/{}.wpack", pack.pack_id))));
+    let entry = offered
+        .packs
+        .iter()
+        .find(|pack| pack.pack_id == pack_id)
+        .expect("the pack is listed")
+        .clone();
+
+    let dir = temp("real-catalog");
+    let root = dir.join("data");
+    fs::create_dir_all(root.join(HOLDING_DIR)).unwrap();
+    let library = Library::open(&crate::android::library_dir(&root), OFFICIAL_KEYS).unwrap();
+    let published = Arc::new(Mutex::new(Published {
+        catalog: catalog_bytes,
+        catalog_sig,
+        files: HashMap::new(),
+        cut: None,
+    }));
+    let (mut source, seen) = serve(published.clone());
+    source.keyring = keyring.clone();
+    let airplane = offline(&source);
+
+    let catalog = refresh_catalog(&root, &source, NEVER).unwrap();
+    assert_eq!(catalog, offered);
+    assert_eq!(
+        stored_catalog(&root, &keyring).map(|stored| stored.sequence),
+        Some(offered.sequence)
+    );
+
+    if let Ok(old) = std::env::var("FOUNDATION_REAL_OLD_PACK_DIR") {
+        let old = PathBuf::from(old);
+        for file in plan(&library, &catalog, &pack_id).unwrap() {
+            let path = old.join(format!("{}.wpack", file.pack_id));
+            if !path.is_file() {
+                continue;
+            }
+            let bytes = fs::metadata(&path).unwrap().len();
+            let reader = std::io::BufReader::new(File::open(&path).unwrap());
+            let pack = library.install(reader, bytes, |_| true).unwrap();
+            assert_eq!(pack.trust, store::InstalledTrust::VerifiedPublisher);
+            eprintln!("installed first: {} version {}", pack.pack_id, pack.version);
+        }
+        let updates = available_updates(&library, &catalog);
+        assert!(
+            updates.iter().any(|update| update.pack.pack_id == pack_id),
+            "the catalog offers {pack_id} as an update"
+        );
+    }
+    let before = lineage_versions(&library, &entry.lineage);
+
+    let planned = plan(&library, &catalog, &pack_id).unwrap();
+    for file in &planned {
+        let name = format!("{}.wpack", file.pack_id);
+        let bytes = fs::read(find(&name)).unwrap();
+        assert_eq!(bytes.len() as u64, file.bytes, "{name}: catalog size");
+        published.lock().unwrap().files.insert(name, bytes);
+    }
+    eprintln!(
+        "catalog sequence {}, {} entries; {pack_id} fetches {:?}",
+        catalog.sequence,
+        catalog.packs.len(),
+        planned
+            .iter()
+            .map(|file| (&file.pack_id, file.bytes))
+            .collect::<Vec<_>>()
+    );
+
+    // A corrupted transfer of the pack fails verification and installs
+    // nothing of it; any image volumes it needed are installed first.
+    let name = format!("{pack_id}.wpack");
+    let good = published.lock().unwrap().files[&name].clone();
+    let mut bad = good.clone();
+    bad[good.len() / 2] ^= 1;
+    published.lock().unwrap().files.insert(name.clone(), bad);
+    let failed = install(&root, &library, &source, &pack_id);
+    assert!(
+        matches!(failed, Err(OfficialError::Install(_))),
+        "{failed:?}"
+    );
+    assert_eq!(partial_bytes(&root, &pack_id), 0);
+    assert_eq!(lineage_versions(&library, &entry.lineage), before);
+    published.lock().unwrap().files.insert(name.clone(), good);
+    assert_eq!(plan(&library, &catalog, &pack_id).unwrap().len(), 1);
+
+    // Interrupted half way, then retried with no network.
+    let half = entry.bytes / 2;
+    published.lock().unwrap().cut = Some(half as usize);
+    assert!(matches!(
+        install(&root, &library, &source, &pack_id),
+        Err(OfficialError::Download(DownloadError::Transport))
+    ));
+    assert_eq!(partial_bytes(&root, &pack_id), half);
+    assert!(matches!(
+        install(&root, &library, &airplane, &pack_id),
+        Err(OfficialError::Download(DownloadError::Transport))
+    ));
+    assert_eq!(partial_bytes(&root, &pack_id), half);
+    assert_eq!(lineage_versions(&library, &entry.lineage), before);
+
+    // Back online: resumed with a range request, verified and installed.
+    seen.lock().unwrap().clear();
+    let installed = install(&root, &library, &source, &pack_id).unwrap();
+    assert!(seen
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(_, head)| head.contains(&format!("Range: bytes={half}-"))));
+    let pack = installed.last().unwrap();
+    assert_eq!(pack.digest, entry.digest);
+    assert_eq!(pack.trust, store::InstalledTrust::VerifiedPublisher);
+    assert_eq!(lineage_versions(&library, &entry.lineage), [entry.version]);
+    let packs = library.packs().unwrap();
+    let article = packs.iter().find(|p| p.digest == entry.digest).unwrap();
+    let volumes = store::volume_dependencies(article, &packs);
+    assert_eq!(volumes.len(), entry.image_volumes.len());
+    assert!(volumes
+        .iter()
+        .all(|volume| volume.status == store::VolumeStatus::Present));
+    assert_eq!(fs::read_dir(root.join(HOLDING_DIR)).unwrap().count(), 0);
+    eprintln!(
+        "{pack_id}: versions before {before:?}, after [{}]; {} image volumes present",
+        entry.version,
+        volumes.len()
+    );
     fs::remove_dir_all(dir).ok();
 }
