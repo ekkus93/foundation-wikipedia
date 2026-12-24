@@ -56,11 +56,11 @@ On the build host, shared with other heavy work (load average 12–28), so times
 
 ## Outputs
 
-Not published or uploaded. The official packs, registry, card and catalogs are unchanged. In the worktree `.claude/worktrees/agent-a898d871fd25a79af`:
+Not published or uploaded. The official packs, registry, card and catalogs are unchanged. Moved on 2026-12-24 from the build worktree to `tmp/series-v3-redirects-2026-12-24/` in the main checkout (checksums re-verified there):
 
-- `tmp/series-v3-redirects/`: the 49 packs, 3,504,267,936 bytes (version 2: 3,475,974,541).
-- `tmp/series-v3-redirects.sha256`: their SHA-256s (the list is below).
-- `tmp/registry-redirects/registry.json`: the registry that records version 3.
+- `packs/`: the 49 packs, 3,504,267,936 bytes (version 2: 3,475,974,541).
+- `series-v3-redirects.sha256`: their SHA-256s (the list is below).
+- `registry-redirects/registry.json`: the registry that records version 3.
 - `tmp/add-redirects.txt`: the run's report, with each pack's digest and counts.
 
 ```
