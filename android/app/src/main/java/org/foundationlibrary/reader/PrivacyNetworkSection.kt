@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
@@ -63,6 +64,8 @@ fun PrivacyNetworkSection() {
         )
     }
     var saveFailed by remember { mutableStateOf(false) }
+    // Large text needs the card's width to keep words whole (REM-016.3).
+    val inset = if (LocalDensity.current.fontScale > 1.3f) 8.dp else CARD_INSET
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Privacy & Network", style = MaterialTheme.typography.titleLarge)
         AppCard(modifier = Modifier.fillMaxWidth()) {
@@ -104,7 +107,7 @@ fun PrivacyNetworkSection() {
         AppCard(modifier = Modifier.fillMaxWidth()) {
             ANDROID_NETWORK_DISCLOSURES.forEachIndexed { index, line ->
                 if (index > 0) HairlineDivider()
-                Text("• $line", modifier = Modifier.padding(CARD_INSET))
+                Text("• $line", modifier = Modifier.padding(horizontal = inset, vertical = 12.dp))
             }
         }
     }
