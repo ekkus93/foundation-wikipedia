@@ -206,3 +206,35 @@ fn one_result_per_page_from_the_winning_copy_and_none_from_a_pack_not_ready() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Every statement the title stage adds is an index search (or the full-text
+/// match itself); only `packs`, one row per installed pack, is scanned.
+#[test]
+fn every_title_statement_searches_an_index() {
+    use super::super::title_search::*;
+    let (root, library) = library_of("title-plans", many(1, 5, "Water {}", "water"));
+    let conn = super::super::lock(&library.conn);
+    for (name, sql, scanned) in [
+        ("projects", PROJECTS_SQL, Some("packs")),
+        ("exact title", TITLE_KEY_SQL, None),
+        ("title prefix", TITLE_RANGE_SQL, None),
+        ("page copy", PAGE_SQL, None),
+        ("title matches", TITLE_ENTRIES_SQL, Some("article_fts")),
+        ("entry article", ENTRY_SQL, None),
+    ] {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let unbound = vec![rusqlite::types::Value::Null; stmt.parameter_count()];
+        let steps: Vec<String> = stmt
+            .query_map(rusqlite::params_from_iter(unbound), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        println!("{name}: {}", steps.join(" | "));
+        for step in steps.iter().filter(|step| step.starts_with("SCAN ")) {
+            let table = step.split(' ').nth(1).unwrap();
+            assert_eq!(Some(table), scanned, "{name}: {steps:?}");
+        }
+    }
+    drop(conn);
+    let _ = std::fs::remove_dir_all(&root);
+}

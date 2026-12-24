@@ -28,6 +28,9 @@ use wiki_store::search_index::TermMatch;
 const MAX_PACK_BYTES: u64 = 8 << 30;
 const MAX_QUERY_BYTES: usize = 1024;
 const MAX_RESULTS: u32 = 100;
+/// Saved titles holding the query's words that are considered for a search:
+/// more than the results, so the one the query names is among them.
+const MAX_SAVED_CANDIDATES: usize = 500;
 /// The library's directory inside the app data directory.
 pub(crate) const LIBRARY_DIR: &str = "library";
 /// Where downloads and folder-import copies wait, on the library's file
@@ -996,18 +999,9 @@ impl OfflineLibrary {
         if ranked.is_empty() {
             ranked = self.library.search_bounded(&query, limit, TermMatch::Any)?;
         }
-        // A title equal to the query first, then by rank.
-        let wanted = normalized_title(&query);
-        ranked.sort_by(|a, b| {
-            let inexact =
-                |hit: &wiki_store::search_index::SearchHit| normalized_title(&hit.title) != wanted;
-            inexact(&a.0)
-                .cmp(&inexact(&b.0))
-                .then(a.1.total_cmp(&b.1))
-                .then((&a.0.key.project, a.0.key.page_id).cmp(&(&b.0.key.project, b.0.key.page_id)))
-        });
         let mut hits = Vec::new();
-        for (hit, _) in ranked.into_iter().take(limit) {
+        // The library's order is the result (REM-022.2).
+        for (hit, _) in ranked {
             let pack = self
                 .library
                 .article_pack(&hit.key.project, hit.key.page_id)?
@@ -1021,29 +1015,56 @@ impl OfflineLibrary {
             });
         }
         // UX-004: saved articles whose title contains every word of the query.
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        let mut saved = self.library.saved_titles_matching(&words, limit)?;
+        // Each takes the place its title has in the library's order, so the
+        // article a query names is listed even when packs fill the limit.
+        let words: Vec<String> = query
+            .split(|c: char| c.is_whitespace() || c == '_')
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        let mut saved = self
+            .library
+            .saved_titles_matching(&words, MAX_SAVED_CANDIDATES)?;
         if self.library.old_saves_remain()? {
             saved.extend(wiki_store::saved_articles::list_saved_articles(&self.root)?);
         }
         for article in saved {
-            if hits.len() >= limit {
-                break;
-            }
             let title = article.title.to_lowercase();
             let listed = hits
                 .iter()
                 .any(|hit| hit.project == article.project && hit.page_id == article.page_id);
             if !listed && words.iter().all(|word| title.contains(word.as_str())) {
-                hits.push(SearchHit {
-                    project: article.project,
-                    page_id: article.page_id,
-                    revision_id: article.revision_id,
-                    title: article.title,
-                    pack: String::new(),
-                });
+                let class = store::title_match(&query, &article.title);
+                let mut place = hits.len();
+                for (index, hit) in hits.iter().enumerate() {
+                    let mut other = store::title_match(&query, &hit.title);
+                    // A pack hit the query names by a redirect title.
+                    if other > store::TitleMatch::Redirect
+                        && self
+                            .library
+                            .lookup_title(&hit.project, &query)?
+                            .is_some_and(|key| key.page_id == hit.page_id)
+                    {
+                        other = store::TitleMatch::Redirect;
+                    }
+                    if other > class {
+                        place = index;
+                        break;
+                    }
+                }
+                hits.insert(
+                    place,
+                    SearchHit {
+                        project: article.project,
+                        page_id: article.page_id,
+                        revision_id: article.revision_id,
+                        title: article.title,
+                        pack: String::new(),
+                    },
+                );
             }
         }
+        hits.truncate(limit);
         Ok(hits)
     }
 
@@ -1302,15 +1323,6 @@ impl OfflineLibrary {
 /// An article, its text licence, and the digest of the pack it came from
 /// (`None` for a saved copy).
 type SourcedArticle = (Article, Option<String>, Option<String>);
-
-/// A title compared as a reader would: case and spacing ignored.
-fn normalized_title(text: &str) -> String {
-    text.split(|c: char| c.is_whitespace() || c == '_')
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 /// The data directory's library, for tests in other modules.
 #[cfg(test)]
@@ -4104,7 +4116,7 @@ mod title_order_tests {
                 )
             })
             .collect();
-        let filler: String = (0..3_000).map(|n| format!("filler{n} ")).collect();
+        let filler = "filler ".repeat(3_000);
         articles.push(article(1, "Water", format!("{filler}water")));
         let path = dir.join("titles.wpack");
         std::fs::write(&path, pack(articles)).unwrap();

@@ -2343,10 +2343,13 @@ impl Library {
     /// 2026-12-18). Ranking every match is linear in how many articles
     /// match, so a common word over a large library is slow. This bounds it:
     ///
-    /// 1. With [`TermMatch::All`], titles first: articles whose title holds
-    ///    every word, ranked. When they fill `limit`, the body is not
-    ///    searched. Otherwise the body search follows, unchanged: requiring
-    ///    every word already limits it to the articles holding the rarest.
+    /// 1. With [`TermMatch::All`], titles first: the article the query
+    ///    names, then the titles beginning with it, then the other titles
+    ///    holding every word, ordered without regard to article length
+    ///    except to prefer the longer ([`TitleMatch`], REM-022.2). When they
+    ///    fill `limit`, the body is not searched. Otherwise the body search
+    ///    follows: requiring every word already limits it to the articles
+    ///    holding the rarest.
     /// 2. With [`TermMatch::Any`], words far more common than the query's
     ///    rarest matching word ([`COMMON_TERM_DOCS`], [`COMMON_TERM_RATIO`])
     ///    are left out: one such word would widen the search to most of the
@@ -2354,7 +2357,9 @@ impl Library {
     ///    A word is left out only when its count proves it common, so at
     ///    worst this is [`Self::search`].
     ///
-    /// Body hits already found by title are not repeated.
+    /// Body hits already found by title are not repeated. The order of the
+    /// hits is the result; the number with each is bm25's for a body hit and
+    /// its place in the list for a title hit, and the two do not compare.
     pub fn search_bounded(
         &self,
         query: &str,
@@ -2370,12 +2375,17 @@ impl Library {
         let Some(phrases) = query_phrases(query) else {
             return Ok(Vec::new());
         };
+        let query_words = phrases.iter().map(Vec::len).sum();
         let phrases = self.without_ubiquitous_terms(phrases, terms)?;
         let mut hits = Vec::new();
         let body = match terms {
             TermMatch::All => {
-                let expression = format!("title : ({})", join_phrases(&phrases, terms));
-                hits = self.ranked(&expression, limit)?;
+                hits = self
+                    .title_hits(query, query_words, &phrases, limit.min(100))?
+                    .into_iter()
+                    .zip(0u32..)
+                    .map(|(hit, place)| (hit, f64::from(place)))
+                    .collect();
                 if hits.len() >= limit {
                     return Ok(hits);
                 }
@@ -3118,6 +3128,8 @@ fn search_row(article: &Article, redirects: &[&str]) -> Result<(String, String),
 #[cfg(test)]
 mod tests;
 
+mod title_search;
+pub use title_search::{title_match, TitleMatch};
 mod saved;
 pub use saved::{SavedMigration, SAVED_OBJECTS_DIR};
 mod search_merge;
