@@ -11,6 +11,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import org.foundationlibrary.reader.rust.SearchMergeSchedule
 import uniffi.wiki_ffi.LibraryException
 import uniffi.wiki_ffi.PackReview
 
@@ -23,6 +24,12 @@ class FakeInstaller(root: File) : PackInstaller {
     override val holdingDir = File(root, "files/library-holding")
     val installed = mutableListOf<String>()
     var onInstall: (String) -> Unit = {}
+
+    /** Stands in for the library's merge schedule, when a test watches it. */
+    var merges: SearchMergeSchedule? = null
+
+    override suspend fun <T> batch(block: suspend () -> T): T =
+        merges.let { if (it == null) block() else it.batch(block) }
 
     private fun id(text: String): String {
         if (!text.startsWith("pack:") || '|' !in text) throw LibraryException.VerificationFailed()
@@ -50,6 +57,8 @@ class FakeInstaller(root: File) : PackInstaller {
         if (id in installed) throw LibraryException.AlreadyInstalled()
         onInstall(id)
         installed += id
+        // As RustOfflineLibrary does after every install.
+        merges?.changed()
         return id
     }
 }

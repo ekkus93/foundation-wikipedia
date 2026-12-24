@@ -7,10 +7,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,34 +61,32 @@ class RustOfflineLibrary private constructor(
     private val changes = MutableStateFlow(0L)
 
     private val maintenance = CoroutineScope(SupervisorJob() + dispatcher)
-    private var pendingMerge: Job? = null
 
     /**
      * REM-017.3: merge the search index's segments a little after the last
-     * install or removal of a batch (each new call restarts the wait, and
-     * stops a merge still running, which carries on from where it stopped),
-     * and once after opening. Fewer segments make the first search after a
-     * launch read less. The merge runs in short committed steps, changes no
-     * search result, never blocks reading or installing, and a failure or a
-     * kill leaves the index whole, so nothing here reports an error.
+     * install or removal, and once after opening. Fewer segments make the
+     * first search after a launch read less. The merge runs in short
+     * committed steps, changes no search result, never blocks reading or
+     * installing, and a failure or a kill leaves the index whole, so nothing
+     * here reports an error. [SearchMergeSchedule] says when it runs.
      */
-    private fun scheduleSearchMerge() {
-        synchronized(this) {
-            pendingMerge?.cancel()
-            pendingMerge = maintenance.launch {
-                delay(SEARCH_MERGE_DELAY_MS)
-                try {
-                    withContext(dispatcher) {
-                        library.mergeSearchIndex(observer(coroutineContext) { _, _ -> })
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Stays as it was; the next open or install tries again.
-                }
+    private val merges = SearchMergeSchedule(maintenance, SEARCH_MERGE_DELAY_MS) {
+        try {
+            withContext(dispatcher) {
+                library.mergeSearchIndex(observer(coroutineContext) { _, _ -> })
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Stays as it was; the next open or install tries again.
         }
     }
+
+    /**
+     * REM-021: run [block], which installs or removes several packs, without
+     * merging the search index until it has ended.
+     */
+    suspend fun <T> batch(block: suspend () -> T): T = merges.batch(block)
 
     /**
      * REM-017.3: read the search index's article lengths and term index once,
@@ -136,7 +132,7 @@ class RustOfflineLibrary private constructor(
             RustOfflineLibrary(OfflineLibrary(dataDir.absolutePath), dispatcher, dataDir)
                 .also {
                     it.warmSearch()
-                    it.scheduleSearchMerge()
+                    it.merges.changed()
                 }
         }
     }
@@ -285,9 +281,12 @@ class RustOfflineLibrary private constructor(
         val reviewer = object : InstallReviewer {
             override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
         }
-        return changing {
-            RustTls.init(app)
-            it.downloadOfficialPack(packId, observer, reviewer)
+        // The pack and the image volumes it needs are one batch (REM-021).
+        return batch {
+            changing {
+                RustTls.init(app)
+                it.downloadOfficialPack(packId, observer, reviewer)
+            }
         }
     }
 
@@ -442,7 +441,7 @@ class RustOfflineLibrary private constructor(
     ): ArticleChat = call { it.prepareOnDeviceChat(request, models, measurements, history?.history) }
 
     override fun close() {
-        synchronized(this) { pendingMerge?.cancel() }
+        merges.cancel()
         maintenance.cancel()
         library.close()
     }
@@ -462,7 +461,7 @@ class RustOfflineLibrary private constructor(
             call(block)
         } finally {
             changes.update { it + 1 }
-            scheduleSearchMerge()
+            merges.changed()
         }
 }
 

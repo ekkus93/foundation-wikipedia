@@ -26,6 +26,9 @@ class FolderPackFile(val name: String, val size: Long? = null, val open: () -> I
 interface PackInstaller {
     val dataDir: File
     val holdingDir: File
+
+    /** [RustOfflineLibrary.batch]: no search merge while [block] installs. */
+    suspend fun <T> batch(block: suspend () -> T): T
     suspend fun packIsInstalled(input: InputStream): Boolean
 
     /** [RustOfflineLibrary.importPackFile]; returns the installed pack's ID. */
@@ -37,6 +40,7 @@ fun RustOfflineLibrary.asInstaller(): PackInstaller {
     return object : PackInstaller {
         override val dataDir get() = library.dataDir
         override val holdingDir get() = library.holdingDir
+        override suspend fun <T> batch(block: suspend () -> T) = library.batch(block)
         override suspend fun packIsInstalled(input: InputStream) = library.packIsInstalled(input)
         override suspend fun installCopy(file: File, approve: suspend (PackReview) -> Boolean) =
             library.importPackFile(file, approve = approve).packId
@@ -227,7 +231,7 @@ private class Copied(
  * copy into the library (a refused copy is deleted). A pack the copier sees is installed is not
  * copied. One file's failure, in either stage, does not stop the rest.
  * [shouldStop] is checked between files; [holding] is emptied at the start
- * and the end.
+ * and the end. The whole run is one [PackInstaller.batch].
  */
 suspend fun importPackFolder(
     library: PackInstaller,
@@ -236,6 +240,17 @@ suspend fun importPackFolder(
     onProgress: (done: Int, total: Int, name: String) -> Unit = { _, _, _ -> },
     shouldStop: () -> Boolean = { false },
     report: (Throwable) -> Unit = ::logUnexpectedPackError,
+): List<Pair<String, FolderImportOutcome>> = library.batch {
+    installFolder(library, files, holding, onProgress, shouldStop, report)
+}
+
+private suspend fun installFolder(
+    library: PackInstaller,
+    files: List<FolderPackFile>,
+    holding: File,
+    onProgress: (done: Int, total: Int, name: String) -> Unit,
+    shouldStop: () -> Boolean,
+    report: (Throwable) -> Unit,
 ): List<Pair<String, FolderImportOutcome>> = coroutineScope {
     withContext(Dispatchers.IO) {
         holding.deleteRecursively()
