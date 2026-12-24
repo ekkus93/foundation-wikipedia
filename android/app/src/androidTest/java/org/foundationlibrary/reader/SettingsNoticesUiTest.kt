@@ -1,10 +1,8 @@
 package org.foundationlibrary.reader
 
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Modifier
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -48,18 +46,11 @@ class SettingsNoticesUiTest {
         val imagesPack = library.listPacks().single { it.packId == "android-images" }
         val expected = library.packNotices(imagesPack.digest, 0, 100)
 
-        compose.setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) { OfflinePacksSection() }
-        }
-        compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("android-images", substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
-        // The toggle under the android-images pack (packs are listed in order).
-        val ids = runBlocking { library.listPacks() }
-            .filter { it.kind == uniffi.wiki_ffi.PackKind.ARTICLES && it.available }
-            .map { it.packId }
-        compose.onAllNodesWithText("Licence and credits")[ids.indexOf("android-images")]
-            .performScrollTo().performClick()
+        compose.setContent { OfflinePacksSection() }
+        // The toggle under the android-images pack.
+        val toggle = hasContentDescription("Licence and credits of android-images")
+        compose.scrollPacksTo(toggle)
+        compose.onNode(toggle).performClick()
         compose.waitUntil(timeoutMillis = 15_000) {
             compose.onAllNodesWithText("Article text:", substring = true).fetchSemanticsNodes().isNotEmpty()
         }

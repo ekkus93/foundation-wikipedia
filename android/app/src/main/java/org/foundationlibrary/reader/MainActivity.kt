@@ -564,7 +564,47 @@ private fun FoundationApp(session: ChatSession) {
                         )
                     }
                 }
-                if (shell.settingsOpen) {
+                if (shell.settingsOpen && shell.settingsCategory == ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA) {
+                    // The pack manager scrolls itself: its list is lazy and its button is docked.
+                    OfflinePacksSection(
+                        modifier = Modifier.fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background),
+                        header = {
+                            Text("Reading & offline", style = MaterialTheme.typography.titleLarge)
+                            Row(
+                                modifier = Modifier.switchRow(
+                                    checked = shell.offline,
+                                    onCheckedChange = setOfflineChoice,
+                                ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Work offline", modifier = Modifier.weight(1f))
+                                Switch(checked = shell.offline, onCheckedChange = null)
+                            }
+                            if (offlinePersistenceFailed) {
+                                Text(
+                                    "The offline preference could not be saved. This session stays " +
+                                        "offline; a previous choice may return after restart."
+                                )
+                            }
+                            Text(
+                                if (shell.offline) {
+                                    "Work offline is on: the reader shows only articles from your " +
+                                        "offline packs and makes no network requests."
+                                } else {
+                                    "Work offline is off: you can also read live Wikipedia " +
+                                        "articles, which are not saved."
+                                },
+                            )
+                        },
+                        footer = {
+                            Text(
+                                "The offline choice persists across app restarts. It does not download " +
+                                    "articles, enable bookmarks, or certify missing images and attribution.",
+                            )
+                        },
+                    )
+                } else if (shell.settingsOpen) {
                     Column(
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
@@ -622,38 +662,6 @@ private fun FoundationApp(session: ChatSession) {
                                     openEntry = entry
                                     shell = shell.closeSettings()
                                 },
-                            )
-                        } else if (category == ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA) {
-                            Text("Reading & offline", style = MaterialTheme.typography.titleLarge)
-                            Row(
-                                modifier = Modifier.switchRow(
-                                    checked = shell.offline,
-                                    onCheckedChange = setOfflineChoice,
-                                ),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Work offline", modifier = Modifier.weight(1f))
-                                Switch(checked = shell.offline, onCheckedChange = null)
-                            }
-                            if (offlinePersistenceFailed) {
-                                Text(
-                                    "The offline preference could not be saved. This session stays " +
-                                        "offline; a previous choice may return after restart."
-                                )
-                            }
-                            Text(
-                                if (shell.offline) {
-                                    "Work offline is on: the reader shows only articles from your " +
-                                        "offline packs and makes no network requests."
-                                } else {
-                                    "Work offline is off: you can also read live Wikipedia " +
-                                        "articles, which are not saved."
-                                },
-                            )
-                            OfflinePacksSection()
-                            Text(
-                                "The offline choice persists across app restarts. It does not download " +
-                                    "articles, enable bookmarks, or certify missing images and attribution.",
                             )
                         } else if (category == ReaderSettingsCategory.AI_ASSISTANT) {
                             Text("AI Assistant", style = MaterialTheme.typography.titleLarge)

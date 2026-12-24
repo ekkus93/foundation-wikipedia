@@ -102,6 +102,8 @@ object FolderImportRun {
         val stopping: Boolean = false,
         /** Progress while running; the summary once finished. */
         val message: String? = null,
+        /** While installing: how many packs are done, and of how many. */
+        val progress: Pair<Int, Int>? = null,
         /** Bumped when a run finishes, so the pack list is refreshed. */
         val finished: Int = 0,
         /** Files the last run could not install, for "Retry failed packs". */
@@ -317,7 +319,7 @@ object FolderImportRun {
                 holding = holdingDir(library),
                 onProgress = { index, total, name ->
                     val line = "Installing ${index + 1} of $total: $name…"
-                    mutableState.update { it.copy(message = line) }
+                    mutableState.update { it.copy(message = line, progress = index to total) }
                     onProgress(line)
                 },
                 shouldStop = { stopRequested || systemStopped() },

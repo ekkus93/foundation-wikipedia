@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package org.foundationlibrary.reader
 
 import androidx.compose.material.icons.Icons
@@ -17,9 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +38,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -237,6 +246,11 @@ internal fun packContents(kind: PackKind, articles: ULong, images: ULong): Strin
 @Composable
 fun OfflinePacksSection(
     listFolder: (suspend (Uri) -> List<FolderPackFile>)? = null,
+    modifier: Modifier = Modifier,
+    /** The page's own controls, scrolled with the list above it. */
+    header: @Composable ColumnScope.() -> Unit = {},
+    /** The page's closing words, the last row of the list. */
+    footer: @Composable ColumnScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
     val readFolder: suspend (Uri) -> List<FolderPackFile> =
@@ -465,184 +479,355 @@ fun OfflinePacksSection(
         import(lib, uri)
     }
 
-    Text("Offline packs", style = MaterialTheme.typography.titleMedium)
-    if (unavailable) {
-        Text("Offline packs are not available in this build (the shared Rust library is missing).")
-        return
-    }
-    Spacer(Modifier.height(4.dp))
-    upgrade?.let {
-        LibraryUpgradeCard(it, onRetry = OfflineLibraryHolder::retry)
-        Spacer(Modifier.height(10.dp))
-    }
-    InkButton(
-        onClick = { picker.launch(arrayOf("*/*")) },
-        enabled = library != null && !busy && !folderRunning,
-        modifier = Modifier.fillMaxWidth(),
-        icon = AppIcons.FileAdd,
-    ) { Text("Import a .wpack file") }
-    Spacer(Modifier.height(10.dp))
-    PaperButton(
-        onClick = { folderPicker.launch(null) },
-        enabled = library != null && !busy && !folderRunning,
-        modifier = Modifier.fillMaxWidth(),
-        icon = AppIcons.Folder,
-    ) { Text("Import a folder of packs") }
-    if (folderRunning) {
-        PaperButton(
-            onClick = { FolderImportRun.requestStop(context) },
-            enabled = !folderRun.stopping,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (folderRun.stopping) "Stopping after this pack…" else "Stop after this pack") }
-        Text(
-            "The import goes on if you switch to another app.",
-            style = MaterialTheme.typography.bodySmall,
+    val official = library?.let { lib ->
+        rememberOfficialPacks(
+            lib,
+            enabled = !busy && !folderRunning,
+            onInstalled = { refresh(lib) },
+            volumeRequest = volumeRequest,
+            onVolumeRequestConsumed = { volumeRequest = null },
+            onCatalogChanged = { catalogTick += 1 },
         )
     }
-    FolderImportControls(
-        run = folderRun,
-        libraryReady = library != null,
-        busy = busy,
-        onRetryFailed = {
-            val tree = folderRun.failedTree
-            if (tree != null) library?.let { importFolder(it, tree, folderRun.failed) }
-        },
-        onRetry = { FolderImportRun.retry(context) },
-        onForget = { FolderImportRun.forget(context) },
-    )
-    Text(
-        "Custom packs are checked for integrity before installing. They are never shown as " +
-            "coming from a verified publisher.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-    importTrust?.let { PackTrustBadge(it) }
-    message?.let { Text(it) }
-    if (message == null) folderRun.message?.let { Text(it) }
-    if (packs.isEmpty() && library != null && packsListed) {
-        Text("No offline packs are installed.")
-    }
-    for (pack in packs) {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            InstalledPackStatus(pack)
-            if (pack.kind == PackKind.ARTICLES) {
-                ImageAvailabilityText.summary(pack.textInstalled, pack.imagesComplete)?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium)
+
+    fun rebuild() {
+        val lib = library ?: return
+        scope.launch {
+            busy = true
+            message = null
+            cancelRebuild.set(false)
+            rebuildProgress = 0L to 0L
+            message = try {
+                val result = lib.rebuildSearch(cancelRebuild::get) { done, total ->
+                    rebuildProgress = done to total
                 }
-                for (line in ImageAvailabilityText.volumeLines(pack.volumes)) {
-                    Text(line, style = MaterialTheme.typography.bodyMedium)
-                }
-                for (action in pack.repairActions) {
-                    if (ImageAvailabilityText.usesFilePicker(action.kind)) {
-                        PaperButton(
-                            onClick = { picker.launch(arrayOf("*/*")) },
-                            enabled = library != null && !busy && !folderRunning,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(ImageAvailabilityText.actionLabel(action)) }
+                refresh(lib)
+                "Search rebuilt: ${result.articles} articles are searchable." +
+                    if (result.damagedPacks.isEmpty()) {
+                        ""
                     } else {
-                        val packId = volumeIds[action.lineage]
-                        PaperButton(
-                            onClick = { volumeRequest = packId },
-                            enabled = packId != null && library != null && !busy && !folderRunning,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(ImageAvailabilityText.actionLabel(action)) }
-                        if (packId == null) {
-                            Text(
-                                ImageAvailabilityText.REFRESH_CATALOG_HINT,
-                                style = MaterialTheme.typography.bodySmall,
+                        " ${result.damagedPacks.size} pack(s) could not be read and " +
+                            "are now marked damaged; import them again to restore them."
+                    }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: LibraryException.Cancelled) {
+                "Search rebuild canceled."
+            } catch (error: Exception) {
+                error.rethrowIfCancelled()
+                packErrorMessage(error)
+            } finally {
+                rebuildProgress = null
+                stoppingRebuild = false
+                busy = false
+            }
+        }
+    }
+
+    var chosenFilter by rememberSaveable { mutableStateOf(PackFilter.ALL) }
+    val catalog = official?.catalog
+    val updates = packUpdates(catalog)
+    val filterShown = packs.isNotEmpty() || articlePacks(catalog).isNotEmpty()
+    val filter = if (filterShown) chosenFilter else PackFilter.ALL
+    val importOwed = folderRun.unfinished ||
+        (folderRun.failedTree != null && folderRun.failed.isNotEmpty())
+    val attention = if (unavailable) {
+        emptyList()
+    } else {
+        packAttention(
+            verifying = busy && importTrust == PackTrust.NOT_YET_CHECKED,
+            importing = folderRunning,
+            downloading = official?.progress != null,
+            rebuilding = rebuildProgress != null,
+            importOwed = importOwed,
+            searchStale = searchProblem(searchState) != null,
+            updates = updates.size,
+        )
+    }
+    val verifying = PackAttention.VERIFYING in attention
+    val listState = rememberLazyListState()
+    val canImport = library != null && !busy && !folderRunning
+
+    DockedList(
+        modifier = modifier,
+        state = listState,
+        dock = {
+            if (!unavailable) {
+                InkButton(
+                    onClick = { folderPicker.launch(null) },
+                    enabled = canImport,
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = AppIcons.Folder,
+                ) { Text("Import a folder of packs") }
+            }
+        },
+        footer = { Column { footer() } },
+    ) {
+        item(key = "header") { Column { header() } }
+        item(key = "title") {
+            Column(Modifier.padding(top = 20.dp)) {
+                ScreenTitle(
+                    "Offline packs",
+                    if (packsListed) packSummary(packs.size, packs.sumOf { it.bytes.toLong() }) else null,
+                )
+                if (unavailable) {
+                    Text("Offline packs are not available in this build (the shared Rust library is missing).")
+                }
+                upgrade?.let {
+                    // It keeps the screen on while it is composed.
+                    KeepComposed()
+                    LibraryUpgradeCard(
+                        it,
+                        onRetry = OfflineLibraryHolder::retry,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
+            }
+        }
+        itemsIndexed(attention, key = { _, item -> "attention-${item.name}" }) { index, item ->
+            // One hero card; the upgrade card takes its place while it shows.
+            val hero = index == 0 && upgrade == null
+            AttentionCard(hero, Modifier.padding(top = 16.dp)) {
+                when (item) {
+                    PackAttention.VERIFYING -> {
+                        AttentionTitle(message ?: "Verifying pack…")
+                        val description = "Verifying pack"
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth()
+                                .semantics { contentDescription = description },
+                        )
+                        PackTrustBadge(PackTrust.NOT_YET_CHECKED)
+                    }
+                    PackAttention.IMPORTING -> {
+                        folderRun.message?.let { AttentionTitle(it) }
+                        val progress = folderRun.progress
+                        val bar = Modifier.fillMaxWidth()
+                            .semantics { contentDescription = "Folder import progress" }
+                        if (progress == null) {
+                            LinearProgressIndicator(modifier = bar)
+                        } else {
+                            val (done, total) = progress
+                            LinearProgressIndicator(
+                                progress = { if (total > 0) done.toFloat() / total else 0f },
+                                modifier = bar,
                             )
                         }
+                        Text(
+                            "The import goes on if you switch to another app.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        // TODO(android-ui): HeroButton on the dark card, once AppButtons has it.
+                        PaperButton(
+                            onClick = { FolderImportRun.requestStop(context) },
+                            enabled = !folderRun.stopping,
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = AppIcons.Stop,
+                        ) {
+                            Text(if (folderRun.stopping) "Stopping after this pack…" else "Stop after this pack")
+                        }
+                    }
+                    PackAttention.DOWNLOADING -> official?.let { packsState ->
+                        packsState.progress?.let { DownloadStatus(it, packsState.cancel) }
+                    }
+                    PackAttention.REBUILDING -> rebuildProgress?.let { (done, total) ->
+                        AttentionTitle(
+                            when {
+                                stoppingRebuild -> "Stopping search rebuild…"
+                                total == 0L -> "Preparing to rebuild search…"
+                                else -> "Rebuilding search: $done of $total articles"
+                            },
+                        )
+                        val bar = Modifier.fillMaxWidth()
+                            .semantics { contentDescription = "Search rebuild progress" }
+                        if (total == 0L) {
+                            LinearProgressIndicator(modifier = bar)
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { done.toFloat() / total },
+                                modifier = bar,
+                            )
+                        }
+                        PaperButton(
+                            enabled = !stoppingRebuild,
+                            icon = AppIcons.Stop,
+                            onClick = {
+                                cancelRebuild.set(true)
+                                stoppingRebuild = true
+                            },
+                        ) { Text("Cancel rebuild") }
+                    }
+                    PackAttention.UNFINISHED_IMPORT -> {
+                        folderRun.message?.let { WarningLine(it) }
+                        FolderImportControls(
+                            run = folderRun,
+                            libraryReady = library != null,
+                            busy = busy,
+                            onRetryFailed = {
+                                val tree = folderRun.failedTree
+                                if (tree != null) library?.let { importFolder(it, tree, folderRun.failed) }
+                            },
+                            onRetry = { FolderImportRun.retry(context) },
+                            onForget = { FolderImportRun.forget(context) },
+                            primary = hero,
+                        )
+                    }
+                    PackAttention.SEARCH -> searchProblem(searchState)?.let { problem ->
+                        AttentionTitle("Search needs rebuilding")
+                        Text(
+                            "$problem Articles can still be opened. Rebuilding reads every installed " +
+                                "pack again, with no network; it can take a few minutes.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        AttentionAction(hero, onClick = { rebuild() }, enabled = !busy && !folderRunning) {
+                            Text("Rebuild search")
+                        }
+                    }
+                    PackAttention.UPDATES -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            NoticeDot()
+                            Text("Update ready", style = MaterialTheme.typography.labelMedium)
+                        }
+                        AttentionTitle(
+                            if (updates.size == 1) {
+                                "1 pack has a new version"
+                            } else {
+                                "${updates.size} packs have new versions"
+                            },
+                        )
+                        Text(
+                            "${formatStorage(updateBytes(updates))} to download",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        AttentionAction(
+                            hero,
+                            onClick = {
+                                chosenFilter = PackFilter.UPDATES
+                                // To the filter: the header, the title and these cards are above it.
+                                scope.launch { listState.animateScrollToItem(2 + attention.size) }
+                            },
+                        ) { Text("Show updates") }
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DangerButton(
-                    enabled = !busy && !folderRunning,
-                    icon = Icons.Filled.Delete,
-                    onClick = { confirmRemove = pack },
-                    modifier = Modifier.semantics { contentDescription = "Remove ${pack.packId}…" },
-                ) { Text("Remove…") }
-            }
-            if (pack.kind == PackKind.ARTICLES && pack.available) {
-                PackNoticesToggle(library, pack.digest, pack.packId)
+        }
+        if (unavailable) return@DockedList
+        if (filterShown) {
+            item(key = "filter") {
+                PackFilterBar(filter, { chosenFilter = it }, Modifier.padding(top = 16.dp))
             }
         }
-    }
-    searchProblem(searchState)?.let { problem ->
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Text("Search needs rebuilding", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "$problem Articles can still be opened. Rebuilding reads every installed pack " +
-                    "again, with no network; it can take a few minutes.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            val progress = rebuildProgress
-            if (progress != null) {
-                val (done, total) = progress
+        item(key = "actions") {
+            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PaperButton(
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    enabled = canImport,
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = AppIcons.FileAdd,
+                ) { Text("Import a .wpack file") }
                 Text(
-                    when {
-                        stoppingRebuild -> "Stopping search rebuild…"
-                        total == 0L -> "Preparing to rebuild search…"
-                        else -> "Rebuilding search: $done of $total articles"
-                    },
+                    "Custom packs are checked for integrity before installing. They are never " +
+                        "shown as coming from a verified publisher.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                PaperButton(enabled = !stoppingRebuild, onClick = {
-                    cancelRebuild.set(true)
-                    stoppingRebuild = true
-                }) { Text("Cancel rebuild") }
-            } else PaperButton(
-                enabled = !busy && !folderRunning,
-                onClick = {
-                    val lib = library ?: return@PaperButton
-                    scope.launch {
-                        busy = true
-                        message = null
-                        cancelRebuild.set(false)
-                        rebuildProgress = 0L to 0L
-                        message = try {
-                            val result = lib.rebuildSearch(cancelRebuild::get) { done, total ->
-                                rebuildProgress = done to total
-                            }
-                            refresh(lib)
-                            "Search rebuilt: ${result.articles} articles are searchable." +
-                                if (result.damagedPacks.isEmpty()) {
-                                    ""
-                                } else {
-                                    " ${result.damagedPacks.size} pack(s) could not be read and " +
-                                        "are now marked damaged; import them again to restore them."
+                if (!verifying) {
+                    importTrust?.let { PackTrustBadge(it) }
+                    message?.let { Text(it) }
+                }
+                if (message == null && !folderRunning && !importOwed) {
+                    folderRun.message?.let { Text(it) }
+                }
+                // Its own section, which says this, is filtered out.
+                if (filter == PackFilter.INSTALLED) official?.message?.let { Text(it) }
+            }
+        }
+        if (filter != PackFilter.UPDATES) {
+            if (packs.isEmpty() && library != null && packsListed) {
+                item(key = "none") {
+                    Text("No offline packs are installed.", Modifier.padding(top = 16.dp))
+                }
+            }
+            if (packs.isNotEmpty()) {
+                item(key = "installed-head") {
+                    GroupHeading("Installed packs", Modifier.padding(top = 16.dp, bottom = 10.dp))
+                }
+            }
+            itemsIndexed(packs, key = { _, pack -> "installed-${pack.digest}" }) { index, pack ->
+                CardRow(first = index == 0, last = index == packs.lastIndex) {
+                    InstalledPackStatus(pack)
+                    if (pack.kind == PackKind.ARTICLES) {
+                        ImageAvailabilityText.summary(pack.textInstalled, pack.imagesComplete)?.let {
+                            Text(it, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        for (line in ImageAvailabilityText.volumeLines(pack.volumes)) {
+                            Text(line, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        for (action in pack.repairActions) {
+                            if (ImageAvailabilityText.usesFilePicker(action.kind)) {
+                                PaperButton(
+                                    onClick = { picker.launch(arrayOf("*/*")) },
+                                    enabled = canImport,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(ImageAvailabilityText.actionLabel(action)) }
+                            } else {
+                                val packId = volumeIds[action.lineage]
+                                PaperButton(
+                                    onClick = { volumeRequest = packId },
+                                    enabled = packId != null && canImport,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text(ImageAvailabilityText.actionLabel(action)) }
+                                if (packId == null) {
+                                    Text(
+                                        ImageAvailabilityText.REFRESH_CATALOG_HINT,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
                                 }
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (_: LibraryException.Cancelled) {
-                            "Search rebuild canceled."
-                        } catch (error: Exception) {
-                            error.rethrowIfCancelled()
-                            packErrorMessage(error)
-                        } finally {
-                            rebuildProgress = null
-                            stoppingRebuild = false
-                            busy = false
+                            }
                         }
                     }
-                },
-            ) { Text("Rebuild search") }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DangerButton(
+                            enabled = !busy && !folderRunning,
+                            icon = Icons.Filled.Delete,
+                            onClick = { confirmRemove = pack },
+                            modifier = Modifier.semantics { contentDescription = "Remove ${pack.packId}…" },
+                        ) { Text("Remove…") }
+                        if (pack.kind == PackKind.ARTICLES && pack.available) {
+                            PackNoticesToggle(library, pack.digest, pack.packId)
+                        }
+                    }
+                }
+            }
+        }
+        if (legacy) {
+            item(key = "legacy") {
+                AttentionCard(hero = false, Modifier.padding(top = 16.dp)) {
+                    AttentionTitle("Packs in the old format")
+                    Text(
+                        "Packs installed by an earlier version of the app are still on this " +
+                            "storage. This version does not read them: install current copies, " +
+                            "then remove these to free the space.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    DangerButton(
+                        enabled = !busy && !folderRunning,
+                        icon = Icons.Filled.Delete,
+                        onClick = { confirmLegacy = true },
+                    ) { Text("Remove old packs…") }
+                }
+            }
+        }
+        if (official != null && filter != PackFilter.INSTALLED) {
+            officialPackItems(official, updatesOnly = filter == PackFilter.UPDATES)
         }
     }
-    if (legacy) {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Text("Packs in the old format", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "Packs installed by an earlier version of the app are still on this storage. " +
-                    "This version does not read them: install current copies, then remove " +
-                    "these to free the space.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            DangerButton(
-                enabled = !busy && !folderRunning,
-                icon = Icons.Filled.Delete,
-                onClick = { confirmLegacy = true },
-            ) { Text("Remove old packs…") }
-        }
-    }
+
     if (confirmLegacy) {
         AlertDialog(
             modifier = Modifier.focusRing(),
@@ -748,16 +933,6 @@ fun OfflinePacksSection(
     pendingReview?.let { review ->
         PackReviewDialog(review) { approved -> decision?.complete(approved) }
     }
-    library?.let { lib ->
-        OfficialPacksSection(
-            lib,
-            enabled = !busy && !folderRunning,
-            onInstalled = { refresh(lib) },
-            volumeRequest = volumeRequest,
-            onVolumeRequestConsumed = { volumeRequest = null },
-            onCatalogChanged = { catalogTick += 1 },
-        )
-    }
 }
 
 /**
@@ -812,21 +987,35 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
  */
 @Composable
 internal fun InstalledPackStatus(pack: LibraryPack) {
-    Text(
-        "${pack.packId} · version ${pack.version}",
-        style = MaterialTheme.typography.titleSmall,
-    )
-    if (pack.condition != PackCondition.MISSING) PackTrustBadge(pack.trust)
-    Text(
-        "${pack.project} · ${packContents(pack.kind, pack.articles, pack.images)} · " +
-            formatBytes(pack.bytes),
-    )
-    conditionNote(pack.condition)?.let { note ->
-        Text(
-            note,
-            style = MaterialTheme.typography.bodyMedium,
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).widthIn(min = 180.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "${pack.packId} · version ${pack.version}",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+                "${pack.project} · ${packContents(pack.kind, pack.articles, pack.images)} · " +
+                    formatBytes(pack.bytes),
+                style = MaterialTheme.typography.bodySmall,
+                color = quiet,
+            )
+        }
+        if (pack.condition == PackCondition.READY) CheckStatus("Ready")
+    }
+    if (pack.condition != PackCondition.MISSING) {
+        // A good status needs its name only (TalkBack still reads why); a bad one says it all.
+        PackTrustBadge(
+            pack.trust,
+            showDescription = pack.trust == PackTrust.VERIFICATION_FAILED ||
+                pack.trust == PackTrust.NOT_YET_CHECKED,
         )
     }
+    conditionNote(pack.condition)?.let { WarningLine(it) }
 }
 
 /** What to do about an installed pack that is not read (REM-003, REM-005). */
@@ -870,22 +1059,20 @@ internal fun FolderImportControls(
     onRetryFailed: () -> Unit,
     onRetry: () -> Unit,
     onForget: () -> Unit,
+    /** On the hero card, trying again is the screen's key action. */
+    primary: Boolean = false,
 ) {
     if (run.running) return
     if (run.failedTree != null && run.failed.isNotEmpty()) {
         val count = run.failed.size
-        PaperButton(
-            onClick = onRetryFailed,
-            enabled = libraryReady && !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (count == 1) "Retry the failed pack" else "Retry $count failed packs") }
+        AttentionAction(primary, onClick = onRetryFailed, enabled = libraryReady && !busy) {
+            Text(if (count == 1) "Retry the failed pack" else "Retry $count failed packs")
+        }
     } else if (run.unfinished) {
         // An import left unfinished, also by an earlier process.
-        PaperButton(
-            onClick = onRetry,
-            enabled = libraryReady && !busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Try the import again") }
+        AttentionAction(primary, onClick = onRetry, enabled = libraryReady && !busy) {
+            Text("Try the import again")
+        }
     }
     if (run.unfinished) {
         PaperButton(

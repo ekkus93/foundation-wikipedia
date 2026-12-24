@@ -34,10 +34,11 @@ fun packTrustTag(trust: PackTrust): String = "pack-trust-${trust.name}"
 
 @Composable
 private fun trustColors(trust: PackTrust): Pair<Color, Color> = when (trust) {
+    // The accent marks the publisher's own packs; the others are neutral.
     PackTrust.VERIFIED_PUBLISHER ->
-        MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+        MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
     PackTrust.CUSTOM_INTEGRITY_VERIFIED ->
-        MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurface
     PackTrust.NOT_YET_CHECKED ->
         MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     PackTrust.VERIFICATION_FAILED ->
@@ -73,8 +74,8 @@ fun PackTrustBadge(
                 Text(packTrustGlyph(trust), style = MaterialTheme.typography.labelLarge)
             }
         }
-        Column {
-            Text(label, style = MaterialTheme.typography.titleSmall)
+        Column(Modifier.align(Alignment.CenterVertically)) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
             if (showDescription) {
                 Text(description, style = MaterialTheme.typography.bodySmall)
             }

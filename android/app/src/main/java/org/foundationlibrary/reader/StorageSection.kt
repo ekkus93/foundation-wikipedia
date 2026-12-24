@@ -26,9 +26,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -134,43 +134,69 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
         }
     }
 
+    val current = choices.firstOrNull { it.id == chosen }
+    val missing = current != null && !current.available
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Storage", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-        Text("Where offline data is kept", style = MaterialTheme.typography.titleMedium)
+        ScreenTitle("Storage", summary = null)
+        GroupHeading("Where offline data is kept")
         Text(
             "Installed packs, saved articles, their images and on-device AI models are kept together. " +
                 "Moving copies everything, checks every file, and only then removes the old copy.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        val current = choices.firstOrNull { it.id == chosen }
-        if (current != null && !current.available) {
-            Text(StorageText.unavailable(current.name), color = MaterialTheme.colorScheme.error)
-            PaperButton(
-                modifier = Modifier.heightIn(min = 48.dp),
-                onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            OfflineLibraryHolder.whileClosed { LibraryLocation.useInternalWithoutMoving(context) }
+        if (current != null && missing) {
+            AttentionCard(hero = true) {
+                WarningLine(StorageText.unavailable(current.name))
+                AccentButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                OfflineLibraryHolder.whileClosed { LibraryLocation.useInternalWithoutMoving(context) }
+                            }
+                            message = "Using phone storage. Your data on ${current.name} was not changed."
+                            refresh += 1
                         }
-                        message = "Using phone storage. Your data on ${current.name} was not changed."
-                        refresh += 1
-                    }
-                },
-            ) { Text("Start over on phone storage") }
+                    },
+                ) { Text("Start over on phone storage") }
+            }
         }
-        for (choice in choices) {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                StorageChoiceRow(
-                    line = (if (choice.id == chosen) "✓ " else "") + StorageText.choiceLine(choice),
-                    canMove = choice.id != chosen && choice.available && current?.available == true &&
-                        progress == null,
-                    onMove = { confirm = choice },
+        progress?.let { (done, total) ->
+            AttentionCard(hero = true) {
+                AttentionTitle(
+                    "Copying and checking… ${OfflineArticleText.bytes(done)} of ${OfflineArticleText.bytes(total)}",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
-                if (choice.id == chosen && choice.available) {
-                    val size = used
-                    if (size != null) {
-                        Text("Offline data here: ${OfflineArticleText.bytes(size)}", style = MaterialTheme.typography.bodySmall)
-                    } else if (counting) {
-                        Text("Offline data here: counting…", style = MaterialTheme.typography.bodySmall)
+                LinearProgressIndicator(
+                    progress = { if (total > 0) done.toFloat() / total else 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        // One card for the places; its rows touch.
+        Column {
+            choices.forEachIndexed { index, choice ->
+                CardRow(first = index == 0, last = index == choices.lastIndex) {
+                    StorageChoiceRow(
+                        line = StorageText.choiceLine(choice),
+                        canMove = choice.id != chosen && choice.available && current?.available == true &&
+                            progress == null,
+                        onMove = { confirm = choice },
+                        current = choice.id == chosen,
+                    )
+                    if (choice.id == chosen && choice.available) {
+                        val size = used
+                        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (size != null) {
+                            Text(
+                                "Offline data here: ${OfflineArticleText.bytes(size)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = quiet,
+                            )
+                        } else if (counting) {
+                            Text("Offline data here: counting…", style = MaterialTheme.typography.bodySmall, color = quiet)
+                        }
                     }
                 }
             }
@@ -178,19 +204,13 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
         if (!listed) {
             Text("Checking storage…")
         } else if (choices.any { it.removable }) {
-            Text(StorageText.CARD_NOTE, style = MaterialTheme.typography.bodySmall)
+            Text(
+                StorageText.CARD_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
             Text("No memory card is available. Insert one formatted as portable storage to keep offline data on it.")
-        }
-        progress?.let { (done, total) ->
-            LinearProgressIndicator(
-                progress = { if (total > 0) done.toFloat() / total else 0f },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "Copying and checking… ${OfflineArticleText.bytes(done)} of ${OfflineArticleText.bytes(total)}",
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
         }
         message?.let { Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     }
@@ -226,12 +246,21 @@ internal fun packsStillRead(readBefore: Set<String>?, copied: List<LibraryPack>)
 
 /** One place offline data can be kept, and the button that moves it there. */
 @Composable
-internal fun StorageChoiceRow(line: String, canMove: Boolean, onMove: () -> Unit) {
+internal fun StorageChoiceRow(line: String, canMove: Boolean, onMove: () -> Unit, current: Boolean = false) {
     // The button goes under the name when they do not fit side by side (REM-016.3).
-    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(line, modifier = Modifier.weight(1f))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            line,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.weight(1f),
+        )
+        if (current) CheckStatus("In use")
         if (canMove) {
-            InkButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onMove) { Text("Move here") }
+            TintButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onMove) { Text("Move here") }
         }
     }
 }

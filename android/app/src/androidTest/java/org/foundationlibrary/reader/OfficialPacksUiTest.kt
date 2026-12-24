@@ -1,7 +1,9 @@
 package org.foundationlibrary.reader
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -97,7 +99,10 @@ class OfficialPacksUiTest {
         }
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Wikipedia & Offline Data").performScrollTo().performClick()
-        compose.waitUntil(timeoutMillis = 15_000) { shown("Check for official packs") }
+        // Settings gives the pack manager the page: its header scrolls with the list.
+        compose.scrollPacksTo(hasText("Work offline"))
+        compose.scrollPacksTo(hasText("Offline packs"))
+        compose.onNodeWithText("Import a folder of packs").assertIsDisplayed()
     }
 
     @Test
@@ -105,8 +110,10 @@ class OfficialPacksUiTest {
         // A catalog stored by an earlier (live) run is fine; it must not change.
         val storedBefore = OfflineLibraryHolder.get(context).officialCatalog()
         openOfflineDataSettings()
-        if (storedBefore == null) assertTrue(shown("No official pack list yet."))
+        compose.scrollPacksTo(hasText("Download over mobile data"))
         assertTrue("Wi-Fi only by default", shown("Download over mobile data"))
+        compose.scrollPacksTo(hasText("Check for official packs"))
+        if (storedBefore == null) assertTrue(shown("No official pack list yet."))
         assertFalse(
             OfficialPackPreference.mobileDataAllowed(
                 prefs.getString(OfficialPackPreference.MOBILE_DATA_KEY, null),

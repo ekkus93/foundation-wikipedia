@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -123,7 +124,7 @@ class RealPackAcceptanceTest {
         compose.waitUntil(timeoutMillis = 10_000) { shown("Settings") }
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Wikipedia & Offline Data").performScrollTo().performClick()
-        compose.waitUntil(timeoutMillis = 15_000) { shown("Import a .wpack file") }
+        compose.scrollPacksTo(hasText("Import a .wpack file"))
         compose.onNodeWithText("Import a .wpack file").performClick()
 
         // The system file picker (another app): pick the pack by its name.

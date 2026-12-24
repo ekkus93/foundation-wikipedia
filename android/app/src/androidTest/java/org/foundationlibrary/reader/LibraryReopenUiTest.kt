@@ -2,6 +2,7 @@ package org.foundationlibrary.reader
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -125,12 +126,9 @@ class LibraryReopenUiTest {
                     compose.waitUntil(timeoutMillis = 10_000) { shown("Settings") }
                     compose.onNodeWithText("Settings").performClick()
                     compose.onNodeWithText("Wikipedia & Offline Data").performScrollTo().performClick()
-                    compose.waitUntil(timeoutMillis = 15_000) { shown("Rebuild search") }
-                    compose.onNodeWithText("Rebuild search").performScrollTo().performClick()
-                    compose.waitUntil(timeoutMillis = 15_000) {
-                        compose.onAllNodesWithText("Search rebuilt:", substring = true)
-                            .fetchSemanticsNodes().isNotEmpty()
-                    }
+                    compose.scrollPacksTo(hasText("Rebuild search"))
+                    compose.onNodeWithText("Rebuild search").performClick()
+                    compose.scrollPacksTo(hasText("Search rebuilt:", substring = true))
                     compose.onNodeWithText("← Settings").performClick()
                     compose.onNodeWithText("← Reader").performClick()
                     searchTide()

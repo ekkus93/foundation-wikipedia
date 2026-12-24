@@ -1,6 +1,7 @@
 package org.foundationlibrary.reader
 
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -81,8 +82,12 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
 
     LaunchedEffect(digest) { load(0) }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp)) {
-        error?.let { Text(it) }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        HairlineDivider()
+        error?.let { WarningLine(it) }
         val notices = first
         if (notices == null) {
             if (error == null) Text("Reading the pack…")
@@ -91,6 +96,7 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
         Text(
             "Article text: ${notices.licenseName}." +
                 if (notices.licenseLink.isNotEmpty()) " Licence terms: ${notices.licenseLink}" else "",
+            style = MaterialTheme.typography.bodyMedium,
         )
         Text(
             "Image credits",
@@ -122,7 +128,8 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
             "These come from the pack on this device and need no connection. " +
                 "The same credits end every article.",
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 12.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
         )
     }
 }

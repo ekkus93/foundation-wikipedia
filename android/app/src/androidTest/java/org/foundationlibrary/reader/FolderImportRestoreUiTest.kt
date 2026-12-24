@@ -7,11 +7,7 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -76,9 +72,7 @@ class FolderImportRestoreUiTest {
     private fun showSection(restorer: StateRestorationTester, list: suspend (Uri) -> List<FolderPackFile>) {
         restorer.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickerAnswers) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OfflinePacksSection(listFolder = list)
-                }
+                OfflinePacksSection(listFolder = list)
             }
         }
         compose.waitUntil(timeoutMillis = 15_000) {
