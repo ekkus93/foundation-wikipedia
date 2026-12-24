@@ -48,8 +48,21 @@ My files have no checkbox, slider, chip or snackbar.
 - Row actions that are only words ("Remove" on a bookmark or a selection,
   "Undo", "Summarise earlier chat", citations, "Close") stay text buttons.
 
+## Checked
+
+`assembleDebug`, `testDebugUnitTest` (no failures), `lintDebug` and
+`assembleDebugAndroidTest` pass. The settings menu, Privacy, the AI Assistant
+sections, About and the chat sheet were rendered in both themes with a
+temporary Robolectric screenshot test (not committed) and looked at. The
+settings pages' large-text test (320 dp, font scale 2.0) caught a broken word
+in the privacy disclosures; their inset now narrows for large text.
+
+One test changed: the drag handle's contrast is measured against
+`surfaceContainerLowest`, the sheet's new surface.
+
 ## Unverified
 
 Nothing has been seen on a phone or emulator. Instrumented tests were compiled
-but not run. TalkBack, keyboard focus in the dark theme, landscape, RTL and
-font scale 1.3 have not been checked on a device.
+but not run. The on-device model rows, bookmarks, history and the dialogs were
+not rendered. TalkBack, keyboard focus, landscape, RTL and font scale 1.3 have
+not been checked on a device.
