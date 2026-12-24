@@ -540,6 +540,8 @@ pub struct Library {
     search_health: Mutex<SearchHealth>,
     /// The data directory where earlier versions kept saves (REM-008).
     old_saves: Mutex<Option<PathBuf>>,
+    /// Whether the search index is in its own file (REM-021.5).
+    split: bool,
 }
 
 /// A lock whose holder panicked is still usable: every database change is a
@@ -705,6 +707,16 @@ impl Library {
     /// for official packs, and clear anything an interrupted install or
     /// removal left behind.
     pub fn open(root: &Path, keyring: &[TrustedKey]) -> Result<Self, LibraryError> {
+        Self::open_at(root, keyring, None)
+    }
+
+    /// [`Library::open`], with the directory holding the search index if it
+    /// is not in the library database ([`Library::open_with_search_dir`]).
+    fn open_at(
+        root: &Path,
+        keyring: &[TrustedKey],
+        search_dir: Option<&Path>,
+    ) -> Result<Self, LibraryError> {
         fs::create_dir_all(root)?;
         let plain_dir = |path: &Path| {
             fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.is_symlink())
@@ -742,7 +754,10 @@ impl Library {
         conn.pragma_update(None, "fullfsync", "ON")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
-        Self::create_schema(&conn)?;
+        Self::create_schema(&conn, search_dir.is_some())?;
+        if let Some(dir) = search_dir {
+            search_split::attach(&conn, dir)?;
+        }
         let library = Self {
             root: root.to_path_buf(),
             conn: Mutex::new(conn),
@@ -750,6 +765,7 @@ impl Library {
             keyring: keyring.to_vec(),
             search_health: Mutex::new(SearchHealth::Ready),
             old_saves: Mutex::new(None),
+            split: search_dir.is_some(),
         };
         library.recover()?;
         let health = library.check_search_unlocked(false);
@@ -761,7 +777,9 @@ impl Library {
         &self.root
     }
 
-    fn create_schema(conn: &Connection) -> Result<(), LibraryError> {
+    /// The tables of the library database; its own search index too, unless
+    /// the index is `split` into another file, attached afterwards.
+    fn create_schema(conn: &Connection, split: bool) -> Result<(), LibraryError> {
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > SCHEMA_VERSION && version != UNRELEASED_SCHEMA_VERSION {
             return Err(LibraryError::NewerLibrary { version });
@@ -898,7 +916,8 @@ impl Library {
             [],
             |row| row.get(0),
         )?;
-        if !has_fts {
+        if !has_fts && !split {
+            search_split::forget(conn)?;
             let fresh: bool =
                 conn.query_row("SELECT NOT EXISTS(SELECT 1 FROM articles)", [], |row| {
                     row.get(0)
@@ -2550,7 +2569,7 @@ impl Library {
 
     fn check_search_unlocked(&self, deep: bool) -> SearchHealth {
         let conn = lock(&self.conn);
-        match search_health_of(&conn, deep) {
+        match search_health_of(&conn, deep, self.split) {
             Ok(health) => health,
             Err(_) => SearchHealth::NeedsRebuild(SearchProblem::Corrupt),
         }
@@ -2630,7 +2649,11 @@ impl Library {
                    fts_rowid INTEGER NOT NULL,
                    PRIMARY KEY (project, page_id)
                  );",
-                fts_definition("article_fts_rebuild")
+                fts_definition(if self.split {
+                    "idx.article_fts_rebuild"
+                } else {
+                    "article_fts_rebuild"
+                })
             ))?;
             conn.query_row(READABLE_PAGES_COUNT, [], |row| row.get(0))?
         };
@@ -2858,18 +2881,48 @@ const READABLE_PAGES_COUNT: &str = "SELECT count(*) FROM (
 
 /// [`Library::check_search`] on an open connection; an SQLite error is
 /// the caller's to treat as a damaged index.
-fn search_health_of(conn: &Connection, deep: bool) -> Result<SearchHealth, LibraryError> {
-    let health = counted_search_health(conn, deep)?;
+///
+/// A `split` index (REM-021.5) has its own flag for a counted-complete
+/// index and leaves the ordinary one clear, so an open without the split
+/// counts again.
+fn search_health_of(
+    conn: &Connection,
+    deep: bool,
+    split: bool,
+) -> Result<SearchHealth, LibraryError> {
+    let health = counted_search_health(conn, deep, split)?;
     // REM-017: the flag says what the last check found; a deep check that
     // finds damage the counts missed clears it.
     conn.execute(
-        "INSERT OR REPLACE INTO search_meta (key, value) VALUES ('verified', ?1)",
-        params![i64::from(health == SearchHealth::Ready)],
+        "INSERT OR REPLACE INTO search_meta (key, value) VALUES (?1, ?2)",
+        params![
+            verified_key(split),
+            i64::from(health == SearchHealth::Ready)
+        ],
     )?;
+    if split {
+        conn.execute(
+            "UPDATE search_meta SET value=0 WHERE key='verified' AND value<>0",
+            [],
+        )?;
+    }
     Ok(health)
 }
 
-fn counted_search_health(conn: &Connection, deep: bool) -> Result<SearchHealth, LibraryError> {
+/// Where `search_meta` records that coverage was counted and found complete.
+fn verified_key(split: bool) -> &'static str {
+    if split {
+        "split_verified"
+    } else {
+        "verified"
+    }
+}
+
+fn counted_search_health(
+    conn: &Connection,
+    deep: bool,
+    split: bool,
+) -> Result<SearchHealth, LibraryError> {
     use SearchProblem as P;
     let squash = |sql: &str| -> String {
         sql.split_whitespace()
@@ -2879,7 +2932,11 @@ fn counted_search_health(conn: &Connection, deep: bool) -> Result<SearchHealth, 
     };
     let sql: Option<String> = conn
         .query_row(
-            "SELECT sql FROM sqlite_master WHERE name='article_fts'",
+            if split {
+                "SELECT sql FROM idx.sqlite_master WHERE name='article_fts'"
+            } else {
+                "SELECT sql FROM sqlite_master WHERE name='article_fts'"
+            },
             [],
             |row| row.get(0),
         )
@@ -2900,7 +2957,7 @@ fn counted_search_health(conn: &Connection, deep: bool) -> Result<SearchHealth, 
             .optional()?)
     };
     // REM-017: counted complete, and nothing changed since.
-    if !deep && meta("verified")? == Some(1) && meta("format")? == Some(SEARCH_FORMAT) {
+    if !deep && meta(verified_key(split))? == Some(1) && meta("format")? == Some(SEARCH_FORMAT) {
         return Ok(SearchHealth::Ready);
     }
     let expected: i64 = conn.query_row(READABLE_PAGES_COUNT, [], |row| row.get(0))?;
@@ -3064,6 +3121,8 @@ mod tests;
 mod saved;
 pub use saved::{SavedMigration, SAVED_OBJECTS_DIR};
 mod search_merge;
+
+mod search_split;
 pub use search_merge::{SearchMerge, MERGE_STEP_PAGES};
 mod search_warm;
 pub use search_warm::SearchWarm;
