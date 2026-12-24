@@ -23,7 +23,6 @@ use wiki_pack_format::v2::container::ContainerError;
 use wiki_pack_format::v2::manifest::PackKind as StoreKind;
 use wiki_pack_format::v2::signature::Trust;
 use wiki_store::library::{self as store, Library, PackSummary};
-use wiki_store::search_index::TermMatch;
 
 const MAX_PACK_BYTES: u64 = 8 << 30;
 const MAX_QUERY_BYTES: usize = 1024;
@@ -1028,16 +1027,24 @@ impl OfflineLibrary {
             return Err(LibraryError::InvalidInput);
         }
         let limit = limit.min(MAX_RESULTS) as usize;
-        // Articles with every word of the query first; any word only when
-        // none has them all (MOBPACK-002). Titles first, and words far more
-        // common than the rarest left out of the body search (REM-017.3).
-        let mut ranked = self.library.search_bounded(&query, limit, TermMatch::All)?;
-        if ranked.is_empty() {
-            ranked = self.library.search_bounded(&query, limit, TermMatch::Any)?;
+        // UX-004: saved articles whose title contains every word of the query
+        // are ranked with the packs' articles (REM-022.2).
+        let words: Vec<String> = query
+            .split(|c: char| c.is_whitespace() || c == '_')
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect();
+        let mut saved = self
+            .library
+            .saved_titles_matching(&words, MAX_SAVED_CANDIDATES)?;
+        if self.library.old_saves_remain()? {
+            saved.extend(wiki_store::saved_articles::list_saved_articles(&self.root)?);
         }
         let mut hits = Vec::new();
-        // The library's order is the result (REM-022.2).
-        for (hit, _) in ranked {
+        // The library's order is the result. It takes articles with every
+        // word of the query first, any word only when no pack has them all
+        // (MOBPACK-002), titles first (REM-017.3).
+        for hit in self.library.search_with_saved(&query, limit, &saved)? {
             let pack = self
                 .library
                 .article_pack(&hit.key.project, hit.key.page_id)?
@@ -1050,57 +1057,6 @@ impl OfflineLibrary {
                 pack,
             });
         }
-        // UX-004: saved articles whose title contains every word of the query.
-        // Each takes the place its title has in the library's order, so the
-        // article a query names is listed even when packs fill the limit.
-        let words: Vec<String> = query
-            .split(|c: char| c.is_whitespace() || c == '_')
-            .filter(|word| !word.is_empty())
-            .map(str::to_lowercase)
-            .collect();
-        let mut saved = self
-            .library
-            .saved_titles_matching(&words, MAX_SAVED_CANDIDATES)?;
-        if self.library.old_saves_remain()? {
-            saved.extend(wiki_store::saved_articles::list_saved_articles(&self.root)?);
-        }
-        for article in saved {
-            let title = article.title.to_lowercase();
-            let listed = hits
-                .iter()
-                .any(|hit| hit.project == article.project && hit.page_id == article.page_id);
-            if !listed && words.iter().all(|word| title.contains(word.as_str())) {
-                let class = store::title_match(&query, &article.title);
-                let mut place = hits.len();
-                for (index, hit) in hits.iter().enumerate() {
-                    let mut other = store::title_match(&query, &hit.title);
-                    // A pack hit the query names by a redirect title.
-                    if other > store::TitleMatch::Redirect
-                        && self
-                            .library
-                            .lookup_title(&hit.project, &query)?
-                            .is_some_and(|key| key.page_id == hit.page_id)
-                    {
-                        other = store::TitleMatch::Redirect;
-                    }
-                    if other > class {
-                        place = index;
-                        break;
-                    }
-                }
-                hits.insert(
-                    place,
-                    SearchHit {
-                        project: article.project,
-                        page_id: article.page_id,
-                        revision_id: article.revision_id,
-                        title: article.title,
-                        pack: String::new(),
-                    },
-                );
-            }
-        }
-        hits.truncate(limit);
         Ok(hits)
     }
 
@@ -4455,8 +4411,14 @@ mod title_order_tests {
         let found = listed(&library, "water zyzzyva", 20);
         assert_eq!(found[0], "Zyzzyva water", "{found:?}");
         assert!(found.contains(&"Water".to_string()), "{found:?}");
-        // Part of a word still finds a saved title.
+        // Part of a word still finds a saved title, also of a pack's page.
         assert!(listed(&library, "zyzz", 20).contains(&"Zyzzyva water".to_string()));
+        save(
+            &dir,
+            &library,
+            &article(3, "Water politics", "Brief.".into()),
+        );
+        assert!(listed(&library, "polit", 20).contains(&"Water politics".to_string()));
         // The page a pack holds as "Heavy water", saved under a later title.
         let renamed = library.search("deuterium oxide".into(), 20).unwrap();
         assert_eq!(renamed.len(), 1, "{renamed:?}");

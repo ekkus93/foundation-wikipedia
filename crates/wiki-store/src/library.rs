@@ -66,6 +66,7 @@ use crate::pack_media::{
     parse_media_index, raster_header_is, MAX_PACK_IMAGE_BYTES, PACK_IMAGE_TYPES,
 };
 use crate::record_codec::{decode_record_at, RecordCodecError};
+use crate::saved_articles::SavedArticle;
 use crate::search_index::{
     canonical_search_text, join_phrases, query_expression_matching, query_phrases, segment_text,
     SearchError, SearchHit, TermMatch,
@@ -2326,34 +2327,50 @@ impl Library {
         limit: usize,
         terms: TermMatch,
     ) -> Result<Vec<(SearchHit, f64)>, LibraryError> {
+        Ok(self.bounded(query, limit, terms, &[])?.0)
+    }
+
+    /// [`Self::search_bounded`] with `saved` articles ranked among the title
+    /// matches, and whether the packs matched anything.
+    fn bounded(
+        &self,
+        query: &str,
+        limit: usize,
+        terms: TermMatch,
+        saved: &[&SavedArticle],
+    ) -> Result<(Vec<(SearchHit, f64)>, bool), LibraryError> {
         if let SearchHealth::NeedsRebuild(problem) = *lock(&self.search_health) {
             return Err(LibraryError::SearchNeedsRebuild(problem));
         }
         if limit == 0 {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         }
         let Some(phrases) = query_phrases(query) else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         };
         let query_words = phrases.iter().map(Vec::len).sum();
         let phrases = self.without_ubiquitous_terms(phrases, terms)?;
         let mut hits = Vec::new();
+        let mut from_packs = false;
         let body = match terms {
             TermMatch::All => {
-                hits = self
-                    .title_hits(query, query_words, &phrases, limit.min(100))?
+                let (titles, matched) =
+                    self.title_hits(query, query_words, &phrases, limit.min(100), saved)?;
+                from_packs = matched;
+                hits = titles
                     .into_iter()
                     .zip(0u32..)
                     .map(|(hit, place)| (hit, f64::from(place)))
                     .collect();
                 if hits.len() >= limit {
-                    return Ok(hits);
+                    return Ok((hits, from_packs));
                 }
                 phrases
             }
             TermMatch::Any => self.without_common_terms(phrases)?,
         };
         for hit in self.ranked(&join_phrases(&body, terms), limit)? {
+            from_packs = true;
             if hits.len() >= limit {
                 break;
             }
@@ -2361,7 +2378,7 @@ impl Library {
                 hits.push(hit);
             }
         }
-        Ok(hits)
+        Ok((hits, from_packs))
     }
 
     /// `phrases` without those found in nearly every article
@@ -3145,6 +3162,7 @@ fn search_row(article: &Article, redirects: &[&str]) -> Result<(String, String),
 #[cfg(test)]
 mod tests;
 
+mod saved_search;
 mod title_search;
 pub use title_search::{title_match, TitleMatch};
 mod saved;

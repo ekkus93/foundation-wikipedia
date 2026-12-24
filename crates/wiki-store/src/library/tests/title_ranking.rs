@@ -216,6 +216,7 @@ fn every_title_statement_searches_an_index() {
         ("exact title", TITLE_KEY_SQL, None),
         ("names of a page", NAMES_SQL, None),
         ("page copy", PAGE_SQL, None),
+        ("page held", HELD_SQL, None),
         ("title matches", TITLE_ENTRIES_SQL, Some("article_fts")),
         ("entry article", ENTRY_SQL, None),
     ] {

@@ -12,8 +12,11 @@
 //!   length and redirect names, what its title is to the query, and how many
 //!   words the title has.
 //!
+//! Saved articles no pack holds are ranked here too, by the same criteria
+//! (see `library/saved_search.rs`).
+//!
 //! The candidates do not depend on the result limit, so a shorter list is the
-//! start of a longer one. They are the articles a spelling of the query
+//! start of a longer one. From the packs they are the articles a spelling of the query
 //! names, and the articles whose title holds every word: all of them up to
 //! [`TITLE_CANDIDATES`], beyond that the best by what is known before their
 //! rows are read (see [`Library::title_hits`]).
@@ -23,7 +26,9 @@ use std::collections::HashSet;
 use rusqlite::{params, OptionalExtension};
 use wiki_model::{wikipedia_title_key, ArticleKey};
 
+use super::saved_search::{contains_words, saved_body_words, title_words, typed_words};
 use super::{lock, Library, LibraryError};
+use crate::saved_articles::SavedArticle;
 use crate::search_index::{join_phrases, SearchHit, TermMatch};
 
 /// Title matches whose article row is read and ranked, however many there
@@ -174,6 +179,10 @@ pub(super) const TITLE_KEY_SQL: &str =
              WHERE t.project = ?1 AND t.normalized = ?2 AND p.state = 'ready'
              ORDER BY p.version DESC, p.digest ASC LIMIT 1";
 
+/// A page's title as a ready pack has it.
+pub(super) const HELD_SQL: &str = "SELECT a.title FROM articles a JOIN packs p ON p.id = a.pack
+             WHERE a.project = ?1 AND a.page_id = ?2 AND p.state = 'ready' LIMIT 1";
+
 /// How many names (title, aliases, redirects) a pack holds for a page: one
 /// range of the covering `titles_by_pack_page` index.
 pub(super) const NAMES_SQL: &str = "SELECT count(*) FROM titles WHERE pack = ?1 AND page_id = ?2";
@@ -182,7 +191,8 @@ struct Candidate {
     class: TitleMatch,
     title_tokens: u64,
     body_tokens: u64,
-    pack: i64,
+    /// `None` for a saved article, which has its title as its only name.
+    pack: Option<i64>,
     /// [`weight`], for the classes ranked by it.
     weight: f64,
     hit: SearchHit,
@@ -231,17 +241,23 @@ impl Library {
     /// matches when there are no more, otherwise those first by
     /// [`entry_order`]. A title beginning with the query holds its words, so
     /// it is among the matches; nothing is chosen by the alphabet.
+    ///
+    /// Each of `saved` (see `saved_search`) whose title holds every word is
+    /// ranked with them, outside that bound, unless a pack holds the page by
+    /// a title containing the query: then the pack's copy is what is ranked,
+    /// here or in the body search. Also returns whether any pack's article matched.
     pub(super) fn title_hits(
         &self,
         query: &str,
         query_words: usize,
         phrases: &[Vec<String>],
         limit: usize,
-    ) -> Result<Vec<SearchHit>, LibraryError> {
+        saved: &[&SavedArticle],
+    ) -> Result<(Vec<SearchHit>, bool), LibraryError> {
         let conn = lock(&self.conn);
         let mut candidates: Vec<Candidate> = Vec::new();
         let candidate =
-            |hit: SearchHit, pack: i64, title_tokens: u64, body_tokens: u64| -> Candidate {
+            |hit: SearchHit, pack: Option<i64>, title_tokens: u64, body_tokens: u64| -> Candidate {
                 let mut class = title_match(query, &hit.title);
                 if class > TitleMatch::SameWords && title_tokens == query_words as u64 {
                     class = TitleMatch::SameWords;
@@ -291,7 +307,7 @@ impl Library {
                     revision_id: revision as u64,
                     title,
                 };
-                let mut found = candidate(hit, pack, title_tokens, body_tokens);
+                let mut found = candidate(hit, Some(pack), title_tokens, body_tokens);
                 // A redirect in capitals the reader did not type is one more
                 // thing those letters mean ("CELL", a processor), no more
                 // the query than "cell (…)".
@@ -334,18 +350,59 @@ impl Library {
                 .optional()?;
             // An entry of a pack still installing has no row to show.
             if let Some((hit, pack)) = row {
-                candidates.push(candidate(hit, pack, title_tokens, body_tokens));
+                candidates.push(candidate(hit, Some(pack), title_tokens, body_tokens));
                 read += 1;
             }
+        }
+
+        let from_packs = !candidates.is_empty();
+        let typed = typed_words(query);
+        let mut held = conn.prepare(HELD_SQL)?;
+        for article in saved {
+            let title = title_words(&article.title);
+            if !phrases.iter().flatten().all(|word| title.contains(word)) {
+                continue;
+            }
+            // A page already a candidate needs no read to know a pack has it.
+            let is_candidate = candidates.iter().any(|found| {
+                found.pack.is_some()
+                    && found.hit.key == article.key()
+                    && contains_words(&found.hit.title, &typed)
+            });
+            if is_candidate {
+                continue;
+            }
+            let pack_title: Option<String> = held
+                .query_row(params![article.project, article.page_id as i64], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            if pack_title.is_some_and(|title| contains_words(&title, &typed)) {
+                continue;
+            }
+            let hit = SearchHit {
+                key: article.key(),
+                revision_id: article.revision_id,
+                title: article.title.clone(),
+            };
+            candidates.push(candidate(
+                hit,
+                None,
+                title.len() as u64,
+                saved_body_words(article.record_bytes),
+            ));
         }
 
         let mut names = conn.prepare(NAMES_SQL)?;
         for found in &mut candidates {
             if found.class > TitleMatch::SameWords {
-                let names: i64 = names
-                    .query_row(params![found.pack, found.hit.key.page_id as i64], |row| {
-                        row.get(0)
-                    })?;
+                let names: i64 = match found.pack {
+                    Some(pack) => names
+                        .query_row(params![pack, found.hit.key.page_id as i64], |row| {
+                            row.get(0)
+                        })?,
+                    None => 1,
+                };
                 found.weight = weight(
                     found.class,
                     found.title_tokens,
@@ -370,12 +427,13 @@ impl Library {
                 })
         });
         let mut seen = HashSet::new();
-        Ok(candidates
+        let hits = candidates
             .into_iter()
             .map(|candidate| candidate.hit)
             .filter(|hit| seen.insert((hit.key.project.clone(), hit.key.page_id)))
             .take(limit)
-            .collect())
+            .collect();
+        Ok((hits, from_packs))
     }
 }
 
