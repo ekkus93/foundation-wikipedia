@@ -1,0 +1,55 @@
+# Android restyle: Settings, the chat sheet and the remaining screens
+
+2026-12-24. Part of the crimson restyle. The pack manager, reader chrome and
+theme are covered by their own work. This is a restyle: behaviour, strings,
+content descriptions and test tags are unchanged.
+
+## Inventory and decisions
+
+| Item | Where | Decision |
+| --- | --- | --- |
+| Settings top bar | `SettingsTopBar.kt` | Flat, background colour, theme title style (Inter). The back control stays a text button with its words ("← Reader", "← Settings"), in ink. |
+| Settings menu | `SettingsMenu.kt` | One card with hairline dividers; quiet leading icon (no tile), title, description, chevron. |
+| Group headings | `SettingsParts.kt` `GroupHeading` | Small, SemiBold, `onSurfaceVariant`. |
+| About text | `AboutSection.kt` | One card, a hairline between statements. |
+| Open-source licences button and full-screen dialog | `OpenSourceNotices.kt` | `PaperButton`; dialog on the background colour; "Close" is a `PaperButton`. |
+| Privacy switch and disclosures | `PrivacyNetworkSection.kt` | Switch in a card; disclosures in one card with hairlines. Material 3 switch roles (monochrome `primary`) kept. |
+| Hosted AI provider radios, key state, two text fields, buttons, message | `HostedAiSection.kt` | Radios in a card; a crimson check marks a saved key; fields 14 dp; save `InkButton`, delete `DangerButton`, test `PaperButton`. |
+| Delete key dialog | `HostedAiSection.kt` | `AppDialog`: card surface, 24 dp corners, rim; `DangerButton` and `PaperButton`. |
+| Protocol, found-model and saved-model radios, address field, Find / Test / Remove | `LocalAiSection.kt` | Cards with hairlines; `PaperButton` and `DangerButton`. |
+| Remove profile dialog | `LocalAiSection.kt` | `AppDialog`. |
+| `LocalAiProfiles.kt` | | No UI. |
+| Model rows, status, problems, progress bar, Download / Resume / Use / Verify / Don't use / Stop / Remove | `OnDeviceModelSection.kt` | One card, the pack list's row language: `TintButton` for the row action, thin bar with numbers, crimson check for an installed model, `PaperButton` for Stop and Don't use, `DangerButton` for Remove. |
+| Download disclosure and remove dialogs | `OnDeviceModelSection.kt` | `AppDialog`; "Continue" is an `InkButton`. |
+| History switch, bookmarks, history, Remove, Clear history, dialog | `SavedContentSection.kt` | Cards with hairlines; `DangerButton` for Clear history, confirmation kept in `AppDialog`. |
+| Error lines | `ErrorLine` | A warning icon, words and the error colour; never colour alone. |
+| Text fields | `appFieldColors`, `FieldShape` | 14 dp, card fill, 2 dp ink rim on focus. |
+| Chat sheet surface and drag handle | `ChatSheetFrame.kt` | Card surface, 24 dp top corners, hairline rim. The spring no longer overshoots; "remove animations" still snaps. |
+| Chat title, Close, AI settings link, About row | `ArticleChatSheet.kt` | Unchanged controls; they take the theme. |
+| Selected-text card, model radios, model field, draft, request review | `ArticleChatSheet.kt` | `AppCard`, hairlines, 14 dp fields. |
+| Question bubble and answer | `ArticleChatSheet.kt` | Question: `primary` bubble with `onPrimary` text, at the end side (mirrors in RTL). Answer: card with its citation buttons. |
+| Review, Send, Don't send, Stop | `ChatRequestButtons` | `InkButton`, `AccentButton` (the sheet's one accent), `PaperButton`, `PaperButton`. |
+| Progress bars | `ThinProgress` | Monochrome, neutral track. |
+| `ChatMarkdown.kt`, `ChatMath.kt` | | Produce styled text only; nothing to restyle. |
+| `AskSelectionActivity.kt` | | Shows no UI of its own except a system toast. Unchanged. |
+
+My files have no checkbox, slider, chip or snackbar.
+
+## Not consistent, and why
+
+- The "Appearance & Reading" radios, the "Work offline" switch, the other
+  Settings page headings, the "Play from Wikimedia?" dialog and the snackbar
+  are drawn in `MainActivity.kt`, which is outside this change. They are not
+  in cards and the dialog keeps Material's text buttons.
+- The top bar's back control is words, not a 48 dp icon button: tests and
+  TalkBack use those words.
+- Resting text fields are rimmed with `outline`, not the hairline: a field's
+  edge needs 3:1 contrast.
+- Row actions that are only words ("Remove" on a bookmark or a selection,
+  "Undo", "Summarise earlier chat", citations, "Close") stay text buttons.
+
+## Unverified
+
+Nothing has been seen on a phone or emulator. Instrumented tests were compiled
+but not run. TalkBack, keyboard focus in the dark theme, landscape, RTL and
+font scale 1.3 have not been checked on a device.
