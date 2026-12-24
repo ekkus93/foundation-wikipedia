@@ -78,9 +78,11 @@ number of title matches as that did: bm25 reads the same length record for each
 match, and this does not compute bm25. It holds 24 bytes per match while sorting
 them. Times and bytes read on the full library were not measured.
 
-One limit of the prefix scan: when more than 400 titles begin with the query,
-only the first 400 in byte order come from the index (parenthesised ones sort
-among the first); the rest still arrive through the title matches.
+Correction (2026-12-24): the table's "400 rows" was wrong. The code stopped the
+prefix scan at the first `limit` articles in byte order, so the alphabet chose
+which longer titles were listed. The scan and the order below the first three
+classes were replaced; see
+[REM_022_2_TITLE_CANDIDATES](REM_022_2_TITLE_CANDIDATES_2026-12-24.md).
 
 ## Not changed
 
