@@ -99,6 +99,18 @@ class ThemeContrastTest {
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
     }
 
+    /** A card's hairline edge shows against the page, a sheet and the card itself. */
+    @Test
+    fun cardEdgesCanBeSeen() {
+        for ((scheme, need) in listOf(InkAndPaperLight to 1.15, InkAndPaperDark to 1.4)) {
+            val around = listOf(scheme.surface, scheme.surfaceContainerLow, scheme.surfaceContainerLowest)
+            for (under in around) {
+                val seen = ratio(scheme.outlineVariant, under)
+                assertTrue("$under: ${"%.2f".format(seen)} < $need", seen >= need)
+            }
+        }
+    }
+
     /** One accent, the same crimson in both themes, and the same dark hero card. */
     @Test
     fun theAccentAndHeroCardAreTheSameInBothThemes() {

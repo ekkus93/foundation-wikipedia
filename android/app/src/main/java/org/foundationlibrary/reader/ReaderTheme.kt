@@ -5,11 +5,15 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 
 /*
@@ -111,7 +115,7 @@ val InkAndPaperDark: ColorScheme = darkColorScheme(
     errorContainer = Color(0xFF8C1D18),
     onErrorContainer = Color(0xFFF9DEDC),
     outline = Color(0xFF6C6C74),
-    outlineVariant = Color(0xFF27272C),
+    outlineVariant = Color(0xFF36363D),
     scrim = Color(0xFF000000),
     surfaceBright = Color(0xFF2C2C32),
     surfaceDim = Color(0xFF0B0B0D),
@@ -120,6 +124,116 @@ val InkAndPaperDark: ColorScheme = darkColorScheme(
     surfaceContainer = Color(0xFF141417),
     surfaceContainerHigh = Color(0xFF18181C),
     surfaceContainerHighest = Color(0xFF1F1F24),
+)
+
+/**
+ * The colours of one kind of button's "machined" face (see AppButtons.kt):
+ * a fill shaded from [top] through [middle] to [bottom], a 1 dp [rim], a
+ * [highlight] along the top inner edge and a [shade] along the bottom one,
+ * and a soft shadow of [elevation] tinted [shadow]. [well] is the inset
+ * square behind a leading icon.
+ */
+class ButtonFace(
+    val top: Color,
+    val middle: Color,
+    val bottom: Color,
+    val content: Color,
+    val rim: Color,
+    val highlight: Color,
+    val shade: Color,
+    val well: Color,
+    val shadow: Color,
+    val elevation: Dp,
+    val disabledFill: Color,
+    val disabledContent: Color,
+    val disabledOutline: Color,
+)
+
+private fun ColorScheme.isDark() = background.luminance() < 0.5f
+
+private fun ColorScheme.face(
+    top: Color,
+    bottom: Color,
+    content: Color,
+    rim: Color,
+    highlight: Color,
+    elevation: Dp,
+    middle: Color = lerp(top, bottom, 0.5f),
+    shade: Color = Color.Transparent,
+    well: Color = onSurface.copy(alpha = 0.06f),
+    shadow: Color = Color.Black,
+) = ButtonFace(
+    top, middle, bottom, content, rim, highlight, shade, well, shadow, elevation,
+    disabledFill = surfaceContainerHigh,
+    disabledContent = onSurfaceVariant,
+    disabledOutline = outline,
+)
+
+/** The near-black (dark theme: white) main button. */
+internal fun ColorScheme.primaryFace(): ButtonFace = if (isDark()) {
+    face(
+        top = Color(0xFFFFFFFF), bottom = Color(0xFFD9D9D4), content = onPrimary,
+        rim = Color(0xFFFFFFFF), highlight = Color(0xFFFFFFFF), elevation = 8.dp,
+        shade = Color.Black.copy(alpha = 0.35f), well = Color.Black.copy(alpha = 0.09f),
+    )
+} else {
+    face(
+        top = Color(0xFF34343A), bottom = Color(0xFF0F0F11), content = onPrimary,
+        rim = Color.Black, highlight = Color.White.copy(alpha = 0.24f), elevation = 8.dp,
+        shade = Color.Black.copy(alpha = 0.35f), well = Color.White.copy(alpha = 0.13f),
+    )
+}
+
+/** The crimson key action, the same in both themes. */
+internal fun ColorScheme.accentFace(): ButtonFace = face(
+    top = lerp(tertiary, Color.White, 0.12f),
+    middle = tertiary,
+    bottom = lerp(tertiary, Color.Black, 0.14f),
+    content = onTertiary,
+    rim = lerp(tertiary, Color.Black, 0.38f),
+    highlight = Color.White.copy(alpha = 0.42f),
+    shade = Color.Black.copy(alpha = 0.3f),
+    well = Color.White.copy(alpha = 0.18f),
+    shadow = tertiary,
+    elevation = 8.dp,
+)
+
+/** The neutral second button. */
+internal fun ColorScheme.secondaryFace(content: Color = onSurface): ButtonFace = face(
+    top = surfaceContainerLowest,
+    bottom = if (isDark()) Color(0xFF101013) else surfaceContainer,
+    content = content,
+    rim = if (isDark()) Color(0xFF3A3A42) else Color(0xFFD6D6D1),
+    highlight = if (isDark()) Color.White.copy(alpha = 0.09f) else Color.White,
+    elevation = 2.dp,
+)
+
+/** The small accent-tinted button of list rows. */
+internal fun ColorScheme.tintFace(): ButtonFace = face(
+    top = tertiaryContainer,
+    bottom = tertiaryContainer,
+    content = onTertiaryContainer,
+    rim = lerp(surfaceContainerLowest, tertiary, 0.38f),
+    highlight = if (isDark()) Color.White.copy(alpha = 0.09f) else Color.White,
+    elevation = 1.dp,
+)
+
+/** The second button on the dark hero card (`primaryContainer`), in both themes. */
+internal fun ColorScheme.heroFace(): ButtonFace = ButtonFace(
+    top = onPrimaryContainer.copy(alpha = 0.13f),
+    middle = onPrimaryContainer.copy(alpha = 0.09f),
+    bottom = onPrimaryContainer.copy(alpha = 0.05f),
+    content = onPrimaryContainer,
+    rim = onPrimaryContainer.copy(alpha = 0.16f),
+    highlight = onPrimaryContainer.copy(alpha = 0.2f),
+    shade = Color.Transparent,
+    well = onPrimaryContainer.copy(alpha = 0.18f),
+    shadow = Color.Black,
+    // A see-through face would show its own shadow through itself.
+    elevation = 0.dp,
+    disabledFill = onPrimaryContainer.copy(alpha = 0.05f),
+    disabledContent = onPrimaryContainer.copy(alpha = 0.55f),
+    disabledOutline = onPrimaryContainer.copy(alpha = 0.35f),
 )
 
 private val base = Typography()

@@ -28,13 +28,18 @@ import androidx.compose.ui.unit.dp
 
 private val RING_WIDTH = 3.dp
 private val RING_GAP = 2.dp
+private val RING_EDGE = 1.dp
+
+/** Follows a button's 14 dp corners at this distance outside it. */
+private val RING_CORNER = 16.dp
 
 /**
  * REM-016.3, WCAG 2.4.7: an outline round whatever has keyboard or D-pad
  * focus inside this node. Material shows focus only as a faint tint of the
  * control, so the outline is drawn here, once per window, over everything:
- * 3 dp of the theme's ink, 2 dp outside the control (inside it at the
- * window's edge). Nothing is drawn while the screen is being touched.
+ * 3 dp of the theme's `primary`, 2 dp outside the control (inside it at
+ * the window's edge), edged with 1 dp of `onPrimary` so that it still shows
+ * on the dark hero card in the light theme. Nothing is drawn while the screen is being touched.
  */
 fun Modifier.focusRing(): Modifier = composed {
     this then FocusRingElement(MaterialTheme.colorScheme.primary)
