@@ -495,12 +495,11 @@ internal fun OfficialPackRow(
 
 /** A download's bar and plain numbers, and the way to stop it. */
 @Composable
-internal fun DownloadStatus(progress: DownloadProgress, onCancel: () -> Unit) {
+internal fun DownloadStatus(progress: DownloadProgress, hero: Boolean, onCancel: () -> Unit) {
     val fraction = if (progress.total > 0) progress.done.toFloat() / progress.total else 0f
     val text = "Downloading ${progress.packId}: ${formatStorage(progress.done)} of " +
         formatStorage(progress.total)
     AttentionTitle(text)
     ThinProgress(fraction, Modifier.semantics { contentDescription = text })
-    // TODO(android-ui): HeroButton on the dark card, once AppButtons has it.
-    PaperButton(onClick = onCancel, icon = AppIcons.Stop) { Text("Cancel download") }
+    SecondaryAction(hero, onClick = onCancel, icon = AppIcons.Stop) { Text("Cancel download") }
 }

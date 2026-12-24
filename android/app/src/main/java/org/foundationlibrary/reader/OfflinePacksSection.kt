@@ -606,8 +606,8 @@ fun OfflinePacksSection(
                             "The import goes on if you switch to another app.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        // TODO(android-ui): HeroButton on the dark card, once AppButtons has it.
-                        PaperButton(
+                        SecondaryAction(
+                            hero,
                             onClick = { FolderImportRun.requestStop(context) },
                             enabled = !folderRun.stopping,
                             modifier = Modifier.fillMaxWidth(),
@@ -617,7 +617,7 @@ fun OfflinePacksSection(
                         }
                     }
                     PackAttention.DOWNLOADING -> official?.let { packsState ->
-                        packsState.progress?.let { DownloadStatus(it, packsState.cancel) }
+                        packsState.progress?.let { DownloadStatus(it, hero, packsState.cancel) }
                     }
                     PackAttention.REBUILDING -> rebuildProgress?.let { (done, total) ->
                         AttentionTitle(
@@ -631,7 +631,8 @@ fun OfflinePacksSection(
                             if (total == 0L) null else done.toFloat() / total,
                             Modifier.semantics { contentDescription = "Search rebuild progress" },
                         )
-                        PaperButton(
+                        SecondaryAction(
+                            hero,
                             enabled = !stoppingRebuild,
                             icon = AppIcons.Stop,
                             onClick = {
@@ -1043,7 +1044,8 @@ internal fun FolderImportControls(
         }
     }
     if (run.unfinished) {
-        PaperButton(
+        SecondaryAction(
+            primary,
             onClick = onForget,
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),

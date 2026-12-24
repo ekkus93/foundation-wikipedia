@@ -49,7 +49,7 @@ The crimson button is the hero card's key action only: "Show updates",
 "Rebuild search", retrying a folder import, or "Start over on phone storage".
 On a plain card the same action is near-black. List rows use the tinted button
 ("Download", "Update", "Move here"). The secondary buttons on the dark card
-are `PaperButton` until `HeroButton` exists (marked with a TODO). Accent text
+are `HeroButton`. Accent text
 and icons use `onTertiaryContainer`, never `tertiary`.
 
 ## Differences from the mock-up

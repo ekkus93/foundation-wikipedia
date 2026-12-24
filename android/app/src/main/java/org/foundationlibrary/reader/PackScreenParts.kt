@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -237,12 +238,7 @@ internal fun AttentionCard(
     val container = scheme.primaryContainer
     val content0 = scheme.onPrimaryContainer
     val accent = scheme.tertiary
-    // The dark scheme, with its secondary button faces lifted off the card.
-    val onCard = InkAndPaperDark.copy(
-        surfaceContainerLowest = InkAndPaperDark.surfaceContainerHighest,
-        outlineVariant = InkAndPaperDark.outline,
-    )
-    MaterialTheme(colorScheme = onCard, typography = MaterialTheme.typography) {
+    MaterialTheme(colorScheme = InkAndPaperDark, typography = MaterialTheme.typography) {
         Surface(
             modifier = modifier.fillMaxWidth().testTag(PACK_HERO_TAG),
             shape = shape,
@@ -263,6 +259,23 @@ internal fun AttentionCard(
                     .border(1.dp, content0.copy(alpha = 0.08f), shape),
             ) { inner() }
         }
+    }
+}
+
+/** A card's other action: the hero card has its own quiet button. */
+@Composable
+internal fun SecondaryAction(
+    hero: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (hero) {
+        HeroButton(onClick, modifier, enabled, icon, content)
+    } else {
+        PaperButton(onClick, modifier, enabled, icon, content)
     }
 }
 
