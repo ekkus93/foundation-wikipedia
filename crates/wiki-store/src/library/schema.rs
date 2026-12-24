@@ -465,6 +465,12 @@ fn migrate_packs_table(conn: &Connection) -> Result<(), LibraryError> {
     Ok(())
 }
 
+/// Flush a file written through another handle. Windows flushes only
+/// through a handle that may write.
+fn sync_written(path: &Path) -> io::Result<()> {
+    sync_file(&OpenOptions::new().write(true).open(path)?)
+}
+
 /// Write the version 8 database at `new` from the version 6 one at `old`,
 /// complete and synced, `user_version` last.
 fn write_new(old: &Path, new: &Path, progress: &dyn Fn(u64, u64)) -> Result<(), LibraryError> {
@@ -482,14 +488,14 @@ fn write_new(old: &Path, new: &Path, progress: &dyn Fn(u64, u64)) -> Result<(), 
         }
         result => result?,
     }
-    sync_file(&File::open(new)?)?;
+    sync_written(new)?;
     let conn = Connection::open(new)?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     conn.pragma_update(None, "fullfsync", "ON")?;
     fault::hit(Op::Commit)?;
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     conn.close().map_err(|(_, error)| error)?;
-    sync_file(&File::open(new)?)?;
+    sync_written(new)?;
     Ok(())
 }
 
