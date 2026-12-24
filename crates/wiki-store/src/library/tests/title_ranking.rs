@@ -76,21 +76,18 @@ fn the_article_named_by_the_query_comes_first_however_long_it_is() {
 }
 
 #[test]
-fn titles_beginning_with_the_query_come_before_shorter_incidental_ones() {
-    let mut articles = many(1_000, 300, "Heavy water {}", "water water water");
-    articles.extend(many(2_000, 3, "Water under the bridge {}", "water"));
+fn of_articles_alike_in_length_the_title_beginning_with_the_query_comes_first() {
+    // Fewer titles than are read: before its row is read, nothing tells one
+    // of these from another.
+    let mut articles = many(1_000, 60, "Heavy water {}", "water");
+    articles.extend(many(2_000, 3, "Water mill {}", "water"));
     articles.push((long(1, "Water", "water", 3_000), vec![]));
     let (root, library) = library_of("title-prefix", articles);
 
     let titles = found(&library, "water", LIMIT);
     assert_eq!(
         titles[..4],
-        [
-            "Water",
-            "Water under the bridge 0",
-            "Water under the bridge 1",
-            "Water under the bridge 2",
-        ],
+        ["Water", "Water mill 0", "Water mill 1", "Water mill 2",],
         "{titles:?}"
     );
     let _ = std::fs::remove_dir_all(&root);
@@ -217,7 +214,7 @@ fn every_title_statement_searches_an_index() {
     for (name, sql, scanned) in [
         ("projects", PROJECTS_SQL, Some("packs")),
         ("exact title", TITLE_KEY_SQL, None),
-        ("title prefix", TITLE_RANGE_SQL, None),
+        ("names of a page", NAMES_SQL, None),
         ("page copy", PAGE_SQL, None),
         ("title matches", TITLE_ENTRIES_SQL, Some("article_fts")),
         ("entry article", ENTRY_SQL, None),
@@ -261,7 +258,6 @@ fn titles_are_ordered_the_same_with_the_index_in_its_own_file() {
 /// "Theory of relativity" and "Cell division" were not among the 20 results
 /// for "group", "theory" and "cell", while titles early in the alphabet were.
 #[test]
-#[ignore = "REM-022: the prefix scan stops at the first `limit` titles in byte order (docs/REM_022_3)"]
 fn titles_beginning_with_the_query_are_chosen_by_the_order_not_the_alphabet() {
     let mut articles = many(1_000, 30, "Water accord {}", "water");
     // Ten or more titles with as few words and longer bodies fill the title
@@ -287,7 +283,6 @@ fn titles_beginning_with_the_query_are_chosen_by_the_order_not_the_alphabet() {
 /// "Graph (discrete mathematics)", and "vector" the biology article before
 /// the mathematics one, because the disambiguation has fewer words.
 #[test]
-#[ignore = "REM-022: open ranking choice, a shorter disambiguation beats the longer article (docs/REM_022_3)"]
 fn the_longer_of_two_disambiguated_articles_comes_first() {
     let articles = vec![
         (article(1, "Graph (topology)", 1, "graph"), vec![]),
@@ -361,8 +356,8 @@ fn an_article_is_listed_once_however_many_of_its_names_match() {
 /// articles), not by where a title falls in the alphabet.
 #[test]
 fn past_the_candidate_bound_the_longest_articles_are_kept_not_the_first_titles() {
-    const BOUND: u64 = 1_000;
-    let mut articles = many(1_000, BOUND + 50, "Water accord {}", "water");
+    let bound = super::super::title_search::TITLE_CANDIDATES as u64;
+    let mut articles = many(1_000, bound + 50, "Water accord {}", "water");
     articles.push((long(1, "Water zzz", "water", 300), vec![]));
     articles.push((long(2, "Water yyy", "water", 200), vec![]));
     // The query's own article is kept however short it is.

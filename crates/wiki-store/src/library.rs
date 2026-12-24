@@ -2303,12 +2303,13 @@ impl Library {
     /// match, so a common word over a large library is slow. This bounds it:
     ///
     /// 1. With [`TermMatch::All`], titles first: the article the query
-    ///    names, then the titles beginning with it, then the other titles
-    ///    holding every word, ordered without regard to article length
-    ///    except to prefer the longer ([`TitleMatch`], REM-022.2). When they
-    ///    fill `limit`, the body is not searched. Otherwise the body search
-    ///    follows: requiring every word already limits it to the articles
-    ///    holding the rarest.
+    ///    names ([`TitleMatch`]), then the other titles holding every word,
+    ///    ordered by the article's length and redirect names, what its title
+    ///    is to the query and how many words it has (REM-022.2; see
+    ///    `library/title_search.rs`). When they fill `limit`, the body is
+    ///    not searched. Otherwise the body search follows: requiring every
+    ///    word already limits it to the articles holding the rarest. A
+    ///    shorter result is the start of a longer one.
     /// 2. With [`TermMatch::Any`], words far more common than the query's
     ///    rarest matching word ([`COMMON_TERM_DOCS`], [`COMMON_TERM_RATIO`])
     ///    are left out: one such word would widen the search to most of the

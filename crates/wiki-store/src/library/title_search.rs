@@ -3,9 +3,20 @@
 //!
 //! bm25 divides by the whole article's length, so ranking the articles whose
 //! title holds a word by it put the main article, usually the longest, last,
-//! and the result limit cut it off. Titles are ordered here by what they are
-//! to the query ([`TitleMatch`]), then by fewest title words, then by the
-//! longer article.
+//! and the result limit cut it off. Titles are ordered here instead:
+//!
+//! - first the titles that are the query ([`TitleMatch::Exact`],
+//!   [`TitleMatch::Redirect`], [`TitleMatch::SameWords`]), each class by
+//!   fewest title words, then the longer article;
+//! - then every other title match together, by [`weight`]: the article's
+//!   length and redirect names, what its title is to the query, and how many
+//!   words the title has.
+//!
+//! The candidates do not depend on the result limit, so a shorter list is the
+//! start of a longer one. They are the articles a spelling of the query
+//! names, and the articles whose title holds every word: all of them up to
+//! [`TITLE_CANDIDATES`], beyond that the best by what is known before their
+//! rows are read (see [`Library::title_hits`]).
 
 use std::collections::HashSet;
 
@@ -15,12 +26,25 @@ use wiki_model::{wikipedia_title_key, ArticleKey};
 use super::{lock, Library, LibraryError};
 use crate::search_index::{join_phrases, SearchHit, TermMatch};
 
-/// Title rows read by one prefix range scan: a constant, however many titles
-/// begin with the query.
-const PREFIX_SCAN_ROWS: i64 = 400;
+/// Title matches whose article row is read and ranked, however many there
+/// are. A constant, so a search's row reads are bounded and what is ranked
+/// does not depend on the result limit.
+pub(super) const TITLE_CANDIDATES: usize = 100;
+
+/// Body words past this many add nothing to a title's [`weight`]: the longest
+/// articles are lists and broad surveys, and their length says little.
+const BODY_WORDS_COUNTED: u64 = 8_191;
+
+/// The weight of "query (…)" against a title that only holds the query.
+const DISAMBIGUATED_WEIGHT: f64 = 8.0;
+
+/// The weight of a title beginning with the query.
+const PREFIX_WEIGHT: f64 = 2.0;
 
 /// What a title is to a query, best first. Case, underscores and repeated
-/// spaces are ignored.
+/// spaces are ignored. A search keeps the first three classes apart, in this
+/// order; the others it ranks together, this being one of the things it
+/// weighs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TitleMatch {
     /// The query is the title.
@@ -74,10 +98,11 @@ pub fn title_match(query: &str, title: &str) -> TitleMatch {
     }
 }
 
-/// The title keys a typed query may be stored under. The `titles` index is
-/// case-sensitive beyond the first letter, so the usual spellings are each
-/// looked up: as typed, lower case, upper case and every word capitalised.
-fn title_keys(query: &str) -> Vec<String> {
+/// The title keys a typed query may be stored under, and for each whether it
+/// is only the query in capitals. The `titles` index is case-sensitive beyond
+/// the first letter, so the usual spellings are each looked up: as typed,
+/// lower case, every word capitalised and upper case.
+fn title_keys(query: &str) -> Vec<(String, bool)> {
     let typed = query
         .split(|c: char| c.is_whitespace() || c == '_')
         .filter(|word| !word.is_empty())
@@ -89,11 +114,16 @@ fn title_keys(query: &str) -> Vec<String> {
         .map(wikipedia_title_key)
         .collect::<Vec<_>>()
         .join(" ");
-    let mut keys = Vec::new();
-    for form in [&typed, &lower, &typed.to_uppercase(), &capitalised] {
+    let mut keys: Vec<(String, bool)> = Vec::new();
+    for (form, in_capitals) in [
+        (&typed, false),
+        (&lower, false),
+        (&capitalised, false),
+        (&typed.to_uppercase(), true),
+    ] {
         let key = wikipedia_title_key(form);
-        if !key.is_empty() && !keys.contains(&key) {
-            keys.push(key);
+        if !key.is_empty() && keys.iter().all(|(found, _)| *found != key) {
+            keys.push((key, in_capitals));
         }
     }
     keys
@@ -123,13 +153,13 @@ fn token_counts(record: &[u8]) -> (u64, u64) {
 pub(super) const PROJECTS_SQL: &str = "SELECT DISTINCT project FROM packs WHERE state = 'ready'";
 
 /// The winning copy of a page among ready packs.
-pub(super) const PAGE_SQL: &str = "SELECT a.revision_id, a.title, a.fts_rowid, d.sz
+pub(super) const PAGE_SQL: &str = "SELECT a.revision_id, a.title, a.pack, d.sz
              FROM articles a JOIN packs p ON p.id = a.pack
              JOIN article_fts_docsize d ON d.id = a.fts_rowid
              WHERE a.project = ?1 AND a.page_id = ?2 AND p.state = 'ready' LIMIT 1";
 
 /// The article a search entry stands for, if its pack is ready.
-pub(super) const ENTRY_SQL: &str = "SELECT a.project, a.page_id, a.revision_id, a.title
+pub(super) const ENTRY_SQL: &str = "SELECT a.project, a.page_id, a.revision_id, a.title, a.pack
              FROM articles a JOIN packs p ON p.id = a.pack
              WHERE a.fts_rowid = ?1 AND p.state = 'ready'";
 
@@ -144,21 +174,63 @@ pub(super) const TITLE_KEY_SQL: &str =
              WHERE t.project = ?1 AND t.normalized = ?2 AND p.state = 'ready'
              ORDER BY p.version DESC, p.digest ASC LIMIT 1";
 
-pub(super) const TITLE_RANGE_SQL: &str = "SELECT page_id, normalized FROM titles
-             WHERE project = ?1 AND normalized >= ?2 AND normalized < ?3
-             ORDER BY normalized LIMIT ?4";
+/// How many names (title, aliases, redirects) a pack holds for a page: one
+/// range of the covering `titles_by_pack_page` index.
+pub(super) const NAMES_SQL: &str = "SELECT count(*) FROM titles WHERE pack = ?1 AND page_id = ?2";
 
 struct Candidate {
     class: TitleMatch,
     title_tokens: u64,
     body_tokens: u64,
+    pack: i64,
+    /// [`weight`], for the classes ranked by it.
+    weight: f64,
     hit: SearchHit,
+}
+
+/// How prominent a title match below [`TitleMatch::SameWords`] is taken to
+/// be: the article's length (up to [`BODY_WORDS_COUNTED`]), times the square
+/// root of its number of names, times what its title is to the query, divided
+/// by the title's words. A disambiguation is not counted among those words.
+/// Chosen by measurement on the full science library
+/// (`docs/REM_022_2_TITLE_CANDIDATES_2026-12-24.md`).
+fn weight(class: TitleMatch, title_tokens: u64, body_tokens: u64, query_words: usize) -> f64 {
+    let (form, words) = match class {
+        TitleMatch::Disambiguated => (DISAMBIGUATED_WEIGHT, query_words as u64),
+        TitleMatch::Prefix => (PREFIX_WEIGHT, title_tokens),
+        _ => (1.0, title_tokens),
+    };
+    (body_tokens.min(BODY_WORDS_COUNTED) + 1) as f64 * form / words.max(1) as f64
+}
+
+/// A title match before its article row is read: `(title words, body words,
+/// search entry)`.
+type Entry = (u64, u64, i64);
+
+/// Which title matches are worth reading first: those with as many words as
+/// the query, which may hold exactly its words, then by [`weight`] without
+/// what needs the title or the names. Compared as fractions, so exactly.
+fn entry_order(query_words: usize, a: &Entry, b: &Entry) -> std::cmp::Ordering {
+    let counted = |body: u64| u128::from(body.min(BODY_WORDS_COUNTED) + 1);
+    let longer = |tokens: u64| tokens != query_words as u64;
+    longer(a.0)
+        .cmp(&longer(b.0))
+        .then_with(|| {
+            (counted(b.1) * u128::from(a.0.max(1))).cmp(&(counted(a.1) * u128::from(b.0.max(1))))
+        })
+        .then_with(|| a.cmp(b))
 }
 
 impl Library {
     /// At most `limit` articles named by `query` or holding every word of
     /// `phrases` in their title, best first, one per page. `query_words` is
     /// the number of words the query held before any were left out.
+    ///
+    /// Every title match's length record is read (the full-text index gives
+    /// no other order), but at most [`TITLE_CANDIDATES`] article rows: all
+    /// matches when there are no more, otherwise those first by
+    /// [`entry_order`]. A title beginning with the query holds its words, so
+    /// it is among the matches; nothing is chosen by the alphabet.
     pub(super) fn title_hits(
         &self,
         query: &str,
@@ -167,147 +239,128 @@ impl Library {
         limit: usize,
     ) -> Result<Vec<SearchHit>, LibraryError> {
         let conn = lock(&self.conn);
-        let keys = title_keys(query);
         let mut candidates: Vec<Candidate> = Vec::new();
-        let classify = |title: &str, title_tokens: u64| {
-            let class = title_match(query, title);
-            if class > TitleMatch::SameWords && title_tokens == query_words as u64 {
-                TitleMatch::SameWords
-            } else {
-                class
-            }
-        };
+        let candidate =
+            |hit: SearchHit, pack: i64, title_tokens: u64, body_tokens: u64| -> Candidate {
+                let mut class = title_match(query, &hit.title);
+                if class > TitleMatch::SameWords && title_tokens == query_words as u64 {
+                    class = TitleMatch::SameWords;
+                }
+                Candidate {
+                    class,
+                    title_tokens,
+                    body_tokens,
+                    pack,
+                    weight: 0.0,
+                    hit,
+                }
+            };
 
-        // Exact and redirect titles, and titles beginning with the query:
-        // index searches of `titles`, so no ranking can cut them.
+        // The article each spelling of the query names, by title or redirect.
         let mut projects = conn.prepare(PROJECTS_SQL)?;
         let projects = projects
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         let mut by_key = conn.prepare(TITLE_KEY_SQL)?;
-        let mut in_range = conn.prepare(TITLE_RANGE_SQL)?;
         let mut page_copy = conn.prepare(PAGE_SQL)?;
-        let mut candidate = |project: &str, page: i64| -> Result<Option<Candidate>, LibraryError> {
-            let row = page_copy
-                .query_row(params![project, page], |row| {
-                    Ok((
-                        row.get::<_, i64>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, Vec<u8>>(3)?,
-                    ))
-                })
-                .optional()?;
-            Ok(row.map(|(revision, title, record)| {
-                let (title_tokens, body_tokens) = token_counts(&record);
-                Candidate {
-                    class: classify(&title, title_tokens),
-                    title_tokens,
-                    body_tokens,
-                    hit: SearchHit {
-                        key: ArticleKey {
-                            project: project.to_owned(),
-                            page_id: page as u64,
-                        },
-                        revision_id: revision as u64,
-                        title,
-                    },
-                }
-            }))
-        };
         for project in &projects {
-            for key in &keys {
+            for (key, in_capitals) in title_keys(query) {
                 let page: Option<i64> = by_key
                     .query_row(params![project, key], |row| row.get(0))
                     .optional()?;
-                if let Some(page) = page {
-                    if let Some(mut found) = candidate(project, page)? {
-                        if found.class != TitleMatch::Exact {
-                            found.class = TitleMatch::Redirect;
-                        }
-                        candidates.push(found);
-                    }
+                let Some(page) = page else { continue };
+                let row = page_copy
+                    .query_row(params![project, page], |row| {
+                        Ok((
+                            row.get::<_, i64>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                            row.get::<_, Vec<u8>>(3)?,
+                        ))
+                    })
+                    .optional()?;
+                let Some((revision, title, pack, record)) = row else {
+                    continue;
+                };
+                let (title_tokens, body_tokens) = token_counts(&record);
+                let hit = SearchHit {
+                    key: ArticleKey {
+                        project: project.clone(),
+                        page_id: page as u64,
+                    },
+                    revision_id: revision as u64,
+                    title,
+                };
+                let mut found = candidate(hit, pack, title_tokens, body_tokens);
+                // A redirect in capitals the reader did not type is one more
+                // thing those letters mean ("CELL", a processor), no more
+                // the query than "cell (…)".
+                if !in_capitals && found.class != TitleMatch::Exact {
+                    found.class = TitleMatch::Redirect;
+                } else if in_capitals {
+                    found.class = found.class.min(TitleMatch::Disambiguated);
                 }
-                // "key " up to "key!", the next character after a space.
-                // Byte order puts "key (…)" among the first.
-                let rows = in_range.query_map(
-                    params![
-                        project,
-                        format!("{key} "),
-                        format!("{key}!"),
-                        PREFIX_SCAN_ROWS
-                    ],
-                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-                )?;
-                let mut taken = 0;
-                let mut last = None;
-                for row in rows {
-                    let (page, name) = row?;
-                    // Each pack holding a page lists its title again.
-                    if last.replace(page) == Some(page) {
-                        continue;
-                    }
-                    // A redirect beginning with the query is not the
-                    // article's title beginning with it.
-                    if let Some(found) = candidate(project, page)? {
-                        if wikipedia_title_key(&found.hit.title) == name {
-                            candidates.push(found);
-                            taken += 1;
-                            if taken == limit {
-                                break;
-                            }
-                        }
-                    }
-                }
+                candidates.push(found);
             }
         }
 
-        // Titles holding every word: fewest title words first, then the
-        // longer article (the main one, among equals).
         let expression = format!("title : ({})", join_phrases(phrases, TermMatch::All));
-        let mut entries = Vec::new();
+        let mut entries: Vec<Entry> = Vec::new();
         let mut stmt = conn.prepare(TITLE_ENTRIES_SQL)?;
         let mut rows = stmt.query(params![expression])?;
         while let Some(row) = rows.next()? {
             let (title_tokens, body_tokens) = token_counts(&row.get::<_, Vec<u8>>(1)?);
-            entries.push((
-                title_tokens,
-                std::cmp::Reverse(body_tokens),
-                row.get::<_, i64>(0)?,
-            ));
+            entries.push((title_tokens, body_tokens, row.get(0)?));
         }
-        entries.sort_unstable();
+        entries.sort_unstable_by(|a, b| entry_order(query_words, a, b));
         let mut entry_article = conn.prepare(ENTRY_SQL)?;
-        let mut taken = 0;
-        for (title_tokens, std::cmp::Reverse(body_tokens), rowid) in entries {
-            if taken == limit {
+        let mut read = 0;
+        for (title_tokens, body_tokens, rowid) in entries {
+            if read == TITLE_CANDIDATES {
                 break;
             }
-            let hit = entry_article
+            let row = entry_article
                 .query_row(params![rowid], |row| {
-                    Ok(SearchHit {
+                    let hit = SearchHit {
                         key: ArticleKey {
                             project: row.get(0)?,
                             page_id: row.get::<_, i64>(1)? as u64,
                         },
                         revision_id: row.get::<_, i64>(2)? as u64,
                         title: row.get(3)?,
-                    })
+                    };
+                    Ok((hit, row.get(4)?))
                 })
                 .optional()?;
-            if let Some(hit) = hit {
-                candidates.push(Candidate {
-                    class: classify(&hit.title, title_tokens),
-                    title_tokens,
-                    body_tokens,
-                    hit,
-                });
-                taken += 1;
+            // An entry of a pack still installing has no row to show.
+            if let Some((hit, pack)) = row {
+                candidates.push(candidate(hit, pack, title_tokens, body_tokens));
+                read += 1;
             }
         }
 
+        let mut names = conn.prepare(NAMES_SQL)?;
+        for found in &mut candidates {
+            if found.class > TitleMatch::SameWords {
+                let names: i64 = names
+                    .query_row(params![found.pack, found.hit.key.page_id as i64], |row| {
+                        row.get(0)
+                    })?;
+                found.weight = weight(
+                    found.class,
+                    found.title_tokens,
+                    found.body_tokens,
+                    query_words,
+                ) * (names.max(1) as f64).sqrt();
+            }
+        }
+
+        // The classes below `SameWords` are one group, ordered by weight.
+        let group = |class: TitleMatch| class.min(TitleMatch::Disambiguated);
         candidates.sort_by(|a, b| {
-            a.class
-                .cmp(&b.class)
+            group(a.class)
+                .cmp(&group(b.class))
+                .then(b.weight.total_cmp(&a.weight))
                 .then(a.title_tokens.cmp(&b.title_tokens))
                 .then(b.body_tokens.cmp(&a.body_tokens))
                 .then_with(|| a.hit.title.cmp(&b.hit.title))
