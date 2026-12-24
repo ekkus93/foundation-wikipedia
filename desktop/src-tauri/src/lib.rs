@@ -1847,6 +1847,7 @@ pub fn run() {
             offline_packs::official_volume_pack_id,
             offline_packs::open_offline_title,
             offline_packs::offline_storage_usage,
+            offline_packs::offline_library_upgrade,
             offline_packs::app_data_location,
             saved_offline::offline_article_status,
             saved_offline::save_offline_article,

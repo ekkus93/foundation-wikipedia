@@ -1,3 +1,4 @@
+import { LibraryUpgradeBanner } from "./LibraryUpgradeBanner.tsx";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import AiAssistantSettings from "./AiAssistantSettings";
 import HostedAiSettings from "./HostedAiSettings";
@@ -542,6 +543,7 @@ export default function App() {
             }
           }}>{destination === "builder" ? "← Reader" : "Pack Builder"}</button>
       </header>
+      <LibraryUpgradeBanner />
       {destination === "builder" && <main className="builder-view" aria-label="Pack Builder" ref={keepFocus}>
         <PackBuilder onClose={() => { returnFocusRef.current = true; setDestination("article"); }} />
       </main>}

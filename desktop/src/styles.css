@@ -257,3 +257,8 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 
 /* REM-019.4: Settings › About › Open-source licences. */
 .third-party-notices { max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
+
+/* REM-021.4: the library upgrade, above every screen. */
+.library-upgrade { padding: 12px 24px; border-bottom: 1px solid var(--reader-border); background: var(--reader-surface); color: var(--reader-text); }
+.library-upgrade p { margin: 0 0 8px; }
+.library-upgrade progress { width: min(360px, 70vw); vertical-align: middle; }

@@ -17,7 +17,8 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 use wiki_ffi::android::{
-    pack_trust_description, pack_trust_label, DownloadObserver, InstallReviewer, LibraryError, LibraryPack, OfflineLibrary,
+    pack_trust_description, pack_trust_label, DownloadObserver, InstallReviewer, LibraryError, LibraryPack, LibraryUpgradeObserver,
+    OfflineLibrary,
     PackCondition, PackKind, PackReview, PackSource, RepairKind, SearchIndexState, VolumeDependency, VolumeStatus,
 };
 
@@ -27,7 +28,64 @@ const MAX_PACK_BYTES: u64 = 8 << 30;
 
 /// The app's one offline library, opened on first use.
 #[derive(Default)]
-pub struct OfflineLibraryState(Mutex<Option<Arc<OfflineLibrary>>>);
+pub struct OfflineLibraryState(Mutex<Option<Arc<OfflineLibrary>>>, Arc<UpgradeWatch>);
+
+/// REM-021.4: how the library's upgrade is going, for the window to ask
+/// while the command that opened the library is still waiting.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct LibraryUpgradeStatus {
+    /// The library is open: there is nothing more to ask about.
+    opened: bool,
+    /// (rows copied, rows in all) of a running upgrade; (0, 0) until counted.
+    progress: Option<(u64, u64)>,
+    /// Why the upgrade was refused for lack of space.
+    no_room: Option<String>,
+}
+
+#[derive(Default)]
+struct UpgradeWatch(Mutex<LibraryUpgradeStatus>);
+
+impl UpgradeWatch {
+    fn status(&self) -> LibraryUpgradeStatus {
+        self.0.lock().map(|status| status.clone()).unwrap_or_default()
+    }
+
+    fn set(&self, status: LibraryUpgradeStatus) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = status;
+        }
+    }
+
+    fn opening(&self) {
+        self.set(LibraryUpgradeStatus::default());
+    }
+
+    /// The opening ended, with `error` if it failed.
+    fn finished(&self, error: Option<&LibraryError>) {
+        self.set(LibraryUpgradeStatus {
+            opened: error.is_none(),
+            progress: None,
+            no_room: error
+                .filter(|error| matches!(error, LibraryError::NoRoomToUpgrade { .. }))
+                .map(|error| message(error.clone())),
+        });
+    }
+}
+
+impl LibraryUpgradeObserver for UpgradeWatch {
+    fn progress(&self, done: u64, total: u64) {
+        self.set(LibraryUpgradeStatus {
+            progress: Some((done, total)),
+            ..Default::default()
+        });
+    }
+}
+
+/// Never opens the library and never waits for it.
+#[tauri::command]
+pub fn offline_library_upgrade<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> LibraryUpgradeStatus {
+    app.state::<OfflineLibraryState>().1.status()
+}
 
 #[cfg(test)]
 impl OfflineLibraryState {
@@ -57,7 +115,13 @@ pub(crate) fn library<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Ar
         .map_err(|_| "Cannot find the app data directory")?
         .join("offline-library");
     std::fs::create_dir_all(&dir).map_err(|_| "Cannot create the offline library folder")?;
-    let library = OfflineLibrary::new(dir.to_string_lossy().into_owned()).map_err(message)?;
+    state.1.opening();
+    let opened = OfflineLibrary::new_reporting_upgrade(
+        dir.to_string_lossy().into_owned(),
+        state.1.clone(),
+    );
+    state.1.finished(opened.as_ref().err());
+    let library = opened.map_err(message)?;
     *slot = Some(library.clone());
     warm_search(library.clone());
     merge_search_soon(library.clone());
@@ -155,6 +219,14 @@ const NO_LONGER_SUPPORTED: &str = "This pack uses an older format this version o
 
 /// Plain-language text for a failed pack operation.
 fn message(error: LibraryError) -> String {
+    if let LibraryError::NoRoomToUpgrade { needed_bytes, free_bytes } = error {
+        let gigabytes = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
+        return format!(
+            "There is not enough free space to upgrade your library: {} is needed and {} is free. Your packs are untouched. Free some space and try again.",
+            gigabytes(needed_bytes),
+            gigabytes(free_bytes)
+        );
+    }
     match error {
         LibraryError::VerificationFailed => {
             "This pack failed verification: it is damaged or was modified. Nothing was installed."
