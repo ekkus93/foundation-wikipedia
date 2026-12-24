@@ -2,7 +2,6 @@
 
 package org.foundationlibrary.reader
 
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Arrangement
@@ -47,11 +46,7 @@ internal fun SettingsTopBar(title: String, backLabel: String, onBack: () -> Unit
             ) { Text(backLabel, fontWeight = FontWeight.SemiBold) }
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.02).em,
-                ),
+                style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
