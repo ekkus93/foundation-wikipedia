@@ -1,0 +1,89 @@
+# Android restyle: the reader's chrome (2026-12-24)
+
+The owner's "round six" design (crimson accent), applied to everything around
+the article. The article page (WebView content, CSS, colours, fonts) is not
+changed. Colours come from theme roles only.
+
+## What changed, by surface and state
+
+**Search field** (`ReaderSearchBar.kt`). A card-coloured field with 14 dp
+corners and a hairline rim (darker while it has focus). The search button, the
+spinner while searching, the placeholders (Wikipedia, packs, opening, library
+upgrading, no room to upgrade) and the disabled state are as before.
+
+**Source chip.** A small chip with 10 dp corners, a status dot, "Packs" or
+"Wikipedia", and the menu arrow. The dot is filled with the accent for the
+packs and is a neutral ring for Wikipedia; the word says which, so colour is not
+needed. The menu is unchanged, including "Wikipedia (Work offline is on)"
+disabled. With large text on a narrow screen the chip still moves under the
+field.
+
+**Search results and errors.** The results read as one card with hairline
+dividers; the list is still lazy, with the same keys and contents. The two error
+lines above the search field now carry a warning icon beside the words.
+
+**Bottom toolbar** (`ReaderBars.kt`). A floating bar with 22 dp corners, a
+hairline rim, a soft shadow and a 92 % opaque card colour, inset 12 dp from the
+sides and above the navigation bar. It holds Back, Forward, Bookmark, the menu
+and **Ask**. A bookmarked page shows the filled icon, no longer tinted. It is
+still the Scaffold's bottom bar, so the article ends above it, and it does not
+hide on scroll (it did not before; only the search field does).
+
+**Actions menu.** A card with hairline dividers and the icons in small wells.
+
+**Offline sheet.** The page's ground colour, with the status and the "Work
+offline" switch on cards. "Remove saved copy" is a `DangerButton`; "Cancel" is a
+`PaperButton`.
+
+**Image viewer and media player.** Close buttons carry an icon. The player's
+controls sit on a card; its failure state has a warning icon and a button for
+"Open in browser". The player is still black in both themes.
+
+**Image notices.** An opaque card above the foot of the article, instead of a
+full-width band.
+
+**Library upgrade card** (`LibraryUpgrade.kt`, shared with the pack manager).
+The dark hero card, a thin progress bar, and a warning icon on the no-room
+state. Behaviour, state and strings are unchanged.
+
+## Behaviour change: Ask is always in the toolbar
+
+Before, a floating "Ask about this" button appeared only while text of an
+offline article was selected. Now, as in the mock-up and as decided by the lead:
+
+| State | Ask is spoken as | What it does |
+| --- | --- | --- |
+| Text selected in an offline article | "Ask about selection" | Asks about the selection, as before |
+| Offline article, nothing selected | "Ask about this article" | Opens the chat, as ⋮ › Chat does |
+| Welcome page or a live Wikipedia page | "Ask, open chat" | Opens the chat, as ⋮ › Chat does |
+
+⋮ › Chat is always offered, so Ask is too. ⋮ › Chat stays. The bar is hidden in
+Settings and while chat is open, as before. `MainActivity.kt` changed only to
+remove the floating button and to pass the two new values to the bar. The entry
+in the text selection menu is unchanged.
+
+## Differences from the mock-up
+
+- No blur behind the toolbar: it is not available on every supported Android
+  version, so the surface is nearly opaque instead.
+- The article does not run under the toolbar, so nothing shows through it. That
+  would need padding inside the article page, which this work does not touch.
+- Screen insets are 12 dp, not 20 dp, so the bar fits a 360 dp screen. Under
+  300 dp of bar width, Ask drops its icon.
+- Ask keeps the speech-bubble icon the app already used.
+- The source control says "Packs", not "Offline", which is the app's term, and
+  keeps its menu arrow.
+- In landscape the toolbar takes about 11 dp more height than the old bar.
+- Closing a chat opened with Ask puts keyboard focus on the ⋮ button beside it,
+  not on Ask.
+
+## Checked and not checked
+
+Checked: the Gradle build, unit tests (Robolectric, including names and 48 dp
+targets of the reader's controls and both cases of Ask), lint, and that the
+instrumented tests compile.
+
+Not checked: nothing was seen on a device or emulator, and no instrumented test
+was run. Appearance in both themes, landscape, right-to-left layout, font scale
+1.3 on a 360 dp screen, TalkBack order, D-pad focus and the keyboard over the
+toolbar are all unverified.
