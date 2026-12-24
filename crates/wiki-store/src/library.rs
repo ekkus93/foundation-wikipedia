@@ -646,8 +646,21 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
+/// The `synchronous` level of every commit made on this thread, for the
+/// tests of which commits are flushed (R-021).
+#[cfg(test)]
+thread_local! {
+    static COMMIT_LEVELS: std::cell::RefCell<Vec<i64>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn commit(tx: rusqlite::Transaction<'_>) -> Result<(), LibraryError> {
     fault::hit(Op::Commit)?;
+    #[cfg(test)]
+    {
+        let level = tx.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+        COMMIT_LEVELS.with(|levels| levels.borrow_mut().push(level));
+    }
     tx.commit()?;
     Ok(())
 }

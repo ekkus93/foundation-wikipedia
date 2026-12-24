@@ -23,6 +23,7 @@ use crate::search_index::TermMatch;
 
 mod availability;
 mod faults;
+mod ingest;
 mod kill;
 #[cfg(windows)]
 mod locked;
