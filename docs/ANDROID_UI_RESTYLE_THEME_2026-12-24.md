@@ -79,7 +79,8 @@ on a 320 dp screen. The `@Preview`s are in `AppButtonsPreview.kt`.
 ## Not verified
 
 Nothing has been seen on a phone or in an emulator, and the instrumented tests
-were not run. Look first at: the shadows and inner lines in both themes; the
+were not run. The buttons were looked at only as Robolectric renderings (light
+and dark; enabled, pressed, disabled), which leave out the shadows. Look first at: the shadows and inner lines in both themes; the
 press; the focus ring with a keyboard; buttons side by side at large font
 size and in dialogs; a right-to-left layout; and, in the dark theme, the join
 between the new #0B0B0D chrome and the article page's #1B1D21.

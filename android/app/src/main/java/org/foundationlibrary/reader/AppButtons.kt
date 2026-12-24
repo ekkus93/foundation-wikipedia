@@ -131,7 +131,7 @@ private fun Modifier.machinedFace(
     )
     outline(line / 2, SolidColor(face.rim), Stroke(line))
     val down = press()
-    if (down > 0f) drawRoundRect(color = Color.Black.copy(alpha = 0.14f * down), cornerRadius = radius)
+    if (down > 0f) drawRoundRect(color = Color.Black.copy(alpha = 0.07f * down), cornerRadius = radius)
 }
 
 /** A leading icon; on a large button it sits in an inset well. */
@@ -177,7 +177,11 @@ private fun MachinedButton(
     )
     val shape = if (small) SmallShape else ButtonShape
     val color = if (enabled) face.content else face.disabledContent
-    val well = if (icon != null && !small) face.well else null
+    val well = when {
+        icon == null || small -> null
+        enabled -> face.well
+        else -> face.disabledContent.copy(alpha = 0.08f)
+    }
     Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
