@@ -1082,6 +1082,36 @@ pub async fn open_offline_title(
 }
 
 #[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn the_upgrade_status_follows_an_opening() {
+        let watch = UpgradeWatch::default();
+        watch.progress(3, 4);
+        assert_eq!(watch.status().progress, Some((3, 4)));
+        assert!(!watch.status().opened);
+
+        watch.finished(Some(&LibraryError::NoRoomToUpgrade {
+            needed_bytes: 1_500_000_000,
+            free_bytes: 200_000_000,
+        }));
+        let refused = watch.status();
+        assert_eq!((refused.opened, refused.progress), (false, None));
+        assert_eq!(
+            refused.no_room.as_deref(),
+            Some("There is not enough free space to upgrade your library: 1.5 GB is needed and 0.2 GB is free. Your packs are untouched. Free some space and try again.")
+        );
+
+        // A later try starts clean.
+        watch.opening();
+        assert_eq!(watch.status(), LibraryUpgradeStatus::default());
+        watch.finished(None);
+        assert!(watch.status().opened);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use wiki_ffi::android::{pack_trust_label, PackTrust};
