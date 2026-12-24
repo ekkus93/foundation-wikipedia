@@ -31,7 +31,7 @@
 
 ## The catalog
 
-Location: the worktree's `tmp/catalog-v2-2026-12-23/` (git ignores it; it is not committed, so that it stays unpublished):
+Location: `tmp/catalog-v2-2026-12-23/` in the main checkout (moved there from the subagent's worktree on 2026-12-23) (git ignores it; it is not committed, so that it stays unpublished):
 - `catalog.json`;
 - `catalog.json.sig`;
 - the 75 entries in `entries/`;
@@ -194,7 +194,7 @@ Every test goes through the code both apps use: `crates/wiki-ffi` `official_pack
 
 **Rehearsal on real bytes** (run earlier, while the card was briefly unmounted):
 - A catalog of the 40 official files on `/home` (14 volumes, plus the 12 December version 1 article packs), built with the real `catalog-entry`.
-- It was signed with a **throwaway key** (`7fe13c874ba1ee53`, kept only in the worktree's `tmp/rehearsal`) and sequence 2.
+- It was signed with a **throwaway key** (`7fe13c874ba1ee53`, deleted with the rehearsal folder after the run) and sequence 2.
 - `verify-catalog` against the pinned keys refuses it ("unrecognized publisher key"), so no client can accept it.
 - The packs inside it are still verified against the pinned publisher key.
 - Result: `enwiki-cs-01` downloaded with all 8 image volumes it names (cs, maths 1–4, physics 1–3). That is 6.6 GB through the client:
