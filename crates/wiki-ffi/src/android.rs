@@ -4282,4 +4282,186 @@ mod title_order_tests {
         assert_eq!(exact[0], "Water (molecule)", "{exact:?}");
         std::fs::remove_dir_all(dir).ok();
     }
+
+    /// `count` words that do not repeat, so a record holding them is as
+    /// large as one of real text.
+    fn words(count: u32) -> String {
+        (0..count)
+            .map(|n| format!("w{:08x}", n.wrapping_mul(2_654_435_761)))
+            .collect::<Vec<_>>()
+            .join(" ")
+            + " "
+    }
+
+    /// "Water", two long articles holding the word and `short` brief ones
+    /// beginning with it, installed from a pack, and `extra` beside them.
+    fn water(
+        label: &str,
+        short: u64,
+        extra: Vec<Article>,
+    ) -> (std::path::PathBuf, Arc<OfflineLibrary>) {
+        let dir = temp(label);
+        let root = dir.join("data");
+        std::fs::create_dir_all(&root).unwrap();
+        let library = OfflineLibrary::open_with_keyring(root, &keyring()).unwrap();
+        let mut articles = vec![
+            article(1, "Water", format!("{}water", words(3_000))),
+            article(2, "Heavy water", format!("{}water", words(1_000))),
+            article(3, "Water politics", format!("{}water", words(1_500))),
+        ];
+        articles.extend((0..short).map(|n| {
+            article(
+                1_000 + n,
+                &format!("Water accord {n}"),
+                "water water water".into(),
+            )
+        }));
+        articles.extend(extra);
+        let path = dir.join("water.wpack");
+        std::fs::write(&path, pack(articles)).unwrap();
+        library
+            .install_pack_file(path.display().to_string(), Arc::new(Approve), 1 << 30)
+            .unwrap();
+        (dir, library)
+    }
+
+    fn save(dir: &std::path::Path, library: &OfflineLibrary, article: &Article) {
+        let images = dir.join("no-images");
+        std::fs::create_dir_all(&images).unwrap();
+        library.library.save_article(article, &images, 1).unwrap();
+    }
+
+    fn listed(library: &OfflineLibrary, query: &str, limit: u32) -> Vec<String> {
+        library
+            .search(query.into(), limit)
+            .unwrap()
+            .into_iter()
+            .map(|hit| hit.title)
+            .collect()
+    }
+
+    fn place(titles: &[String], title: &str) -> usize {
+        titles
+            .iter()
+            .position(|found| found == title)
+            .unwrap_or_else(|| panic!("{title} not in {titles:?}"))
+    }
+
+    /// A saved article no pack holds is ranked among the pack's titles by
+    /// its length, its title's form and its title's words, as they are.
+    #[test]
+    fn a_saved_article_no_pack_holds_is_ranked_like_the_packs_titles() {
+        let (dir, library) = water("ffi-saved-weight", 30, vec![]);
+        save(
+            &dir,
+            &library,
+            &article(5_000, "Water bottle", "Brief.".into()),
+        );
+        save(
+            &dir,
+            &library,
+            &article(5_001, "Water treatment", words(8_000)),
+        );
+
+        let all = listed(&library, "water", 100);
+        assert_eq!(
+            all[..4],
+            ["Water", "Water treatment", "Water politics", "Heavy water"],
+            "{all:?}"
+        );
+        assert!(
+            place(&all, "Water bottle") > place(&all, "Water accord 29"),
+            "{all:?}"
+        );
+        assert_eq!(listed(&library, "water", 20), all[..20]);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Saving an article a pack holds does not move it, whether or not the
+    /// shorter list reached it.
+    #[test]
+    fn saving_an_article_of_a_pack_does_not_move_it() {
+        let bottle = article(5_000, "Water bottle", "Brief.".into());
+        let (dir, library) = water("ffi-saved-pack", 30, vec![bottle.clone()]);
+        let before = library.search("water".into(), 100).unwrap();
+        let short = library.search("water".into(), 20).unwrap();
+        assert!(!short.iter().any(|hit| hit.title == "Water bottle"));
+
+        save(&dir, &library, &bottle);
+        assert_eq!(library.search("water".into(), 100).unwrap(), before);
+        assert_eq!(library.search("water".into(), 20).unwrap(), short);
+        let named = library.search("water bottle".into(), 20).unwrap();
+        assert_eq!(named[0].title, "Water bottle");
+        assert!(!named[0].pack.is_empty(), "{named:?}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Only a saved article the query names may come before the pack's own
+    /// exact title, and every list is the start of the longer ones.
+    #[test]
+    fn a_saved_article_does_not_displace_the_named_one() {
+        let (dir, library) = water("ffi-saved-exact", 30, vec![]);
+        save(
+            &dir,
+            &library,
+            &article(5_000, "Water (molecule)", words(8_000)),
+        );
+        save(
+            &dir,
+            &library,
+            &article(5_001, "Accord water", words(8_000)),
+        );
+        for query in [
+            "water",
+            "water accord 7",
+            "accord water",
+            "water (molecule)",
+        ] {
+            let all = listed(&library, query, 100);
+            for limit in [1, 2, 3, 5, 20] {
+                let short = listed(&library, query, limit);
+                assert_eq!(short, all[..short.len()], "{query} {limit}: {all:?}");
+                assert_eq!(short.len(), all.len().min(limit as usize), "{query}");
+            }
+        }
+        assert_eq!(listed(&library, "water", 3)[0], "Water");
+        assert_eq!(
+            listed(&library, "water (molecule)", 3)[0],
+            "Water (molecule)"
+        );
+        let both = library.search("accord water".into(), 100).unwrap();
+        assert_eq!(both[0].title, "Accord water", "{both:?}");
+        assert_eq!(both[0].pack, "");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// What a saved title adds where the packs have no article with every
+    /// word, or know the page by an earlier title.
+    #[test]
+    fn saved_titles_are_still_found_beside_partial_and_renamed_pack_articles() {
+        let (dir, library) = water("ffi-saved-any", 3, vec![]);
+        save(
+            &dir,
+            &library,
+            &article(5_000, "Zyzzyva water", "Brief.".into()),
+        );
+        save(
+            &dir,
+            &library,
+            &article(2, "Deuterium oxide", "Brief.".into()),
+        );
+
+        // No pack article holds both words: the saved one, then any word.
+        let found = listed(&library, "water zyzzyva", 20);
+        assert_eq!(found[0], "Zyzzyva water", "{found:?}");
+        assert!(found.contains(&"Water".to_string()), "{found:?}");
+        // Part of a word still finds a saved title.
+        assert!(listed(&library, "zyzz", 20).contains(&"Zyzzyva water".to_string()));
+        // The page a pack holds as "Heavy water", saved under a later title.
+        let renamed = library.search("deuterium oxide".into(), 20).unwrap();
+        assert_eq!(renamed.len(), 1, "{renamed:?}");
+        assert_eq!(renamed[0].title, "Deuterium oxide");
+        assert!(!renamed[0].pack.is_empty(), "{renamed:?}");
+        std::fs::remove_dir_all(dir).ok();
+    }
 }
