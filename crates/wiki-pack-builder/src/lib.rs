@@ -13,6 +13,7 @@ pub mod curated;
 pub mod curated_preview;
 pub mod dump_categories;
 pub mod dump_projects;
+pub mod dump_redirect_names;
 pub mod dump_related;
 pub mod dump_sql;
 pub mod enterprise_graph;

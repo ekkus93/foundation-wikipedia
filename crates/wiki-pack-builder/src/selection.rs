@@ -9,6 +9,8 @@ const LARGE_CATEGORY_CHILDREN: usize = 32;
 const LARGE_CATEGORY_ARTICLES: usize = 512;
 // Topic previews must not allocate an unbounded warning for every redirect,
 // disambiguation or category in a large snapshot.
+/// Longest redirect chain followed.
+pub(crate) const MAX_REDIRECT_DEPTH: usize = 4096;
 const MAX_SELECTION_WARNINGS: usize = 256;
 const TRUNCATION_NOTICE: &str = "Additional topic warnings omitted (limit: 256)";
 
@@ -329,12 +331,12 @@ fn validate_pinned_redirect_map(redirects: &BTreeMap<u64, u64>) -> Result<(), Re
                 return Err(ResolveError::RedirectCycle(current));
             }
             path.push(current);
-            if path.len() > 4096 {
+            if path.len() > MAX_REDIRECT_DEPTH {
                 return Err(ResolveError::RedirectTooDeep);
             }
             current = next;
         };
-        if path.len().saturating_add(depth) > 4096 {
+        if path.len().saturating_add(depth) > MAX_REDIRECT_DEPTH {
             return Err(ResolveError::RedirectTooDeep);
         }
         for source in path.into_iter().rev() {
@@ -356,7 +358,7 @@ fn canonical_page(mut id: u64, redirects: &BTreeMap<u64, u64>) -> Result<u64, Re
                 if !visited.insert(id) {
                     return Err(ResolveError::RedirectCycle(id));
                 }
-                if visited.len() > 4096 {
+                if visited.len() > MAX_REDIRECT_DEPTH {
                     return Err(ResolveError::RedirectTooDeep);
                 }
                 id = *next;

@@ -1374,6 +1374,9 @@ pub fn add_image_volume_map(
     Ok(report)
 }
 
+mod redirect_titles;
+pub use redirect_titles::{add_redirect_titles, AddRedirectsReport, RedirectPackCount};
+
 /// A lowercase or uppercase hex SHA-256 as bytes.
 fn sha_bytes(hex: &str) -> Option<[u8; 32]> {
     if hex.len() != 64 || !hex.is_ascii() {

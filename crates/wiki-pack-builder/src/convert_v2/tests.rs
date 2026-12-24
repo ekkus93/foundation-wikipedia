@@ -19,9 +19,17 @@ use wiki_store::record_codec::append_record_frame;
 use wiki_store::search_index::TermMatch;
 
 use super::{
-    add_image_volume_map, bucket_of, convert, ConvertOptions, OutputNames, Registry, SubjectInput,
-    REGISTRY_FILE,
+    add_image_volume_map, add_redirect_titles, bucket_of, convert, ConvertOptions, OutputNames,
+    Registry, SubjectInput, REGISTRY_FILE,
 };
+
+use crate::dump_redirect_names::RedirectTables;
+
+/// The table layouts a test dump is written with.
+mod dump_tables {
+    pub use crate::dump_categories::{PAGE, REDIRECT};
+    pub use crate::dump_sql::SqlTable;
+}
 
 const SECRET: [u8; 32] = [7; 32];
 /// The key test-publisher rotates to in the REM-007.4 capstone (REM-004's
@@ -1929,3 +1937,303 @@ fn the_image_volume_map_is_added_to_published_packs_as_their_next_version() {
 }
 
 const IMAGE_VOLUME_MAP_PATH: &str = wiki_pack_format::v2::image_volume_map::IMAGE_VOLUME_MAP;
+
+/// One `mysqldump` table, gzipped, and the SHA-256 of the file.
+fn sql_table(dir: &Path, table: &dump_tables::SqlTable, rows: &[String]) -> (PathBuf, String) {
+    let mut sql = format!("CREATE TABLE `{}` (\n", table.name);
+    for column in table.columns {
+        sql.push_str(&format!("  `{column}` int NOT NULL,\n"));
+    }
+    sql.push_str("  KEY `k` (`x`)\n) ENGINE=InnoDB DEFAULT CHARSET=binary;\n");
+    sql.push_str(&format!(
+        "INSERT INTO `{}` VALUES\n{};\n",
+        table.name,
+        rows.join(",\n")
+    ));
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    std::io::Write::write_all(&mut gz, sql.as_bytes()).unwrap();
+    let bytes = gz.finish().unwrap();
+    let path = dir.join(format!("{}.sql.gz", table.name));
+    std::fs::write(&path, &bytes).unwrap();
+    (path, sha(&bytes))
+}
+
+fn redirect_dump() -> RedirectTables {
+    let dir = temp_dir("redirect-dump");
+    // (page ID, namespace, title, is redirect)
+    let pages = [
+        (1, 0, "Algebra", 0),
+        (2, 0, "Geometry", 0),
+        // In the dump under another page ID than the pack's.
+        (300, 0, "Topology", 0),
+        (10, 0, "Cell", 0),
+        (20, 0, "Algebraic_maths", 1),
+        (21, 0, "Algebra_basics", 1),
+        (22, 0, "Cell_wall", 1),
+        (23, 0, "Geometrie", 1),
+        // Page 11 "Enzyme" is not in the dump; a redirect has its name.
+        (25, 0, "Enzyme", 1),
+        (26, 1, "Algebra_talk", 1),
+        (29, 0, "No_longer_a_redirect", 0),
+        (32, 0, "Analysis_situs", 1),
+        (33, 0, "Bad\u{200e}name", 1),
+        (34, 0, "Loop_a", 1),
+        (35, 0, "Loop_b", 1),
+        (36, 0, "Enzymes", 1),
+    ];
+    // (from, target namespace, target title, interwiki, fragment)
+    let redirects = [
+        (20, 0, "Algebra", "", ""),
+        (21, 0, "Algebraic_maths", "", ""),
+        (22, 0, "Cell", "", "Wall"),
+        (23, 0, "Geometry", "fr", ""),
+        (25, 0, "Cell", "", ""),
+        (26, 0, "Algebra", "", ""),
+        (29, 0, "Algebra", "", ""),
+        (32, 0, "Topology", "", ""),
+        (33, 0, "Algebra", "", ""),
+        (34, 0, "Loop_b", "", ""),
+        (35, 0, "Loop_a", "", ""),
+        (36, 0, "Enzyme", "", ""),
+        (37, 14, "Algebra", "", ""),
+    ];
+    let pages: Vec<String> = pages
+        .iter()
+        .map(|(id, ns, title, redirect)| {
+            format!("({id},{ns},'{title}',{redirect},0,0.5,'x',NULL,1,1,'wikitext',NULL)")
+        })
+        .collect();
+    let redirects: Vec<String> = redirects
+        .iter()
+        .map(|(from, ns, title, wiki, fragment)| {
+            format!("({from},{ns},'{title}','{wiki}','{fragment}')")
+        })
+        .collect();
+    let (page, page_sha256) = sql_table(&dir, &dump_tables::PAGE, &pages);
+    let (redirect, redirect_sha256) = sql_table(&dir, &dump_tables::REDIRECT, &redirects);
+    RedirectTables {
+        page,
+        page_sha256,
+        redirect,
+        redirect_sha256,
+    }
+}
+
+/// The official packs as the dump-built series has them: no redirect names.
+fn packs_without_redirects(registry_dir: &Path) -> Vec<PathBuf> {
+    let inputs = temp_dir("redirect-inputs");
+    let plain =
+        |id: u64, title: &str| PageRecord::Article(Box::new(article(id, title, "Some text.", &[])));
+    let subjects = vec![
+        SubjectInput {
+            subject: "maths".into(),
+            packs: vec![v1_pack(
+                &inputs,
+                "maths-01",
+                vec![
+                    plain(1, "Algebra"),
+                    plain(2, "Geometry"),
+                    plain(3, "Topology"),
+                ],
+                &[],
+            )],
+        },
+        SubjectInput {
+            subject: "biology".into(),
+            packs: vec![v1_pack(
+                &inputs,
+                "biology-01",
+                vec![plain(10, "Cell"), plain(11, "Enzyme")],
+                &[],
+            )],
+        },
+    ];
+    let official = ConvertOptions {
+        signer: Some(("test-publisher".into(), SECRET)),
+        registry_dir: Some(registry_dir.to_owned()),
+        ..options(2)
+    };
+    convert(&subjects, &temp_dir("redirect-converted"), &official)
+        .unwrap()
+        .packs
+        .into_iter()
+        .map(|p| p.path)
+        .collect()
+}
+
+fn run_add_redirects(
+    packs: &[PathBuf],
+    tables: &RedirectTables,
+    registry_dir: &Path,
+    name: &str,
+) -> Result<super::AddRedirectsReport, super::ConvertError> {
+    add_redirect_titles(
+        packs,
+        tables,
+        &temp_dir(name),
+        registry_dir,
+        &("test-publisher".to_owned(), SECRET),
+        &keyring(),
+        &mut |_, _| {},
+    )
+}
+
+/// REM-022.4: the dump-built packs carry no redirect names, so links that
+/// use one fail offline. `add_redirect_titles` republishes them with the
+/// names added and nothing else changed.
+#[test]
+fn redirect_titles_are_added_to_published_packs_as_their_next_version() {
+    let registry_dir = temp_dir("redirect-registry");
+    let old = packs_without_redirects(&registry_dir);
+    let tables = redirect_dump();
+    let report = run_add_redirects(&old, &tables, &registry_dir, "redirect-out").unwrap();
+
+    assert_eq!(report.packs.len(), old.len());
+    assert_eq!(report.skipped_shadowing, 1, "Enzyme names an article");
+    assert_eq!(report.skipped_invalid, 1);
+    assert_eq!(report.section_names, 1);
+    assert_eq!(report.dump.interwiki, 1);
+    assert_eq!(report.dump.other_namespace, 1);
+    assert_eq!(report.dump.stale, 1);
+    assert_eq!(report.dump.matched_by_title, 2, "Topology and Enzyme");
+    for (before, after) in old.iter().zip(&report.packs) {
+        assert_eq!(after.version, 2, "{}", after.pack_id);
+        let (mut old_objects, mut new_objects) =
+            (object_digests(before), object_digests(&after.path));
+        assert_ne!(
+            old_objects.remove("records.bin"),
+            new_objects.remove("records.bin")
+        );
+        assert_eq!(old_objects, new_objects, "every other object is unchanged");
+        let (old_table, old_manifest) = record_table(before);
+        let (new_table, new_manifest) = record_table(&after.path);
+        assert_eq!(old_table.records, new_table.records);
+        assert!(old_table
+            .titles
+            .iter()
+            .all(|t| new_table.titles.contains(t)));
+        assert_eq!(new_manifest.counts.titles, new_table.titles.len() as u64);
+        assert_eq!(new_manifest.counts.articles, old_manifest.counts.articles);
+        assert_eq!(new_manifest.lineage, old_manifest.lineage);
+        assert_eq!(new_manifest.image_volumes, old_manifest.image_volumes);
+    }
+    let registry = Registry::load(&registry_dir).unwrap();
+    assert_eq!(registry.versions["maths"], 2);
+    assert_eq!(registry.versions["biology"], 2);
+
+    let library = Library::open(&temp_dir("redirect-library"), &keyring()).unwrap();
+    for pack in old.iter().chain(report.packs.iter().map(|p| &p.path)) {
+        library
+            .install(std::fs::File::open(pack).unwrap(), u64::MAX, |_| true)
+            .unwrap();
+    }
+    assert!(library.packs().unwrap().iter().all(|p| p.version == 2));
+    let page = |title: &str| {
+        library
+            .lookup_title("enwiki", title)
+            .unwrap()
+            .map(|key| key.page_id)
+    };
+    assert_eq!(page("Algebraic maths"), Some(1));
+    assert_eq!(page("Algebra basics"), Some(1), "through a chain");
+    assert_eq!(page("Cell wall"), Some(10));
+    assert_eq!(page("Analysis situs"), Some(3), "matched by title");
+    assert_eq!(page("Enzymes"), Some(11));
+    assert_eq!(page("Enzyme"), Some(11), "an article keeps its title");
+    for absent in [
+        "Geometrie",
+        "Algebra talk",
+        "No longer a redirect",
+        "Loop a",
+    ] {
+        assert_eq!(page(absent), None, "{absent}");
+    }
+
+    // A retry publishes the same bytes at the same version.
+    let again = run_add_redirects(&old, &tables, &registry_dir, "redirect-again").unwrap();
+    for (first, second) in report.packs.iter().zip(&again.packs) {
+        assert_eq!(first.version, second.version);
+        assert_eq!(
+            std::fs::read(&first.path).unwrap(),
+            std::fs::read(&second.path).unwrap()
+        );
+    }
+    // Refused: its own output, part of a subject, a table that is not the
+    // expected one, and a signer that did not sign the inputs.
+    let new: Vec<PathBuf> = report.packs.iter().map(|p| p.path.clone()).collect();
+    let error = run_add_redirects(&new, &tables, &registry_dir, "redirect-twice").unwrap_err();
+    assert!(error.to_string().contains("already"), "{error}");
+    let part: Vec<PathBuf> = old
+        .iter()
+        .filter(|p| p.to_string_lossy().contains("maths"))
+        .take(1)
+        .cloned()
+        .collect();
+    let error = run_add_redirects(&part, &tables, &registry_dir, "redirect-part").unwrap_err();
+    assert!(error.to_string().contains("all"), "{error}");
+    let wrong = RedirectTables {
+        page_sha256: "0".repeat(64),
+        ..tables.clone()
+    };
+    let error = run_add_redirects(&old, &wrong, &registry_dir, "redirect-wrong").unwrap_err();
+    assert!(error.to_string().contains("SHA-256"), "{error}");
+    assert!(add_redirect_titles(
+        &old,
+        &tables,
+        &temp_dir("redirect-other"),
+        &registry_dir,
+        &("someone-else".to_owned(), SECRET),
+        &keyring(),
+        &mut |_, _| {},
+    )
+    .is_err());
+    assert_eq!(Registry::load(&registry_dir).unwrap(), registry);
+}
+
+/// A subject whose articles have no redirects keeps its version.
+#[test]
+fn a_subject_without_redirect_names_is_not_republished() {
+    let registry_dir = temp_dir("noredirect-registry");
+    let old = packs_without_redirects(&registry_dir);
+    let mut tables = redirect_dump();
+    let dir = temp_dir("noredirect-dump");
+    let (redirect, redirect_sha256) = sql_table(
+        &dir,
+        &dump_tables::REDIRECT,
+        &["(22,0,'Cell','','')".to_owned()],
+    );
+    tables.redirect = redirect;
+    tables.redirect_sha256 = redirect_sha256;
+    let report = run_add_redirects(&old, &tables, &registry_dir, "noredirect-out").unwrap();
+    assert_eq!(report.unchanged_subjects, ["maths"]);
+    assert!(report
+        .packs
+        .iter()
+        .all(|p| p.lineage.starts_with("enwiki/biology/")));
+    assert_eq!(Registry::load(&registry_dir).unwrap().versions["maths"], 1);
+}
+
+fn record_table(
+    pack: &Path,
+) -> (
+    wiki_pack_format::v2::records::RecordTable,
+    wiki_pack_format::v2::manifest::Manifest,
+) {
+    use wiki_pack_format::v2::container::{read_header, read_objects};
+    let mut input = std::io::BufReader::new(std::fs::File::open(pack).unwrap());
+    let header = read_header(&mut input, u64::MAX).unwrap();
+    let (mut records, mut shard) = (Vec::new(), 0);
+    read_objects(&mut input, &header, |object, _, reader| {
+        if object.path == "records.bin" {
+            std::io::Read::read_to_end(reader, &mut records)?;
+        } else if object.path == "articles.shard" {
+            shard = object.bytes;
+        }
+        Ok(())
+    })
+    .unwrap();
+    (
+        wiki_pack_format::v2::records::RecordTable::decode(&records, shard).unwrap(),
+        header.manifest,
+    )
+}
