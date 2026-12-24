@@ -125,3 +125,7 @@ a5486e5f37c3c7f65dd73274eda42a4d11a0b4b65501ce0064fdf1700df1a060  enwiki-physics
 - Not checked in the app or on a phone.
 - `convert-v2` from the version 1 inputs does not add these names; run this command on its output.
 - `lookup_title` prefers the pack with the higher version. A redirect name in these packs would therefore win over the same title in a lower-versioned pack that was not part of the run, such as a custom pack with its own article of that name: a link would open the redirect's target. Search still lists the exact title first. Not changed here.
+
+## Adopted as official (2026-12-24)
+
+The owner chose to use version 3. The 49 packs were copied to the build card as `series-v3-2026-12-24/` with a `SHA256SUMS` and the registry beside them, and every file passed its checksum there. The official registry `tmp/series-v2/registry.json` was replaced by the registry from this run (SHA-256 begins `59958a215b37e55d`); the version 2 registry is kept as `registry.before-redirects-2026-12-24.json`. The version 2 article packs stay on the card for now. Image volumes are unchanged. Nothing was published; the A54 still holds versions 1 and 2.
