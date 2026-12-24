@@ -10,14 +10,21 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 
 /*
- * The app's own look (2026-12-09, chosen by the owner): "ink and paper"
- * colours, the same as the article pages' stylesheet (wiki-source
- * reader_document), instead of colours taken from the wallpaper. Literata,
- * a serif made for reading on screens, for headings and article titles;
- * Inter for everything else. Both are bundled (SIL Open Font License), so
- * they need no connection.
+ * The app's own look (2026-12-24, chosen by the owner from mockups), instead
+ * of colours taken from the wallpaper: the chrome is near-black and white,
+ * with one accent, crimson, for a screen's single key action and for status
+ * marks. Inter for the interface, Literata for article text. Both fonts are
+ * bundled (SIL Open Font License), so they need no connection. The article
+ * page keeps its own paper colours (ArticleReader, ReaderBackground).
+ *
+ * The accent has two roles. `tertiary` is a fill, with `onTertiary` on it.
+ * Accent-coloured text and icons use `onTertiaryContainer`, because crimson
+ * itself is too dim to read on the dark theme's surfaces.
+ *
+ * The names InkAndPaperLight/Dark predate this look.
  */
 
 /** Literata: headings and article titles. */
@@ -35,100 +42,108 @@ val Inter = FontFamily(
     Font(R.font.inter_semibold, FontWeight.SemiBold),
 )
 
-/** Light: warm paper, deep ink blue, a brass accent. */
+/** Light: off-white chrome, near-black actions, white cards. */
 val InkAndPaperLight: ColorScheme = lightColorScheme(
-    primary = Color(0xFF2F5A8A),
+    primary = Color(0xFF111113),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD6E3F3),
-    onPrimaryContainer = Color(0xFF0F2A47),
-    inversePrimary = Color(0xFF9DBBE0),
-    secondary = Color(0xFF7A5C1E),
+    primaryContainer = Color(0xFF141417),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    inversePrimary = Color(0xFFF5F5F3),
+    secondary = Color(0xFF55555C),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF1E3C2),
-    onSecondaryContainer = Color(0xFF2B1F05),
-    tertiary = Color(0xFF4E6355),
+    secondaryContainer = Color(0xFFE8E8E4),
+    onSecondaryContainer = Color(0xFF111113),
+    tertiary = Color(0xFFB4233C),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFD5E8D9),
-    onTertiaryContainer = Color(0xFF0C1F14),
-    background = Color(0xFFFBF8F1),
-    onBackground = Color(0xFF1F2430),
-    surface = Color(0xFFFBF8F1),
-    onSurface = Color(0xFF1F2430),
-    surfaceVariant = Color(0xFFECE6DA),
-    onSurfaceVariant = Color(0xFF4A4F5A),
-    surfaceTint = Color(0xFF2F5A8A),
-    inverseSurface = Color(0xFF2F3238),
-    inverseOnSurface = Color(0xFFF2EEE5),
+    tertiaryContainer = Color(0xFFF6E4E7),
+    onTertiaryContainer = Color(0xFF8E1B2F),
+    background = Color(0xFFFAFAF8),
+    onBackground = Color(0xFF111113),
+    surface = Color(0xFFFAFAF8),
+    onSurface = Color(0xFF111113),
+    surfaceVariant = Color(0xFFEEEEEA),
+    onSurfaceVariant = Color(0xFF5F5F66),
+    surfaceTint = Color(0xFFFAFAF8),
+    inverseSurface = Color(0xFF1F1F24),
+    inverseOnSurface = Color(0xFFF5F5F3),
     error = Color(0xFFB3261E),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFF9DEDC),
     onErrorContainer = Color(0xFF410E0B),
-    outline = Color(0xFF7C7F87),
-    outlineVariant = Color(0xFFD5CFC3),
+    outline = Color(0xFF87878D),
+    outlineVariant = Color(0xFFE4E4E0),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFFFBF8F1),
-    surfaceDim = Color(0xFFE2DCCF),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceDim = Color(0xFFDEDEDA),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF6F2E9),
-    surfaceContainer = Color(0xFFF1ECE1),
-    surfaceContainerHigh = Color(0xFFECE6DA),
-    surfaceContainerHighest = Color(0xFFE6E0D3),
+    surfaceContainerLow = Color(0xFFF5F5F2),
+    surfaceContainer = Color(0xFFF1F1EE),
+    surfaceContainerHigh = Color(0xFFEEEEEA),
+    surfaceContainerHighest = Color(0xFFE8E8E4),
 )
 
-/** Dark: soft charcoal (not pure black), warm off-white text. */
+/** Dark: near-black chrome, white actions, raised dark cards. */
 val InkAndPaperDark: ColorScheme = darkColorScheme(
-    primary = Color(0xFF9DBBE0),
-    onPrimary = Color(0xFF0E2A47),
-    primaryContainer = Color(0xFF2B4566),
-    onPrimaryContainer = Color(0xFFD6E3F3),
-    inversePrimary = Color(0xFF2F5A8A),
-    secondary = Color(0xFFD6B26A),
-    onSecondary = Color(0xFF3D2E0A),
-    secondaryContainer = Color(0xFF5A4518),
-    onSecondaryContainer = Color(0xFFF1E3C2),
-    tertiary = Color(0xFFB4CCB9),
-    onTertiary = Color(0xFF203528),
-    tertiaryContainer = Color(0xFF364B3E),
-    onTertiaryContainer = Color(0xFFD5E8D9),
-    background = Color(0xFF1B1D21),
-    onBackground = Color(0xFFE8E4DA),
-    surface = Color(0xFF1B1D21),
-    onSurface = Color(0xFFE8E4DA),
-    surfaceVariant = Color(0xFF3A3D43),
-    onSurfaceVariant = Color(0xFFC2BDB2),
-    surfaceTint = Color(0xFF9DBBE0),
-    inverseSurface = Color(0xFFE8E4DA),
-    inverseOnSurface = Color(0xFF2F3238),
+    primary = Color(0xFFF5F5F3),
+    onPrimary = Color(0xFF111113),
+    primaryContainer = Color(0xFF141417),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    inversePrimary = Color(0xFF111113),
+    secondary = Color(0xFFB8B8C0),
+    onSecondary = Color(0xFF18181C),
+    secondaryContainer = Color(0xFF27272C),
+    onSecondaryContainer = Color(0xFFF5F5F3),
+    tertiary = Color(0xFFB4233C),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFF2A1519),
+    onTertiaryContainer = Color(0xFFE6A3AE),
+    background = Color(0xFF0B0B0D),
+    onBackground = Color(0xFFF5F5F3),
+    surface = Color(0xFF0B0B0D),
+    onSurface = Color(0xFFF5F5F3),
+    surfaceVariant = Color(0xFF27272C),
+    onSurfaceVariant = Color(0xFFA3A3AB),
+    surfaceTint = Color(0xFF0B0B0D),
+    inverseSurface = Color(0xFFEEEEEA),
+    inverseOnSurface = Color(0xFF111113),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF601410),
     errorContainer = Color(0xFF8C1D18),
     onErrorContainer = Color(0xFFF9DEDC),
-    outline = Color(0xFF8D8A84),
-    outlineVariant = Color(0xFF45474C),
+    outline = Color(0xFF6C6C74),
+    outlineVariant = Color(0xFF27272C),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF3A3C41),
-    surfaceDim = Color(0xFF1B1D21),
-    surfaceContainerLowest = Color(0xFF16181B),
-    surfaceContainerLow = Color(0xFF1F2125),
-    surfaceContainer = Color(0xFF24272C),
-    surfaceContainerHigh = Color(0xFF2B2E33),
-    surfaceContainerHighest = Color(0xFF33363C),
+    surfaceBright = Color(0xFF2C2C32),
+    surfaceDim = Color(0xFF0B0B0D),
+    surfaceContainerLowest = Color(0xFF141417),
+    surfaceContainerLow = Color(0xFF111114),
+    surfaceContainer = Color(0xFF141417),
+    surfaceContainerHigh = Color(0xFF18181C),
+    surfaceContainerHighest = Color(0xFF1F1F24),
 )
 
 private val base = Typography()
 
 private fun TextStyle.inter() = copy(fontFamily = Inter)
 
-/** Material 3 sizes; Literata for display, headline and the larger titles. */
+/** Inter headings: semibold, with tight tracking. */
+private fun TextStyle.heading() =
+    copy(fontFamily = Inter, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.02).em)
+
+/**
+ * Material 3 sizes. Headlines and titles are interface headings, so they are
+ * Inter; article text is Literata in the page's own stylesheet. Display
+ * styles (unused by the app's screens) stay Literata.
+ */
 val ReaderTypography = Typography(
     displayLarge = base.displayLarge.copy(fontFamily = Literata),
     displayMedium = base.displayMedium.copy(fontFamily = Literata),
     displaySmall = base.displaySmall.copy(fontFamily = Literata),
-    headlineLarge = base.headlineLarge.copy(fontFamily = Literata),
-    headlineMedium = base.headlineMedium.copy(fontFamily = Literata),
-    headlineSmall = base.headlineSmall.copy(fontFamily = Literata),
-    titleLarge = base.titleLarge.copy(fontFamily = Literata),
-    titleMedium = base.titleMedium.copy(fontFamily = Literata, fontWeight = FontWeight.Normal),
+    headlineLarge = base.headlineLarge.heading(),
+    headlineMedium = base.headlineMedium.heading(),
+    headlineSmall = base.headlineSmall.heading(),
+    titleLarge = base.titleLarge.heading(),
+    titleMedium = base.titleMedium.heading(),
     titleSmall = base.titleSmall.inter(),
     bodyLarge = base.bodyLarge.inter(),
     bodyMedium = base.bodyMedium.inter(),

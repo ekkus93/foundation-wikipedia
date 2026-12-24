@@ -4,11 +4,12 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.pow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * REM-016.3: the app's own "ink and paper" colour schemes meet WCAG 2.x contrast, computed from
+ * REM-016.3: the app's own colour schemes meet WCAG 2.x contrast, computed from
  * the real [InkAndPaperLight] and [InkAndPaperDark] values. Text pairs need 4.5:1; outlines of
  * controls need 3:1.
  */
@@ -63,7 +64,8 @@ class ThemeContrastTest {
             pairs += Triple("onSurfaceVariant/$name", s.onSurfaceVariant, bg)
             pairs += Triple("primary/$name", s.primary, bg)
             pairs += Triple("secondary/$name", s.secondary, bg)
-            pairs += Triple("tertiary/$name", s.tertiary, bg)
+            // Accent-coloured text and icons; `tertiary` itself is a fill only.
+            pairs += Triple("onTertiaryContainer/$name", s.onTertiaryContainer, bg)
             pairs += Triple("error/$name", s.error, bg)
         }
         return pairs
@@ -95,6 +97,16 @@ class ThemeContrastTest {
     fun darkSchemeMeetsWcagContrast() {
         val bad = failures("dark", InkAndPaperDark)
         assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    /** One accent, the same crimson in both themes, and the same dark hero card. */
+    @Test
+    fun theAccentAndHeroCardAreTheSameInBothThemes() {
+        for (scheme in listOf(InkAndPaperLight, InkAndPaperDark)) {
+            assertEquals(Color(0xFFB4233C), scheme.tertiary)
+            assertEquals(Color(0xFFFFFFFF), scheme.onTertiary)
+            assertEquals(Color(0xFF141417), scheme.primaryContainer)
+        }
     }
 
     @Test
