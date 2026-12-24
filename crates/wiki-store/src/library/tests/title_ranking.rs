@@ -256,3 +256,49 @@ fn titles_are_ordered_the_same_with_the_index_in_its_own_file() {
     assert_eq!(found(&library, "water", LIMIT)[0], "Water");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Found on the full science library (233,145 articles): "Group theory",
+/// "Theory of relativity" and "Cell division" were not among the 20 results
+/// for "group", "theory" and "cell", while titles early in the alphabet were.
+#[test]
+#[ignore = "REM-022: the prefix scan stops at the first `limit` titles in byte order (docs/REM_022_3)"]
+fn titles_beginning_with_the_query_are_chosen_by_the_order_not_the_alphabet() {
+    let mut articles = many(1_000, 30, "Water accord {}", "water");
+    // Ten or more titles with as few words and longer bodies fill the title
+    // matches' share of the limit.
+    articles.extend((0..30).map(|n| {
+        (
+            long(2_000 + n, &format!("Heavy{n} water"), "water", 600),
+            vec![],
+        )
+    }));
+    articles.push((long(1, "Water", "water", 3_000), vec![]));
+    articles.push((long(2, "Water cycle", "water", 300), vec![]));
+    let (root, library) = library_of("title-prefix-alphabet", articles);
+
+    let titles = found(&library, "water", LIMIT);
+    assert_eq!(titles[..2], ["Water", "Water cycle"], "{titles:?}");
+    // A longer list begins with the shorter one.
+    assert_eq!(found(&library, "water", 100)[..LIMIT], titles[..]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Found on the full science library: "graph" gave "Graph (topology)" before
+/// "Graph (discrete mathematics)", and "vector" the biology article before
+/// the mathematics one, because the disambiguation has fewer words.
+#[test]
+#[ignore = "REM-022: open ranking choice, a shorter disambiguation beats the longer article (docs/REM_022_3)"]
+fn the_longer_of_two_disambiguated_articles_comes_first() {
+    let articles = vec![
+        (article(1, "Graph (topology)", 1, "graph"), vec![]),
+        (
+            long(2, "Graph (discrete mathematics)", "graph", 3_000),
+            vec![],
+        ),
+    ];
+    let (root, library) = library_of("title-disambiguated", articles);
+
+    let titles = found(&library, "graph", LIMIT);
+    assert_eq!(titles[0], "Graph (discrete mathematics)", "{titles:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
