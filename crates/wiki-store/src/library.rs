@@ -785,8 +785,8 @@ impl Library {
     }
 
     /// [`Library::open`], reporting the migration of an older library as
-    /// (work done, work in all), in rows copied. Not called when there is
-    /// nothing to migrate.
+    /// (work done, work in all), in rows copied: (0, 0) first, while they are
+    /// being counted. Not called when there is nothing to migrate.
     pub fn open_with_progress(
         root: &Path,
         keyring: &[TrustedKey],

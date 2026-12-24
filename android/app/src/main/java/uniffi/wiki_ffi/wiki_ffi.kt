@@ -625,6 +625,9 @@ internal interface UniffiCallbackInterfaceDownloadObserverMethod1 : com.sun.jna.
 internal interface UniffiCallbackInterfaceInstallReviewerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`review`: RustBuffer.ByValue,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceLibraryUpgradeObserverMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`done`: Long,`total`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfacePackSourceMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`maxBytes`: Int,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -691,6 +694,25 @@ internal open class UniffiVTableCallbackInterfaceInstallReviewer(
         `uniffiFree` = other.`uniffiFree`
         `uniffiClone` = other.`uniffiClone`
         `approve` = other.`approve`
+    }
+
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "progress")
+internal open class UniffiVTableCallbackInterfaceLibraryUpgradeObserver(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `progress`: UniffiCallbackInterfaceLibraryUpgradeObserverMethod0? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `progress`: UniffiCallbackInterfaceLibraryUpgradeObserverMethod0? = null,
+    ): UniffiVTableCallbackInterfaceLibraryUpgradeObserver(`uniffiFree`,`uniffiClone`,`progress`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceLibraryUpgradeObserver) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `progress` = other.`progress`
     }
 
 }
@@ -820,6 +842,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_installreviewer_approve(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_method_libraryupgradeobserver_progress(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_method_localaiserver_endpoint(
     ): Int
     external fun uniffi_wiki_ffi_checksum_method_localaiserver_locality(
@@ -942,6 +966,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new_reporting_upgrade(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_constructor_ondevicemodels_new(
     ): Int
     external fun uniffi_wiki_ffi_checksum_constructor_wikipediaonline_new(
@@ -967,6 +993,7 @@ internal object UniffiLib {
         uniffiCallbackInterfaceChatProgress.register(this)
         uniffiCallbackInterfaceDownloadObserver.register(this)
         uniffiCallbackInterfaceInstallReviewer.register(this)
+        uniffiCallbackInterfaceLibraryUpgradeObserver.register(this)
         uniffiCallbackInterfaceModelTaskObserver.register(this)
         uniffiCallbackInterfacePackSource.register(this)
         
@@ -1045,6 +1072,14 @@ external fun uniffi_wiki_ffi_fn_init_callback_vtable_installreviewer(`vtable`: U
 ): Unit
 external fun uniffi_wiki_ffi_fn_method_installreviewer_approve(`ptr`: Long,`review`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): Byte
+external fun uniffi_wiki_ffi_fn_clone_libraryupgradeobserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_wiki_ffi_fn_free_libraryupgradeobserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
+external fun uniffi_wiki_ffi_fn_init_callback_vtable_libraryupgradeobserver(`vtable`: UniffiVTableCallbackInterfaceLibraryUpgradeObserver,
+): Unit
+external fun uniffi_wiki_ffi_fn_method_libraryupgradeobserver_progress(`ptr`: Long,`done`: Long,`total`: Long,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_wiki_ffi_fn_clone_localaiserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_wiki_ffi_fn_free_localaiserver(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1060,6 +1095,8 @@ external fun uniffi_wiki_ffi_fn_clone_offlinelibrary(`handle`: Long,uniffi_out_e
 external fun uniffi_wiki_ffi_fn_free_offlinelibrary(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Unit
 external fun uniffi_wiki_ffi_fn_constructor_offlinelibrary_new(`dataDir`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+): Long
+external fun uniffi_wiki_ffi_fn_constructor_offlinelibrary_new_reporting_upgrade(`dataDir`: RustBuffer.ByValue,`observer`: Long,uniffi_out_err: UniffiRustCallStatus, 
 ): Long
 external fun uniffi_wiki_ffi_fn_method_offlinelibrary_check_search(`ptr`: Long,`deep`: Byte,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
@@ -1431,6 +1468,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_wiki_ffi_checksum_method_installreviewer_approve() != 46819) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_wiki_ffi_checksum_method_libraryupgradeobserver_progress() != 42742) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_wiki_ffi_checksum_method_localaiserver_endpoint() != 1313) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1612,6 +1652,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new() != 52005) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_constructor_offlinelibrary_new_reporting_upgrade() != 50877) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_constructor_ondevicemodels_new() != 32178) {
@@ -3903,6 +3946,326 @@ public object FfiConverterTypeInstallReviewer: FfiConverter<InstallReviewer, Lon
 
 
 /**
+ * How far the upgrade of an older library has got (REM-021.4). Called on the
+ * opening thread, only when there is something to upgrade: (0, 0) until the
+ * work is counted, then rows copied and rows in all. Rows take very
+ * different times, and after the last one the new database is still being
+ * flushed. It cannot be cancelled.
+ */
+public interface LibraryUpgradeObserver {
+    
+    fun `progress`(`done`: kotlin.ULong, `total`: kotlin.ULong)
+    
+    companion object
+}
+
+/**
+ * How far the upgrade of an older library has got (REM-021.4). Called on the
+ * opening thread, only when there is something to upgrade: (0, 0) until the
+ * work is counted, then rows copied and rows in all. Rows take very
+ * different times, and after the last one the new database is still being
+ * flushed. It cannot be cancelled.
+ */
+open class LibraryUpgradeObserverImpl: Disposable, AutoCloseable, LibraryUpgradeObserver
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_wiki_ffi_fn_free_libraryupgradeobserver(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_wiki_ffi_fn_clone_libraryupgradeobserver(handle, status)
+        }
+    }
+
+    override fun `progress`(`done`: kotlin.ULong, `total`: kotlin.ULong)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_method_libraryupgradeobserver_progress(
+        it,
+        FfiConverterULong.lower(`done`),FfiConverterULong.lower(`total`),_status)
+}
+    }
+    
+    
+
+    
+
+    
+
+
+    
+    
+    /**
+     * @suppress
+     */
+    companion object
+    
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceLibraryUpgradeObserver {
+    internal object `progress`: UniffiCallbackInterfaceLibraryUpgradeObserverMethod0 {
+        override fun callback(`uniffiHandle`: Long,`done`: Long,`total`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeLibraryUpgradeObserver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`progress`(
+                    FfiConverterULong.lift(`done`),
+                    FfiConverterULong.lift(`total`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeLibraryUpgradeObserver.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeLibraryUpgradeObserver.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceLibraryUpgradeObserver.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `progress`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_wiki_ffi_fn_init_callback_vtable_libraryupgradeobserver(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLibraryUpgradeObserver: FfiConverter<LibraryUpgradeObserver, Long> {
+    internal val handleMap = UniffiHandleMap<LibraryUpgradeObserver>()
+
+    override fun lower(value: LibraryUpgradeObserver): Long {
+        if (value is LibraryUpgradeObserverImpl) {
+             // Rust-implemented object.  Clone the handle and return it
+            return value.uniffiCloneHandle()
+         } else {
+            // Kotlin object, generate a new vtable handle and return that.
+            return handleMap.insert(value)
+         }
+    }
+
+    override fun lift(value: Long): LibraryUpgradeObserver {
+        if ((value and 1.toLong()) == 0.toLong()) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return LibraryUpgradeObserverImpl(UniffiWithHandle, value)
+        } else {
+            // Kotlin-generated handle, get the object from the handle map
+            return handleMap.remove(value)
+        }
+    }
+
+    override fun read(buf: ByteBuffer): LibraryUpgradeObserver {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: LibraryUpgradeObserver) = 8UL
+
+    override fun write(value: LibraryUpgradeObserver, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * A local model server whose model list was just read (`discover_local_ai`).
  */
 public interface LocalAiServerInterface {
@@ -5568,11 +5931,26 @@ open class OfflineLibrary: Disposable, AutoCloseable, OfflineLibraryInterface
 
 
     
-    
+    companion object {
+        
     /**
-     * @suppress
+     * [`Self::new`], telling `observer` how far the upgrade of a library an
+     * earlier app version wrote has got (REM-021.4). It can take many
+     * minutes; an app that opens the library for a person uses this one.
      */
-    companion object
+    @Throws(LibraryException::class) fun `newReportingUpgrade`(`dataDir`: kotlin.String, `observer`: LibraryUpgradeObserver): OfflineLibrary {
+            return FfiConverterTypeOfflineLibrary.lift(
+    uniffiRustCallWithError(LibraryException) { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_constructor_offlinelibrary_new_reporting_upgrade(
+    
+        FfiConverterString.lower(`dataDir`),FfiConverterTypeLibraryUpgradeObserver.lower(`observer`),_status)
+}
+    )
+    }
+    
+
+        
+    }
     
 }
 
@@ -10573,6 +10951,20 @@ sealed class LibraryException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * REM-021.4: the library must be upgraded before it opens, and its
+     * storage has too little free space. Nothing was changed.
+     */
+    class NoRoomToUpgrade(
+        
+        val `neededBytes`: kotlin.ULong, 
+        
+        val `freeBytes`: kotlin.ULong
+        ) : LibraryException() {
+        override val message
+            get() = "neededBytes=${ `neededBytes` }, freeBytes=${ `freeBytes` }"
+    }
+    
 
     
 
@@ -10611,6 +11003,10 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             17 -> LibraryException.FormatNoLongerSupported()
             18 -> LibraryException.SearchNeedsRebuild()
             19 -> LibraryException.LibraryNeedsNewerApp()
+            20 -> LibraryException.NoRoomToUpgrade(
+                FfiConverterULong.read(buf),
+                FfiConverterULong.read(buf),
+                )
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -10693,6 +11089,12 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is LibraryException.NoRoomToUpgrade -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterULong.allocationSize(value.`neededBytes`)
+                + FfiConverterULong.allocationSize(value.`freeBytes`)
+            )
         }
     }
 
@@ -10772,6 +11174,12 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             }
             is LibraryException.LibraryNeedsNewerApp -> {
                 buf.putInt(19)
+                Unit
+            }
+            is LibraryException.NoRoomToUpgrade -> {
+                buf.putInt(20)
+                FfiConverterULong.write(value.`neededBytes`, buf)
+                FfiConverterULong.write(value.`freeBytes`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

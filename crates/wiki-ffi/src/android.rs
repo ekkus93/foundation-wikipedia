@@ -87,6 +87,12 @@ pub enum LibraryError {
     /// UPD-004: the offline library was written by a later app version.
     /// It is not opened and nothing in it is changed.
     LibraryNeedsNewerApp,
+    /// REM-021.4: the library must be upgraded before it opens, and its
+    /// storage has too little free space. Nothing was changed.
+    NoRoomToUpgrade {
+        needed_bytes: u64,
+        free_bytes: u64,
+    },
 }
 
 impl From<uniffi::UnexpectedUniFFICallbackError> for LibraryError {
@@ -113,9 +119,11 @@ impl From<store::LibraryError> for LibraryError {
             E::Io(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
                 Self::VerificationFailed
             }
-            E::Io(_) | E::Sql(_) | E::UnsafeDirectory(_) | E::NoRoomToUpgrade { .. } => {
-                Self::Storage
-            }
+            E::Io(_) | E::Sql(_) | E::UnsafeDirectory(_) => Self::Storage,
+            E::NoRoomToUpgrade { needed, free } => Self::NoRoomToUpgrade {
+                needed_bytes: needed,
+                free_bytes: free,
+            },
             E::Container(ContainerError::UnsupportedFormat { newer: true }) => Self::NeedsNewerApp,
             E::Container(ContainerError::UnsupportedFormat { newer: false }) => {
                 Self::FormatNoLongerSupported
@@ -747,6 +755,18 @@ pub struct ArticlePage {
     pub omitted_images: Vec<OmittedImage>,
 }
 
+/// The canonical library directory for `data_dir`, created if needed.
+fn library_root(data_dir: String) -> Result<PathBuf, LibraryError> {
+    let requested = PathBuf::from(&data_dir);
+    if !requested.is_absolute() || data_dir.contains('\0') {
+        return Err(LibraryError::InvalidInput);
+    }
+    std::fs::create_dir_all(&requested).map_err(|_| LibraryError::Storage)?;
+    // Resolve the app-supplied path once. Android's app directories sit
+    // under /data/user/0, a system symlink to /data/data.
+    std::fs::canonicalize(&requested).map_err(|_| LibraryError::Storage)
+}
+
 /// One app-private offline library. Create a single instance per data
 /// directory per process: it assumes exclusive ownership of that directory.
 #[derive(uniffi::Object)]
@@ -768,8 +788,17 @@ impl OfflineLibrary {
         root: PathBuf,
         keyring: &[wiki_pack_format::signature::TrustedKey],
     ) -> Result<Arc<Self>, LibraryError> {
+        Self::open_reporting(root, keyring, &|_, _| {})
+    }
+
+    /// [`Self::open_with_keyring`], reporting the upgrade of an older library.
+    fn open_reporting(
+        root: PathBuf,
+        keyring: &[wiki_pack_format::signature::TrustedKey],
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<Arc<Self>, LibraryError> {
         std::fs::create_dir_all(root.join(HOLDING_DIR)).map_err(|_| LibraryError::Storage)?;
-        let library = Library::open(&root.join(LIBRARY_DIR), keyring)?;
+        let library = Library::open_with_progress(&root.join(LIBRARY_DIR), keyring, progress)?;
         // REM-008: saves of earlier versions move into the library, a bounded
         // amount per open; any left (or a failure) stay readable where they
         // are and move on a later open.
@@ -795,15 +824,20 @@ impl OfflineLibrary {
     /// directory. Clears what an interrupted install left behind.
     #[uniffi::constructor]
     pub fn new(data_dir: String) -> Result<Arc<Self>, LibraryError> {
-        let requested = PathBuf::from(&data_dir);
-        if !requested.is_absolute() || data_dir.contains('\0') {
-            return Err(LibraryError::InvalidInput);
-        }
-        std::fs::create_dir_all(&requested).map_err(|_| LibraryError::Storage)?;
-        // Resolve the app-supplied path once. Android's app directories sit
-        // under /data/user/0, a system symlink to /data/data.
-        let root = std::fs::canonicalize(&requested).map_err(|_| LibraryError::Storage)?;
-        Self::open_with_keyring(root, OFFICIAL_KEYS)
+        Self::open_with_keyring(library_root(data_dir)?, OFFICIAL_KEYS)
+    }
+
+    /// [`Self::new`], telling `observer` how far the upgrade of a library an
+    /// earlier app version wrote has got (REM-021.4). It can take many
+    /// minutes; an app that opens the library for a person uses this one.
+    #[uniffi::constructor]
+    pub fn new_reporting_upgrade(
+        data_dir: String,
+        observer: Arc<dyn LibraryUpgradeObserver>,
+    ) -> Result<Arc<Self>, LibraryError> {
+        Self::open_reporting(library_root(data_dir)?, OFFICIAL_KEYS, &|done, total| {
+            observer.progress(done, total)
+        })
     }
 
     /// Verify and install a pack streamed by the app (no seeking needed),
@@ -3308,6 +3342,16 @@ pub struct OfficialCatalogInfo {
     /// `YYYYMMDD` publication date.
     pub generated: String,
     pub packs: Vec<OfficialPackInfo>,
+}
+
+/// How far the upgrade of an older library has got (REM-021.4). Called on the
+/// opening thread, only when there is something to upgrade: (0, 0) until the
+/// work is counted, then rows copied and rows in all. Rows take very
+/// different times, and after the last one the new database is still being
+/// flushed. It cannot be cancelled.
+#[uniffi::export(with_foreign)]
+pub trait LibraryUpgradeObserver: Send + Sync {
+    fn progress(&self, done: u64, total: u64);
 }
 
 /// Progress and cancellation for catalog refreshes, pack downloads and

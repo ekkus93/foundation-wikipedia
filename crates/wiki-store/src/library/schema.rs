@@ -337,7 +337,8 @@ fn free_bytes(path: &Path) -> io::Result<Option<u64>> {
 }
 
 /// Migrate the old library `conn` has open at `root` to version 8 (module
-/// docs). `progress` gets (work done, work in all). The connection is
+/// docs). `progress` gets (work done, work in all), first (0, 0) while the
+/// work is not yet counted. The connection is
 /// closed; the caller opens the new database.
 pub(super) fn upgrade(
     conn: Connection,
@@ -361,6 +362,9 @@ pub(super) fn upgrade(
             return Err(LibraryError::NoRoomToUpgrade { needed, free });
         }
     }
+    // The upgrade is on; folding in the log and counting the rows come
+    // before there is a total to report.
+    progress(0, 0);
     // Fold the log in and remove it: the database is renamed below.
     let mode: String = conn.query_row("PRAGMA journal_mode = DELETE", [], |row| row.get(0))?;
     if mode != "delete" {
