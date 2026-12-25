@@ -67,7 +67,7 @@ To check native Tauri while at repo root (avoid accidental root Rust 1.85 overri
 cargo +1.90.0 check --manifest-path desktop/src-tauri/Cargo.toml
 ```
 
-The React app reads installed offline packs, reads Wikipedia online only while Work offline is off, and offers explicit AI chat. The Work offline switch is remembered across restarts (`desktop/src/readerOfflineMode.ts`, as on Android); while it is on, AI settings and chat can still reach a model server on this computer (localhost) but not one on the local network or a hosted provider. Desktop npm dependencies are directly pinned; no transitive lockfile (`package-lock.json`) is committed in the repository, and installer and package qualification remain open work (REM-019).
+The React app reads installed offline packs, reads Wikipedia online only while Work offline is off, and offers explicit AI chat. The Work offline switch is remembered across restarts (`desktop/src/readerOfflineMode.ts`, as on Android); while it is on, no model server (on this computer included) and no hosted provider is contacted (`docs/WORK_OFFLINE_BLOCKS_AI_2026-12-24.md`). Desktop npm dependencies are directly pinned; no transitive lockfile (`package-lock.json`) is committed in the repository, and installer and package qualification remain open work (REM-019).
 
 ## Android (Kotlin / Compose / WebView)
 
@@ -78,7 +78,7 @@ cd android
 gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
 ```
 
-Debug APK expected at `android/app/build/outputs/apk/debug/app-debug.apk` after a successful build. This is not proof of real-device installation until tested. The Android app reads installed offline packs in a WebView with JavaScript, DOM storage and file/content access off (`ReaderWebViewPolicy.kt`). While Work offline is on it makes no network requests. While it is off, a live Wikipedia page can be opened and its images load from Wikimedia's image hosts only. Pack downloads, audio/video streaming and AI requests are explicit user actions (the INTERNET permission comes from the rustls-platform-verifier AAR).
+Debug APK expected at `android/app/build/outputs/apk/debug/app-debug.apk` after a successful build. This is not proof of real-device installation until tested. The Android app reads installed offline packs in a WebView with JavaScript, DOM storage and file/content access off (`ReaderWebViewPolicy.kt`). While Work offline is on it makes no network requests, to AI servers included; the on-device model still works. While it is off, a live Wikipedia page can be opened and its images load from Wikimedia's image hosts only. Pack downloads, audio/video streaming and AI requests are explicit user actions (the INTERNET permission comes from the rustls-platform-verifier AAR).
 
 ### Shared Rust arm64 build stub
 
