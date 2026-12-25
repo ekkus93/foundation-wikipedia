@@ -141,6 +141,39 @@ the dialog and its `CompletableDeferred`, and the thread waited for ever.
 asking coroutine is cancelled (`PackReviewWaitTest`, which failed before). The
 screen path itself was not exercised on a device.
 
+## Found by the repeated runs
+
+On `6325f9cf` two of the first three attempts of run 51722366488 failed.
+
+### `FontScaleRestoreUiTest.aFontSizeChangeKeepsTheArticleAndItsPlace`
+
+A test added the same day, which also failed on `80b16d55` (run 51721448199,
+under the old rule): the article came back after the font size change, but not
+at its place.
+
+Likely cause, **not reproduced**: the reader ignores scroll events while a
+document is loading (`ArticleReader.kt`, the scroll listener), and nothing
+looked at where the view was when the load ended. The test could scroll as soon
+as the title and height were there, which can be before `onPageFinished`; in
+the failing run on `80b16d55` the activity was destroyed 241 ms
+after the page finished, against 336 to 555 ms in passing runs. A reader who
+scrolls a slowly loading page and then changes the font size would lose the
+place the same way.
+
+Fixes, made independently: `5cf299c2` makes the test scroll again until the
+reader has stored the place; in the app, a load that ends with no stored place
+now records where the view is (`ReaderPlace.loaded`, `ReaderPlaceTest`). A
+recreation before `onPageFinished` still loses such a scroll.
+
+### `PackImagesUiTest` (two tests) and `VolumeArrivesLaterUiTest`
+
+**Cause not found.** The figure is drawn, but the whole app is dimmed as it is
+behind a dialog (white reads `#606060`), so the pixel counts fail. The same
+three failed with the same colours on 2026-12-23 (run 51307318641, under the
+old rule), so this is neither new nor caused by these changes. The logcat of
+that run names no other window. The failure message now says which window has
+focus.
+
 ## What remains unproven
 
 - That 2 and 3 cannot recur; each failed once in many runs.
