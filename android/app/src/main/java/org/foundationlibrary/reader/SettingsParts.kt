@@ -50,7 +50,7 @@ internal fun GroupHeading(text: String, modifier: Modifier = Modifier) {
         text,
         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = 4.dp, top = 8.dp),
+        modifier = modifier.padding(top = 8.dp),
     )
 }
 

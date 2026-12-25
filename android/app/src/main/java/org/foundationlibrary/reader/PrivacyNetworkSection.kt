@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /**
@@ -59,7 +60,8 @@ fun PrivacyNetworkSection(workOffline: Boolean) {
     }
     var saveFailed by remember { mutableStateOf(false) }
     // Large text needs the card's width to keep words whole (REM-016.3).
-    val inset = if (LocalDensity.current.fontScale > 1.3f) 8.dp else CARD_INSET
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    val inset = if (largeText) 8.dp else CARD_INSET
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AppCard(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -98,9 +100,29 @@ fun PrivacyNetworkSection(workOffline: Boolean) {
         AppCard(modifier = Modifier.fillMaxWidth()) {
             androidNetworkDisclosures(workOffline).forEachIndexed { index, line ->
                 if (index > 0) HairlineDivider()
-                Text(
-                    stringResource(R.string.privacy_item, stringResource(line)), modifier = Modifier.padding(horizontal = inset, vertical = 12.dp))
+                val place = Modifier.padding(horizontal = inset, vertical = 12.dp)
+                if (largeText) {
+                    // No width to spare for a column of bullets: long
+                    // addresses would break mid-word (REM-016.3).
+                    Text(stringResource(R.string.privacy_item, stringResource(line)), modifier = place)
+                } else {
+                    BulletItem(stringResource(line), place)
+                }
             }
         }
+    }
+}
+
+/** A list item with its bullet in its own column, so that lines hang. */
+@Composable
+private fun BulletItem(text: String, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodyMedium
+    Row(
+        // Read as one item.
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("•", style = style)
+        Text(text, style = style)
     }
 }

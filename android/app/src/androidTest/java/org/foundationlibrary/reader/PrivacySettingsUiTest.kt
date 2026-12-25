@@ -108,7 +108,7 @@ class PrivacySettingsUiTest {
         )
         for (id in androidNetworkDisclosures(offline)) {
             val line = context.getString(id)
-            assertTrue(line, shown("• $line"))
+            assertTrue(line, shown(line))
         }
         // Desktop-only or unbuilt features have no controls here.
         for (absent in listOf("Work offline", "Data folder", "audio and video", "Stream")) {

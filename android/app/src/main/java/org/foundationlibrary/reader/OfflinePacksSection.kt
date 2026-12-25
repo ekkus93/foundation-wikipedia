@@ -627,7 +627,6 @@ fun OfflinePacksSection(
                 if (packsListed) {
                     Note(
                         packSummary(packs.size, packs.sumOf { it.bytes.toLong() }),
-                        Modifier.padding(start = 4.dp),
                     )
                 }
                 if (unavailable) {
@@ -835,19 +834,25 @@ fun OfflinePacksSection(
             itemsIndexed(packs, key = { _, pack -> "installed-${pack.digest}" }) { index, pack ->
                 CardRow(first = index == 0, last = index == packs.lastIndex) {
                     InstalledPackStatus(pack)
-                    if (pack.kind == PackKind.ARTICLES) {
-                        ImageVolumesStatus(
-                            pack,
-                            volumeIds,
-                            canImport,
-                            onPickFile = { picker.launch(arrayOf("*/*")) },
-                            onDownload = { volumeRequest = it },
-                            progress = official?.progress,
-                            showVolumes = pack.digest == volumesOpenFor,
-                        )
-                    }
-                    if (pack.kind == PackKind.ARTICLES && pack.available) {
-                        PackNoticesToggle(library, pack.digest, pack.packId)
+                    // The two disclosures follow each other with no space
+                    // between: their 48 dp targets are space enough.
+                    Column {
+                        if (pack.kind == PackKind.ARTICLES) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ImageVolumesStatus(
+                                    pack,
+                                    volumeIds,
+                                    canImport,
+                                    onPickFile = { picker.launch(arrayOf("*/*")) },
+                                    onDownload = { volumeRequest = it },
+                                    progress = official?.progress,
+                                    showVolumes = pack.digest == volumesOpenFor,
+                                )
+                            }
+                        }
+                        if (pack.kind == PackKind.ARTICLES && pack.available) {
+                            PackNoticesToggle(library, pack.digest, pack.packId)
+                        }
                     }
                     // What changes the pack comes after what only shows it.
                     DangerButton(

@@ -344,7 +344,7 @@ fun LinkButton(
             contentColor = MaterialTheme.colorScheme.onSurface,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
-        contentPadding = PaddingValues(start = 4.dp, end = 2.dp),
+        contentPadding = PaddingValues(start = 0.dp, end = 2.dp),
     ) {
         ProvideTextStyle(buttonText().copy(fontSize = 15.sp)) {
             content()

@@ -136,11 +136,9 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
     val missing = current != null && !current.available
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GroupHeading("Where offline data is kept", Modifier.semantics { heading() })
-        Text(
+        Note(
             "Installed packs, saved articles, their images and on-device AI models are kept together. " +
                 "Moving copies everything, checks every file, and only then removes the old copy.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (current != null && missing) {
             AttentionCard(hero = true) {

@@ -349,7 +349,7 @@ internal fun DisclosureButton(
             .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
         enabled = enabled,
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-        contentPadding = PaddingValues(start = 4.dp, end = 2.dp),
+        contentPadding = PaddingValues(start = 0.dp, end = 2.dp),
     ) {
         content()
         Icon(
