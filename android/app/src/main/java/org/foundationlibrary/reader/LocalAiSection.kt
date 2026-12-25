@@ -2,6 +2,8 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -160,7 +162,8 @@ fun LocalAiSection(workOffline: Boolean = false) {
         }
     }
     var protocol by remember { mutableStateOf(saved?.protocol ?: LocalAiProtocol.OLLAMA) }
-    var endpoint by remember { mutableStateOf(saved?.endpoint ?: "") }
+    val address = remember { TextFieldState(saved?.endpoint ?: "") }
+    val endpoint = address.text.toString()
     var models by remember { mutableStateOf<List<String>?>(null) }
     var locality by remember { mutableStateOf<ChatLocality?>(null) }
 
@@ -190,14 +193,12 @@ fun LocalAiSection(workOffline: Boolean = false) {
             }
         }
         OutlinedTextField(
-            value = endpoint,
-            onValueChange = {
-                endpoint = it.take(200).trim()
-                models = null
-            },
+            state = address,
+            // The list found belongs to the address it was asked of.
+            inputTransformation = fieldRules(200, trimmed = true) { models = null },
             label = { Text("Server address") },
             placeholder = { Text("http://192.168.1.20:11434") },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             shape = FieldShape,
             colors = appFieldColors(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false),
@@ -209,7 +210,7 @@ fun LocalAiSection(workOffline: Boolean = false) {
                     busy = true
                     message = null
                     try {
-                        val server = local.discover(protocol, endpoint)
+                        val server = local.discover(protocol, address.text.toString())
                         models = server.models()
                         locality = server.locality()
                         server.close()

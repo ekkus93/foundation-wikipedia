@@ -1,18 +1,10 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
-
-/** [text] with the cursor after it. */
-private fun atEnd(text: String) = TextFieldValue(text, TextRange(text.length))
-
-/** A field's new value, cut to [limit] characters. */
-fun TextFieldValue.limited(limit: Int): TextFieldValue =
-    if (text.length <= limit) this else atEnd(text.take(limit))
 
 /**
  * What an unsent question holds. Gone when the chat is closed. A reviewed
@@ -20,26 +12,15 @@ fun TextFieldValue.limited(limit: Int): TextFieldValue =
  * is reviewed again after the activity is recreated.
  */
 class ChatDraft {
-    /**
-     * The text fields' own values. They are given to the fields whole: a
-     * field that is given only a String keeps a second copy of it, and when
-     * the sheet is laid out again between a keystroke and the next frame
-     * (as the keyboard slides in) that copy puts the old text back. If the
-     * field then loses focus, as it does when the activity is recreated, the
-     * old text is written over what was typed.
-     */
-    var questionField by mutableStateOf(TextFieldValue())
-    var modelField by mutableStateOf(TextFieldValue())
+    /** The text fields' own state, never saved: see FieldRules.kt. */
+    val questionField = TextFieldState()
+    val modelField = TextFieldState()
     var question: String
-        get() = questionField.text
-        set(text) {
-            if (text != questionField.text) questionField = atEnd(text)
-        }
+        get() = questionField.text.toString()
+        set(text) = questionField.replaceText(text)
     var model: String
-        get() = modelField.text
-        set(text) {
-            if (text != modelField.text) modelField = atEnd(text)
-        }
+        get() = modelField.text.toString()
+        set(text) = modelField.replaceText(text)
     var choice by mutableStateOf<ChatChoice?>(null)
     var compactNext by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)

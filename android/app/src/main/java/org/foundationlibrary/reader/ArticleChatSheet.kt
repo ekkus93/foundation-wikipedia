@@ -2,6 +2,7 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -617,15 +618,10 @@ fun ArticleChatSheet(
             }
             when (val chosen = choice) {
                 is ChatChoice.Hosted -> OutlinedTextField(
-                    value = draft.modelField,
-                    onValueChange = {
-                        val changed = it.text != model
-                        draft.modelField = it.limited(200)
-                        // Moving the cursor changes nothing that would be sent.
-                        if (changed) discardPreview()
-                    },
+                    state = draft.modelField,
+                    inputTransformation = fieldRules(200) { discardPreview() },
                     label = { Text("${chosen.provider.label()} model") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     enabled = !busy,
                     shape = FieldShape,
                     colors = appFieldColors(),
@@ -703,14 +699,10 @@ fun ArticleChatSheet(
         }
         // The question and its buttons stay at the bottom, always in view.
         OutlinedTextField(
-            value = draft.questionField,
-            onValueChange = {
-                val changed = it.text != question
-                draft.questionField = it.limited(2000)
-                if (changed) discardPreview()
-            },
+            state = draft.questionField,
+            inputTransformation = fieldRules(2000) { discardPreview() },
             label = { Text("Question") },
-            maxLines = if (short) 2 else 4,
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (short) 2 else 4),
             enabled = !busy,
             shape = FieldShape,
             colors = appFieldColors(),

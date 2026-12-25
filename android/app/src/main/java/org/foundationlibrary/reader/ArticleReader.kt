@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import android.content.Context
 import android.annotation.SuppressLint
 import android.util.Log
@@ -240,7 +241,8 @@ fun ArticleReader(
     val loading = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     // When the current document started loading, for the REM-017 timing log.
     val loadStarted = remember { java.util.concurrent.atomic.AtomicLong(0) }
-    var query by rememberSaveable { mutableStateOf("") }
+    // In saved instance state, as the field itself would be.
+    val query = rememberTextFieldState()
     // The results list shown and the history position it belongs to, read
     // when leaving it so Back returns to the same place in the list.
     val resultsList = remember { AtomicReference<Pair<Int, LazyListState>?>(null) }
@@ -495,7 +497,7 @@ fun ArticleReader(
             navigation.withResultsScroll(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
         }
         val next = step(from)
-        next.results?.let { query = it.query }
+        next.results?.let { query.replaceText(it.query) }
         navigation = next
     }
 
@@ -612,7 +614,7 @@ fun ArticleReader(
     }
 
     fun search() {
-        val text = query.trim()
+        val text = query.text.toString().trim()
         if (text.isEmpty() || busy) return
         // QA-001: close the keyboard so the results are not covered (and,
         // in landscape, the search controls are not squeezed).
@@ -683,7 +685,6 @@ fun ArticleReader(
         if (!hidden && (barShown || navigation.results != null)) {
             ReaderSearchBar(
                 query = query,
-                onQueryChange = { query = it.take(200) },
                 online = online,
                 ready = online || library != null,
                 opening = library == null && libraryProblem == null,

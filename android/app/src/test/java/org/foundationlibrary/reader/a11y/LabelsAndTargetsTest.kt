@@ -1,6 +1,7 @@
 package org.foundationlibrary.reader.a11y
 
 import android.app.Application
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
@@ -51,7 +52,7 @@ class LabelsAndTargetsTest {
             AppTheme {
                 Column {
                     ReaderSearchBar(
-                        query = "", onQueryChange = {}, online = false, ready = true,
+                        query = TextFieldState(), online = false, ready = true,
                         opening = false, busy = false, workingOffline = false,
                         onSearch = {}, onChooseSource = {},
                     )

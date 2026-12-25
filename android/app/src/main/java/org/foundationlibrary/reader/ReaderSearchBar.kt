@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.BorderStroke
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -67,8 +68,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun ReaderSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
+    query: TextFieldState,
     online: Boolean,
     ready: Boolean,
     /** The offline library is still being opened. */
@@ -102,8 +102,8 @@ internal fun ReaderSearchBar(
         val shape = RoundedCornerShape(14.dp)
         val colors = MaterialTheme.colorScheme
         TextField(
-            value = query,
-            onValueChange = onQueryChange,
+            state = query,
+            inputTransformation = fieldRules(200),
             // Until the library is open the field is disabled; say
             // why rather than look broken (MOBPACK-002, the A54).
             placeholder = {
@@ -141,7 +141,7 @@ internal fun ReaderSearchBar(
             } else {
                 { SourceButton(online, workingOffline, onChooseSource) }
             },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             enabled = ready,
             shape = shape,
             interactionSource = interaction,
@@ -154,7 +154,7 @@ internal fun ReaderSearchBar(
                 disabledIndicatorColor = Color.Transparent,
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            onKeyboardAction = { onSearch() },
             // A card with a hairline rim, which turns to ink while it has
             // focus, in place of the keyboard outline (see typingFocus).
             modifier = Modifier.fillMaxWidth()

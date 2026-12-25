@@ -2,6 +2,14 @@
 
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
@@ -31,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.foundationlibrary.reader.rust.HostedAiKeyMissingException
@@ -78,8 +85,9 @@ fun HostedAiSection(workOffline: Boolean = false) {
     val hosted = remember { RustHostedAi(context) }
     var provider by remember { mutableStateOf(HostedAiProvider.ANTHROPIC) }
     var configured by remember { mutableStateOf<Boolean?>(null) }
-    var keyInput by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
+    // Held in memory only: the key is never put in saved instance state.
+    val keyInput = remember { TextFieldState() }
+    val model = remember { TextFieldState() }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -150,23 +158,26 @@ fun HostedAiSection(workOffline: Boolean = false) {
                 },
             )
         }
-        OutlinedTextField(
-            value = keyInput,
-            onValueChange = { keyInput = it },
+        OutlinedSecureTextField(
+            state = keyInput,
             label = { Text("${provider.title()} API key") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
             shape = FieldShape,
             colors = appFieldColors(),
-            modifier = Modifier.fillMaxWidth().typingFocus().fieldName("${provider.title()} API key"),
+            modifier = Modifier.fillMaxWidth().typingFocus().fieldName("${provider.title()} API key")
+                // The secure field draws dots but gives accessibility services
+                // the key itself; give them the dots too.
+                .semantics { editableText = AnnotatedString("\u2022".repeat(keyInput.text.length)) },
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InkButton(enabled = !busy && keyInput.isNotBlank(), onClick = {
-                val entered = keyInput
+            InkButton(enabled = !busy && keyInput.text.isNotBlank(), onClick = {
+                val entered = keyInput.text.toString()
                 perform {
                     hosted.saveKey(provider, entered)
-                    keyInput = ""
+                    keyInput.clearText()
+                    // Undo must not bring the saved key back.
+                    keyInput.undoState.clearHistory()
                     configured = true
                     "Saved the ${provider.title()} key."
                 }
@@ -176,18 +187,17 @@ fun HostedAiSection(workOffline: Boolean = false) {
             }
         }
         OutlinedTextField(
-            value = model,
-            onValueChange = { model = it },
+            state = model,
             label = { Text("Model name") },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             shape = FieldShape,
             colors = appFieldColors(),
             modifier = Modifier.fillMaxWidth().typingFocus().fieldName("Model name"),
         )
         PaperButton(
-            enabled = !busy && !workOffline && configured == true && model.isNotBlank(),
+            enabled = !busy && !workOffline && configured == true && model.text.isNotBlank(),
             onClick = {
-                val chosen = model
+                val chosen = model.text.toString()
                 perform {
                     val check = hosted.checkConnection(provider, chosen)
                     "Connected. The model replied: “${check.reply.take(80)}”"

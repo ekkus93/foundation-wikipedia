@@ -7,10 +7,13 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +21,7 @@ import org.foundationlibrary.reader.MainActivity
 import org.foundationlibrary.reader.OfflineLibraryHolder
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -74,6 +78,40 @@ class FieldsKeptTest {
         typeAroundALayout("Model name", password = false)
     }
 
+    /** Saved instance state held the search text before, and still does. */
+    @Test
+    fun theSearchTextSurvivesRecreation() {
+        compose.waitUntil(10_000) { described("Search offline articles") }
+        compose.onNodeWithContentDescription("Search offline articles").performTextInput("moon")
+        compose.activityRule.scenario.recreate()
+        compose.waitUntil(10_000) { described("Search offline articles") }
+        assertEquals("moon", shown("Search offline articles"))
+    }
+
+    @Test
+    fun theKeyboardsSearchKeySearches() {
+        compose.waitUntil(10_000) { described("Search offline articles") }
+        val field = compose.onNodeWithContentDescription("Search offline articles")
+        field.performTextInput("moon")
+        field.performImeAction()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Moon").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** Accessibility services are given dots, and told that it is a password. */
+    @Test
+    fun theApiKeyIsNotGivenToAccessibilityServices() {
+        openAiSettings()
+        val name = "Anthropic API key"
+        compose.onNodeWithContentDescription(name).performScrollTo().performTextInput("sk-secret")
+        assertEquals("\u2022".repeat(9), shown(name))
+        val config = compose.onNodeWithContentDescription(name).fetchSemanticsNode().config
+        assertTrue(SemanticsProperties.Password in config)
+        assertEquals(true, config[SemanticsProperties.IsPasswordObfuscated])
+    }
+
+    private fun shown(name: String) = compose.onNodeWithContentDescription(name).fetchSemanticsNode()
+        .config[SemanticsProperties.EditableText].text
+
     private fun described(name: String) =
         compose.onAllNodesWithContentDescription(name).fetchSemanticsNodes().isNotEmpty()
 
@@ -106,9 +144,7 @@ class FieldsKeptTest {
             type.invoke(AnnotatedString("d"))
         }
         compose.waitForIdle()
-        val shown = compose.onNodeWithContentDescription(name).fetchSemanticsNode()
-            .config[SemanticsProperties.EditableText].text
         // A password field shows one dot for each character.
-        assertEquals(if (password) "\u2022".repeat(4) else "abcd", shown)
+        assertEquals(if (password) "\u2022".repeat(4) else "abcd", shown(name))
     }
 }

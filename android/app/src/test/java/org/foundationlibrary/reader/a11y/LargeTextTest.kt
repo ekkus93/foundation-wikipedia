@@ -1,6 +1,7 @@
 package org.foundationlibrary.reader.a11y
 
 import android.app.Application
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
@@ -38,7 +39,7 @@ class LargeTextTest {
         compose.setContent {
             AppTheme(fontScale = 2f) {
                 ReaderSearchBar(
-                    query = "", onQueryChange = {}, online = true, ready = true,
+                    query = TextFieldState(), online = true, ready = true,
                     opening = false, busy = false, workingOffline = false,
                     onSearch = {}, onChooseSource = {},
                 )
