@@ -134,3 +134,17 @@ for single volumes, and adding one was not part of this.
   only once the new one is in place; a failed update keeps it.
 
 Not seen on the phone.
+
+## After the fourth device look (Galaxy A54 held sideways, 2026-12-24)
+
+- "Show volumes" and "Licence and credits" follow each other with no gap
+  between their 48 dp targets; disclosures and links start at the card's
+  content edge.
+- The licence panel is one entry per image (file, maker and licence, note,
+  source) with hairlines between. With Work offline off the source and licence
+  addresses are links, under the reader's rules for outside links (network and
+  Wi-Fi settings); otherwise the whole address is selectable text. Nothing of a
+  credit is left out; "Show more" pages as before. The entries come from the
+  structured `PackCredit`, so no export change is needed.
+- The pinned button still scrolls with the list under 480 dp of height
+  (rendered at 784 by 360 dp).

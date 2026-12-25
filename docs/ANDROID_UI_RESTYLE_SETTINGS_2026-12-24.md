@@ -108,3 +108,14 @@ not been checked on a device.
   themes (rendered and tested).
 
 Not seen on the phone.
+
+## After the fourth device look (Galaxy A54 held sideways, 2026-12-24)
+
+- Privacy & Network: list items hang from their bullets and use `bodyMedium`;
+  notes stay in the note style. Above font scale 1.3 the bullet stays in the
+  line, as a column leaves no width for long addresses. Wording unchanged.
+- Group headings lost their 4 dp start padding, so headings, notes and card
+  edges share one left edge on every page.
+- Storage's explanation is in the note style like the other pages'.
+- In a window under 480 dp high the page header is one row (way back, then
+  title), wrapping if both do not fit.

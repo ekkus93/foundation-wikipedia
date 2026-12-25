@@ -84,3 +84,11 @@ and dark; enabled, pressed, disabled), which leave out the shadows. Look first a
 press; the focus ring with a keyboard; buttons side by side at large font
 size and in dialogs; a right-to-left layout; and, in the dark theme, the join
 between the new #0B0B0D chrome and the article page's #1B1D21.
+
+## After the fourth device look (Galaxy A54 held sideways, 2026-12-24)
+
+- `LinkButton` and the disclosure buttons have no start padding, so their words
+  sit on the same edge as the text around them.
+- Checked by temporary Robolectric renderings at 784 by 360 dp and 384 by
+  800 dp, light and dark, and the page HTML in headless Chromium. Not seen on
+  the phone.

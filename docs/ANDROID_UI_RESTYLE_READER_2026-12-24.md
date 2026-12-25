@@ -167,3 +167,25 @@ Those screenshots are of the build before the changes above.
 Possible follow-up, not done: after the process is killed, the chat's open
 state and height are not restored (the question and answers are deliberately
 never saved).
+
+## After the fourth device look (Galaxy A54 held sideways, 2026-12-24)
+
+- **Welcome page.** Its words now follow the state (`WelcomePage.kt`, wording
+  in `strings.xml`): packs selected (how many packs and articles search
+  covers), none installed (how to install them, with a link to the pack
+  manager that the app answers), Wikipedia selected, and Work offline, which
+  offers nothing online.
+- **Images notice.** Dismissal is per article and set of missing volumes, kept
+  in the app's preferences across restarts and updates (the newest 300). The
+  volume list's open state survives a theme or font change. To do that it is
+  no longer a `details` element: "Show volumes" is a link the app answers,
+  which reloads the page at the same pixel. TalkBack's place on the notice
+  after that reload is unchecked.
+- **Image placeholders** are rounded like the notice and say "Image not
+  installed · biology 03". The app shortens Rust's sentence; the notice has
+  the full volume names.
+- **Short windows.** The chat sheet's half height takes all the space under
+  480 dp, its handle steps between that and lowered, "AI settings" moves beside
+  "Close" and the setup message scrolls. Ask keeps inside the compact bar. The
+  toolbar and settings headers also avoid the display cutout. The toolbar does
+  not hide on scroll (the search bar does, as before).
