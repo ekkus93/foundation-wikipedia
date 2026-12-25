@@ -190,3 +190,77 @@ test defect.
 - Other `String`-valued text fields (search bar, AI settings) keep Compose's
   second copy. None holds text that must survive recreation through a
   ViewModel, and they were not changed.
+
+## 2026-12-25: the other text fields
+
+**All four were losing text, and so were the two chat fields fixed above.**
+The cause given in section 1 was incomplete, and its fix (a `TextFieldValue`)
+covered only the focus loss.
+
+### Why the old text came back
+
+`CoreTextField`, under both the `String` and the `TextFieldValue` overloads,
+calls `invalidate()` on its own recompose scope at every keystroke, and on
+every composition resets the keyboard's edit buffer to the `value` it was
+given. A layout before the next frame that composes a subcomposition
+(anything under a `Scaffold` or a `BoxWithConstraints`) composes the field,
+because it is marked, but not its caller, whose state change has not reached
+the composition yet. The field gets the caller's old value and takes it. The
+next keystroke is applied to the old text, or a focus loss writes the old text
+back.
+
+So it does not matter where the string lives: `rememberSaveable` state written
+synchronously in `onValueChange` lost it too. A probe showed the caller not
+composed during the layout, and the text kept when there was no
+subcomposition above the field. The same two keystrokes with no layout between
+them are both kept.
+
+`FieldsKeptTest` (the running app: "abc", a smaller window, "d", in one turn
+of the main thread) failed for each of its four fields with only `d` left.
+`ChatQuestionKeptTest` gained the same case for the chat question, which
+failed against the fix of 2026-12-24: `expected:<How far is it?> but was:<?>`.
+
+### The fields
+
+Every text field in `android/app/src/main` (there is no wrapper, `EditText` or
+`SearchView`):
+
+| Field | Before | State, before and now | Above it | Verdict |
+| --- | --- | --- | --- | --- |
+| Reader search (`ReaderSearchBar.kt`) | `TextField(String)` | `rememberSaveable` in `ArticleReader`; still saved | `Scaffold` | lost text (test) |
+| Local server address (`LocalAiSection.kt`) | `OutlinedTextField(String)` | `remember` | `Scaffold` | lost text (test) |
+| Hosted API key (`HostedAiSection.kt`) | `OutlinedTextField(String)` | `remember`, never saved | `Scaffold` | lost text (test) |
+| Hosted model name (`HostedAiSection.kt`) | `OutlinedTextField(String)` | `remember` | `Scaffold` | lost text (test) |
+| Chat question (`ArticleChatSheet.kt`) | `OutlinedTextField(TextFieldValue)` | `ChatDraft` in a ViewModel, never saved | `BoxWithConstraints`, `Scaffold` | lost text on a second keystroke (test) |
+| Chat hosted model (`ArticleChatSheet.kt`) | `OutlinedTextField(TextFieldValue)` | the same | the same | same code as the question; no test (it needs a stored key) |
+
+No field was judged safe.
+
+### The fix
+
+All six hold a `TextFieldState`, which the field reads itself, so there is no
+caller's value to go stale. `FieldRules.kt` states the rule and holds what
+`onValueChange` used to do: the length limits, the trimmed server address, and
+discarding a reviewed request or a model list when the person changes the
+text. Text set by the app keeps the cursor if it is unchanged. No wrapper
+composable: the three kinds of field share nothing else.
+
+- The search text is still in saved instance state (`rememberTextFieldState`),
+  now with its cursor. The chat draft, API key, model name and address are
+  plain `remember` or ViewModel objects, as before. `ChatDraft` is still never
+  saved.
+- The API key field is now `OutlinedSecureTextField`. Its semantics hold the
+  **key itself**, which Compose copies into the accessibility node, so the
+  field replaces that text with dots (`theApiKeyIsNotGivenToAccessibilityServices`).
+  Keep that if the field is touched. After a save the field is cleared with its
+  undo history.
+- The secure field also marks itself as a password for autofill, which the old
+  one did not, so a password manager may offer to store the key. Not tried.
+
+### Unverified
+
+Nothing ran on a device or emulator: real keyboards (composition for
+non-Latin input in particular), autofill, TalkBack, and the look of the five
+state-based Material fields. In the app the reader and Settings fields are
+laid out again within a frame less often than the chat sheet, which the
+keyboard resizes: it takes a window change such as split screen or rotation.
