@@ -38,7 +38,7 @@ pub async fn discover_local_ai_models(
     gate: tauri::State<'_, crate::network_gate::NetworkGate>,
 ) -> Result<DesktopAiInventory, String> {
     let cancellation = app.state::<LocalAiDiscoveryRegistry>().0.claim(request_id)?;
-    let request = match begin_local_request(&gate, &endpoint, &cancellation) {
+    let request = match begin_ai_request(&gate, &cancellation) {
         Ok(request) => request,
         Err(error) => {
             app.state::<LocalAiDiscoveryRegistry>().0.finish(request_id);
@@ -86,33 +86,17 @@ pub async fn discover_local_ai_models(
         _ => Err("Invalid local endpoint or protocol".to_owned()),
     };
     app.state::<LocalAiDiscoveryRegistry>().0.finish(request_id);
-    deliver_local(request, result)
+    request.deliver(result)
 }
 
-/// A server on this computer works under Work offline; one elsewhere on the
-/// local network is a network request, which the switch stops.
-pub(crate) fn begin_local_request(
+/// Every model server is a network request, one on this computer included:
+/// Work offline refuses it, and stops one already running.
+pub(crate) fn begin_ai_request(
     gate: &crate::network_gate::NetworkGate,
-    endpoint: &str,
     cancellation: &CancellationToken,
-) -> Result<Option<crate::network_gate::Request>, String> {
-    let on_this_computer = LocalEndpoint::parse(endpoint)
-        .is_ok_and(|parsed| parsed.locality() == Locality::Localhost);
-    if on_this_computer {
-        return Ok(None);
-    }
+) -> Result<crate::network_gate::Request, String> {
     let stopping = cancellation.clone();
-    gate.begin(move || stopping.cancel()).map(Some)
-}
-
-pub(crate) fn deliver_local<T>(
-    request: Option<crate::network_gate::Request>,
-    result: Result<T, String>,
-) -> Result<T, String> {
-    match request {
-        Some(request) => request.deliver(result),
-        None => result,
-    }
+    gate.begin(move || stopping.cancel())
 }
 
 fn parse_local_protocol(protocol: &str) -> Result<LocalProtocol, String> {
@@ -282,7 +266,7 @@ pub async fn test_local_ai_model(
     gate: tauri::State<'_, crate::network_gate::NetworkGate>,
 ) -> Result<(), String> {
     let cancellation = app.state::<LocalAiProbeRegistry>().claim(request_id)?;
-    let request = match begin_local_request(&gate, &endpoint, &cancellation) {
+    let request = match begin_ai_request(&gate, &cancellation) {
         Ok(request) => request,
         Err(error) => {
             app.state::<LocalAiProbeRegistry>().finish(request_id);
@@ -301,7 +285,7 @@ pub async fn test_local_ai_model(
         _ => Err("Invalid local model test selection".to_owned()),
     };
     app.state::<LocalAiProbeRegistry>().finish(request_id);
-    deliver_local(request, result)
+    request.deliver(result)
 }
 
 /// One non-secret local profile in the private SQLite preferences. A restored

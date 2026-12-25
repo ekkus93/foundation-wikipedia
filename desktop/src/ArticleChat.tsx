@@ -1,6 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { WorkOfflineContext, chatAllowedOffline, workOfflineHint } from "./readerOfflineMode";
-import { classifyAiLocalEndpoint } from "./aiLocalModels";
+import { AI_SERVER_BLOCKED, WorkOfflineContext, aiServerAllowed } from "./readerOfflineMode";
 import { chatTextWithMath } from "./chatMath";
 import { escapeCancels, focusOnMount, useReturnFocus } from "./focus";
 import { invoke } from "@tauri-apps/api/core";
@@ -17,8 +16,6 @@ interface ChatChoice {
   provider: "local" | HostedProviderId;
   model: string | null;
   label: string;
-  /** A local model server on this computer: the only chat Work offline allows. */
-  localhost: boolean;
 }
 
 /** Choices available now; never includes a provider without a saved key. */
@@ -30,10 +27,7 @@ async function loadChoices(): Promise<ChatChoice[]> {
     const profile = Array.isArray(profiles?.profiles)
       ? (profiles.profiles as Array<Record<string, unknown>>).find((item) => item?.name === active) : undefined;
     if (active && profile && typeof profile.model === "string") {
-      choices.push({
-        provider: "local", model: null, label: `${profile.model} (local, profile ${active})`,
-        localhost: classifyAiLocalEndpoint(profile.endpoint) === "localhost",
-      });
+      choices.push({ provider: "local", model: null, label: `${profile.model} (local, profile ${active})` });
     }
   } catch {
     // No local profile store yet.
@@ -44,7 +38,7 @@ async function loadChoices(): Promise<ChatChoice[]> {
     if (!model) continue;
     try {
       if (await invoke<boolean>("hosted_ai_key_configured", { provider }) === true) {
-        choices.push({ provider, model, label: `${HOSTED_LABELS[provider]} ${model} (internet)`, localhost: false });
+        choices.push({ provider, model, label: `${HOSTED_LABELS[provider]} ${model} (internet)` });
       }
     } catch {
       // Secure storage unavailable: the provider is not offered.
@@ -100,7 +94,20 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
   }, []);
   const choice = choices?.[choiceIndex] ?? null;
   const offline = useContext(WorkOfflineContext);
-  const blockedOffline = offline && choice !== null && !chatAllowedOffline(choice);
+  const blockedOffline = choice !== null && !aiServerAllowed(offline);
+  /** The unfinished answer of a request the switch stopped; never saved. */
+  const [stopped, setStopped] = useState<string | null>(null);
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  // Turning Work offline on drops a review and stops the request in flight.
+  useEffect(() => {
+    if (!offline) return;
+    if (preview) cancelReview(preview);
+    if (sendingRef.current !== null) void invoke("cancel_pack_chat", { id: sendingRef.current });
+  }, [offline]);
 
   useEffect(() => {
     let stop: (() => void) | null = null;
@@ -136,7 +143,8 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
     setMessage(null);
     try {
       if (!choice) throw new Error("Set up a local or hosted model in Settings › AI Assistant first.");
-      if (blockedOffline) throw new Error(workOfflineHint(`ask ${choice.label}`));
+      if (blockedOffline) throw new Error(AI_SERVER_BLOCKED);
+      setStopped(null);
       setPreview(parseChatPreview(await invoke<unknown>("prepare_pack_chat", {
         project: article.project, pageId: article.pageId, question, selection,
         provider: choice.provider, model: choice.model, threadId,
@@ -149,8 +157,8 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
   }
 
   async function send(pending: ChatPreview) {
-    if (offline && pending.locality !== "this device") {
-      setMessage(workOfflineHint("send this request"));
+    if (!aiServerAllowed(offline)) {
+      setMessage(AI_SERVER_BLOCKED);
       return;
     }
     const asked = question.trim();
@@ -158,13 +166,19 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
     setSending(pending.id);
     setDraft(null);
     setMessage(null);
+    setStopped(null);
     try {
       const reply = parseChatReply(await invoke<unknown>("send_pack_chat", { id: pending.id }));
       onExchange({ question: asked, answer: reply.answer }, reply.threadId ?? threadId);
       setQuestion("");
       if (selection) onClearSelection();
     } catch (error) {
-      setMessage(String(error));
+      if (offlineRef.current) {
+        setStopped(draftRef.current);
+        setMessage("Stopped: Work offline was turned on.");
+      } else {
+        setMessage(String(error));
+      }
     } finally {
       setSending(null);
       setDraft(null);
@@ -196,6 +210,10 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       <p>{draft ? chatTextWithMath(draft) : "Waiting for the model…"}</p>
       <button type="button" onClick={() => void invoke("cancel_pack_chat", { id: sending })}>Stop</button>
     </div>}
+    {stopped && sending === null && <div className="article-chat-draft">
+      <p className="article-chat-draft-label">Stopped, unfinished – citations not checked</p>
+      <p>{chatTextWithMath(stopped)}</p>
+    </div>}
     {message && <p role="status">{message}</p>}
     {selection && <p className="article-chat-selection">Asking about: “{selection.slice(0, 200)}{selection.length > 200 ? "…" : ""}”
       <button type="button" onClick={onClearSelection} aria-label="Stop asking about the selection">×</button></p>}
@@ -225,8 +243,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       <p className="article-chat-note">{preview.saved
         ? "A supported answer and this question will be saved in your private history on this device."
         : "This conversation will not be saved: reading history is off (Settings › History & Saved Content)."}</p>
-      <button type="button" disabled={offline && preview.locality !== "this device"} onClick={() => void send(preview)}>Send</button>
-      {offline && preview.locality !== "this device" && <p className="article-chat-note">{workOfflineHint("send this request")}</p>}
+      <button type="button" disabled={!aiServerAllowed(offline)} onClick={() => void send(preview)}>Send</button>
       <button type="button" onClick={() => cancelReview(preview)}>Cancel</button>
     </div> : sending === null && <form onSubmit={(event) => { event.preventDefault(); void review(); }}>
       {choices !== null && choices.length === 0 && <p>No model is set up. Add a local model or a hosted provider's key and model in Settings › AI Assistant.</p>}
@@ -239,7 +256,7 @@ export default function ArticleChat({ article, exchanges, threadId, onExchange, 
       <label htmlFor="article-chat-question">Question</label>
       <textarea id="article-chat-question" value={question} maxLength={2000} rows={3}
         onChange={(event) => setQuestion(event.target.value)} />
-      {blockedOffline && <p className="article-chat-note">{workOfflineHint(`ask ${choice.label}`)} Only a model server on this computer can answer while it is on.</p>}
+      {blockedOffline && <p className="article-chat-note" role="status">{AI_SERVER_BLOCKED} The switch is in Settings › Privacy &amp; Network.</p>}
       <button type="submit" ref={reviewButton} disabled={busy || !question.trim() || !choice || blockedOffline}>Review request</button>
       <p className="article-chat-note">Your question and the article text are not sent until you review the request and choose Send.</p>
     </form>}

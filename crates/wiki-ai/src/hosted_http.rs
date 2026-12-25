@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use wiki_core::work_offline;
+use wiki_core::work_offline::{self, Guarded, Permit, Use};
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
@@ -200,7 +200,7 @@ impl HostedChatProvider {
 /// handshake deadline, checking cancellation, so a slow server hello is not
 /// mistaken for a failure. A verification failure is a transport error.
 fn complete_handshake(
-    tls: &mut StreamOwned<ClientConnection, TcpStream>,
+    tls: &mut StreamOwned<ClientConnection, Guarded<TcpStream>>,
     cancellation: &CancellationToken,
     deadline: Instant,
 ) -> Result<(), ProviderError> {
@@ -276,7 +276,36 @@ impl LlmProvider for HostedChatProvider {
         }
         head.push_str(&format!("{key_name}: {key_value}\r\n\r\n"));
 
+        let permit = self
+            .gate
+            .begin(Use::AiServer)
+            .map_err(|_| ProviderError::WorkingOffline)?;
+        let result = self.exchange(
+            head,
+            &body,
+            decoder.as_mut(),
+            permit,
+            cancellation,
+            on_event,
+        );
+        // Whatever the stopped request reported, the switch is why.
+        permit.check().map_err(|_| ProviderError::WorkingOffline)?;
+        result
+    }
+}
+
+impl HostedChatProvider {
+    fn exchange(
+        &self,
+        head: String,
+        body: &str,
+        decoder: &mut dyn ChatStreamDecoder,
+        permit: Permit,
+        cancellation: &CancellationToken,
+        on_event: &mut dyn FnMut(StreamEvent) -> Result<(), ProviderError>,
+    ) -> Result<(), ProviderError> {
         let deadline = Instant::now() + MAX_DURATION;
+        // Resolving the name is a request of its own: it comes after the permit.
         let socket = self.connect(deadline)?;
         socket.set_read_timeout(Some(READ_POLL)).map_err(map_io)?;
         socket
@@ -286,20 +315,14 @@ impl LlmProvider for HostedChatProvider {
             .map_err(|_| ProviderError::InvalidRequest)?;
         let connection = ClientConnection::new(Arc::clone(&self.target.tls), name)
             .map_err(|_| ProviderError::Transport)?;
-        let mut tls = StreamOwned::new(connection, socket);
+        let mut tls = StreamOwned::new(connection, permit.guard(socket));
         complete_handshake(&mut tls, cancellation, deadline)?;
         tls.write_all(head.as_bytes()).map_err(map_io)?;
         tls.write_all(body.as_bytes()).map_err(map_io)?;
         tls.flush().map_err(map_io)?;
         drop(head);
         let mut reader = BufReader::new(tls);
-        read_event_stream(
-            &mut reader,
-            decoder.as_mut(),
-            cancellation,
-            deadline,
-            on_event,
-        )
+        read_event_stream(&mut reader, decoder, cancellation, deadline, on_event)
     }
 }
 

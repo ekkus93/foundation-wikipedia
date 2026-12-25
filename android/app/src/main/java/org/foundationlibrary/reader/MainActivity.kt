@@ -237,6 +237,8 @@ private fun FoundationApp(session: ChatSession) {
                 .commit()
         }
         shell = shell.withOffline(update.offline)
+        // Also when it could not be saved: the session stays offline.
+        WorkOfflineSwitch.apply(update.offline)
         offlinePersistenceFailed = !update.saved
         if (!update.saved) {
             scope.launch {
@@ -579,6 +581,7 @@ private fun FoundationApp(session: ChatSession) {
                         hidden = shell.settingsOpen,
                     ) { compact ->
                         ArticleChatSheet(
+                            workOffline = shell.offline,
                             target = chatTarget,
                             conversation = ChatConversation.forTarget(session.conversation, chatTarget),
                             onConversation = { session.conversation = it },
@@ -662,7 +665,9 @@ private fun FoundationApp(session: ChatSession) {
                             Note(
                                 if (shell.offline) {
                                     "Work offline is on: the reader shows only articles from your " +
-                                        "offline packs and makes no network requests."
+                                        "offline packs and saved articles, and the app makes no " +
+                                        "network requests, to AI servers included. The on-device " +
+                                        "model still works."
                                 } else {
                                     "Work offline is off: you can also read live Wikipedia " +
                                         "articles, which are not saved."
@@ -741,9 +746,9 @@ private fun FoundationApp(session: ChatSession) {
                         } else if (category == ReaderSettingsCategory.AI_ASSISTANT) {
                             OnDeviceModelSection()
                             HairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
-                            LocalAiSection()
+                            LocalAiSection(workOffline = shell.offline)
                             HairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
-                            HostedAiSection()
+                            HostedAiSection(workOffline = shell.offline)
                         } else if (category == ReaderSettingsCategory.STORAGE) {
                             StorageSection()
                         } else if (category == ReaderSettingsCategory.PRIVACY_NETWORK) {

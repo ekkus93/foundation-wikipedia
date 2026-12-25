@@ -46,7 +46,7 @@ test("every Rust command that can reach the network takes a network gate request
     for (const name of names) {
       const at = text.search(new RegExp(`fn ${name}\\b`));
       assert.ok(at >= 0, `${file} has ${name}`);
-      assert.match(text.slice(at, at + 2500), /gate|NetworkGate|begin_download|begin_local_request/, `${name} registers with the network gate`);
+      assert.match(text.slice(at, at + 2500), /gate|NetworkGate|begin_download|begin_ai_request/, `${name} registers with the network gate`);
     }
   }
   // Only lib.rs's gated_transport may build a bare transport: the fallback for

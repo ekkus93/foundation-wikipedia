@@ -27,9 +27,8 @@ import androidx.compose.ui.unit.dp
 /**
  * Where this app's network traffic goes, in the order a user meets it, for
  * the Work offline setting in force. Each line must stay true for the Android
- * app as built (STATE-003). Work offline covers Wikipedia, packs, media,
- * links and model downloads, not requests to an AI server (the chat and AI
- * settings do not read the setting).
+ * app as built (STATE-003). Work offline covers every request, AI servers
+ * included ([WorkOfflineSwitch]).
  */
 internal fun androidNetworkDisclosures(workOffline: Boolean): List<Int> = listOf(
     if (workOffline) R.string.privacy_articles_offline else R.string.privacy_articles_online,
@@ -38,7 +37,7 @@ internal fun androidNetworkDisclosures(workOffline: Boolean): List<Int> = listOf
     if (workOffline) R.string.privacy_packs_offline else R.string.privacy_packs_online,
     if (workOffline) R.string.privacy_models_offline else R.string.privacy_models_online,
     if (workOffline) R.string.privacy_ai_offline else R.string.privacy_ai_online,
-    R.string.privacy_certificates,
+    if (workOffline) R.string.privacy_certificates_offline else R.string.privacy_certificates_online,
     R.string.privacy_keys,
     R.string.privacy_backups,
     R.string.privacy_analytics,

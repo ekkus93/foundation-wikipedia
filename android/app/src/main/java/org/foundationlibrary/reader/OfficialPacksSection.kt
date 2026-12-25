@@ -39,6 +39,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
+import uniffi.wiki_ffi.LibraryException
 import uniffi.wiki_ffi.OfficialCatalogInfo
 import uniffi.wiki_ffi.OfficialPackInfo
 import uniffi.wiki_ffi.PackKind
@@ -232,7 +233,12 @@ internal fun rememberOfficialPacks(
                 "Download paused. Choose Resume to continue."
             } catch (error: Exception) {
                 error.rethrowIfCancelled()
-                packErrorMessage(error)
+                // Rust stops a running download when the switch is turned on.
+                if (error is LibraryException.Cancelled && packDownloadGate(context) == DownloadGate.WorkingOffline) {
+                    "Download paused: Work offline is on. Turn it off and choose Resume to continue."
+                } else {
+                    packErrorMessage(error)
+                }
             } finally {
                 pendingReview = null
                 decision = null

@@ -66,13 +66,9 @@ test("an unreadable or unknown saved value starts with work offline off", () => 
   assert.equal(mode.getSnapshot(), true, "a storage failure never blocks the switch");
 });
 
-test("under Work offline Settings may reach only a model server on this computer", async () => {
-  const { localServerAllowed } = await import("../src/readerOfflineMode.ts");
-  assert.equal(localServerAllowed(false, "http://192.168.1.20:11434"), true);
-  assert.equal(localServerAllowed(true, "http://127.0.0.1:11434"), true);
-  assert.equal(localServerAllowed(true, "http://localhost:8080"), true);
-  assert.equal(localServerAllowed(true, "http://[::1]:8080"), true);
-  assert.equal(localServerAllowed(true, "http://192.168.1.20:11434"), false);
-  assert.equal(localServerAllowed(true, "http://10.0.0.5:11434"), false);
-  assert.equal(localServerAllowed(true, "not a url"), false);
+test("under Work offline no model server may be contacted, this computer's included", async () => {
+  const { aiServerAllowed, AI_SERVER_BLOCKED } = await import("../src/readerOfflineMode.ts");
+  assert.equal(aiServerAllowed(false), true);
+  assert.equal(aiServerAllowed(true), false);
+  assert.match(AI_SERVER_BLOCKED, /^Work offline is on: this assistant uses a server\./);
 });

@@ -86,13 +86,13 @@ export function PrivacySettings({ offlineMode, onOpenHistory }: { offlineMode: R
   const offline = useSyncExternalStore(offlineMode.subscribe, offlineMode.getSnapshot, offlineMode.getSnapshot);
   return <section aria-label="Privacy and network">
     <label><input type="checkbox" checked={offline} onChange={(event) => offlineMode.setOffline(event.target.checked)} />
-      {" "}Work offline (no new network requests from the reader)</label>
+      {" "}Work offline (no network requests; installed packs and saved articles still work)</label>
     <h2>What goes over the network</h2>
     <ul>
       <li>Online reading: searches and article requests go to Wikipedia (wikipedia.org); images and formulas load from Wikimedia servers. Nothing is requested while Work offline is on.</li>
       <li>Links to other sites open in your browser only after you confirm each one.</li>
       <li>Audio and video are not stored in packs. They play online only when you open one, after a one-time notice; they stream from Wikimedia's media servers (upload.wikimedia.org), which see your IP address and the file played. Nothing is saved, and nothing is requested while Work offline is on.</li>
-      <li>AI chat: your question and the article text are not sent until you review a request and choose Send (preparing the review for a local or local-network model only asks that server which models it has). A local or local-network model receives the question and the listed passages; a hosted provider (Anthropic or OpenAI) receives them over the internet.</li>
+      <li>AI chat: your question and the article text are not sent until you review a request and choose Send (preparing the review for a local or local-network model only asks that server which models it has). A local or local-network model receives the question and the listed passages; a hosted provider (Anthropic or OpenAI) receives them over the internet. While Work offline is on, no request is made to a model server, on this computer or elsewhere, or to a hosted provider: no chat, model list or connection test, and an answer still being written is stopped.</li>
       <li>Installed packs, search in packs and saved data stay on this computer. The app sends no analytics or usage data.</li>
     </ul>
     <h2>Saved data</h2>

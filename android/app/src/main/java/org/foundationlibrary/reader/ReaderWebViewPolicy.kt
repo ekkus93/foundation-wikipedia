@@ -17,6 +17,10 @@ object ReaderWebViewPolicy {
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         settings.blockNetworkLoads = true
+        // Safe Browsing asks Google about addresses the page loads. Article
+        // pages are served by the app and run no script, live images come
+        // only from Wikimedia, and outside links open in the browser.
+        settings.safeBrowsingEnabled = false
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.setSupportMultipleWindows(false)
     }

@@ -124,11 +124,6 @@ pub enum AnswerDto {
     InsufficientEvidence,
 }
 
-/// Whether a chat to this destination is a network request.
-fn needs_network(locality: ChatLocality) -> bool {
-    matches!(locality, ChatLocality::LocalNetwork | ChatLocality::Cloud)
-}
-
 fn locality(locality: ChatLocality) -> &'static str {
     match locality {
         ChatLocality::ThisDevice => "this device",
@@ -250,20 +245,17 @@ fn chat_history(app: &tauri::AppHandle) -> Result<Option<Arc<ChatHistory>>, Stri
         .map_err(|_| "Cannot open the private chat history".to_owned())
 }
 
-/// Read the model list of the profile's server. A server on this computer is
-/// reached under Work offline; one elsewhere on the network is not.
+/// Read the model list of the profile's server. Work offline refuses it,
+/// wherever the server is.
 fn discover_server(
     gate: &crate::network_gate::NetworkGate,
     protocol: LocalAiProtocol,
     endpoint: String,
 ) -> Result<Arc<LocalAiServer>, String> {
-    let request = crate::local_ai::begin_local_request(
-        gate,
-        &endpoint,
-        &wiki_ai::CancellationToken::default(),
-    )?;
+    let request =
+        crate::local_ai::begin_ai_request(gate, &wiki_ai::CancellationToken::default())?;
     let result = discover_local_ai(protocol, endpoint).map_err(local_message);
-    crate::local_ai::deliver_local(request, result)
+    request.deliver(result)
 }
 
 /// Prepare a question without sending it. A hosted key is read natively
@@ -442,18 +434,14 @@ pub async fn send_pack_chat(
         app: app.clone(),
         id,
     });
-    // A model on this computer works offline; one on the local network or
-    // the internet is a network request that Work offline stops.
-    let request = if needs_network(chat.locality()) {
-        let stopping = chat.clone();
-        Some(gate.begin(move || stopping.cancel())?)
-    } else {
-        None
-    };
+    // Every destination the desktop offers is a server, so Work offline
+    // refuses the request and stops one in flight.
+    let stopping = chat.clone();
+    let request = gate.begin(move || stopping.cancel())?;
     let result = tauri::async_runtime::spawn_blocking(move || chat.send(true, Some(progress)))
         .await
         .map_err(|_| "Chat worker stopped".to_owned())?;
-    if request.as_ref().is_some_and(|request| request.cancelled()) {
+    if request.cancelled() {
         if let Ok(mut chats) = app.state::<PackChatState>().chats.lock() {
             chats.remove(&id);
         }

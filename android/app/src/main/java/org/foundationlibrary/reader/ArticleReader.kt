@@ -886,7 +886,10 @@ fun ArticleReader(
                     // Only a live page may reach the network, and only while
                     // Work offline is off; the request filter above narrows
                     // that to Wikimedia's image hosts.
-                    view.settings.blockNetworkLoads = shown !is ReaderContent.Online || workingOffline
+                    val block = shown !is ReaderContent.Online || workingOffline
+                    // Work offline turned on: stop images still on their way.
+                    if (workingOffline && !view.settings.blockNetworkLoads) view.stopLoading()
+                    view.settings.blockNetworkLoads = block
                     val (url, plain) = when (shown) {
                         is ReaderContent.Article -> shown.page.baseUrl to shown.page.let { page ->
                             if ("${page.project}:${page.pageId}" in dismissedNotices) {

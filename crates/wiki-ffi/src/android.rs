@@ -1428,6 +1428,15 @@ pub struct HostedAiCheck {
     pub output_tokens: Option<u32>,
 }
 
+/// Tell Rust the app's Work offline switch. While it is on, no connection is
+/// made to an AI server (on this device, the local network or the internet)
+/// or for packs, models or Wikipedia, and one in progress is stopped. The
+/// on-device model is unaffected.
+#[uniffi::export]
+pub fn set_work_offline(work_offline: bool) {
+    wiki_core::work_offline::global().set_offline(work_offline);
+}
+
 /// Whether hosted HTTPS can verify certificates (Android: after `RustTls.init`).
 #[uniffi::export]
 pub fn hosted_ai_ready() -> bool {

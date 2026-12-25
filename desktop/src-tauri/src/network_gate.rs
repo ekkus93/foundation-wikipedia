@@ -130,6 +130,9 @@ impl Drop for Request {
 /// The front end's Work offline switch changed (or was restored at start).
 #[tauri::command]
 pub fn set_work_offline(gate: tauri::State<'_, NetworkGate>, offline: bool) {
+    // The shared Rust transports (AI servers) ask their own gate, so that one
+    // is told too: before the running requests are cancelled here.
+    wiki_core::work_offline::global().set_offline(offline);
     gate.set_offline(offline);
 }
 

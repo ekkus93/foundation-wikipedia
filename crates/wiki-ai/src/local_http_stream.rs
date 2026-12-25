@@ -5,7 +5,9 @@
 
 use std::io::{BufReader, Read, Write};
 use std::net::TcpStream;
+
 use std::time::{Duration, Instant};
+use wiki_core::work_offline::{self, Permit, Use};
 
 use serde_json::json;
 
@@ -66,8 +68,25 @@ fn stream_body(
     if body.len() > MAX_REQUEST_BYTES {
         return Err(ProviderError::InvalidRequest);
     }
+    let permit = work_offline::global()
+        .begin(Use::AiServer)
+        .map_err(|_| ProviderError::WorkingOffline)?;
+    let result = post_stream(endpoint, authority, &body, permit, cancellation, on_event);
+    // Whatever the stopped request reported, the switch is why.
+    permit.check().map_err(|_| ProviderError::WorkingOffline)?;
+    result
+}
+
+fn post_stream(
+    endpoint: &LocalEndpoint,
+    authority: &str,
+    body: &str,
+    permit: Permit,
+    cancellation: &CancellationToken,
+    on_event: &mut dyn FnMut(StreamEvent) -> Result<(), ProviderError>,
+) -> Result<(), ProviderError> {
     let deadline = Instant::now() + MAX_DURATION;
-    let mut socket = TcpStream::connect_timeout(&endpoint.connect_addr(), Duration::from_secs(3))
+    let socket = TcpStream::connect_timeout(&endpoint.connect_addr(), Duration::from_secs(3))
         .map_err(map_io)?;
     socket
         .set_read_timeout(Some(READ_TIMEOUT))
@@ -75,6 +94,7 @@ fn stream_body(
     socket
         .set_write_timeout(Some(Duration::from_secs(3)))
         .map_err(map_io)?;
+    let mut socket = permit.guard(socket);
     let header = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nAccept: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()

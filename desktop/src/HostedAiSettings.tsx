@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore, useRef } from "react";
 import { escapeCancels, useReturnFocus } from "./focus";
 import { invoke } from "@tauri-apps/api/core";
 import { HOSTED_LABELS, HOSTED_PROVIDERS, loadHostedModels, saveHostedModel, validModelName, type HostedProviderId } from "./hostedModels";
-import type { ReaderOfflineMode } from "./readerOfflineMode";
+import { AI_SERVER_BLOCKED, type ReaderOfflineMode } from "./readerOfflineMode";
 
 /**
  * Settings › AI Assistant › Hosted models: an API key per provider, kept in
@@ -114,7 +114,7 @@ export default function HostedAiSettings({ offlineMode }: { offlineMode: ReaderO
           </fieldset>
         );
       })}
-      {offline && <p>Work offline is on, so the connection test is unavailable.</p>}
+      {offline && <p>{AI_SERVER_BLOCKED} The connection test is unavailable.</p>}
       {message && <p role="status">{message}</p>}
     </section>
   );

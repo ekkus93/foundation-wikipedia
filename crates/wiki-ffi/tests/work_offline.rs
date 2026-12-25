@@ -7,8 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use wiki_core::work_offline;
-use wiki_ffi::android::{discover_local_ai, LocalAiProtocol};
+use wiki_ffi::android::{discover_local_ai, set_work_offline, LocalAiError, LocalAiProtocol};
 use wiki_ffi::pack_download::{
     fetch_api_json, fetch_small, Connector, DownloadError, HttpsUrl, Stream, CATALOG_URL,
 };
@@ -36,9 +35,12 @@ fn no_entry_point_connects_with_work_offline_on() {
     let connector = Arc::new(Recording::default());
     let api = HttpsUrl::parse("https://en.wikipedia.org/w/api.php?action=query").unwrap();
 
-    work_offline::global().set_offline(true);
+    set_work_offline(true);
     for protocol in [LocalAiProtocol::Ollama, LocalAiProtocol::OpenAiCompatible] {
-        assert!(discover_local_ai(protocol, endpoint.clone()).is_err());
+        assert_eq!(
+            discover_local_ai(protocol, endpoint.clone()).err(),
+            Some(LocalAiError::WorkingOffline)
+        );
     }
     assert!(fetch_small(&*connector, CATALOG_URL, 1024, &|| false).is_err());
     assert!(fetch_api_json(&*connector, &api, 1024, &|| false).is_err());
@@ -46,7 +48,7 @@ fn no_entry_point_connects_with_work_offline_on() {
     assert!(listener.accept().is_err(), "nothing may reach the server");
     assert_eq!(connector.0.load(Ordering::SeqCst), 0);
 
-    work_offline::global().set_offline(false);
+    set_work_offline(false);
     assert!(fetch_small(&*connector, CATALOG_URL, 1024, &|| false).is_err());
     assert_eq!(connector.0.load(Ordering::SeqCst), 1);
 }

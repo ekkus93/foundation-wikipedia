@@ -168,14 +168,14 @@ test("saving an article for offline use is blocked while Work offline is on", ()
   assert.match(sources["OfflineArticlePanel.tsx"], /disabled=\{actions\.done \|\| actions\.saveBlockedReason !== null \|\| busy\}/);
 });
 
-test("under Work offline, discovery and tests reach only a server on this computer; a LAN one is disabled and cancelled", () => {
+test("under Work offline no model server is discovered or tested, and one in progress is cancelled", () => {
   const ai = sources["AiAssistantSettings.tsx"];
-  // The same rule chat follows: localhost stays reachable, a LAN server does not.
-  assert.match(ai, /const blocked = !localServerAllowed\(offline, endpoint\);/);
+  assert.match(ai, /const blocked = !aiServerAllowed\(offline\);/);
   assert.match(ai, /disabled=\{saving \|\| busy \|\| testing \|\| blocked\}>\{busy \? "Discovering models…"/);
-  assert.match(ai, /if \(!localServerAllowed\(offlineMode\.getSnapshot\(\), endpointRef\.current\)\) \{\s*cancelActiveDiscovery\(\);\s*cancelActiveProbe\(\);/);
+  assert.match(ai, /if \(!aiServerAllowed\(offlineMode\.getSnapshot\(\)\)\) \{\s*cancelActiveDiscovery\(\);\s*cancelActiveProbe\(\);/);
   // Every request re-checks the rule before and after it runs.
-  assert.doesNotMatch(ai, /(?<!localServerAllowed\()offlineMode\.getSnapshot\(\)/);
+  assert.doesNotMatch(ai, /(?<!aiServerAllowed\()offlineMode\.getSnapshot\(\)/);
+  assert.match(sources["SettingsPages.tsx"], /no request is made to a model server, on this computer or elsewhere, or to a hosted provider/);
 });
 
 // ---- Claim: "visit history (off by default)" -------------------------------
@@ -192,12 +192,9 @@ test("the front end only enables history through the explicit toggle and never s
   assert.match(app, /useState<boolean \| null>\(null\)/);
 });
 
-test("official catalog checks, downloads, builds and chat to a network model are blocked while Work offline is on", async () => {
-  const { chatAllowedOffline, workOfflineHint } = await import("../src/readerOfflineMode.ts");
-  // Only a model server on this computer may answer offline.
-  assert.equal(chatAllowedOffline({ provider: "local", localhost: true }), true);
-  assert.equal(chatAllowedOffline({ provider: "local", localhost: false }), false);
-  assert.equal(chatAllowedOffline({ provider: "openai", localhost: false }), false);
+test("official catalog checks, downloads, builds and chat with a model server are blocked while Work offline is on", async () => {
+  const { aiServerAllowed, workOfflineHint } = await import("../src/readerOfflineMode.ts");
+  assert.equal(aiServerAllowed(true), false);
   assert.equal(workOfflineHint("build"), "Turn off Work offline to build.");
   const app = sources["App.tsx"];
   assert.match(app, /<WorkOfflineContext\.Provider value=\{workOffline\}>/);
@@ -215,7 +212,8 @@ test("official catalog checks, downloads, builds and chat to a network model are
   assert.match(sources["PackImagesBanner.tsx"], /disabled=\{offline && action\.kind === "download-official-volume"\}/);
   const chat = sources["ArticleChat.tsx"];
   assert.match(chat, /if \(blockedOffline\) throw new Error/);
-  assert.match(chat, /async function send\(pending: ChatPreview\) \{\s*if \(offline && pending\.locality !== "this device"\)/);
+  assert.match(chat, /async function send\(pending: ChatPreview\) \{\s*if \(!aiServerAllowed\(offline\)\)/);
+  assert.match(chat, /if \(sendingRef\.current !== null\) void invoke\("cancel_pack_chat"/);
   assert.match(chat, /disabled=\{busy \|\| !question\.trim\(\) \|\| !choice \|\| blockedOffline\}/);
 });
 

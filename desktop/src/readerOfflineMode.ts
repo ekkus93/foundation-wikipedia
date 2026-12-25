@@ -1,5 +1,4 @@
 import { createContext } from "react";
-import { classifyAiLocalEndpoint } from "./aiLocalModels.ts";
 
 /** Shared synchronous offline switch for all desktop article tabs.
  * Here it is a UI request gate. Stopping HTTP already in progress is done
@@ -85,19 +84,14 @@ export function workOfflineHint(action: string): string {
 }
 
 /**
- * Whether a chat request may go out while Work offline is on: only to a
- * model server on this computer (localhost). A server elsewhere on the
- * local network, or a hosted provider, is a network request.
+ * Whether a model server may be contacted: never while Work offline is on,
+ * wherever it runs (this computer included). The one rule chat and AI
+ * Settings follow; the native gate enforces it too.
  */
-export function chatAllowedOffline(choice: { provider: string; localhost: boolean }): boolean {
-  return choice.provider === "local" && choice.localhost;
+export function aiServerAllowed(offline: boolean): boolean {
+  return !offline;
 }
 
-/**
- * Whether AI Settings may discover, test or save a model server: always
- * while online; under Work offline only one on this computer (localhost),
- * the same rule chat follows (chatAllowedOffline).
- */
-export function localServerAllowed(offline: boolean, endpoint: string): boolean {
-  return !offline || classifyAiLocalEndpoint(endpoint) === "localhost";
-}
+/** Why chat and AI Settings do not contact a server. */
+export const AI_SERVER_BLOCKED =
+  "Work offline is on: this assistant uses a server. Turn Work offline off.";

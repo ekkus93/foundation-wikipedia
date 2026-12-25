@@ -31,10 +31,12 @@ class PrivacyNetworkTest {
     }
 
     @Test
-    fun withWorkOfflineOnItSaysWhatStillLeavesThePhone() {
+    fun withWorkOfflineOnItSaysNothingIsRequested() {
         compose.setContent { AppTheme { PrivacyNetworkSection(workOffline = true) } }
         says("Articles: Work offline is on")
-        says("Work offline does not block it")
+        says("AI chat with a server: no request is made while Work offline is on")
+        says("on-device model inside the app still works")
+        compose.onNodeWithText("still goes to the model server", substring = true).assertDoesNotExist()
         compose.onNodeWithText("go to en.wikipedia.org", substring = true).assertDoesNotExist()
     }
 }

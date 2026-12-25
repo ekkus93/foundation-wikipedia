@@ -9,5 +9,6 @@ class FoundationLibraryApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Log.i("FoundationLibrary", "native library: ${WikiNative.library()}")
+        WorkOfflineSwitch.start(this)
     }
 }

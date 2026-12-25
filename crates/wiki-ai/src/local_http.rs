@@ -8,7 +8,9 @@
 use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+
 use std::time::{Duration, Instant};
+use wiki_core::work_offline::{self, Permit, Use};
 
 use serde_json::Value;
 
@@ -101,6 +103,21 @@ pub(crate) fn fetch_local_json_cancellable(
     path: &'static str,
     cancellation: &CancellationToken,
 ) -> Result<Value, ProviderError> {
+    let permit = work_offline::global()
+        .begin(Use::AiServer)
+        .map_err(|_| ProviderError::WorkingOffline)?;
+    let result = fetch_json(endpoint, path, cancellation, permit);
+    // Whatever the stopped request reported, the switch is why.
+    permit.check().map_err(|_| ProviderError::WorkingOffline)?;
+    result
+}
+
+fn fetch_json(
+    endpoint: &LocalEndpoint,
+    path: &'static str,
+    cancellation: &CancellationToken,
+    permit: Permit,
+) -> Result<Value, ProviderError> {
     if cancellation.is_cancelled() {
         return Err(ProviderError::Cancelled);
     }
@@ -111,13 +128,13 @@ pub(crate) fn fetch_local_json_cancellable(
         .split('/')
         .next()
         .ok_or(ProviderError::InvalidRequest)?;
-    let mut socket =
-        TcpStream::connect_timeout(&endpoint.connect_addr(), TIMEOUT).map_err(map_io)?;
+    let socket = TcpStream::connect_timeout(&endpoint.connect_addr(), TIMEOUT).map_err(map_io)?;
     if cancellation.is_cancelled() {
         return Err(ProviderError::Cancelled);
     }
     socket.set_read_timeout(Some(READ_POLL)).map_err(map_io)?;
     socket.set_write_timeout(Some(TIMEOUT)).map_err(map_io)?;
+    let mut socket = permit.guard(socket);
     let request = format!(
         "GET {path} HTTP/1.1\r\nHost: {authority}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
     );

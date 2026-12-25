@@ -225,6 +225,8 @@ fun OnDeviceModelSection() {
                 }
             }
             DownloadGate.NeedsDisclosure -> askDisclosure = { download(model) }
+            DownloadGate.WorkingOffline ->
+                message = "Offline mode is on. Go online to download models."
             else -> message = downloadGateMessage(gate)
         }
     }

@@ -96,6 +96,7 @@ fun localAiErrorMessage(error: Throwable): String = when (error) {
     is LocalAiException.InvalidResponse -> "That server did not answer like the chosen protocol."
     is LocalAiException.NoModels -> "The server has no models. Download one on the server first."
     is LocalAiException.Cancelled -> "Stopped."
+    is LocalAiException.WorkingOffline -> WORK_OFFLINE_BLOCKS_SERVER_SETTINGS
     is LinkageError -> "Local models are not available in this build."
     else -> "Could not reach the local model server."
 }
@@ -117,7 +118,7 @@ private fun LocalAiProtocol.label() = when (this) {
  * on this device or the local network and choose one for article chat.
  */
 @Composable
-fun LocalAiSection() {
+fun LocalAiSection(workOffline: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val local = remember { RustLocalAi() }
@@ -171,6 +172,7 @@ fun LocalAiSection() {
                 "For the server address, use that computer's address on your network, such as " +
                 "http://192.168.1.20:11434.",
         )
+        if (workOffline) Note(WORK_OFFLINE_BLOCKS_SERVER_SETTINGS)
         AppCard(modifier = Modifier.fillMaxWidth()) {
             LocalAiProtocol.entries.forEachIndexed { index, option ->
                 if (index > 0) HairlineDivider()
@@ -202,7 +204,7 @@ fun LocalAiSection() {
             modifier = Modifier.fillMaxWidth().typingFocus().fieldName("Server address"),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PaperButton(enabled = !busy && endpoint.isNotBlank(), icon = Icons.Filled.Search, onClick = {
+            PaperButton(enabled = !busy && !workOffline && endpoint.isNotBlank(), icon = Icons.Filled.Search, onClick = {
                 scope.launch {
                     busy = true
                     message = null
@@ -284,7 +286,7 @@ fun LocalAiSection() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PaperButton(enabled = !busy, onClick = { test(profile) }) {
+                        PaperButton(enabled = !busy && !workOffline, onClick = { test(profile) }) {
                             Text("Test")
                         }
                         DangerButton(enabled = !busy, icon = Icons.Filled.Delete, onClick = { confirmRemove = profile }) {

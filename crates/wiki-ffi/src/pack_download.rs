@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
+use wiki_core::work_offline::{self, Permit, Use};
 
 /// The only host an official download may start from.
 pub const RELEASE_HOST: &str = "github.com";
@@ -301,13 +302,14 @@ impl Connector for TlsConnector {
 struct PatientReader<'a> {
     inner: Box<dyn Stream>,
     cancelled: &'a dyn Fn() -> bool,
+    permit: Permit,
 }
 
 impl Read for PatientReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let stall = Instant::now() + STALL_TIMEOUT;
         loop {
-            if (self.cancelled)() {
+            if (self.cancelled)() || self.permit.revoked() {
                 return Err(std::io::Error::other(Interrupt::Cancelled));
             }
             match self.inner.read(buf) {
@@ -371,7 +373,13 @@ fn request<'a>(
     accept: &str,
     cancelled: &'a dyn Fn() -> bool,
 ) -> Result<Response<'a>, DownloadError> {
-    let mut stream = connector.connect(&url.host, cancelled)?;
+    // Refused, and later stopped, by Work offline: reported as a
+    // cancellation, so a partial download is kept and can be resumed.
+    let permit = work_offline::global()
+        .begin(Use::Https)
+        .map_err(|_| DownloadError::Cancelled)?;
+    let mut stream = connector.connect(&url.host, &|| cancelled() || permit.revoked())?;
+    permit.check().map_err(|_| DownloadError::Cancelled)?;
     let range = range_from
         .map(|from| format!("Range: bytes={from}-\r\n"))
         .unwrap_or_default();
@@ -389,6 +397,7 @@ fn request<'a>(
         PatientReader {
             inner: stream,
             cancelled,
+            permit,
         },
     );
     let mut header_bytes = 0;

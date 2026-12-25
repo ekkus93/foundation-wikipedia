@@ -155,6 +155,7 @@ fun chatErrorMessage(error: Throwable, onDevice: Boolean = false): String = when
     is ChatException.PreviewChanged, is ChatException.AlreadySent ->
         "The article or question changed. Review the request again."
     is ChatException.Cancelled -> "Stopped. No answer was shown."
+    is ChatException.WorkingOffline -> WORK_OFFLINE_BLOCKS_CHAT
     is ChatException.NotReady -> "Secure connections are not available on this device yet."
     is ChatException.Rejected ->
         "The model refused the request or the server rejected it. " +
@@ -259,6 +260,8 @@ fun ArticleChatSheet(
     onNeedRoom: () -> Unit = {},
     /** The unsent question, held by the caller so it outlives recreation. */
     draft: ChatDraft = remember { ChatDraft() },
+    /** Model servers are then not asked; the on-device model still is. */
+    workOffline: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -285,6 +288,11 @@ fun ArticleChatSheet(
     // is closed when the request ends and must not be read while drawing.
     var sentPromptChars by remember { mutableLongStateOf(0L) }
     var sentMaxOutputChars by remember { mutableLongStateOf(0L) }
+    val blocked = aiServerBlocked(choice, workOffline)
+    // Set when the switch stops the request in flight; the unfinished answer
+    // is then kept on screen (never saved) until the next request.
+    var stoppedByOffline by remember { mutableStateOf(false) }
+    var stoppedDraft by remember(target) { mutableStateOf<String?>(null) }
 
     // Load the models on open and again on return from Settings, where they
     // may have changed. A request being reviewed or in flight keeps its choice.
@@ -337,8 +345,23 @@ fun ArticleChatSheet(
         preview = null
     }
 
+    fun keepStoppedAnswer() {
+        stoppedDraft = progress?.draft?.takeIf { it.isNotBlank() }
+        message = WORK_OFFLINE_STOPPED_ANSWER
+    }
+
+    LaunchedEffect(blocked) {
+        if (!blocked) return@LaunchedEffect
+        discardPreview()
+        request?.let {
+            stoppedByOffline = true
+            it.cancel()
+        }
+    }
+
     fun review() {
         val chosen = choice ?: return
+        if (aiServerBlocked(chosen, workOffline)) return
         val article = target ?: return
         val text = question.trim()
         if (text.isEmpty() || (chosen is ChatChoice.Hosted && model.isBlank())) return
@@ -348,6 +371,7 @@ fun ArticleChatSheet(
         scope.launch {
             busy = true
             message = null
+            stoppedDraft = null
             try {
                 val library = OfflineLibraryHolder.get(context)
                 val history = if (saveHistory) ChatHistoryHolder.get(context) else null
@@ -391,6 +415,9 @@ fun ArticleChatSheet(
         val chat = preview ?: return
         val article = target ?: return
         val chosen = choice ?: return
+        if (aiServerBlocked(chosen, workOffline)) return
+        stoppedByOffline = false
+        stoppedDraft = null
         val asked = previewQuestion
         val destination = chat.destination()
         val chatModel = chat.model()
@@ -425,11 +452,16 @@ fun ArticleChatSheet(
                 compactNext = false
                 if (selection != null) onClearSelection()
             } catch (error: CancellationException) {
-                message = chatErrorMessage(ChatException.Cancelled())
+                if (stoppedByOffline) keepStoppedAnswer() else message = chatErrorMessage(ChatException.Cancelled())
                 throw error
             } catch (error: Exception) {
                 error.rethrowIfCancelled()
-                message = chatErrorMessage(error, onDevice = chosen is ChatChoice.OnDevice)
+                // Rust may stop the request before the screen cancels it.
+                if (error is ChatException.WorkingOffline) {
+                    keepStoppedAnswer()
+                } else {
+                    message = chatErrorMessage(error, onDevice = chosen is ChatChoice.OnDevice)
+                }
             } finally {
                 discardPreview()
                 busy = false
@@ -648,6 +680,8 @@ fun ArticleChatSheet(
             }
             if (request != null) {
                 inFlight(true)
+            } else {
+                stoppedDraft?.let { DraftAnswer(it, STOPPED_DRAFT_LABEL) }
             }
         }
         // The question and its buttons stay at the bottom, always in view.
@@ -665,10 +699,17 @@ fun ArticleChatSheet(
             colors = appFieldColors(),
             modifier = Modifier.fillMaxWidth().typingFocus().fieldName("Question"),
         )
+        // Beside the buttons it explains, and not an error.
+        if (blocked && request == null) {
+            Note(
+                WORK_OFFLINE_BLOCKS_CHAT,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
         ChatRequestButtons(
             running = request != null,
             reviewed = chat != null,
-            canReview = !busy && question.isNotBlank() && choice != null &&
+            canReview = !busy && !blocked && question.isNotBlank() && choice != null &&
                 (choice !is ChatChoice.Hosted || model.isNotBlank()),
             onStop = { request?.cancel() },
             onSend = { send() },
@@ -721,14 +762,14 @@ const val DRAFT_LABEL = "Draft – citations not checked yet"
  * several times a second, and the checked answer is announced instead.
  */
 @Composable
-private fun DraftAnswer(draft: String) {
+private fun DraftAnswer(draft: String, label: String = DRAFT_LABEL) {
     AppCard(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp)) {
         Column(
             modifier = Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                DRAFT_LABEL,
+                label,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

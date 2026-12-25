@@ -52,6 +52,7 @@ fun hostedAiErrorMessage(error: Throwable): String = when (error) {
         "Secure connections are not available on this device yet."
     is HostedAiException.Rejected ->
         "The provider refused the request. Check the API key and model name."
+    is HostedAiException.WorkingOffline -> WORK_OFFLINE_BLOCKS_SERVER_SETTINGS
     is HostedAiException.Timeout -> "The provider did not respond in time."
     is HostedAiException.Network ->
         "Could not connect securely. Check the network connection."
@@ -71,7 +72,7 @@ private fun HostedAiProvider.title() = when (this) {
  * disclosed connection check through the shared Rust HTTPS transport.
  */
 @Composable
-fun HostedAiSection() {
+fun HostedAiSection(workOffline: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hosted = remember { RustHostedAi(context) }
@@ -184,7 +185,7 @@ fun HostedAiSection() {
             modifier = Modifier.fillMaxWidth().typingFocus().fieldName("Model name"),
         )
         PaperButton(
-            enabled = !busy && configured == true && model.isNotBlank(),
+            enabled = !busy && !workOffline && configured == true && model.isNotBlank(),
             onClick = {
                 val chosen = model
                 perform {
@@ -194,6 +195,7 @@ fun HostedAiSection() {
             },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Test connection") }
+        if (workOffline) Note(WORK_OFFLINE_BLOCKS_SERVER_SETTINGS)
         Note("Test connection sends a short test message and your key to ${provider.host}.")
         message?.let { Text(it) }
     }

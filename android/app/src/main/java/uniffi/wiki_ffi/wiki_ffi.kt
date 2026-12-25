@@ -792,6 +792,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_wiki_ffi_checksum_func_pack_trust_label(
     ): Int
+    external fun uniffi_wiki_ffi_checksum_func_set_work_offline(
+    ): Int
     external fun uniffi_wiki_ffi_checksum_func_offline_availability_description(
     ): Int
     external fun uniffi_wiki_ffi_checksum_func_offline_availability_label(
@@ -1252,6 +1254,8 @@ external fun uniffi_wiki_ffi_fn_func_pack_trust_description(`trust`: RustBuffer.
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_func_pack_trust_label(`trust`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+external fun uniffi_wiki_ffi_fn_func_set_work_offline(`workOffline`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+): Unit
 external fun uniffi_wiki_ffi_fn_func_offline_availability_description(`availability`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
 external fun uniffi_wiki_ffi_fn_func_offline_availability_label(`availability`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1391,6 +1395,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_func_pack_trust_label() != 31977) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_wiki_ffi_checksum_func_set_work_offline() != 64722) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_wiki_ffi_checksum_func_offline_availability_description() != 44499) {
@@ -10287,6 +10294,16 @@ sealed class ChatException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * Work offline is on: nothing was sent to the model server or provider,
+     * or the request to it was stopped.
+     */
+    class WorkingOffline(
+        ) : ChatException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -10329,6 +10346,7 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
             19 -> ChatException.OnDeviceFailed()
             20 -> ChatException.ConversationTooLong()
             21 -> ChatException.OutputLimit()
+            22 -> ChatException.WorkingOffline()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -10420,6 +10438,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is ChatException.WorkingOffline -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -10508,6 +10530,10 @@ public object FfiConverterTypeChatError : FfiConverterRustBuffer<ChatException> 
             }
             is ChatException.OutputLimit -> {
                 buf.putInt(21)
+                Unit
+            }
+            is ChatException.WorkingOffline -> {
+                buf.putInt(22)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -10633,6 +10659,15 @@ sealed class HostedAiException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * Work offline is on: nothing was sent, or the request was stopped.
+     */
+    class WorkingOffline(
+        ) : HostedAiException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -10659,6 +10694,7 @@ public object FfiConverterTypeHostedAiError : FfiConverterRustBuffer<HostedAiExc
             5 -> HostedAiException.Timeout()
             6 -> HostedAiException.Network()
             7 -> HostedAiException.InvalidResponse()
+            8 -> HostedAiException.WorkingOffline()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -10693,6 +10729,10 @@ public object FfiConverterTypeHostedAiError : FfiConverterRustBuffer<HostedAiExc
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is HostedAiException.WorkingOffline -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -10724,6 +10764,10 @@ public object FfiConverterTypeHostedAiError : FfiConverterRustBuffer<HostedAiExc
             }
             is HostedAiException.InvalidResponse -> {
                 buf.putInt(7)
+                Unit
+            }
+            is HostedAiException.WorkingOffline -> {
+                buf.putInt(8)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -11249,6 +11293,15 @@ sealed class LocalAiException: kotlin.Exception() {
             get() = ""
     }
     
+    /**
+     * Work offline is on: the server was not contacted.
+     */
+    class WorkingOffline(
+        ) : LocalAiException() {
+        override val message
+            get() = ""
+    }
+    
 
     
 
@@ -11274,6 +11327,7 @@ public object FfiConverterTypeLocalAiError : FfiConverterRustBuffer<LocalAiExcep
             4 -> LocalAiException.InvalidResponse()
             5 -> LocalAiException.NoModels()
             6 -> LocalAiException.Cancelled()
+            7 -> LocalAiException.WorkingOffline()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -11304,6 +11358,10 @@ public object FfiConverterTypeLocalAiError : FfiConverterRustBuffer<LocalAiExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is LocalAiException.WorkingOffline -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -11331,6 +11389,10 @@ public object FfiConverterTypeLocalAiError : FfiConverterRustBuffer<LocalAiExcep
             }
             is LocalAiException.Cancelled -> {
                 buf.putInt(6)
+                Unit
+            }
+            is LocalAiException.WorkingOffline -> {
+                buf.putInt(7)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -13779,6 +13841,21 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
+    
+
+        /**
+         * Tell Rust the app's Work offline switch. While it is on, no connection is
+         * made to an AI server (on this device, the local network or the internet)
+         * or for packs, models or Wikipedia, and one in progress is stopped. The
+         * on-device model is unaffected.
+         */ fun `setWorkOffline`(`workOffline`: kotlin.Boolean)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_wiki_ffi_fn_func_set_work_offline(
+    
+        FfiConverterBoolean.lower(`workOffline`),_status)
+}
+    
     
 
         /**
