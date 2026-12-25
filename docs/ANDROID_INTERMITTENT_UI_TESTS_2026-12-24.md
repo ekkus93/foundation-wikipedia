@@ -42,7 +42,8 @@ Fix: `ChatDraft` holds each field's `TextFieldValue` (`ChatSession.kt`), and the
 question and hosted-model fields are given it whole (`ArticleChatSheet.kt`). The
 cursor position now survives recreation too.
 
-A person could lose the question the same way, but only if the activity was
+**2026-12-25: this cause and fix were incomplete** (see the last section). A
+person could lose the question the same way, but only if the activity was
 recreated or the field lost focus within one frame of a keystroke made while
 the sheet was being laid out again. The question is still deliberately not put
 in saved instance state or on disk.
@@ -189,7 +190,8 @@ test defect.
 - That 2 and 3 cannot recur; each failed once in many runs.
 - Other `String`-valued text fields (search bar, AI settings) keep Compose's
   second copy. None holds text that must survive recreation through a
-  ViewModel, and they were not changed.
+  ViewModel, and they were not changed. **Superseded 2026-12-25**: see the last
+  section.
 
 ## 2026-12-25: the other text fields
 
