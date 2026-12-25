@@ -510,7 +510,15 @@ fun ArticleChatSheet(
         }
         val available = choices
         when {
-            available == null -> Text("Checking AI models…")
+            // Nothing else until it is known what can answer, so that no
+            // other layout flashes by before the setup message.
+            available == null -> {
+                Note(
+                    "Checking AI models…",
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                return@Column
+            }
             available.isEmpty() -> {
                 Text(
                     "Chat needs a model: one downloaded to this phone, a local or LAN model " +
@@ -539,7 +547,7 @@ fun ArticleChatSheet(
                 .semantics { contentDescription = "Conversation" },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (available != null && available.size > 1) {
+            if (available.size > 1) {
                 AppCard(modifier = Modifier.fillMaxWidth()) {
                     available.forEachIndexed { index, option ->
                         if (index > 0) HairlineDivider()

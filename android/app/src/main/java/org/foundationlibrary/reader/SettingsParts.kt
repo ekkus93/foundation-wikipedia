@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 
 /*
@@ -118,7 +120,17 @@ internal fun AppDialog(
         shape = shape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         tonalElevation = 0.dp,
-        title = { Text(title) },
+        // Smaller than a page's title, so that a pack's name fits its line.
+        title = {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
+                    lineBreak = LineBreak.Heading,
+                ),
+            )
+        },
         text = { Text(text) },
         confirmButton = confirmButton,
         dismissButton = dismissButton,

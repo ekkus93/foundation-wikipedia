@@ -114,3 +114,22 @@ toolbar are all unverified.
   the keyboard outline is not drawn round any text field (`typingFocus`).
   Buttons and other controls are outlined as before.
 - **Source menu.** Card surface, 14 dp corners, hairline rim.
+
+## After the second look on a phone (Galaxy A54, 2026-12-24)
+
+Those screenshots are of the build before the changes above.
+
+- **Images notice is now part of the page**, under the title, and scrolls with
+  it, so it covers nothing and the end of an article is reachable
+  (`PageAdditions.kt`; this replaces the card described above). "Manage image
+  volumes" and "Dismiss" are links the app answers; "Show volumes" is a
+  `details` element. The pages still run no scripts.
+- **Page padding** follows the measured toolbar: at least the style sheet's
+  96 px, or the toolbar plus 12 if that is more.
+- **Snackbars** sit above the toolbar; with no notice card they cover nothing
+  but the page.
+- **Menu.** "Offline" is now "Offline copy", as is the title of its sheet.
+- **Text selected:** Ask shows a selection glyph. Selected page text has a
+  neutral highlight, and the selection handles take the theme's ink
+  (`themes.xml`; the handles are unverified).
+- **Chat** shows only "Checking AI models…" until it knows what can answer.

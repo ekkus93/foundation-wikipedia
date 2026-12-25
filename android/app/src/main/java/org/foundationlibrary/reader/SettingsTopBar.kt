@@ -27,12 +27,18 @@ import androidx.compose.ui.unit.dp
  * wraps and is never cut short with large text (REM-016.3).
  */
 @Composable
-internal fun SettingsTopBar(title: String, backLabel: String, onBack: () -> Unit) {
+internal fun SettingsTopBar(
+    title: String,
+    backLabel: String,
+    /** Page content has scrolled up under the bar. */
+    scrolled: Boolean = false,
+    onBack: () -> Unit,
+) {
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxWidth()
                 .windowInsetsPadding(TopAppBarDefaults.windowInsets)
-                .padding(top = 4.dp, bottom = 4.dp),
+                .padding(top = 4.dp),
         ) {
             TextButton(
                 onClick = onBack,
@@ -45,6 +51,7 @@ internal fun SettingsTopBar(title: String, backLabel: String, onBack: () -> Unit
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
             )
+            HeaderEdge(scrolled, Modifier.padding(top = 4.dp))
         }
     }
 }

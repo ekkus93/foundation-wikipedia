@@ -178,20 +178,6 @@ internal fun documentResponse(html: String): WebResourceResponse = WebResourceRe
     ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)),
 )
 
-/**
- * What the app adds to a page's own style. Its padding already clears the
- * floating toolbar; this keeps what a keyboard scrolls to clear of it too, and
- * draws an image that is not installed as a quiet box in the page's colours.
- */
-private const val APP_PAGE_STYLE =
-    "html{scroll-padding-bottom:96px}" +
-        ".foundation-image-note.foundation-image-unavailable" +
-        "{border:1px solid var(--rule);background:transparent;color:var(--muted)}"
-
-/** [document] (built in Rust) with [APP_PAGE_STYLE] after its own style. */
-internal fun withAppStyle(document: String): String =
-    document.replaceFirst("</head>", "<style>$APP_PAGE_STYLE</style></head>")
-
 private const val WELCOME_HTML = """
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -199,7 +185,7 @@ private const val WELCOME_HTML = """
 <style>
 @font-face{font-family:Literata;src:url(https://foundation.invalid/fonts/literata_regular.ttf)}
 html{background:#fbf8f1}:root.dark{background:#1b1d21}
-body{margin:24px 24px 96px;font:17px/1.65 Literata,Georgia,serif;color:#1f2430}
+body{margin:24px;font:17px/1.65 Literata,Georgia,serif;color:#1f2430}
 :root.dark body{color:#e8e4da}
 h1{font:400 28px Literata,Georgia,serif;border-bottom:1px solid #d5cfc3}
 :root.dark h1{border-bottom-color:#45474c}
@@ -668,6 +654,11 @@ fun ArticleReader(
 
     // What the article page is painted in; the reader's own surfaces match it.
     val pageColor = Color(ReaderBackground.argb(dark))
+    // The page's bottom padding follows the tallest toolbar seen, so that it
+    // does not change (and reload the page) when the toolbar is put away.
+    val tallestToolbar = remember { floatArrayOf(0f) }
+    tallestToolbar[0] = maxOf(tallestToolbar[0], bottomOverlay.value)
+    val pagePadding = pageBottomPaddingDp(tallestToolbar[0])
     // The images notice closed for these articles, until the app is left.
     var dismissedNotices by rememberSaveable { mutableStateOf(listOf<String>()) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -812,6 +803,20 @@ fun ArticleReader(
                             request: WebResourceRequest?,
                         ): Boolean {
                             val url = request?.url?.toString() ?: return true
+                            // The images notice's own links.
+                            (content as? ReaderContent.Article)?.page?.let { page ->
+                                when (url) {
+                                    MANAGE_IMAGES_URL -> {
+                                        onManagePacks()
+                                        return true
+                                    }
+                                    DISMISS_NOTICE_URL -> {
+                                        dismissedNotices = (dismissedNotices + "${page.project}:${page.pageId}")
+                                            .takeLast(ReaderNavigation.MAX_DEPTH)
+                                        return true
+                                    }
+                                }
+                            }
                             // A linked image opens full screen (the tap
                             // listener does that); its link is not followed.
                             if (view != null && tappedImage(view) != null) return true
@@ -872,13 +877,26 @@ fun ArticleReader(
                     // Work offline is off; the request filter above narrows
                     // that to Wikimedia's image hosts.
                     view.settings.blockNetworkLoads = shown !is ReaderContent.Online || workingOffline
-                    val (url, html) = when (shown) {
-                        is ReaderContent.Article -> shown.page.baseUrl to withAppStyle(shown.page.document)
-                        is ReaderContent.Online -> shown.page.baseUrl to withAppStyle(shown.page.document)
+                    val (url, plain) = when (shown) {
+                        is ReaderContent.Article -> shown.page.baseUrl to shown.page.let { page ->
+                            if ("${page.project}:${page.pageId}" in dismissedNotices) {
+                                page.document
+                            } else {
+                                // REM-014 and REM-014.2: images this article
+                                // cannot show, and what its pack left out.
+                                withImageNotice(
+                                    page.document,
+                                    ImageAvailabilityText.articleBanner(page.unavailableImages),
+                                    ImageAvailabilityText.omittedLine(page.omittedImages),
+                                )
+                            }
+                        }
+                        is ReaderContent.Online -> shown.page.baseUrl to shown.page.document
                         ReaderContent.Welcome -> ReaderLinks.ORIGIN + "/" to
                             if (dark) WELCOME_HTML.replace("<html lang=\"en\">", "<html lang=\"en\" class=\"dark\">")
                             else WELCOME_HTML
                     }
+                    val html = withAppStyle(plain, pagePadding)
                     val fragment = (shown as? ReaderContent.Article)?.fragment
                     val nonce = (shown as? ReaderContent.Article)?.nonce ?: 0
                     // Reload only when the document (or a citation tap) changes, so
@@ -917,25 +935,6 @@ fun ArticleReader(
             )
             zoomed?.let { digest ->
                 ImageViewer(digest, library) { zoomed = null }
-            }
-            // REM-014: images this article cannot show, and where to fix it.
-            val imageBanner = (content as? ReaderContent.Article)?.page?.unavailableImages
-                ?.let(ImageAvailabilityText::articleBanner)
-            // REM-014.2: what the pack deliberately left out, with no action.
-            val omittedLine = (content as? ReaderContent.Article)?.page?.omittedImages
-                ?.let(ImageAvailabilityText::omittedLine)
-            val noticeKey = (content as? ReaderContent.Article)?.page
-                ?.let { "${it.project}:${it.pageId}" }
-            if (!hidden && navigation.results == null && noticeKey != null && noticeKey !in dismissedNotices) {
-                ImageNotices(
-                    imageBanner,
-                    omittedLine,
-                    onManagePacks,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = bottomOverlay),
-                    onDismiss = {
-                        dismissedNotices = (dismissedNotices + noticeKey).takeLast(ReaderNavigation.MAX_DEPTH)
-                    },
-                )
             }
             val shownResults = navigation.results
             if (!hidden && shownResults != null) {

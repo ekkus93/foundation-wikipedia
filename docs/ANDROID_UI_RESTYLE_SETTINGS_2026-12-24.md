@@ -80,3 +80,13 @@ not been checked on a device.
   track when off, ink when on. The pack manager's own switch and radios are
   left to its owner.
 - No text field takes the keyboard outline; its own rim turns to ink.
+
+## After the second look on a phone (Galaxy A54, 2026-12-24)
+
+- General and Advanced are no longer in the menu: they had nothing to set.
+- A hairline appears under the Settings header once a page has scrolled
+  (`HeaderEdge`, `AppSurfaces.kt`).
+- Dialog titles are 20 sp, so a pack's name fits its line.
+- "Colour theme" everywhere (British spelling, as elsewhere in the app).
+- Privacy now says the mobile data switch is above the list, not below; the
+  model server note no longer mentions the Android emulator.

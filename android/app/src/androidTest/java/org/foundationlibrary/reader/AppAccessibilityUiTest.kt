@@ -192,7 +192,7 @@ class AppAccessibilityUiTest {
         openSettings()
         compose.onNodeWithText(ReaderSettingsCategory.APPEARANCE_READING.title)
             .performScrollTo().performClick()
-        compose.waitUntil(timeoutMillis = 10_000) { shown("Color theme") }
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Colour theme") }
         compose.onNodeWithText(mode.title).performClick()
         compose.waitForIdle()
         back()
@@ -208,7 +208,7 @@ class AppAccessibilityUiTest {
         compose.onNodeWithText("Settings").performClick()
         compose.waitUntil(timeoutMillis = 10_000) { shown("About") }
         check("$label: Settings")
-        for (category in ReaderSettingsCategory.entries) {
+        for (category in ReaderSettingsCategory.inMenu) {
             compose.onNodeWithText(category.title).performScrollTo().performClick()
             compose.waitUntil(timeoutMillis = 10_000) { shown("← Settings") }
             // Pages that load their state (packs, models) settle first.
@@ -241,7 +241,7 @@ class AppAccessibilityUiTest {
         setTheme(ReaderThemeMode.LIGHT)
         walk("light landscape")
         // Every page of Settings was reached in each configuration.
-        assertEquals(4 * (3 + ReaderSettingsCategory.entries.size), checked.size)
+        assertEquals(4 * (3 + ReaderSettingsCategory.inMenu.size), checked.size)
     }
 
     private companion object {

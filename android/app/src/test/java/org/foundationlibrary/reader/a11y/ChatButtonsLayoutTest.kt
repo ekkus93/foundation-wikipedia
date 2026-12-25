@@ -3,6 +3,7 @@ package org.foundationlibrary.reader.a11y
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
@@ -57,6 +58,10 @@ class ChatButtonsLayoutTest {
                     onOpenAiSettings = {}, onClose = {},
                 )
             }
+        }
+        // The question box is shown once it is known what can answer.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("Question").fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
         val field = compose.onNodeWithContentDescription("Question").fetchSemanticsNode().boundsInRoot

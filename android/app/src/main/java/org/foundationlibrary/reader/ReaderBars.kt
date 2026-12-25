@@ -179,7 +179,13 @@ fun ReaderBottomBar(
                     AccentButton(
                         onClick = { if (askAboutSelection) controls.askAboutSelection() else onChat() },
                         modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = spoken },
-                        icon = if (askIcon) ChatBubble else null,
+                        // With text selected the well shows a selection, so
+                        // that the change can be seen as well as heard.
+                        icon = when {
+                            !askIcon -> null
+                            askAboutSelection -> SelectionGlyph
+                            else -> ChatBubble
+                        },
                     ) { Text("Ask", maxLines = 1) }
                 }
             }
@@ -192,7 +198,7 @@ internal const val ASK_SELECTION = "Ask about selection"
 internal const val ASK_ARTICLE = "Ask about this article"
 internal const val ASK_CHAT = "Ask, open chat"
 
-/** The menu opened from the bar's ⋮: Chat, Offline and Settings. */
+/** The menu opened from the bar's ⋮: Chat, Offline copy and Settings. */
 @Composable
 fun ReaderActionsMenu(
     modifier: Modifier,
@@ -211,7 +217,7 @@ fun ReaderActionsMenu(
         Column(modifier = Modifier.width(IntrinsicSize.Max)) {
             MenuRow(ChatBubble, "Chat", onChat, Modifier.focusRequester(chatFocus))
             HairlineDivider()
-            MenuRow(SaveOffline, "Offline", onOffline)
+            MenuRow(SaveOffline, "Offline copy", onOffline)
             HairlineDivider()
             MenuRow(Icons.Filled.Settings, "Settings", onSettings)
         }
@@ -258,6 +264,13 @@ private val BookmarkFilled = materialIcon(
 private val ChatBubble = materialIcon(
     "ChatBubbleOutline",
     "M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM20,16H6l-2,2V4h16v12z",
+)
+private val SelectionGlyph = materialIcon(
+    "SelectAll",
+    "M3,5h2V3C3.9,3 3,3.9 3,5zM3,13h2v-2H3v2zM7,21h2v-2H7v2zM3,9h2V7H3v2zM13,3h-2v2h2V3zM19,3v2h2" +
+        "C21,3.9 20.1,3 19,3zM5,21v-2H3C3,20.1 3.9,21 5,21zM3,17h2v-2H3v2zM9,3H7v2h2V3zM11,21h2v-2h-2v2z" +
+        "M19,13h2v-2h-2v2zM19,21c1.1,0 2,-0.9 2,-2h-2v2zM19,9h2V7h-2v2zM19,17h2v-2h-2v2zM15,21h2v-2h-2v2z" +
+        "M15,5h2V3h-2v2zM7,17h10V7H7v10zM9,9h6v6H9V9z",
 )
 private val SaveOffline = materialIcon(
     "DownloadForOffline",

@@ -14,6 +14,12 @@ enum class ReaderSettingsCategory(val title: String) {
     PRIVACY_NETWORK("Privacy & Network"),
     ADVANCED("Advanced"),
     ABOUT("About"),
+    ;
+
+    companion object {
+        /** The Settings menu's pages: not those with nothing to set yet. */
+        val inMenu: List<ReaderSettingsCategory> get() = entries - GENERAL - ADVANCED
+    }
 }
 
 /**

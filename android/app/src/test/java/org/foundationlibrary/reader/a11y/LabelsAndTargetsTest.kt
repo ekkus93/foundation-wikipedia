@@ -11,13 +11,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import org.foundationlibrary.reader.ImageAvailabilityText
-import org.foundationlibrary.reader.ImageNotices
 import org.foundationlibrary.reader.ReaderActionsMenu
 import org.foundationlibrary.reader.ReaderBottomBar
 import org.foundationlibrary.reader.ReaderControls
@@ -142,47 +139,10 @@ class LabelsAndTargetsTest {
     @Test
     fun theActionsMenuRowsAreAnnouncedAsButtons() {
         readerControls()
-        for (label in listOf("Chat", "Offline", "Settings")) {
+        for (label in listOf("Chat", "Offline copy", "Settings")) {
             compose.onNodeWithText(label).assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button),
             )
         }
-    }
-
-    @Test
-    fun theOmittedImagesLineIsStillReadOut() {
-        val line = "3 images were left out of this pack."
-        compose.setContent { AppTheme { ImageNotices(null, line, onManagePacks = {}) } }
-        // A content description replaces a text's own words for TalkBack.
-        val node = compose.onAllNodesWithText(line).fetchSemanticsNodes().single()
-        val description = node.config.getOrNull(SemanticsProperties.ContentDescription)
-        assertTrue("replaced by $description", description == null || description.any { line in it })
-    }
-
-    @Test
-    fun theImageBannerKeepsItsWords() {
-        val banner = ImageAvailabilityText.ArticleBanner("2 images are not installed.", listOf("Volume A"))
-        compose.setContent { AppTheme { ImageNotices(banner, null, onManagePacks = {}) } }
-        compose.onNodeWithText("2 images are not installed.").assertExists()
-        compose.onNodeWithText("Manage image volumes").assertExists()
-    }
-
-    @Test
-    fun theImageNoticeKeepsVolumeNamesBehindADisclosureAndCanBeDismissed() {
-        val banner = ImageAvailabilityText.ArticleBanner("2 images are not installed.", listOf("Volume A"))
-        var dismissed = 0
-        compose.setContent { AppTheme { ImageNotices(banner, null, onManagePacks = {}, onDismiss = { dismissed++ }) } }
-        compose.onNodeWithText("Volume A").assertDoesNotExist()
-        compose.onNodeWithText("Show volumes").performClick()
-        compose.onNodeWithText("Volume A").assertExists()
-        compose.onNodeWithText("Hide volumes").performClick()
-        compose.onNodeWithText("Volume A").assertDoesNotExist()
-        val min = with(compose.density) { 48.dp.toPx() } - 0.5f
-        for (node in clickable()) {
-            val touch = node.touchBoundsInRoot
-            assertTrue("${node.spoken()}: ${touch.width} x ${touch.height}", touch.width >= min && touch.height >= min)
-        }
-        compose.onNodeWithContentDescription("Dismiss image notice").performClick()
-        assertEquals(1, dismissed)
     }
 }

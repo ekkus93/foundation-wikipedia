@@ -168,7 +168,8 @@ fun LocalAiSection() {
         Note(
             "Optional. Use a model server you run, such as Ollama on a computer on the same " +
                 "network. Questions and article excerpts go to that computer, not the internet. " +
-                "On the Android emulator, the computer running it is http://10.0.2.2:11434.",
+                "For the server address, use that computer's address on your network, such as " +
+                "http://192.168.1.20:11434.",
         )
         AppCard(modifier = Modifier.fillMaxWidth()) {
             LocalAiProtocol.entries.forEachIndexed { index, option ->

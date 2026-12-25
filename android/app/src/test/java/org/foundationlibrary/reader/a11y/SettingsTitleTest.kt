@@ -44,6 +44,6 @@ class SettingsTitleTest(private val page: ReaderSettingsCategory) {
     companion object {
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun pages(): List<Array<Any>> = ReaderSettingsCategory.entries.map { arrayOf<Any>(it) }
+        fun pages(): List<Array<Any>> = ReaderSettingsCategory.inMenu.map { arrayOf<Any>(it) }
     }
 }

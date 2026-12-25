@@ -84,6 +84,13 @@ class VolumeArrivesLaterUiTest {
         return red
     }
 
+    /** The notice is part of the page, which the reader keeps as the WebView's tag. */
+    private fun pageSaysImagesAreMissing(): Boolean {
+        var page = ""
+        compose.runOnUiThread { page = webView().tag as? String ?: "" }
+        return "2 images in this article are not available offline" in page
+    }
+
     @Test
     fun anOpenArticleShowsItsFiguresOnceTheirVolumeIsInstalled() {
         compose.onNode(hasSetTextAction()).performTextInput("triangle")
@@ -98,10 +105,7 @@ class VolumeArrivesLaterUiTest {
             title == "Right triangle"
         }
         // The banner names the missing volume; no figure is drawn.
-        compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("2 images in this article are not available offline", substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitUntil(timeoutMillis = 15_000) { pageSaysImagesAreMissing() }
         compose.waitForIdle()
         assertEquals(0, redPixels())
 
@@ -113,9 +117,6 @@ class VolumeArrivesLaterUiTest {
 
         // The open article now draws its figure and drops the banner.
         compose.waitUntil(timeoutMillis = 30_000) { redPixels() > 2_000 }
-        compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("2 images in this article are not available offline", substring = true)
-                .fetchSemanticsNodes().isEmpty()
-        }
+        compose.waitUntil(timeoutMillis = 15_000) { !pageSaysImagesAreMissing() }
     }
 }

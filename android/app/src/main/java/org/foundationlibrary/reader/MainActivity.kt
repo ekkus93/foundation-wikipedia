@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -124,6 +125,13 @@ private fun FoundationApp(session: ChatSession) {
     // follow the theme. No grey scrim behind three-button navigation.
     val activity = context as? ComponentActivity
     // The window itself matches the theme, so nothing white shows behind a page that has not drawn yet.
+    // Read when a selection's handles are made (see themes.xml).
+    SideEffect {
+        activity?.theme?.applyStyle(
+            if (isDark) R.style.SelectionColorsDark else R.style.SelectionColorsLight,
+            true,
+        )
+    }
     SideEffect { activity?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ReaderBackground.argb(isDark))) }
     LaunchedEffect(activity, isDark) {
         val bars = if (isDark) {
@@ -316,6 +324,9 @@ private fun FoundationApp(session: ChatSession) {
     val covered = shell.actionsOpen || shell.chatOpen || shell.settingsOpen
     SideEffect { if (covered) returnFocus = true }
 
+    // Each Settings page scrolls on its own; the bar shows when it has.
+    val settingsScroll = key(shell.settingsCategory) { rememberScrollState() }
+
     MaterialTheme(colorScheme = scheme, typography = ReaderTypography) {
         Scaffold(
             modifier = Modifier.focusRing(),
@@ -333,6 +344,9 @@ private fun FoundationApp(session: ChatSession) {
                     SettingsTopBar(
                         title = shell.settingsCategory?.title ?: "Settings",
                         backLabel = if (shell.settingsCategory != null) "← Settings" else "← Reader",
+                        // The pack page scrolls its own list.
+                        scrolled = shell.settingsCategory != ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA &&
+                            settingsScroll.canScrollBackward,
                         onBack = { shell = shell.back() },
                     )
                 }
@@ -644,20 +658,20 @@ private fun FoundationApp(session: ChatSession) {
                     Column(
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(settingsScroll)
                             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
                     ) {
                         val category = shell.settingsCategory
                         if (category == null) {
                             SettingsMenu(
-                                ReaderSettingsCategory.entries.map { item ->
+                                ReaderSettingsCategory.inMenu.map { item ->
                                     SettingsMenuEntry(item.title, item.description, item.icon) {
                                         shell = shell.openSettingsCategory(item)
                                     }
                                 },
                             )
                         } else if (category == ReaderSettingsCategory.APPEARANCE_READING) {
-                            GroupHeading("Color theme", modifier = Modifier.padding(bottom = 8.dp))
+                            GroupHeading("Colour theme", modifier = Modifier.padding(bottom = 8.dp))
                             AppCard(modifier = Modifier.fillMaxWidth()) {
                                 ReaderThemeMode.entries.forEachIndexed { index, mode ->
                                     if (index > 0) HairlineDivider()

@@ -247,7 +247,7 @@ internal fun OfflineSheetContent(
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Offline", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        Text("Offline copy", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Text(title, style = MaterialTheme.typography.titleMedium)
         val shown = status
         if (shown == null && message == null) Text("Checking…")

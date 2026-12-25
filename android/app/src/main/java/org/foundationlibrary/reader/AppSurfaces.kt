@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /*
@@ -35,6 +36,20 @@ fun AppCard(
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
+}
+
+/**
+ * The edge under a pinned header: a hairline once content has [scrolled]
+ * under it, so that the content is not cut off at an unseen line. It takes
+ * its 1 dp either way, so nothing moves when it appears.
+ */
+@Composable
+fun HeaderEdge(scrolled: Boolean, modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier,
+        thickness = 1.dp,
+        color = if (scrolled) MaterialTheme.colorScheme.outlineVariant else Color.Transparent,
+    )
 }
 
 /** A 1 dp hairline between the rows of a card. */

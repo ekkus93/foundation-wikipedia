@@ -34,9 +34,10 @@ internal val ANDROID_NETWORK_DISCLOSURES = listOf(
     "Audio and video: not stored in packs. They play only when you tap Play online, and " +
         "then stream from Wikimedia's media servers (upload.wikimedia.org), which see your " +
         "IP address and the file played, after you agree to a notice the first time. Over " +
-        "mobile data only if allowed below. Nothing is saved.",
+        "mobile data only if you turned that on with the switch above. Nothing is saved.",
     "Official packs: the list and downloads come from GitHub, only after you agree to the " +
-        "notice in Wikipedia & Offline Data. Over mobile data only if allowed below. The " +
+        "notice in Wikipedia & Offline Data. Over mobile data only if you turned that on " +
+        "with the switch above. The " +
         "pack list is checked for updates by itself only if you choose Daily or Weekly " +
         "there (Off by default); updates are installed only when you choose Update.",
     "AI chat: nothing is sent until you review a request and choose Send. A model server " +

@@ -3,6 +3,7 @@ package org.foundationlibrary.reader.a11y
 import android.app.Application
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -60,6 +61,10 @@ class ChatHalfHeightTest {
                 }
             }
         }
+        // The question box is shown once it is known what can answer.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("Question").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.waitForIdle()
         val field = compose.onNodeWithContentDescription("Question").fetchSemanticsNode()
         val needed = with(compose.density) { 56.dp.toPx() }
@@ -86,6 +91,9 @@ class ChatHalfHeightTest {
                     onNeedRoom = { height = ChatSheetHeight.FULL },
                 )
             }
+        }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("Question").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Question").performTextInput("What is made?")
         compose.onNodeWithText("Review request").performClick()
