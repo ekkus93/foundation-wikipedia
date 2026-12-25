@@ -35,6 +35,22 @@ object ImageAvailabilityText {
         volumes.mapNotNull(::volumeLine)
 
     /**
+     * One line for a pack with several volumes not present, in place of a
+     * line each; null when there are fewer than two.
+     */
+    fun volumesSummary(textInstalled: Boolean, volumes: List<VolumeDependency>): String? {
+        val absent = volumes.filter { it.status != VolumeStatus.PRESENT }
+        if (absent.size < 2) return null
+        val state = if (absent.all { it.status == VolumeStatus.NOT_INSTALLED }) {
+            "not installed"
+        } else {
+            "not available"
+        }
+        val count = "${absent.size} image volumes are $state."
+        return if (textInstalled) "Text installed. $count" else count
+    }
+
+    /**
      * The one-line state of an article pack's text and images. Never says the
      * pack works fully offline unless its text is installed and every image
      * volume is present. Null when the text is not installed (the pack's own

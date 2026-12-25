@@ -142,4 +142,28 @@ class ImageAvailabilityTextTest {
             ),
         )
     }
+
+    @Test
+    fun severalAbsentVolumesBecomeOneLineWithTheCount() {
+        fun volume(name: String, status: VolumeStatus) = VolumeDependency(name, status)
+        val missing = List(9) { volume("enwiki/images/$it", VolumeStatus.NOT_INSTALLED) }
+        assertEquals(
+            "Text installed. 9 image volumes are not installed.",
+            ImageAvailabilityText.volumesSummary(true, missing),
+        )
+        assertEquals(
+            "2 image volumes are not available.",
+            ImageAvailabilityText.volumesSummary(
+                false,
+                listOf(volume("a", VolumeStatus.DAMAGED), volume("b", VolumeStatus.NOT_INSTALLED)),
+            ),
+        )
+        assertNull(ImageAvailabilityText.volumesSummary(true, missing.take(1)))
+        assertNull(
+            ImageAvailabilityText.volumesSummary(
+                true,
+                listOf(volume("a", VolumeStatus.PRESENT), volume("b", VolumeStatus.DAMAGED)),
+            ),
+        )
+    }
 }

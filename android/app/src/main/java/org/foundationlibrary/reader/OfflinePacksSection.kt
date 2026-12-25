@@ -273,12 +273,16 @@ fun OfflinePacksSection(
     var catalogTick by remember { mutableStateOf(0) }
     var volumeRequest by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    // The message, when it says something went wrong.
+    var failure by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<LibraryPack?>(null) }
     var pendingReview by remember { mutableStateOf<PackReview?>(null) }
     // Trust of the pack being imported: Not yet checked while Rust verifies
     // it, Verification failed if it was rejected, cleared otherwise.
     var importTrust by remember { mutableStateOf<PackTrust?>(null) }
     var decision by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+
+    fun failed(error: Throwable): String = packErrorMessage(error).also { failure = it }
 
     suspend fun refresh(lib: RustOfflineLibrary) {
         val listing = android.os.SystemClock.elapsedRealtime()
@@ -313,7 +317,7 @@ fun OfflinePacksSection(
             // The card below says so, with the sizes.
         } catch (error: Exception) {
             error.rethrowIfCancelled()
-            message = packErrorMessage(error)
+            message = failed(error)
         }
     }
 
@@ -357,7 +361,7 @@ fun OfflinePacksSection(
                 } else {
                     null
                 }
-                packErrorMessage(error)
+                failed(error)
             } finally {
                 pendingReview = null
                 decision = null
@@ -413,7 +417,7 @@ fun OfflinePacksSection(
         } catch (error: Exception) {
             error.rethrowIfCancelled()
             if (error is kotlinx.coroutines.CancellationException) throw error
-            message = packErrorMessage(error)
+            message = failed(error)
             forgetFolder()
             return@LaunchedEffect
         }
@@ -546,7 +550,7 @@ fun OfflinePacksSection(
                 "Search rebuild canceled."
             } catch (error: Exception) {
                 error.rethrowIfCancelled()
-                packErrorMessage(error)
+                failed(error)
             } finally {
                 rebuildProgress = null
                 stoppingRebuild = false
@@ -680,7 +684,7 @@ fun OfflinePacksSection(
                         ) { Text("Cancel rebuild") }
                     }
                     PackAttention.UNFINISHED_IMPORT -> {
-                        folderRun.message?.let { ErrorLine(it) }
+                        folderRun.message?.let { ResultLines(it, error = true) }
                         val owedUpdate = folderRun.update
                         if (owedUpdate != null) {
                             UpdateOwedControls(
@@ -784,10 +788,10 @@ fun OfflinePacksSection(
                 )
                 if (!verifying) {
                     importTrust?.let { PackTrustBadge(it) }
-                    message?.let { Text(it) }
+                    message?.let { ResultCard(it, error = it == failure) }
                 }
                 if (message == null && !folderRunning && !importOwed) {
-                    folderRun.message?.let { Text(it) }
+                    folderRun.message?.let { ResultCard(it, error = folderRun.troubled) }
                 }
                 // Its own section, which says this, is filtered out.
                 if (filter == PackFilter.INSTALLED) official?.message?.let { Text(it) }
@@ -811,34 +815,13 @@ fun OfflinePacksSection(
                 CardRow(first = index == 0, last = index == packs.lastIndex) {
                     InstalledPackStatus(pack)
                     if (pack.kind == PackKind.ARTICLES) {
-                        ImageAvailabilityText.summary(pack.textInstalled, pack.imagesComplete)?.let {
-                            Text(it, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        for (line in ImageAvailabilityText.volumeLines(pack.volumes)) {
-                            Text(line, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        for (action in pack.repairActions) {
-                            if (ImageAvailabilityText.usesFilePicker(action.kind)) {
-                                PaperButton(
-                                    onClick = { picker.launch(arrayOf("*/*")) },
-                                    enabled = canImport,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { Text(ImageAvailabilityText.actionLabel(action)) }
-                            } else {
-                                val packId = volumeIds[action.lineage]
-                                PaperButton(
-                                    onClick = { volumeRequest = packId },
-                                    enabled = packId != null && canImport,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) { Text(ImageAvailabilityText.actionLabel(action)) }
-                                if (packId == null) {
-                                    Text(
-                                        ImageAvailabilityText.REFRESH_CATALOG_HINT,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            }
-                        }
+                        ImageVolumesStatus(
+                            pack,
+                            volumeIds,
+                            canImport,
+                            onPickFile = { picker.launch(arrayOf("*/*")) },
+                            onDownload = { volumeRequest = it },
+                        )
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -898,7 +881,7 @@ fun OfflinePacksSection(
                             "Removed the packs in the old format."
                         } catch (error: Exception) {
                             error.rethrowIfCancelled()
-                            packErrorMessage(error)
+                            failed(error)
                         } finally {
                             busy = false
                         }
@@ -933,7 +916,7 @@ fun OfflinePacksSection(
                             "Removed ${pack.packId}."
                         } catch (error: Exception) {
                             error.rethrowIfCancelled()
-                            packErrorMessage(error)
+                            failed(error)
                         } finally {
                             busy = false
                         }

@@ -54,7 +54,7 @@ and icons use `onTertiaryContainer`, never `tertiary`.
 
 ## Differences from the mock-up
 
-- **No "Update all".** The app updates one pack at a time, each with its own
+- **No "Update all"** at first (added later the same day, see below). Each pack had its own
   review. The hero card's key action is "Show updates", which selects the
   Updates filter. There is no "Choose" button either.
 - **Title "Offline packs"**, not "Offline library", and it sits under the
@@ -87,3 +87,21 @@ and icons use `onTertiaryContainer`, never `tertiary`.
 - Instrumented tests are compiled, not run. Several were changed to scroll the
   lazy list.
 - The behaviour with 49 or more real packs.
+
+## After the first device look
+
+Screenshots from the A54 (font scale 1.1) showed these; the fixes have not yet
+been seen on a device.
+
+| Seen | Fix |
+| --- | --- |
+| List content showed around and above the docked button; the note under "Import a .wpack file" was cut by it | The dock has an opaque background from 12 dp above its button to the bottom, with a hairline at its top; the fade is 12 dp |
+| A pack with nine missing image volumes filled the screen with a line for each | One line ("Text installed. 9 image volumes are not installed.") and "Show volumes", which holds the volume lines and their download or import buttons. With one volume absent it reads as before |
+| "Offline packs" was larger than the page title | "Reading & offline" and "Offline packs" are both `GroupHeading`; "N packs installed · size" stays under the second |
+| An import result was three loose lines | Results and messages sit in a quiet card with one icon: a warning for errors, information otherwise. An unfinished import or update uses the same lines inside its card |
+
+"Update all", which the first restyle left out, is described in
+`ANDROID_UPDATE_ALL_2026-12-24.md`.
+
+The shared switch and radio colours were not yet on `master`, so "Download over
+mobile data" and the update-check choices keep the default colours.

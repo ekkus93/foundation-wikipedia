@@ -114,7 +114,11 @@ object FolderImportRun {
         val unfinished: Boolean = false,
         /** Set when this is an Update all rather than a folder import. */
         val update: UpdateState? = null,
-    )
+    ) {
+        /** A finished run left something the person should look at. */
+        val troubled: Boolean
+            get() = unfinished || failed.isNotEmpty() || (update?.review ?: 0) > 0
+    }
 
     /** What an Update all adds to [State]. */
     data class UpdateState(
@@ -126,6 +130,8 @@ object FolderImportRun {
         val failed: Int = 0,
         /** Owed packs not tried yet. */
         val waiting: Int = 0,
+        /** Packs not installed because they are not what was approved. */
+        val review: Int = 0,
     )
 
     private const val WORK = "folder-import"
@@ -410,7 +416,9 @@ object FolderImportRun {
                     message = summary,
                     finished = it.finished + 1,
                     unfinished = owed.isNotEmpty(),
-                    update = updateState(next),
+                    update = updateState(next)?.copy(
+                        review = run.results.count { r -> r.second is UpdateOutcome.NeedsReview },
+                    ),
                 )
             }
             return true
