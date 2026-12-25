@@ -4388,13 +4388,17 @@ mod tests {
     }
 
     fn temp_dir_for(label: &str) -> PathBuf {
+        // The counter keeps two tests of one process apart when their
+        // clock readings are equal, as they can be where the clock is coarse.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         std::env::temp_dir().join(format!(
-            "dump-pack-{label}-{}-{}",
+            "dump-pack-{label}-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ))
     }
 

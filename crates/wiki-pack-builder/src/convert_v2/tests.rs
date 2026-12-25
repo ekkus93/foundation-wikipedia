@@ -65,14 +65,19 @@ fn rotated_keyring() -> Vec<TrustedKey> {
     ]
 }
 
+static NEXT_TEMP_DIR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn temp_dir(name: &str) -> PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
+    // The counter keeps two tests of one process apart when their clock
+    // readings are equal, as they can be where the clock is coarse.
     let dir = std::env::temp_dir().join(format!(
-        "wiki-convert-{name}-{}-{stamp}",
-        std::process::id()
+        "wiki-convert-{name}-{}-{stamp}-{}",
+        std::process::id(),
+        NEXT_TEMP_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
