@@ -598,10 +598,13 @@ fun OfflinePacksSection(
         item(key = "header") { Column { header() } }
         item(key = "title") {
             Column(Modifier.padding(top = 20.dp)) {
-                ScreenTitle(
-                    "Offline packs",
-                    if (packsListed) packSummary(packs.size, packs.sumOf { it.bytes.toLong() }) else null,
-                )
+                GroupHeading("Offline packs", Modifier.semantics { heading() })
+                if (packsListed) {
+                    Note(
+                        packSummary(packs.size, packs.sumOf { it.bytes.toLong() }),
+                        Modifier.padding(start = 4.dp),
+                    )
+                }
                 if (unavailable) {
                     Text("Offline packs are not available in this build (the shared Rust library is missing).")
                 }
