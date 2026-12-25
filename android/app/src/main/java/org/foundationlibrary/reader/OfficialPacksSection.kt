@@ -80,6 +80,11 @@ internal class OfficialPacks(
     val refresh: () -> Unit,
     val download: (OfficialPackInfo) -> Unit,
     val cancel: () -> Unit,
+    /**
+     * Run the action if the download policy allows, after the disclosure if
+     * it is still owed; otherwise give the reason to the first argument.
+     */
+    val whenAllowed: ((String) -> Unit, () -> Unit) -> Unit,
 )
 
 /**
@@ -99,6 +104,8 @@ internal fun rememberOfficialPacks(
     volumeRequest: String? = null,
     onVolumeRequestConsumed: () -> Unit = {},
     onCatalogChanged: () -> Unit = {},
+    /** The stored pack list is read again when this changes (an Update all moved on). */
+    reload: Any? = null,
 ): OfficialPacks {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -133,7 +140,7 @@ internal fun rememberOfficialPacks(
     var pendingReview by remember { mutableStateOf<PackReview?>(null) }
     var decision by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
 
-    LaunchedEffect(library) {
+    LaunchedEffect(library, reload) {
         catalog = try {
             library.officialCatalog()
         } catch (error: Exception) {
@@ -144,7 +151,11 @@ internal fun rememberOfficialPacks(
     }
 
     /** Run [action] only if policy allows, asking for the disclosure first. */
-    fun gated(pack: OfficialPackInfo?, action: () -> Unit) {
+    fun gated(
+        pack: OfficialPackInfo?,
+        blocked: (String) -> Unit = { message = it },
+        action: () -> Unit,
+    ) {
         val gate = officialDownloadGate(
             disclosureAccepted = disclosureAccepted,
             workingOffline = ReaderOfflinePreference.decode(
@@ -157,8 +168,8 @@ internal fun rememberOfficialPacks(
         )
         when (gate) {
             DownloadGate.Allowed -> action()
-            DownloadGate.NeedsDisclosure -> askDisclosure = { gated(pack, action) }
-            else -> message = downloadGateMessage(gate)
+            DownloadGate.NeedsDisclosure -> askDisclosure = { gated(pack, blocked, action) }
+            else -> downloadGateMessage(gate)?.let(blocked)
         }
     }
 
@@ -308,6 +319,7 @@ internal fun rememberOfficialPacks(
         refresh = { refreshCatalog() },
         download = { download(it) },
         cancel = { job?.cancel() },
+        whenAllowed = { blocked, action -> gated(null, blocked, action) },
     )
 }
 

@@ -3,6 +3,25 @@ package org.foundationlibrary.reader
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 
+/** The official-pack download policy as the settings and the network stand now. */
+internal fun packDownloadGate(context: Context, neededBytes: Long? = null): DownloadGate {
+    val prefs = context.getSharedPreferences(ReaderOfflinePreference.FILE, Context.MODE_PRIVATE)
+    return officialDownloadGate(
+        disclosureAccepted = OfficialPackPreference.disclosureAccepted(
+            prefs.getString(OfficialPackPreference.DISCLOSURE_KEY, null),
+        ),
+        workingOffline = ReaderOfflinePreference.decode(
+            prefs.getString(ReaderOfflinePreference.KEY, null),
+        ),
+        network = currentDownloadNetwork(context),
+        allowMobileData = OfficialPackPreference.mobileDataAllowed(
+            prefs.getString(OfficialPackPreference.MOBILE_DATA_KEY, null),
+        ),
+        neededBytes = neededBytes,
+        availableBytes = neededBytes?.let { allocatableBytes(context) },
+    )
+}
+
 /**
  * UPD-002: the automatic official-pack update check, run once at app start.
  * It only refreshes the signed pack list, and only when the user turned it
@@ -16,18 +35,7 @@ suspend fun runAutomaticUpdateCheck(context: Context): Int? {
         Triple(
             PackUpdatePreference.decode(prefs.getString(PackUpdatePreference.CHECK_KEY, null)),
             prefs.getLong(PackUpdatePreference.LAST_CHECK_KEY, -1L).takeIf { it >= 0 },
-            officialDownloadGate(
-                disclosureAccepted = OfficialPackPreference.disclosureAccepted(
-                    prefs.getString(OfficialPackPreference.DISCLOSURE_KEY, null),
-                ),
-                workingOffline = ReaderOfflinePreference.decode(
-                    prefs.getString(ReaderOfflinePreference.KEY, null),
-                ),
-                network = currentDownloadNetwork(context),
-                allowMobileData = OfficialPackPreference.mobileDataAllowed(
-                    prefs.getString(OfficialPackPreference.MOBILE_DATA_KEY, null),
-                ),
-            ),
+            packDownloadGate(context),
         )
     } catch (_: ClassCastException) {
         // A stored value of the wrong type never turns network use on.

@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -434,12 +435,41 @@ fun OfflinePacksSection(
         }
     }
 
+    // Update all: the review is open, or what it approved waits for the
+    // notification question. Both survive the activity being recreated.
+    var reviewingUpdates by rememberSaveable { mutableStateOf(false) }
+    var approvedUpdates by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var updateBlocked by remember { mutableStateOf<String?>(null) }
+
+    fun startUpdates(approved: List<String>) {
+        approvedUpdates = null
+        message = null
+        importTrust = null
+        if (!FolderImportRun.startUpdates(context, approved.mapNotNull(PackUpdateItem::decode))) {
+            message = "A folder import is already running."
+        }
+    }
+
     // Android 13+: ask to show the import's progress notification. The import
     // starts whatever the answer; without it the notification is hidden.
     val noticePermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ ->
         if (folderAccepted) noticeAnswered = true
+        approvedUpdates?.let(::startUpdates)
+    }
+
+    fun updateAll(items: List<PackUpdateItem>) {
+        reviewingUpdates = false
+        val approved = ArrayList(items.map { it.encode() })
+        if (FolderImportNotices.mayNotify(context) ||
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU
+        ) {
+            startUpdates(approved)
+        } else {
+            approvedUpdates = approved
+            noticePermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     // Starts the accepted folder once the question is answered and, after a
@@ -465,10 +495,11 @@ fun OfflinePacksSection(
     LaunchedEffect(Unit) { FolderImportRun.restore(context) }
 
     // Refresh the list when a run finishes, even one started before this
-    // screen was opened.
-    LaunchedEffect(library, folderRun.finished) {
+    // screen was opened, and as an Update all moves from pack to pack.
+    val updatedSoFar = folderRun.progress?.first.takeIf { folderRun.update != null }
+    LaunchedEffect(library, folderRun.finished, updatedSoFar) {
         val lib = library ?: return@LaunchedEffect
-        if (folderRun.finished > 0) refresh(lib)
+        if (folderRun.finished > 0 || updatedSoFar != null) refresh(lib)
     }
 
     LaunchedEffect(library, pendingImport) {
@@ -486,6 +517,7 @@ fun OfflinePacksSection(
             volumeRequest = volumeRequest,
             onVolumeRequestConsumed = { volumeRequest = null },
             onCatalogChanged = { catalogTick += 1 },
+            reload = folderRun.finished to updatedSoFar,
         )
     }
 
@@ -536,7 +568,8 @@ fun OfflinePacksSection(
         packAttention(
             verifying = busy && importTrust == PackTrust.NOT_YET_CHECKED,
             importing = folderRunning,
-            downloading = official?.progress != null,
+            // No updates card while an Update all downloads them.
+            downloading = official?.progress != null || (folderRunning && folderRun.update != null),
             rebuilding = rebuildProgress != null,
             importOwed = importOwed,
             searchStale = searchProblem(searchState) != null,
@@ -594,7 +627,9 @@ fun OfflinePacksSection(
                         ThinProgress(null, Modifier.semantics { contentDescription = description })
                         PackTrustBadge(PackTrust.NOT_YET_CHECKED)
                     }
-                    PackAttention.IMPORTING -> {
+                    PackAttention.IMPORTING -> if (folderRun.update != null) {
+                        UpdateProgress(folderRun, hero) { FolderImportRun.requestStop(context) }
+                    } else {
                         folderRun.message?.let { AttentionTitle(it) }
                         ThinProgress(
                             folderRun.progress?.let { (done, total) ->
@@ -643,7 +678,16 @@ fun OfflinePacksSection(
                     }
                     PackAttention.UNFINISHED_IMPORT -> {
                         folderRun.message?.let { ErrorLine(it) }
-                        FolderImportControls(
+                        val owedUpdate = folderRun.update
+                        if (owedUpdate != null) {
+                            UpdateOwedControls(
+                                owedUpdate,
+                                enabled = library != null && !busy && official?.busy != true,
+                                onResume = { FolderImportRun.retry(context) },
+                                onForget = { FolderImportRun.forget(context) },
+                                primary = hero,
+                            )
+                        } else FolderImportControls(
                             run = folderRun,
                             libraryReady = library != null,
                             busy = busy,
@@ -686,14 +730,31 @@ fun OfflinePacksSection(
                             "${formatStorage(updateBytes(updates))} to download",
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        AttentionAction(
+                        updateBlocked?.let { ErrorLine(it) }
+                        val folderOwed = importOwed && folderRun.update == null
+                        if (updates.size > 1 && folderOwed) {
+                            Text(
+                                stringResource(R.string.update_all_import_owed),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        UpdatesActions(
                             hero,
-                            onClick = {
+                            count = updates.size,
+                            canUpdateAll = library != null && !busy && !folderRunning &&
+                                official?.busy != true && !folderOwed,
+                            onUpdateAll = {
+                                updateBlocked = null
+                                official?.whenAllowed?.invoke({ updateBlocked = it }) {
+                                    reviewingUpdates = true
+                                }
+                            },
+                            onShow = {
                                 chosenFilter = PackFilter.UPDATES
                                 // To the filter: the header, the title and these cards are above it.
                                 scope.launch { listState.animateScrollToItem(2 + attention.size) }
                             },
-                        ) { Text("Show updates") }
+                        )
                     }
                 }
             }
@@ -896,6 +957,26 @@ fun OfflinePacksSection(
                 }) { Text("Install") }
             },
             dismissButton = { PaperButton(onClick = { forgetFolder() }) { Text("Cancel") } },
+        )
+    }
+
+    if (reviewingUpdates && catalog != null && library != null && packsListed) {
+        val plan = planUpdateAll(
+            catalog,
+            packs,
+            freeBytes = allocatableBytes(context),
+            mobileData = currentDownloadNetwork(context) == DownloadNetwork.METERED,
+        )
+        UpdateAllDialog(
+            plan,
+            onDismiss = { reviewingUpdates = false },
+            // The network or the settings may have changed while it was open.
+            onConfirm = {
+                official?.whenAllowed?.invoke({
+                    reviewingUpdates = false
+                    updateBlocked = it
+                }) { updateAll(plan.items) }
+            },
         )
     }
 

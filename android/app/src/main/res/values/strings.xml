@@ -14,4 +14,63 @@
     <string name="library_upgrade_no_room">%1$s of free space is needed and %2$s is free. Your packs are untouched. Free some space, then try again.</string>
     <string name="library_upgrade_retry">Try again</string>
     <string name="library_upgrade_search_closed">Offline library not open</string>
+    <string name="update_all">Update all</string>
+    <string name="update_all_show">Show updates</string>
+    <string name="update_all_import_owed">Finish or forget the unfinished import before updating all packs.</string>
+    <plurals name="update_all_review_title">
+        <item quantity="one">Update %d pack?</item>
+        <item quantity="other">Update %d packs?</item>
+    </plurals>
+    <plurals name="update_all_confirm">
+        <item quantity="one">Update %d pack</item>
+        <item quantity="other">Update %d packs</item>
+    </plurals>
+    <string name="update_all_download">Download: up to %1$s.</string>
+    <string name="update_all_space">Extra space needed: about %1$s (an estimate that includes room for the search index). Free: %2$s.</string>
+    <string name="update_all_source">From %1$s, pack list published %2$s: the same verified publisher as the installed versions. Each pack\'s signature and every file are checked before it replaces the installed one.</string>
+    <string name="update_all_images">Some packs also download images they use. Images shared by several packs are downloaded once, so the total may be smaller.</string>
+    <string name="update_all_mobile">This will use mobile data.</string>
+    <string name="update_all_how">Packs are updated one at a time, and each installed version stays usable until its replacement is in place. A pack whose publisher status or text licence turns out to differ from the installed one is not installed; you can then review it on its own.</string>
+    <string name="update_all_may_not_fit">This may not fit. The update pauses when space runs low; packs already updated stay updated.</string>
+    <string name="update_all_nothing_fits">Not enough free space for even one of these packs. Free some space first.</string>
+    <string name="update_all_left_out">Not included, because the installed copy differs. Review on its own: %1$s</string>
+    <string name="update_all_item">%1$s · version %2$s to %3$s · %4$s</string>
+    <string name="update_all_cancel">Cancel</string>
+    <string name="update_all_progress_title">Updating %1$d of %2$d</string>
+    <string name="update_all_bytes">%1$s of %2$s downloaded for this pack</string>
+    <string name="update_all_progress_bar">Pack update progress</string>
+    <string name="update_all_background">The update goes on if you switch to another app.</string>
+    <string name="update_all_stop">Stop after this pack</string>
+    <string name="update_all_stopping">Stopping after this pack…</string>
+    <string name="update_all_starting">Starting the update…</string>
+    <string name="update_all_resuming">Resuming the pack update…</string>
+    <string name="update_all_continue_later">The pack update will continue shortly.</string>
+    <string name="update_all_unfinished">The pack update is not finished. %1$s</string>
+    <plurals name="update_all_retry_failed">
+        <item quantity="one">Retry %d failed</item>
+        <item quantity="other">Retry %d failed</item>
+    </plurals>
+    <plurals name="update_all_resume">
+        <item quantity="one">Resume %d update</item>
+        <item quantity="other">Resume %d updates</item>
+    </plurals>
+    <string name="update_all_forget">Forget this update</string>
+    <string name="update_all_updated">%1$d updated.</string>
+    <string name="update_all_updated_failed">%1$d updated, %2$d failed.</string>
+    <string name="update_all_pack_line">%1$s: %2$s</string>
+    <string name="update_all_review_changed">Not installed: the pack list or your packs changed since you approved. Choose Update to review it.</string>
+    <string name="update_all_review_trust">Not installed: its publisher is not verified. Choose Update to review it.</string>
+    <string name="update_all_review_licence">Not installed: its text licence differs from your installed version, or could not be compared. Choose Update to review it.</string>
+    <string name="update_all_paused_storage">Paused: storage error. Check free space, then resume.</string>
+    <string name="update_all_paused_network">Paused: the downloads keep failing. Check your connection, then resume.</string>
+    <plurals name="update_all_paused_left">
+        <item quantity="one">The update is paused; %d pack is still to update.</item>
+        <item quantity="other">The update is paused; %d packs are still to update.</item>
+    </plurals>
+    <plurals name="update_all_stopped_left">
+        <item quantity="one">Stopped; %d pack was not updated.</item>
+        <item quantity="other">Stopped; %d packs were not updated.</item>
+    </plurals>
+    <string name="update_all_old_usable">Packs that were not updated keep their installed version.</string>
+    <string name="update_all_notice_title">Updating offline packs</string>
 </resources>

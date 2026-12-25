@@ -206,7 +206,7 @@ private fun listTree(context: Context, tree: Uri): List<FolderPackFile> {
 private const val PACKS_COPIED_AHEAD = 3
 
 /** Space the copier leaves free on the holding area's disk. */
-private const val HOLDING_FREE_MARGIN_BYTES = 1L shl 30
+internal const val HOLDING_FREE_MARGIN_BYTES = 1L shl 30
 
 /** One file handed from the copier to the installer, in folder order. */
 private class Copied(

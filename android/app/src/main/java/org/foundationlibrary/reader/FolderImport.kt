@@ -112,6 +112,20 @@ object FolderImportRun {
         val failedTree: Uri? = null,
         /** An import that is not finished waits to be retried or forgotten. */
         val unfinished: Boolean = false,
+        /** Set when this is an Update all rather than a folder import. */
+        val update: UpdateState? = null,
+    )
+
+    /** What an Update all adds to [State]. */
+    data class UpdateState(
+        /** The pack being updated. */
+        val title: String? = null,
+        val downloaded: Long = 0,
+        val downloadTotal: Long = 0,
+        /** Owed packs that were tried and failed. */
+        val failed: Int = 0,
+        /** Owed packs not tried yet. */
+        val waiting: Int = 0,
     )
 
     private const val WORK = "folder-import"
@@ -163,6 +177,37 @@ object FolderImportRun {
     }
 
     /**
+     * Starts updating [items], which the person approved together; false if a
+     * run is going or a folder import is still owed (which this would drop).
+     */
+    @Synchronized
+    fun startUpdates(context: Context, items: List<PackUpdateItem>): Boolean {
+        if (state.value.running || items.isEmpty()) return false
+        val app = context.applicationContext
+        if (PendingImport.read(app)?.let { it.tree != UPDATES_TREE } == true) return false
+        PendingImport.write(app, PendingImport(UPDATES_TREE, items.map { it.encode() }))
+        stopRequested = false
+        mutableState.update {
+            State(
+                running = true,
+                finished = it.finished,
+                message = app.getString(R.string.update_all_starting),
+                update = UpdateState(),
+            )
+        }
+        enqueue(app, ExistingWorkPolicy.REPLACE)
+        return true
+    }
+
+    /** What is owed of an Update all; null for a folder import. */
+    private fun updateState(pending: PendingImport): UpdateState? {
+        if (pending.tree != UPDATES_TREE) return null
+        val items = pending.names.mapNotNull(PackUpdateItem::decode)
+        val failed = items.count { it.failed }
+        return UpdateState(failed = failed, waiting = items.size - failed)
+    }
+
+    /**
      * What this process should know of an import owed from before it: an
      * unfinished one is shown with its problem, and one cut off is handed to
      * WorkManager again in case the process died before it was.
@@ -172,14 +217,25 @@ object FolderImportRun {
         if (state.value.running) return
         val app = context.applicationContext
         val pending = PendingImport.read(app) ?: return
+        val update = updateState(pending)
         if (pending.problem == null) {
+            val message = if (update == null) {
+                "Resuming the pack import…"
+            } else {
+                app.getString(R.string.update_all_resuming)
+            }
             mutableState.update {
-                State(running = true, finished = it.finished, message = "Resuming the pack import…")
+                State(running = true, finished = it.finished, message = message, update = update)
             }
             enqueue(app)
         } else if (!state.value.unfinished) {
             mutableState.update {
-                State(finished = it.finished, message = pending.problem, unfinished = true)
+                State(
+                    finished = it.finished,
+                    message = pending.problem,
+                    unfinished = true,
+                    update = update,
+                )
             }
         }
     }
@@ -192,7 +248,10 @@ object FolderImportRun {
         val pending = PendingImport.read(app) ?: return
         PendingImport.write(app, pending.copy(problem = null))
         stopRequested = false
-        mutableState.update { State(running = true, finished = it.finished, message = "Starting…") }
+        val update = updateState(pending)
+        mutableState.update {
+            State(running = true, finished = it.finished, message = "Starting…", update = update)
+        }
         enqueue(app, ExistingWorkPolicy.REPLACE)
     }
 
@@ -208,6 +267,7 @@ object FolderImportRun {
     }
 
     private fun release(context: Context, tree: Uri) {
+        if (tree == UPDATES_TREE) return
         try {
             context.contentResolver.releasePersistableUriPermission(
                 tree,
@@ -252,8 +312,14 @@ object FolderImportRun {
     /** Leaves [pending] owed, telling the person why it did not finish. */
     internal fun block(context: Context, pending: PendingImport, problem: String) {
         PendingImport.write(context.applicationContext, pending.copy(problem = problem))
+        val update = updateState(pending)
         mutableState.update {
-            State(finished = it.finished + 1, message = problem, unfinished = true)
+            State(
+                finished = it.finished + 1,
+                message = problem,
+                unfinished = true,
+                update = update,
+            )
         }
     }
 
@@ -290,6 +356,95 @@ object FolderImportRun {
             throw error
         } finally {
             active = false
+        }
+    }
+
+    /**
+     * The worker's run of an owed Update all, as [run] is for a folder: true
+     * once this run is over, false if it should run again.
+     */
+    internal suspend fun runUpdates(
+        context: Context,
+        updater: PackUpdater,
+        pending: PendingImport,
+        gate: (neededBytes: Long?) -> DownloadGate,
+        systemStopped: () -> Boolean,
+        onProgress: (String) -> Unit,
+    ): Boolean {
+        val app = context.applicationContext
+        val items = pending.names.mapNotNull(PackUpdateItem::decode)
+        active = true
+        try {
+            mutableState.update {
+                it.copy(running = true, update = it.update ?: UpdateState())
+            }
+            val run = updatePacks(
+                updater,
+                items,
+                gate,
+                shouldStop = { stopRequested || systemStopped() },
+                onPack = { index, item ->
+                    val line = app.getString(
+                        R.string.update_all_progress_title, index + 1, items.size,
+                    )
+                    mutableState.update {
+                        it.copy(
+                            message = line,
+                            progress = index to items.size,
+                            update = UpdateState(title = item.title),
+                        )
+                    }
+                    onProgress(app.getString(R.string.update_all_pack_line, line, item.title))
+                },
+                onBytes = { done, total -> downloaded(done, total) },
+            )
+            if (run.pause == null && run.results.size < items.size && !stopRequested) {
+                return continueLater(app)
+            }
+            val summary = updateSummary(app, items.size, run)
+            val owed = updatesOwed(items, run)
+            val next = PendingImport(pending.tree, owed.map { it.encode() }, summary)
+            if (owed.isEmpty()) PendingImport.clear(app) else PendingImport.write(app, next)
+            mutableState.update {
+                State(
+                    message = summary,
+                    finished = it.finished + 1,
+                    unfinished = owed.isNotEmpty(),
+                    update = updateState(next),
+                )
+            }
+            return true
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            continueLater(app)
+            throw error
+        } catch (error: LibraryUnavailableException) {
+            return continueLater(app)
+        } catch (error: Exception) {
+            error.rethrowIfCancelled()
+            block(app, pending, app.getString(R.string.update_all_unfinished, packErrorMessage(error)))
+            return true
+        } finally {
+            active = false
+        }
+    }
+
+    private fun continueLater(context: Context): Boolean {
+        mutableState.update {
+            it.copy(running = false, message = context.getString(R.string.update_all_continue_later))
+        }
+        return false
+    }
+
+    /** Download progress, passed on only when the bar or the numbers would change. */
+    private fun downloaded(done: Long, total: Long) {
+        mutableState.update {
+            val update = it.update ?: return@update it
+            val step = total / 200
+            if (done < total && update.downloadTotal == total && done - update.downloaded < step) {
+                it
+            } else {
+                it.copy(update = update.copy(downloaded = done, downloadTotal = total))
+            }
         }
     }
 
@@ -400,10 +555,13 @@ class FolderImportWorker(
 
     override suspend fun doWork(): Result {
         val pending = PendingImport.read(applicationContext) ?: return Result.success()
+        val updating = pending.tree == UPDATES_TREE
         // Reported already: it waits for the person (FolderImportRun.retry).
         if (pending.problem != null) return Result.success()
         try {
-            setForeground(getForegroundInfo())
+            setForeground(
+                FolderImportNotices.foregroundInfo(applicationContext, "Starting…", updating),
+            )
         } catch (error: Exception) {
             error.rethrowIfCancelled()
             Log.w("FoundationLibrary", "Pack import runs without a foreground notice", error)
@@ -414,20 +572,35 @@ class FolderImportWorker(
             return Result.retry()
         } catch (error: Exception) {
             error.rethrowIfCancelled()
-            FolderImportRun.block(
-                applicationContext,
-                pending,
-                "The pack import is not finished. " + packErrorMessage(error),
-            )
+            val problem = if (updating) {
+                applicationContext.getString(R.string.update_all_unfinished, packErrorMessage(error))
+            } else {
+                "The pack import is not finished. " + packErrorMessage(error)
+            }
+            FolderImportRun.block(applicationContext, pending, problem)
             return Result.success()
         }
-        val finished = FolderImportRun.run(
-            applicationContext,
-            library,
-            pending,
-            systemStopped = { isStopped },
-            onProgress = { line -> FolderImportNotices.update(applicationContext, line) },
-        )
+        val progress = { line: String ->
+            FolderImportNotices.update(applicationContext, line, updating)
+        }
+        val finished = if (updating) {
+            FolderImportRun.runUpdates(
+                applicationContext,
+                library.asUpdater(applicationContext),
+                pending,
+                gate = { needed -> packDownloadGate(applicationContext, needed) },
+                systemStopped = { isStopped },
+                onProgress = progress,
+            )
+        } else {
+            FolderImportRun.run(
+                applicationContext,
+                library,
+                pending,
+                systemStopped = { isStopped },
+                onProgress = progress,
+            )
+        }
         return if (finished) Result.success() else Result.retry()
     }
 }
@@ -445,8 +618,8 @@ object FolderImportNotices {
                 android.Manifest.permission.POST_NOTIFICATIONS,
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    fun foregroundInfo(context: Context, message: String): ForegroundInfo {
-        val notice = notification(context, message)
+    fun foregroundInfo(context: Context, message: String, updating: Boolean = false): ForegroundInfo {
+        val notice = notification(context, message, updating)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(NOTIFICATION_ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -454,13 +627,13 @@ object FolderImportNotices {
         }
     }
 
-    fun update(context: Context, message: String) {
+    fun update(context: Context, message: String, updating: Boolean = false) {
         if (!mayNotify(context)) return
         context.getSystemService(NotificationManager::class.java)
-            ?.notify(NOTIFICATION_ID, notification(context, message))
+            ?.notify(NOTIFICATION_ID, notification(context, message, updating))
     }
 
-    private fun notification(context: Context, message: String): Notification {
+    private fun notification(context: Context, message: String, updating: Boolean): Notification {
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context,
@@ -470,7 +643,13 @@ object FolderImportNotices {
         )
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Installing offline packs")
+            .setContentTitle(
+                if (updating) {
+                    context.getString(R.string.update_all_notice_title)
+                } else {
+                    "Installing offline packs"
+                },
+            )
             .setContentText(message)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
