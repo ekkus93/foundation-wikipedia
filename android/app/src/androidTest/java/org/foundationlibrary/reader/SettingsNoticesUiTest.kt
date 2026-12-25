@@ -3,7 +3,7 @@ package org.foundationlibrary.reader
 import androidx.compose.foundation.layout.Column
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
