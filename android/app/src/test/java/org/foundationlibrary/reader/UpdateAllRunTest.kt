@@ -41,6 +41,9 @@ import uniffi.wiki_ffi.PackTrust
 private const val MERGE_DELAY_MS = 500L
 private const val SETTLE_MS = 800L
 
+// For a test that holds the job's merge: the timer's never runs.
+private const val NEVER_MS = 600_000L
+
 /** Stands in for the Rust library and its catalog. */
 private class FakeUpdater(ids: List<String>) : PackUpdater {
     val updated = mutableListOf<String>()
@@ -362,7 +365,7 @@ class UpdateAllRunTest {
     fun theUpdateIsNotDoneWhileTheFinalMergeRuns(): Unit = runBlocking {
         val started = java.util.concurrent.CountDownLatch(1)
         val mayEnd = java.util.concurrent.CountDownLatch(1)
-        updater.merges = SearchMergeSchedule(scope, MERGE_DELAY_MS) {
+        updater.merges = SearchMergeSchedule(scope, NEVER_MS) {
             started.countDown()
             mayEnd.await(20, java.util.concurrent.TimeUnit.SECONDS)
         }
@@ -388,7 +391,7 @@ class UpdateAllRunTest {
     fun stoppingWhileAnUpdateFinishesKeepsItsSummaryAndSaysSearchIsNotReady(): Unit = runBlocking {
         val started = java.util.concurrent.CountDownLatch(1)
         val mayStep = java.util.concurrent.CountDownLatch(1)
-        updater.merges = SearchMergeSchedule(scope, MERGE_DELAY_MS) { control ->
+        updater.merges = SearchMergeSchedule(scope, NEVER_MS) { control ->
             if (!control.stopRequested()) {
                 started.countDown()
                 mayStep.await(20, java.util.concurrent.TimeUnit.SECONDS)

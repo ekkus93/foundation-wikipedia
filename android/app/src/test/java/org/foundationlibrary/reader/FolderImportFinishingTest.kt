@@ -36,6 +36,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
+ * A delay that does not elapse: only the job's own merge runs. A short one
+ * can start the timer's merge first on a slow machine.
+ */
+private const val NEVER_MS = 600_000L
+
+/**
  * REM-021.6: the merge after a batch is part of the job. On the A54 it ran
  * for 11.5 minutes after the screen said the packs were installed.
  */
@@ -73,7 +79,7 @@ class FolderImportFinishingTest {
         folder = File(context.cacheDir, "card").apply { deleteRecursively(); mkdirs() }
         for (name in names) File(folder, name).writeBytes(packBytes(name.substringBefore('.')))
         installer = FakeInstaller(File(context.cacheDir, "library").apply { deleteRecursively() })
-        installer.merges = SearchMergeSchedule(scope, 20) {
+        installer.merges = SearchMergeSchedule(scope, NEVER_MS) {
             mergeStarted.countDown()
             mergeMayEnd.await(20, TimeUnit.SECONDS)
         }
@@ -116,7 +122,7 @@ class FolderImportFinishingTest {
     /** A schedule whose merge takes a step at a time, when the test lets it. */
     private fun stepping(steps: Int = 1000): Semaphore {
         val allow = Semaphore(0)
-        installer.merges = SearchMergeSchedule(scope, 20) { control ->
+        installer.merges = SearchMergeSchedule(scope, NEVER_MS) { control ->
             for (step in 1..steps) {
                 if (control.stopRequested()) break
                 mergeStarted.countDown()
@@ -267,7 +273,7 @@ class FolderImportFinishingTest {
 
     @Test
     fun aMergeThatFailsDoesNotCallTheImportDone(): Unit = runBlocking {
-        installer.merges = SearchMergeSchedule(scope, 20) { throw IllegalStateException("full") }
+        installer.merges = SearchMergeSchedule(scope, NEVER_MS) { throw IllegalStateException("full") }
         owe()
 
         assertTrue(job().await())

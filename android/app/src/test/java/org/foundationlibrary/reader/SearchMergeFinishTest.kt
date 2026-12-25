@@ -66,9 +66,11 @@ class SearchMergeFinishTest {
 
     @Test
     fun finishTakesThePlaceOfTheScheduledMerge(): Unit = runBlocking {
-        schedule.batch {}
-        assertTrue(schedule.finish({ false }) {})
-        Thread.sleep(SETTLE_MS)
+        // Long enough that the finish comes first on a slow machine.
+        val later = SearchMergeSchedule(scope, SETTLE_MS) { merges.incrementAndGet() }
+        later.batch {}
+        assertTrue(later.finish({ false }) {})
+        Thread.sleep(SETTLE_MS * 3)
         assertEquals(1, merges.get())
     }
 
