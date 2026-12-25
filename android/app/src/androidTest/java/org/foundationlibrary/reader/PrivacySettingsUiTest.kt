@@ -103,7 +103,11 @@ class PrivacySettingsUiTest {
     @Test
     fun privacyPageShowsOnlyAndroidControlsAndSavesTheMobileDataRule() {
         openSettings("Privacy & Network", "What goes over the network")
-        for (line in ANDROID_NETWORK_DISCLOSURES) {
+        val offline = ReaderOfflinePreference.decode(
+            prefs.getString(ReaderOfflinePreference.KEY, null),
+        )
+        for (id in androidNetworkDisclosures(offline)) {
+            val line = context.getString(id)
             assertTrue(line, shown("• $line"))
         }
         // Desktop-only or unbuilt features have no controls here.

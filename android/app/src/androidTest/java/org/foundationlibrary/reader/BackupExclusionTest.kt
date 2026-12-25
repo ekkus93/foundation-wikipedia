@@ -26,7 +26,11 @@ class BackupExclusionTest {
         val info = context.applicationInfo
         assertEquals(0, info.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
         assertTrue(
-            ANDROID_NETWORK_DISCLOSURES.any { it.contains("is included in Android backups") },
+            listOf(true, false).all { offline ->
+                androidNetworkDisclosures(offline).any {
+                    context.getString(it).contains("is included in Android backups")
+                }
+            },
         )
         // The manifest names these rules (pinned by ManifestBackupTest).
         val excluded = mutableMapOf<String, MutableSet<String>>()

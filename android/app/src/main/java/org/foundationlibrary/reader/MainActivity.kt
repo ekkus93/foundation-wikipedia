@@ -731,7 +731,7 @@ private fun FoundationApp(session: ChatSession) {
                         } else if (category == ReaderSettingsCategory.STORAGE) {
                             StorageSection()
                         } else if (category == ReaderSettingsCategory.PRIVACY_NETWORK) {
-                            PrivacyNetworkSection()
+                            PrivacyNetworkSection(workOffline = shell.offline)
                         } else if (category == ReaderSettingsCategory.ABOUT) {
                             AboutSection()
                         } else {

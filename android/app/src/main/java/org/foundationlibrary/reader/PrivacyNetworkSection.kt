@@ -20,39 +20,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /**
- * Where this app's network traffic goes, in the order a user meets it. Each
- * line must stay true for the Android app as built (STATE-003); controls for
- * features Android does not have (online articles, audio/video) are not shown.
+ * Where this app's network traffic goes, in the order a user meets it, for
+ * the Work offline setting in force. Each line must stay true for the Android
+ * app as built (STATE-003). Work offline covers Wikipedia, packs, media,
+ * links and model downloads, not requests to an AI server (the chat and AI
+ * settings do not read the setting).
  */
-internal val ANDROID_NETWORK_DISCLOSURES = listOf(
-    "Articles: the reader shows articles only from installed packs and makes no network " +
-        "requests while you read.",
-    "Audio and video: not stored in packs. They play only when you tap Play online, and " +
-        "then stream from Wikimedia's media servers (upload.wikimedia.org), which see your " +
-        "IP address and the file played, after you agree to a notice the first time. Over " +
-        "mobile data only if you turned that on with the switch above. Nothing is saved.",
-    "Official packs: the list and downloads come from GitHub, only after you agree to the " +
-        "notice in Wikipedia & Offline Data. Over mobile data only if you turned that on " +
-        "with the switch above. The " +
-        "pack list is checked for updates by itself only if you choose Daily or Weekly " +
-        "there (Off by default); updates are installed only when you choose Update.",
-    "AI chat: nothing is sent until you review a request and choose Send. A model server " +
-        "on your local network receives the question and the listed passages (so the phone " +
-        "is not offline); a hosted provider (Anthropic or OpenAI) receives them over the " +
-        "internet. There is no fallback to another model.",
-    "API keys are kept in Android's secure Keystore, never shown again and not backed up.",
-    "Nothing the app keeps (library, saved articles, bookmarks, history, chats, settings) " +
-        "is included in Android backups or in transfers to a new phone.",
-    "The app sends no analytics or usage data.",
+internal fun androidNetworkDisclosures(workOffline: Boolean): List<Int> = listOf(
+    if (workOffline) R.string.privacy_articles_offline else R.string.privacy_articles_online,
+    if (workOffline) R.string.privacy_media_offline else R.string.privacy_media_online,
+    if (workOffline) R.string.privacy_links_offline else R.string.privacy_links_online,
+    if (workOffline) R.string.privacy_packs_offline else R.string.privacy_packs_online,
+    if (workOffline) R.string.privacy_models_offline else R.string.privacy_models_online,
+    if (workOffline) R.string.privacy_ai_offline else R.string.privacy_ai_online,
+    R.string.privacy_certificates,
+    R.string.privacy_keys,
+    R.string.privacy_backups,
+    R.string.privacy_analytics,
 )
 
 /** STATE-003 Android Privacy & Network page. */
 @Composable
-fun PrivacyNetworkSection() {
+fun PrivacyNetworkSection(workOffline: Boolean) {
     val context = LocalContext.current
     val prefs = remember {
         context.getSharedPreferences(ReaderOfflinePreference.FILE, Context.MODE_PRIVATE)
@@ -91,23 +85,22 @@ fun PrivacyNetworkSection() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Download packs over mobile data", modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.privacy_mobile_switch), modifier = Modifier.weight(1f))
                 Switch(checked = allowMobileData, onCheckedChange = null, colors = appSwitchColors())
             }
         }
         Note(
-            if (allowMobileData) {
-                "Pack downloads and audio or video may use mobile data and count toward your data plan."
-            } else {
-                "Pack downloads and audio or video wait for Wi-Fi or another unmetered connection."
-            },
+            stringResource(
+                if (allowMobileData) R.string.privacy_mobile_on else R.string.privacy_mobile_off,
+            ),
         )
-        if (saveFailed) ErrorLine("This choice could not be saved; the previous setting stays.")
-        GroupHeading("What goes over the network")
+        if (saveFailed) ErrorLine(stringResource(R.string.privacy_save_failed))
+        GroupHeading(stringResource(R.string.privacy_heading))
         AppCard(modifier = Modifier.fillMaxWidth()) {
-            ANDROID_NETWORK_DISCLOSURES.forEachIndexed { index, line ->
+            androidNetworkDisclosures(workOffline).forEachIndexed { index, line ->
                 if (index > 0) HairlineDivider()
-                Text("• $line", modifier = Modifier.padding(horizontal = inset, vertical = 12.dp))
+                Text(
+                    stringResource(R.string.privacy_item, stringResource(line)), modifier = Modifier.padding(horizontal = inset, vertical = 12.dp))
             }
         }
     }
