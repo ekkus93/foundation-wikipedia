@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
@@ -55,7 +56,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -325,7 +325,12 @@ private fun FoundationApp(session: ChatSession) {
     SideEffect { if (covered) returnFocus = true }
 
     // Each Settings page scrolls on its own; the bar shows when it has.
-    val settingsScroll = key(shell.settingsCategory) { rememberScrollState() }
+    // Not `key(shell.settingsCategory) { … }`: that put everything composed
+    // below it, the reader included, under the category's key, so opening a
+    // page rebuilt the reader and a recreation there lost the open article.
+    val settingsScroll = rememberSaveable(shell.settingsCategory, saver = ScrollState.Saver) {
+        ScrollState(0)
+    }
 
     MaterialTheme(colorScheme = scheme, typography = ReaderTypography) {
         Scaffold(
