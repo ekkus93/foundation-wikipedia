@@ -41,6 +41,9 @@ internal class ReaderPlace(private val view: PlaceView) {
         return ReaderScroll.fraction(y, view.contentPx, view.viewportPx).also { fraction = it }
     }
 
+    /** A load ended with the view at [y] and no earlier place to return to. */
+    fun loaded(y: Int): Float? = null
+
     /** The view's width changed, so the page is about to be laid out again. */
     fun widthChanged() {
         fraction?.let { restore(it) }

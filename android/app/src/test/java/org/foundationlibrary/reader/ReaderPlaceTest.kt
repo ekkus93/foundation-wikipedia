@@ -61,6 +61,19 @@ class ReaderPlaceTest {
     }
 
     @Test
+    fun aScrollMadeBeforeThePageFinishedLoadingIsKept() {
+        // The reader ignores scrolling while a document loads, so it asks
+        // where the view is when the load ends.
+        val page = Page(contentPx = 10_000, viewportPx = 2_000)
+        val place = ReaderPlace(page)
+        assertNull("nothing was scrolled", place.loaded(0))
+        assertEquals(0.4f, place.loaded(4_000)!!, 1e-6f)
+        turn(page, place, content = 6_000, viewport = 900)
+        page.run()
+        assertEquals(2_400, page.y)
+    }
+
+    @Test
     fun aLateLayoutIsFollowed() {
         val (page, place) = read()
         turn(page, place, content = 6_000, viewport = 900, after = 8)
