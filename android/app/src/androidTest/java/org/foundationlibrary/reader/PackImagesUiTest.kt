@@ -109,7 +109,13 @@ class PackImagesUiTest {
         }
         val size = "${shot.width}x${shot.height}"
         shot.recycle()
-        return "screen $size, commonest colours $colours, saved to $saved"
+        // A dimmed screen means another window is in front; say which.
+        val focus = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("dumpsys window"),
+        ).use { it.readBytes().decodeToString() }
+            .lineSequence().filter { "mCurrentFocus" in it || "mFocusedApp" in it }
+            .joinToString { it.trim() }
+        return "screen $size, commonest colours $colours, saved to $saved, $focus"
     }
 
     /** Wait for a figure's pixels; on timeout, fail with what the reader showed. */

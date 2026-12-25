@@ -42,7 +42,7 @@ internal class ReaderPlace(private val view: PlaceView) {
     }
 
     /** A load ended with the view at [y] and no earlier place to return to. */
-    fun loaded(y: Int): Float? = null
+    fun loaded(y: Int): Float? = if (y > 0) scrolled(y) else null
 
     /** The view's width changed, so the page is about to be laid out again. */
     fun widthChanged() {

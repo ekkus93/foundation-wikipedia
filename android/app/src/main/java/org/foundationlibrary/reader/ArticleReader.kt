@@ -788,6 +788,11 @@ fun ArticleReader(
                                 ?.let { scroll.at(it.page.project, it.page.pageId.toLong()) }
                             if (saved == null) {
                                 loading.set(false)
+                                // The page can be scrolled before it has finished loading, and
+                                // that scrolling was not recorded: record where the view is.
+                                val page = article?.page ?: return
+                                val kept = (web as? SelectionWebView)?.place?.loaded(web.scrollY) ?: return
+                                scroll = scroll.with(page.project, page.pageId.toLong(), kept, shownEntries.get())
                                 return
                             }
                             // After the page has laid out, return to its place.
