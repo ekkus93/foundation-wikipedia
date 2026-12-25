@@ -226,7 +226,7 @@ class UpdateAllRunTest {
     }
 
     @Test
-    fun aRunningDownloadIsStoppedWhenOnlyMobileDataIsLeft() = runBlocking {
+    fun aRunningDownloadIsStoppedWhenOnlyMobileDataIsLeft(): Unit = runBlocking {
         updater.onDownload = {
             if (it == "b") {
                 gate = DownloadGate.WifiOnly
@@ -241,7 +241,7 @@ class UpdateAllRunTest {
     }
 
     @Test
-    fun aLostConnectionPausesRatherThanFailing() = runBlocking {
+    fun aLostConnectionPausesRatherThanFailing(): Unit = runBlocking {
         updater.onDownload = {
             gate = DownloadGate.NoNetwork
             throw LibraryException.Network()
@@ -252,7 +252,7 @@ class UpdateAllRunTest {
     }
 
     @Test
-    fun networkFailuresInARowPauseTheBatch() = runBlocking {
+    fun networkFailuresInARowPauseTheBatch(): Unit = runBlocking {
         updater.onDownload = { throw LibraryException.Network() }
         val run = updatePacks(updater, items(), { gate }, report = {})
         assertEquals(UpdatePause.NetworkFailing, run.pause)
@@ -272,7 +272,7 @@ class UpdateAllRunTest {
     }
 
     @Test
-    fun aStorageErrorStopsTheBatch() = runBlocking {
+    fun aStorageErrorStopsTheBatch(): Unit = runBlocking {
         updater.onDownload = { if (it == "b") throw LibraryException.Storage() }
         val run = updatePacks(updater, items(), { gate })
         assertEquals(UpdatePause.Storage, run.pause)
@@ -291,7 +291,7 @@ class UpdateAllRunTest {
     }
 
     @Test
-    fun aPackThatIsNotVerifiedIsNotInstalled() = runBlocking {
+    fun aPackThatIsNotVerifiedIsNotInstalled(): Unit = runBlocking {
         updater.trust = PackTrust.CUSTOM_INTEGRITY_VERIFIED
         val run = updatePacks(updater, items(), { gate })
         assertTrue(updater.updated.isEmpty())
@@ -299,7 +299,7 @@ class UpdateAllRunTest {
     }
 
     @Test
-    fun aVersionThatWasNotApprovedIsNotDownloaded() = runBlocking {
+    fun aVersionThatWasNotApprovedIsNotDownloaded(): Unit = runBlocking {
         updater.versions["b"] = 4u
         val asked = mutableListOf<String>()
         updater.onDownload = { asked += it }
