@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -30,9 +31,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The question being typed is kept when the field loses focus, as it does
- * when the activity is recreated, straight after the sheet was laid out
- * again, as it is in every frame while the keyboard slides in.
+ * The question being typed is kept when the sheet is laid out again between a
+ * keystroke and the next frame, as it is in every frame while the keyboard
+ * slides in, and then the field loses focus (as it does when the activity is
+ * recreated) or another keystroke arrives.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -55,7 +57,37 @@ class ChatQuestionKeptTest {
     @Test
     fun aResizeOfTheSheetBeforeTheFieldLosesFocusKeepsTheQuestion() {
         val draft = ChatDraft()
-        var focus: FocusManager? = null
+        val field = focusedQuestion(draft)
+        // One turn of the main thread, so that no frame comes in between:
+        // the text arrives, the window shrinks, the field loses focus.
+        compose.runOnUiThread {
+            field.config[SemanticsActions.InsertTextAtCursor].action!!
+                .invoke(AnnotatedString("How far is it?"))
+            layOutSmaller()
+            focus!!.clearFocus(force = true)
+        }
+        compose.waitForIdle()
+        assertEquals("How far is it?", draft.question)
+    }
+
+    /** No focus loss is needed: the next keystroke lands in what is left. */
+    @Test
+    fun aKeystrokeAfterTheSheetIsResizedKeepsWhatWasTypedBefore() {
+        val draft = ChatDraft()
+        val field = focusedQuestion(draft)
+        compose.runOnUiThread {
+            val type = field.config[SemanticsActions.InsertTextAtCursor].action!!
+            type.invoke(AnnotatedString("How far is it"))
+            layOutSmaller()
+            type.invoke(AnnotatedString("?"))
+        }
+        compose.waitForIdle()
+        assertEquals("How far is it?", draft.question)
+    }
+
+    private var focus: FocusManager? = null
+
+    private fun focusedQuestion(draft: ChatDraft): SemanticsNode {
         compose.runOnUiThread {
             compose.activity.setContent {
                 focus = LocalFocusManager.current
@@ -77,23 +109,17 @@ class ChatQuestionKeptTest {
         }
         compose.onNodeWithContentDescription("Question").performClick()
         compose.waitForIdle()
-        val field = compose.onNodeWithContentDescription("Question").fetchSemanticsNode()
-        // One turn of the main thread, so that no frame comes in between:
-        // the text arrives, the window shrinks, the field loses focus.
-        compose.runOnUiThread {
-            field.config[SemanticsActions.InsertTextAtCursor].action!!
-                .invoke(AnnotatedString("How far is it?"))
-            val view = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-            val width = view.width
-            val height = view.height - 200
-            view.measure(
-                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
-            )
-            view.layout(0, 0, width, height)
-            focus!!.clearFocus(force = true)
-        }
-        compose.waitForIdle()
-        assertEquals("How far is it?", draft.question)
+        return compose.onNodeWithContentDescription("Question").fetchSemanticsNode()
+    }
+
+    private fun layOutSmaller() {
+        val view = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        val width = view.width
+        val height = view.height - 200
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, width, height)
     }
 }
