@@ -568,10 +568,12 @@ fun ArticleChatSheet(
             }
             when (val chosen = choice) {
                 is ChatChoice.Hosted -> OutlinedTextField(
-                    value = model,
+                    value = draft.modelField,
                     onValueChange = {
-                        model = it.take(200)
-                        discardPreview()
+                        val changed = it.text != model
+                        draft.modelField = it.limited(200)
+                        // Moving the cursor changes nothing that would be sent.
+                        if (changed) discardPreview()
                     },
                     label = { Text("${chosen.provider.label()} model") },
                     singleLine = true,
@@ -650,10 +652,11 @@ fun ArticleChatSheet(
         }
         // The question and its buttons stay at the bottom, always in view.
         OutlinedTextField(
-            value = question,
+            value = draft.questionField,
             onValueChange = {
-                question = it.take(2000)
-                discardPreview()
+                val changed = it.text != question
+                draft.questionField = it.limited(2000)
+                if (changed) discardPreview()
             },
             label = { Text("Question") },
             maxLines = 4,
