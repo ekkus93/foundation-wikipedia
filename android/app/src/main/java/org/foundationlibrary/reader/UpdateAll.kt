@@ -179,6 +179,9 @@ internal fun sameTextLicence(installedName: String, reviewNotice: String): Boole
 /** What an Update all needs of the offline library, so it is testable on the JVM. */
 interface PackUpdater {
     suspend fun <T> batch(block: suspend () -> T): T
+
+    /** [RustOfflineLibrary.finishSearch]: the merge a batch leaves. */
+    suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit): Boolean
     suspend fun catalog(): OfficialCatalogInfo?
 
     /** The text licence of the installed article pack of [lineage]; null if it cannot be said. */
@@ -197,6 +200,8 @@ fun RustOfflineLibrary.asUpdater(context: Context): PackUpdater {
     val app = context.applicationContext
     return object : PackUpdater {
         override suspend fun <T> batch(block: suspend () -> T) = library.batch(block)
+        override suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit) =
+            library.finishSearch(stop, onStep)
         override suspend fun catalog() = library.officialCatalog()
         override suspend fun installedLicence(lineage: String): String? {
             val pack = library.listPacks()

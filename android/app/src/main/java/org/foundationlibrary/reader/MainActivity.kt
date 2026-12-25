@@ -301,6 +301,8 @@ private fun FoundationApp(session: ChatSession) {
     var chatTarget by remember { mutableStateOf<ArticleChatTarget?>(null) }
     var citation by remember { mutableStateOf<CitationRequest?>(null) }
     // Text chosen with "Ask about this" in the reader's selection menu.
+    // REM-021.6: a search merge a batch left goes on, with its notice.
+    LaunchedEffect(Unit) { FolderImportRun.resumeSearch(context) }
     // UPD-002: the automatic pack update check, if the user turned it on.
     LaunchedEffect(Unit) {
         val found = runAutomaticUpdateCheck(context)

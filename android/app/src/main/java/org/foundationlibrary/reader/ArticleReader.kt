@@ -985,6 +985,17 @@ fun ArticleReader(
                             .padding(bottom = bottomOverlay)
                             .semantics { contentDescription = "Search results" },
                     ) {
+                        if (!shownResults.online) {
+                            library?.let { lib ->
+                                item(key = "search-preparation") {
+                                    val preparation by lib.searchPreparation.collectAsState()
+                                    SearchPreparationNote(
+                                        preparation,
+                                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
                         if (shownResults.hits == null) {
                             item {
                                 Text(

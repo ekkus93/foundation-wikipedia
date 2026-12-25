@@ -1,5 +1,14 @@
 package org.foundationlibrary.reader
 
+import android.os.SystemClock
+import android.text.format.DateUtils
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import org.foundationlibrary.reader.rust.SearchPreparation
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -156,6 +165,67 @@ internal fun UpdateProgress(run: FolderImportRun.State, hero: Boolean, onStop: (
             ),
         )
     }
+}
+
+/**
+ * REM-021.6: a batch whose packs are in place while the search index is
+ * merged. The store says each step it starts but not how many there are, so
+ * the bar only moves; the time so far is read, not spoken.
+ */
+@Composable
+internal fun FinishingProgress(run: FolderImportRun.State, hero: Boolean, onStop: () -> Unit) {
+    val finishing = run.finishing ?: return
+    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(finishing.since) {
+        while (true) {
+            now = SystemClock.elapsedRealtime()
+            delay(1_000)
+        }
+    }
+    // Announced once; the step and time below are read, not spoken.
+    AttentionTitle(
+        stringResource(R.string.finishing_title),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    val bar = stringResource(R.string.finishing_bar)
+    ThinProgress(null, Modifier.semantics { contentDescription = bar })
+    Text(
+        stringResource(
+            R.string.finishing_elapsed,
+            finishing.step,
+            DateUtils.formatElapsedTime(((now - finishing.since) / 1_000).coerceAtLeast(0)),
+        ),
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text(stringResource(R.string.finishing_explain), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(R.string.finishing_background), style = MaterialTheme.typography.bodySmall)
+    SecondaryAction(
+        hero,
+        onClick = onStop,
+        enabled = !run.stopping,
+        modifier = Modifier.fillMaxWidth(),
+        icon = AppIcons.Stop,
+    ) {
+        Text(
+            stringResource(
+                if (run.stopping) R.string.finishing_stopping else R.string.finishing_stop,
+            ),
+        )
+    }
+}
+
+/**
+ * The one quiet line saying searches may be slow (REM-021.6): above search
+ * results, and on the pack screen for a merge no job shows.
+ */
+@Composable
+internal fun SearchPreparationNote(preparation: SearchPreparation, modifier: Modifier = Modifier) {
+    val text = when (preparation) {
+        SearchPreparation.IDLE -> return
+        SearchPreparation.INSTALLING -> R.string.search_note_installing
+        SearchPreparation.PREPARING -> R.string.search_note_preparing
+    }
+    Note(stringResource(text), modifier)
 }
 
 /** An Update all that did not finish: retry or resume it, or forget it. */

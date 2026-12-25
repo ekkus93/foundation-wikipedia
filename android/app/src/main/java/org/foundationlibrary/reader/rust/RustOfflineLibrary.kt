@@ -71,18 +71,17 @@ class RustOfflineLibrary @androidx.annotation.VisibleForTesting internal constru
      * install or removal, and once after opening. Fewer segments make the
      * first search after a launch read less. The merge runs in short
      * committed steps, changes no search result, never blocks reading or
-     * installing, and a failure or a kill leaves the index whole, so nothing
-     * here reports an error. [SearchMergeSchedule] says when it runs.
+     * installing, and a failure or a kill leaves the index whole.
+     * [SearchMergeSchedule] says when it runs.
      */
-    private val merges = SearchMergeSchedule(maintenance, SEARCH_MERGE_DELAY_MS) {
-        try {
-            withContext(dispatcher) {
-                library.mergeSearchIndex(observer(coroutineContext) { _, _ -> })
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Stays as it was; the next open or install tries again.
+    private val merges = SearchMergeSchedule(maintenance, SEARCH_MERGE_DELAY_MS) { control ->
+        withContext(dispatcher) {
+            val result = library.mergeSearchIndex(
+                observer(coroutineContext, control::stopRequested) { _, _ -> },
+            )
+            // A library whose search needs a rebuild is not merged; its own
+            // card says so, and no later merge would change that.
+            control.unfinished = !result.settled && library.searchState() == SearchIndexState.READY
         }
     }
 
@@ -91,6 +90,16 @@ class RustOfflineLibrary @androidx.annotation.VisibleForTesting internal constru
      * merging the search index until it has ended.
      */
     suspend fun <T> batch(block: suspend () -> T): T = merges.batch(block)
+
+    /**
+     * REM-021.6: the merge a batch leaves, run as part of its job
+     * ([SearchMergeSchedule.finish]).
+     */
+    suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit): Boolean =
+        merges.finish(stop, onStep)
+
+    /** REM-021.6: whether searches may be slow because of installs or a merge. */
+    val searchPreparation: StateFlow<SearchPreparation> get() = merges.preparation
 
     /**
      * REM-017.3: read the search index's article lengths and term index once,

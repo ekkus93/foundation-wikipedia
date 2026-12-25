@@ -31,6 +31,9 @@ class FakeInstaller(root: File) : PackInstaller {
     override suspend fun <T> batch(block: suspend () -> T): T =
         merges.let { if (it == null) block() else it.batch(block) }
 
+    override suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit): Boolean =
+        merges?.finish(stop, onStep) ?: true
+
     private fun id(text: String): String {
         if (!text.startsWith("pack:") || '|' !in text) throw LibraryException.VerificationFailed()
         return text.removePrefix("pack:").substringBefore('|')

@@ -29,6 +29,9 @@ interface PackInstaller {
 
     /** [RustOfflineLibrary.batch]: no search merge while [block] installs. */
     suspend fun <T> batch(block: suspend () -> T): T
+
+    /** [RustOfflineLibrary.finishSearch]: the merge a batch leaves. */
+    suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit): Boolean
     suspend fun packIsInstalled(input: InputStream): Boolean
 
     /** [RustOfflineLibrary.importPackFile]; returns the installed pack's ID. */
@@ -41,6 +44,8 @@ fun RustOfflineLibrary.asInstaller(): PackInstaller {
         override val dataDir get() = library.dataDir
         override val holdingDir get() = library.holdingDir
         override suspend fun <T> batch(block: suspend () -> T) = library.batch(block)
+        override suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit) =
+            library.finishSearch(stop, onStep)
         override suspend fun packIsInstalled(input: InputStream) = library.packIsInstalled(input)
         override suspend fun installCopy(file: File, approve: suspend (PackReview) -> Boolean) =
             library.importPackFile(file, approve = approve).packId
@@ -379,6 +384,9 @@ private fun copyLeavingSpace(input: InputStream, output: java.io.OutputStream, h
 /** The holding area's disk is nearly full; the pack was not copied. */
 class HoldingAreaFull : java.io.IOException("not enough free space to copy this pack")
 
+/** Said only once the merge after the batch has finished (REM-021.6). */
+internal const val NOW_SEARCHABLE_LINE = "Their articles are now in offline search."
+
 /** One message for a finished (or stopped) folder import. */
 fun folderImportSummary(
     results: List<Pair<String, FolderImportOutcome>>,
@@ -406,6 +414,6 @@ fun folderImportSummary(
         val left = total - results.size
         lines += if (left == 1) "Stopped; 1 pack was not tried." else "Stopped; $left packs were not tried."
     }
-    if (installed > 0) lines += "Their articles are now in offline search."
+    if (installed > 0) lines += NOW_SEARCHABLE_LINE
     return lines.joinToString("\n")
 }

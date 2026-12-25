@@ -40,11 +40,21 @@ data class PendingImport(
     val tree: Uri,
     val names: List<String>,
     val problem: String? = null,
+    /**
+     * REM-021.6: the installs are over and the search merge is owed. [names]
+     * are then the files that still could not be installed, and [problem] is
+     * the summary of the installs, told when the merge has ended.
+     */
+    val search: SearchOwed? = null,
 ) {
-    /** One line for the folder, one per file name, then one per problem line. */
+    /**
+     * One line for the folder, one per file name, one for an owed merge,
+     * then one per problem line.
+     */
     fun encode(): String {
+        val merge = listOfNotNull(search?.let { SEARCH + it.name })
         val told = problem?.split("\n")?.map { PROBLEM + it }.orEmpty()
-        return (listOf(tree.toString()) + names + told).joinToString("\n")
+        return (listOf(tree.toString()) + names + merge + told).joinToString("\n")
     }
 
     companion object {
@@ -53,16 +63,23 @@ data class PendingImport(
         /** Starts a problem line; no file name holds it. */
         private const val PROBLEM = '\u0000'
 
+        /** Starts the line of an owed search merge. */
+        private const val SEARCH = '\u0001'
+
         /** Null for anything that is not a folder line and file names. */
         fun decode(text: String): PendingImport? {
             val lines = text.split("\n").filter { it.isNotEmpty() }
             val tree = lines.firstOrNull() ?: return null
             if (!tree.contains("://")) return null
-            val (told, names) = lines.drop(1).partition { it.first() == PROBLEM }
+            val (told, others) = lines.drop(1).partition { it.first() == PROBLEM }
+            val (merge, names) = others.partition { it.first() == SEARCH }
             return PendingImport(
                 Uri.parse(tree),
                 names,
                 told.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.drop(1) },
+                merge.firstOrNull()?.let { line ->
+                    SearchOwed.entries.firstOrNull { it.name == line.drop(1) }
+                },
             )
         }
 
@@ -85,6 +102,15 @@ data class PendingImport(
             file(context).delete()
         }
     }
+}
+
+/** REM-021.6: why the search merge after a batch is still owed. */
+enum class SearchOwed {
+    /** The job is at it; after the process dies it goes on by itself. */
+    FINISHING,
+
+    /** Stopped or failed: left until the app next starts, or the person asks. */
+    DEFERRED,
 }
 
 /**
@@ -114,11 +140,22 @@ object FolderImportRun {
         val unfinished: Boolean = false,
         /** Set when this is an Update all rather than a folder import. */
         val update: UpdateState? = null,
+        /** REM-021.6: set while the job merges the search index, after its installs. */
+        val finishing: Finishing? = null,
+        /** The installs are over, but the search merge was left for later. */
+        val searchDeferred: Boolean = false,
     ) {
         /** A finished run left something the person should look at. */
         val troubled: Boolean
             get() = unfinished || failed.isNotEmpty() || (update?.review ?: 0) > 0
     }
+
+    /**
+     * The finishing phase: the store's steps so far (their number is not
+     * known beforehand), and when it started, by
+     * [android.os.SystemClock.elapsedRealtime].
+     */
+    data class Finishing(val step: Int = 0, val since: Long = 0)
 
     /** What an Update all adds to [State]. */
     data class UpdateState(
@@ -135,6 +172,9 @@ object FolderImportRun {
     )
 
     private const val WORK = "folder-import"
+
+    /** The finishing phase's notice is not rewritten more often than this. */
+    private const val NOTICE_INTERVAL_MILLIS = 1_000L
     private val mutableState = MutableStateFlow(State())
     val state: StateFlow<State> = mutableState.asStateFlow()
     @Volatile private var stopRequested = false
@@ -190,7 +230,10 @@ object FolderImportRun {
     fun startUpdates(context: Context, items: List<PackUpdateItem>): Boolean {
         if (state.value.running || items.isEmpty()) return false
         val app = context.applicationContext
-        if (PendingImport.read(app)?.let { it.tree != UPDATES_TREE } == true) return false
+        val owed = PendingImport.read(app)
+        if (owed != null && owed.tree != UPDATES_TREE && (owed.search == null || owed.names.isNotEmpty())) {
+            return false
+        }
         PendingImport.write(app, PendingImport(UPDATES_TREE, items.map { it.encode() }))
         stopRequested = false
         mutableState.update {
@@ -224,7 +267,10 @@ object FolderImportRun {
         val app = context.applicationContext
         val pending = PendingImport.read(app) ?: return
         val update = updateState(pending)
-        if (pending.problem == null) {
+        if (pending.search != null) {
+            // Stopped in this process: it stays stopped until asked.
+            if (!state.value.searchDeferred) finishLater(app, pending, update)
+        } else if (pending.problem == null) {
             val message = if (update == null) {
                 "Resuming the pack import…"
             } else {
@@ -246,13 +292,59 @@ object FolderImportRun {
         }
     }
 
+    /**
+     * REM-021.6: hand an owed search merge to a new job, as when the app
+     * starts or the person asks for it.
+     */
+    private fun finishLater(
+        context: Context,
+        pending: PendingImport,
+        update: UpdateState?,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP,
+    ) {
+        PendingImport.write(context, pending.copy(search = SearchOwed.FINISHING))
+        stopRequested = false
+        mutableState.update {
+            State(
+                running = true,
+                finished = it.finished,
+                message = context.getString(R.string.finishing_title),
+                update = update,
+                finishing = Finishing(since = android.os.SystemClock.elapsedRealtime()),
+            )
+        }
+        enqueue(context, policy)
+    }
+
+    /**
+     * Called when the app starts: a merge that was stopped or failed goes on
+     * as a job with its notice, not only on the library's own quiet timer.
+     */
+    @Synchronized
+    fun resumeSearch(context: Context) {
+        if (state.value.running || state.value.searchDeferred) return
+        val app = context.applicationContext
+        val pending = PendingImport.read(app)?.takeIf { it.search != null } ?: return
+        finishLater(app, pending, updateState(pending))
+    }
+
+    /** "Finish preparing search now", on the pack screen. */
+    @Synchronized
+    fun finishNow(context: Context) {
+        if (state.value.running) return
+        val app = context.applicationContext
+        val pending = PendingImport.read(app)?.takeIf { it.search != null } ?: return
+        // After the job that was stopped, should it not quite have returned.
+        finishLater(app, pending, updateState(pending), ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
     /** Tries the files an unfinished import still owes. */
     @Synchronized
     fun retry(context: Context) {
         if (state.value.running) return
         val app = context.applicationContext
         val pending = PendingImport.read(app) ?: return
-        PendingImport.write(app, pending.copy(problem = null))
+        PendingImport.write(app, pending.copy(problem = null, search = null))
         stopRequested = false
         val update = updateState(pending)
         mutableState.update {
@@ -302,16 +394,138 @@ object FolderImportRun {
         mutableState.value = State()
     }
 
-    /** Stops after the pack being installed; a stopped import is not resumed. */
+    /**
+     * Stops after the pack being installed; a stopped import is not resumed.
+     * While finishing, stops after the merge's step; that is resumed later.
+     */
     fun requestStop(context: Context) {
         stopRequested = true
         if (active) {
             mutableState.update { it.copy(stopping = true) }
+        } else if (PendingImport.read(context.applicationContext)?.search != null) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK)
+            deferSearch(context)
         } else {
             // Nothing runs in this process: drop what is owed.
             WorkManager.getInstance(context).cancelUniqueWork(WORK)
             mutableState.update { it.copy(running = false) }
             forget(context)
+        }
+    }
+
+    /**
+     * The owed merge is left for later: the summary says the packs are
+     * installed and search is still being prepared.
+     */
+    internal fun deferSearch(context: Context) {
+        val app = context.applicationContext
+        val pending = PendingImport.read(app)?.takeIf { it.search != null } ?: return
+        PendingImport.write(app, pending.copy(search = SearchOwed.DEFERRED))
+        val summary = stillPreparing(app, pending.problem.orEmpty())
+        val update = updateState(pending)
+        mutableState.update {
+            State(
+                message = summary,
+                finished = it.finished + 1,
+                unfinished = pending.names.isNotEmpty(),
+                update = update?.copy(review = it.update?.review ?: 0),
+                searchDeferred = true,
+            )
+        }
+    }
+
+    private fun stillPreparing(context: Context, summary: String): String =
+        (summary.split("\n").filter { it.isNotEmpty() && it != NOW_SEARCHABLE_LINE } +
+            context.getString(R.string.finishing_deferred)).joinToString("\n")
+
+    /**
+     * The job's last phase: merge the search index for the [pending] record,
+     * whose installs are over, and only then say how the installs went.
+     * True once this run is over, false if it should run again.
+     */
+    private suspend fun finishSearch(
+        app: Context,
+        finish: suspend (stop: () -> Boolean, onStep: (Int) -> Unit) -> Boolean,
+        pending: PendingImport,
+        systemStopped: () -> Boolean,
+        onProgress: (String) -> Unit,
+        review: Int = 0,
+        failed: List<FolderPackFile> = emptyList(),
+    ): Boolean {
+        // A Stop pressed for the installs is spent; this phase has its own.
+        stopRequested = false
+        val since = android.os.SystemClock.elapsedRealtime()
+        val update = updateState(pending)?.copy(review = review)
+        mutableState.update {
+            State(
+                running = true,
+                finished = it.finished,
+                message = app.getString(R.string.finishing_title),
+                update = update,
+                finishing = Finishing(since = since),
+            )
+        }
+        onProgress(app.getString(R.string.finishing_title))
+        var told = 0L
+        val done = try {
+            finish({ stopRequested || systemStopped() }) { step ->
+                val line = app.getString(R.string.finishing_step, step)
+                mutableState.update {
+                    it.copy(message = line, finishing = Finishing(step, since))
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - told >= NOTICE_INTERVAL_MILLIS) {
+                    told = now
+                    onProgress(line)
+                }
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            error.rethrowIfCancelled()
+            Log.w("FoundationLibrary", "The search index was not merged", error)
+            false
+        }
+        if (!done) {
+            if (stopRequested) {
+                deferSearch(app)
+                return true
+            }
+            if (systemStopped()) {
+                interrupted(app)
+                return false
+            }
+            deferSearch(app)
+            return true
+        }
+        val summary = pending.problem.orEmpty()
+        if (pending.names.isEmpty()) {
+            PendingImport.clear(app)
+        } else {
+            PendingImport.write(app, pending.copy(search = null))
+        }
+        mutableState.update {
+            State(
+                message = summary,
+                finished = it.finished + 1,
+                failed = failed,
+                failedTree = pending.tree.takeIf { failed.isNotEmpty() },
+                unfinished = pending.names.isNotEmpty(),
+                update = update,
+            )
+        }
+        return true
+    }
+
+    /** The system cut the finishing phase off: still owed, and run again. */
+    private fun interrupted(context: Context) {
+        mutableState.update {
+            it.copy(
+                running = false,
+                finishing = null,
+                stopping = false,
+                message = context.getString(R.string.finishing_continue_later),
+            )
         }
     }
 
@@ -353,11 +567,19 @@ object FolderImportRun {
         val app = context.applicationContext
         active = true
         try {
-            return runOwed(app, library, pending, systemStopped, onProgress)
+            return if (pending.search == null) {
+                runOwed(app, library, pending, systemStopped, onProgress)
+            } else {
+                finishSearch(app, library::finishSearch, pending, systemStopped, onProgress)
+            }
         } catch (error: kotlinx.coroutines.CancellationException) {
             // Stopped by the system: still owed, and run again.
-            mutableState.update {
-                it.copy(running = false, message = "The pack import will continue shortly.")
+            if (PendingImport.read(app)?.search != null) {
+                interrupted(app)
+            } else {
+                mutableState.update {
+                    it.copy(running = false, message = "The pack import will continue shortly.")
+                }
             }
             throw error
         } finally {
@@ -381,6 +603,9 @@ object FolderImportRun {
         val items = pending.names.mapNotNull(PackUpdateItem::decode)
         active = true
         try {
+            if (pending.search != null) {
+                return finishSearch(app, updater::finishSearch, pending, systemStopped, onProgress)
+            }
             mutableState.update {
                 it.copy(running = true, update = it.update ?: UpdateState())
             }
@@ -408,22 +633,15 @@ object FolderImportRun {
                 return continueLater(app)
             }
             val summary = updateSummary(app, items.size, run)
-            val owed = updatesOwed(items, run)
-            val next = PendingImport(pending.tree, owed.map { it.encode() }, summary)
-            if (owed.isEmpty()) PendingImport.clear(app) else PendingImport.write(app, next)
-            mutableState.update {
-                State(
-                    message = summary,
-                    finished = it.finished + 1,
-                    unfinished = owed.isNotEmpty(),
-                    update = updateState(next)?.copy(
-                        review = run.results.count { r -> r.second is UpdateOutcome.NeedsReview },
-                    ),
-                )
-            }
-            return true
+            val owed = updatesOwed(items, run).map { it.encode() }
+            val next = PendingImport(pending.tree, owed, summary, SearchOwed.FINISHING)
+            PendingImport.write(app, next)
+            return finishSearch(
+                app, updater::finishSearch, next, systemStopped, onProgress,
+                review = run.results.count { r -> r.second is UpdateOutcome.NeedsReview },
+            )
         } catch (error: kotlinx.coroutines.CancellationException) {
-            continueLater(app)
+            if (PendingImport.read(app)?.search != null) interrupted(app) else continueLater(app)
             throw error
         } catch (error: LibraryUnavailableException) {
             return continueLater(app)
@@ -519,23 +737,12 @@ object FolderImportRun {
             return false
         }
         started = null
-        if (unfinished.isEmpty()) {
-            PendingImport.clear(app)
-            release(app, pending.tree)
-        } else {
-            PendingImport.write(app, PendingImport(pending.tree, unfinished, summary))
-        }
-        mutableState.update {
-            State(
-                running = false,
-                message = summary,
-                finished = it.finished + 1,
-                failed = failed,
-                failedTree = pending.tree.takeIf { failed.isNotEmpty() },
-                unfinished = unfinished.isNotEmpty(),
-            )
-        }
-        return true
+        if (unfinished.isEmpty()) release(app, pending.tree)
+        val next = PendingImport(pending.tree, unfinished, summary, SearchOwed.FINISHING)
+        PendingImport.write(app, next)
+        return finishSearch(
+            app, library::finishSearch, next, systemStopped, onProgress, failed = failed,
+        )
     }
 
     private suspend fun folderReadable(context: Context, tree: Uri): Boolean =
@@ -565,7 +772,9 @@ class FolderImportWorker(
         val pending = PendingImport.read(applicationContext) ?: return Result.success()
         val updating = pending.tree == UPDATES_TREE
         // Reported already: it waits for the person (FolderImportRun.retry).
-        if (pending.problem != null) return Result.success()
+        // A deferred merge waits for the app to start (resumeSearch).
+        if (pending.search == SearchOwed.DEFERRED) return Result.success()
+        if (pending.problem != null && pending.search == null) return Result.success()
         try {
             setForeground(
                 FolderImportNotices.foregroundInfo(applicationContext, "Starting…", updating),
@@ -577,9 +786,18 @@ class FolderImportWorker(
         val library = try {
             OfflineLibraryHolder.get(applicationContext)
         } catch (error: LibraryUnavailableException) {
+            // The installs are over; the merge can wait for the card.
+            if (pending.search != null) {
+                FolderImportRun.deferSearch(applicationContext)
+                return Result.success()
+            }
             return Result.retry()
         } catch (error: Exception) {
             error.rethrowIfCancelled()
+            if (pending.search != null) {
+                FolderImportRun.deferSearch(applicationContext)
+                return Result.success()
+            }
             val problem = if (updating) {
                 applicationContext.getString(R.string.update_all_unfinished, packErrorMessage(error))
             } else {
@@ -649,7 +867,21 @@ object FolderImportNotices {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        // REM-021.6: the finishing phase has no known length: a bar that
+        // only moves, and the time it has taken.
+        val finishing = FolderImportRun.state.value.finishing
         return NotificationCompat.Builder(context, CHANNEL_ID)
+            .apply {
+                if (finishing != null) {
+                    setProgress(0, 0, true)
+                    setUsesChronometer(true)
+                    setShowWhen(true)
+                    setWhen(
+                        System.currentTimeMillis() -
+                            (android.os.SystemClock.elapsedRealtime() - finishing.since),
+                    )
+                }
+            }
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(
                 if (updating) {

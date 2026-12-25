@@ -36,8 +36,10 @@ import uniffi.wiki_ffi.PackKind
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
 
-private const val MERGE_DELAY_MS = 20L
-private const val SETTLE_MS = 200L
+// Longer than a run takes from its batch's end to the finishing merge, as the
+// app's five seconds are.
+private const val MERGE_DELAY_MS = 500L
+private const val SETTLE_MS = 800L
 
 /** Stands in for the Rust library and its catalog. */
 private class FakeUpdater(ids: List<String>) : PackUpdater {
@@ -50,6 +52,9 @@ private class FakeUpdater(ids: List<String>) : PackUpdater {
 
     override suspend fun <T> batch(block: suspend () -> T): T =
         merges.let { if (it == null) block() else it.batch(block) }
+
+    override suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit): Boolean =
+        merges?.finish(stop, onStep) ?: true
 
     override suspend fun catalog(): OfficialCatalogInfo = catalogOf(
         *versions.map { (id, version) ->
@@ -377,5 +382,40 @@ class UpdateAllRunTest {
         assertEquals(0, during.finished)
         assertFalse(FolderImportRun.state.value.running)
         assertEquals(1, FolderImportRun.state.value.finished)
+    }
+
+    @Test
+    fun stoppingWhileAnUpdateFinishesKeepsItsSummaryAndSaysSearchIsNotReady(): Unit = runBlocking {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val mayStep = java.util.concurrent.CountDownLatch(1)
+        updater.merges = SearchMergeSchedule(scope, MERGE_DELAY_MS) { control ->
+            if (!control.stopRequested()) {
+                started.countDown()
+                mayStep.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                control.stopRequested()
+            }
+        }
+        start()
+        val run = scope.async(Dispatchers.Default) {
+            FolderImportRun.runUpdates(
+                context, updater, PendingImport.read(context)!!,
+                gate = { gate }, systemStopped = { false }, onProgress = {},
+            )
+        }
+        assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(1, FolderImportRun.state.value.finishing?.step)
+        assertEquals(SearchOwed.FINISHING, PendingImport.read(context)?.search)
+        FolderImportRun.requestStop(context)
+        mayStep.countDown()
+        assertTrue(run.await())
+
+        assertEquals(
+            "3 updated.\n" + context.getString(R.string.finishing_deferred),
+            message,
+        )
+        assertTrue(state.searchDeferred)
+        assertFalse(state.running)
+        assertFalse(state.unfinished)
+        assertEquals(SearchOwed.DEFERRED, PendingImport.read(context)?.search)
     }
 }

@@ -1,6 +1,11 @@
 package org.foundationlibrary.reader
 
 import android.app.Application
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import java.util.concurrent.Semaphore
+import androidx.work.WorkManager
+import android.app.Notification
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
@@ -104,5 +109,187 @@ class FolderImportFinishingTest {
         assertFalse(done.running)
         assertEquals(1, done.finished)
         assertTrue(done.message!!, done.message!!.startsWith("Installed 2 packs."))
+    }
+
+    // What the finishing phase shows, stops and survives.
+
+    /** A schedule whose merge takes a step at a time, when the test lets it. */
+    private fun stepping(steps: Int = 1000): Semaphore {
+        val allow = Semaphore(0)
+        installer.merges = SearchMergeSchedule(scope, 20) { control ->
+            for (step in 1..steps) {
+                if (control.stopRequested()) break
+                mergeStarted.countDown()
+                allow.tryAcquire(20, TimeUnit.SECONDS)
+            }
+        }
+        return allow
+    }
+
+    private fun owe(search: SearchOwed? = null, problem: String? = null) {
+        val owed = if (search == null) names else emptyList()
+        PendingImport.write(
+            context,
+            PendingImport(Uri.fromFile(folder), owed, problem, search),
+        )
+    }
+
+    private fun job(systemStopped: () -> Boolean = { false }) = scope.async {
+        FolderImportRun.run(context, installer, PendingImport.read(context)!!, systemStopped) {}
+    }
+
+    private fun state() = FolderImportRun.state.value
+
+    private fun queued() =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWork("folder-import").get()
+
+    private val deferredLine get() = context.getString(R.string.finishing_deferred)
+
+    @Test
+    fun theFinishingPhaseShowsItsStepAndAnIndeterminateNotice(): Unit = runBlocking {
+        val allow = stepping(steps = 2)
+        owe()
+        val run = job()
+        assertTrue(mergeStarted.await(10, TimeUnit.SECONDS))
+
+        assertEquals(1, state().finishing?.step)
+        assertEquals("Finishing: preparing search (step 1)", state().message)
+        assertEquals(SearchOwed.FINISHING, PendingImport.read(context)?.search)
+        val notice = FolderImportNotices
+            .foregroundInfo(context, state().message!!)
+            .notification
+        assertTrue(notice.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+        assertTrue(notice.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+
+        allow.release(2)
+        assertTrue(run.await())
+        assertNull(state().finishing)
+        assertNull(PendingImport.read(context))
+        val after = FolderImportNotices.foregroundInfo(context, "done").notification
+        assertFalse(after.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
+    }
+
+    @Test
+    fun stoppingTheFinishingPhaseSaysSearchIsStillBeingPrepared(): Unit = runBlocking {
+        val allow = stepping()
+        owe()
+        val run = job()
+        assertTrue(mergeStarted.await(10, TimeUnit.SECONDS))
+
+        FolderImportRun.requestStop(context)
+        assertTrue(state().stopping)
+        allow.release()
+        assertTrue(run.await())
+
+        assertFalse(state().running)
+        assertTrue(state().searchDeferred)
+        assertEquals("Installed 2 packs.\n$deferredLine", state().message)
+        assertEquals(SearchOwed.DEFERRED, PendingImport.read(context)?.search)
+        // Opening the pack screen again in this process does not undo the Stop.
+        FolderImportRun.restore(context)
+        assertFalse(state().running)
+        assertEquals(0, queued().size)
+    }
+
+    @Test
+    fun aStoppedMergeGoesOnWhenTheAppNextStarts(): Unit = runBlocking {
+        owe(SearchOwed.DEFERRED, "Installed 2 packs.\n$NOW_SEARCHABLE_LINE")
+
+        FolderImportRun.resumeSearch(context)
+
+        assertTrue(state().running)
+        assertNotNull(state().finishing)
+        assertEquals(1, queued().size)
+        assertTrue(job().await())
+        assertEquals("Installed 2 packs.\n$NOW_SEARCHABLE_LINE", state().message)
+        assertNull(PendingImport.read(context))
+    }
+
+    @Test
+    fun aProcessKilledWhileFinishingRestoresIntoFinishingAndEnds(): Unit = runBlocking {
+        owe(SearchOwed.FINISHING, "Installed 2 packs.\n$NOW_SEARCHABLE_LINE")
+
+        FolderImportRun.restore(context)
+
+        assertTrue(state().running)
+        assertNotNull(state().finishing)
+        assertEquals("Finishing: preparing search", state().message)
+        assertEquals(1, queued().size)
+        assertTrue(job().await())
+        assertFalse(state().running)
+        assertNull("nothing is installed again", installer.installed.firstOrNull())
+        assertNull(PendingImport.read(context))
+    }
+
+    @Test
+    fun stopBeforeTheRestoredJobRunsLeavesTheMergeOwed() {
+        owe(SearchOwed.FINISHING, "Installed 2 packs.")
+        FolderImportRun.restore(context)
+
+        FolderImportRun.requestStop(context)
+
+        assertFalse(state().running)
+        assertTrue(state().searchDeferred)
+        assertEquals(SearchOwed.DEFERRED, PendingImport.read(context)?.search)
+    }
+
+    @Test
+    fun aSystemStopWhileFinishingLeavesItOwedAndNotRunning(): Unit = runBlocking {
+        val allow = stepping()
+        owe()
+        var stopped = false
+        val run = job { stopped }
+        assertTrue(mergeStarted.await(10, TimeUnit.SECONDS))
+
+        stopped = true
+        allow.release()
+
+        assertFalse("runs again", run.await())
+        assertFalse(state().running)
+        assertEquals("Preparing search will continue shortly.", state().message)
+        assertEquals(SearchOwed.FINISHING, PendingImport.read(context)?.search)
+        assertEquals(0, state().finished)
+    }
+
+    @Test
+    fun filesThatFailedAreStillOwedAfterFinishing(): Unit = runBlocking {
+        mergeMayEnd.countDown()
+        File(folder, "b.wpack").writeText("not a pack")
+        owe()
+
+        assertTrue(job().await())
+
+        assertTrue(state().unfinished)
+        assertNull(PendingImport.read(context)?.search)
+        assertEquals(listOf("b.wpack"), PendingImport.read(context)?.names)
+        assertTrue(state().message!!, state().message!!.startsWith("Installed 1 pack."))
+    }
+
+    @Test
+    fun aMergeThatFailsDoesNotCallTheImportDone(): Unit = runBlocking {
+        installer.merges = SearchMergeSchedule(scope, 20) { throw IllegalStateException("full") }
+        owe()
+
+        assertTrue(job().await())
+
+        assertTrue(state().searchDeferred)
+        assertEquals("Installed 2 packs.\n$deferredLine", state().message)
+    }
+
+    @Test
+    fun anOwedMergeDoesNotBlockUpdateAll() {
+        owe(SearchOwed.DEFERRED, "Installed 2 packs.")
+        val item = PackUpdateItem("a", "enwiki/a", "enwiki", 3u, 2u, 1L, "A")
+
+        assertTrue(FolderImportRun.startUpdates(context, listOf(item)))
+    }
+
+    @Test
+    fun anOwedMergeSurvivesBeingWrittenAndRead() {
+        val pending = PendingImport(
+            Uri.fromFile(folder), names, "Installed 1 pack.\nb.wpack: No.", SearchOwed.DEFERRED,
+        )
+        PendingImport.write(context, pending)
+        assertEquals(pending, PendingImport.read(context))
     }
 }

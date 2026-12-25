@@ -504,9 +504,11 @@ fun OfflinePacksSection(
     // Refresh the list when a run finishes, even one started before this
     // screen was opened, and as an Update all moves from pack to pack.
     val updatedSoFar = folderRun.progress?.first.takeIf { folderRun.update != null }
-    LaunchedEffect(library, folderRun.finished, updatedSoFar) {
+    // The last pack of a batch shows while its search merge still runs.
+    val finishing = folderRun.finishing != null
+    LaunchedEffect(library, folderRun.finished, updatedSoFar, finishing) {
         val lib = library ?: return@LaunchedEffect
-        if (folderRun.finished > 0 || updatedSoFar != null) refresh(lib)
+        if (folderRun.finished > 0 || updatedSoFar != null || finishing) refresh(lib)
     }
 
     LaunchedEffect(library, pendingImport) {
@@ -524,7 +526,7 @@ fun OfflinePacksSection(
             volumeRequest = volumeRequest,
             onVolumeRequestConsumed = { volumeRequest = null },
             onCatalogChanged = { catalogTick += 1 },
-            reload = folderRun.finished to updatedSoFar,
+            reload = Triple(folderRun.finished, updatedSoFar, finishing),
         )
     }
 
@@ -654,7 +656,9 @@ fun OfflinePacksSection(
                         ThinProgress(null, Modifier.semantics { contentDescription = description })
                         PackTrustBadge(PackTrust.NOT_YET_CHECKED)
                     }
-                    PackAttention.IMPORTING -> if (folderRun.update != null) {
+                    PackAttention.IMPORTING -> if (folderRun.finishing != null) {
+                        FinishingProgress(folderRun, hero) { FolderImportRun.requestStop(context) }
+                    } else if (folderRun.update != null) {
                         UpdateProgress(folderRun, hero) { FolderImportRun.requestStop(context) }
                     } else {
                         folderRun.message?.let { AttentionTitle(it) }
@@ -812,6 +816,21 @@ fun OfflinePacksSection(
                 }
                 if (message == null && !folderRunning && !importOwed) {
                     folderRun.message?.let { ResultCard(it, error = folderRun.troubled) }
+                }
+                if (folderRun.searchDeferred) {
+                    PaperButton(
+                        onClick = { FolderImportRun.finishNow(context) },
+                        enabled = library != null && !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.finishing_now)) }
+                }
+                // A merge no job shows: after a single install or removal,
+                // or one left over from before the app started.
+                if (!folderRunning) {
+                    library?.let { lib ->
+                        val preparation by lib.searchPreparation.collectAsState()
+                        SearchPreparationNote(preparation)
+                    }
                 }
                 // Its own section, which says this, is filtered out.
                 if (filter == PackFilter.INSTALLED) official?.message?.let { ErrorText(it) }
