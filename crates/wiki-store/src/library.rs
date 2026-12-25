@@ -988,15 +988,7 @@ impl Library {
     /// silently forgotten). Search follows: a missing pack's articles are
     /// found through another copy, if any.
     fn recover(&self) -> Result<(), LibraryError> {
-        let staged: Vec<String> = {
-            let conn = lock(&self.conn);
-            let mut stmt = conn.prepare("SELECT digest FROM packs WHERE state='staging'")?;
-            let rows = stmt.query_map([], |row| row.get(0))?;
-            rows.collect::<Result<_, _>>()?
-        };
-        for digest in &staged {
-            self.discard_staged(digest)?;
-        }
+        self.discard_interrupted()?;
         // Nothing refers to what is removed here, so a removal that fails
         // (another program holds the file, a device error) waits for a later
         // open rather than keeping the library shut (REM-009.5).
@@ -1137,6 +1129,21 @@ impl Library {
             .optional()?)
     }
 
+    /// Discard every staging pack. Call it only when no install is running:
+    /// on open, or holding the writer lock.
+    fn discard_interrupted(&self) -> Result<(), LibraryError> {
+        let staged: Vec<String> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare("SELECT digest FROM packs WHERE state='staging'")?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        for digest in &staged {
+            self.discard_staged(digest)?;
+        }
+        Ok(())
+    }
+
     /// Remove a staging pack's rows and search entries (its file, if it was
     /// renamed into place, is the caller's).
     fn discard_staged(&self, digest: &str) -> Result<(), LibraryError> {
@@ -1176,8 +1183,9 @@ impl Library {
     ) -> Result<bool, LibraryError> {
         let header = read_header(&mut input, max_bytes)?;
         match self.state_of(&header.digest_hex())?.as_deref() {
-            Some("ready" | "staging") => return Ok(true),
-            // Missing, untrusted or damaged: importing it restores it.
+            Some("ready") => return Ok(true),
+            // Missing, untrusted or damaged: importing it restores it. A
+            // staging row is not an installed pack (see install_blocker).
             Some(_) => return Ok(false),
             None => {}
         }
@@ -1254,8 +1262,10 @@ impl Library {
     ) -> Result<Option<LibraryError>, LibraryError> {
         let digest = header.digest_hex();
         let conn = lock(&self.conn);
+        // A staging row is not an installed pack: it is an install still
+        // running, or one that failed and could not clean up.
         let usable: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM packs WHERE digest=?1 AND state IN ('ready','staging'))",
+            "SELECT EXISTS(SELECT 1 FROM packs WHERE digest=?1 AND state='ready')",
             params![digest],
             |row| row.get(0),
         )?;
@@ -1386,6 +1396,9 @@ impl Library {
         replacing: &[String],
         approve: impl FnOnce(&PackSummary) -> bool,
     ) -> Result<InstalledPack, LibraryError> {
+        // Installs run one at a time, so any staging rows are what a failed
+        // install could not clean up (REM-021.6).
+        self.discard_interrupted()?;
         let header = read_header(tee, max_bytes)?;
         let trust = verify(&header, &self.keyring).map_err(LibraryError::Signature)?;
         let authority = authority(trust_publisher(&trust));
