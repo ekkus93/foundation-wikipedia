@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 import uniffi.wiki_ffi.ArticleOfflineStatus
 import uniffi.wiki_ffi.ArticlePage
 import uniffi.wiki_ffi.SaveOutcome
@@ -184,8 +185,9 @@ class RustOfflineLibrary private constructor(
         // Rust calls back on this (I/O) thread; wait for the UI's decision.
         // (Bind the lambda first: inside the object `approve` is the override.)
         val decide = approve
+        val caller = currentCoroutineContext()
         val reviewer = object : InstallReviewer {
-            override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
+            override fun approve(review: PackReview): Boolean = awaitDecision(caller) { decide(review) }
         }
         return changing { it.installPackStream(source, reviewer, maxBytes.toULong()) }
     }
@@ -216,8 +218,9 @@ class RustOfflineLibrary private constructor(
     ): LibraryPack {
         require(maxBytes > 0) { "maxBytes must be positive" }
         val decide = approve
+        val caller = currentCoroutineContext()
         val reviewer = object : InstallReviewer {
-            override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
+            override fun approve(review: PackReview): Boolean = awaitDecision(caller) { decide(review) }
         }
         return changing { it.installPackFile(file.absolutePath, reviewer, maxBytes.toULong()) }
     }
@@ -293,7 +296,7 @@ class RustOfflineLibrary private constructor(
         val observer = observer(context, onProgress = onProgress)
         val decide = approve
         val reviewer = object : InstallReviewer {
-            override fun approve(review: PackReview): Boolean = runBlocking { decide(review) }
+            override fun approve(review: PackReview): Boolean = awaitDecision(context) { decide(review) }
         }
         // The pack and the image volumes it needs are one batch (REM-021).
         return batch {
@@ -485,3 +488,10 @@ internal fun requireOffMainThread() {
         "Rust library calls must not run on the main thread"
     }
 }
+
+/**
+ * Rust asks about a pack on its own thread and waits there for [decide], which
+ * may wait for the user. [caller] is the coroutine that asked for the install.
+ */
+internal fun awaitDecision(caller: CoroutineContext, decide: suspend () -> Boolean): Boolean =
+    runBlocking { decide() }
