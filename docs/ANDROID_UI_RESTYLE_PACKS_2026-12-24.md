@@ -100,6 +100,20 @@ been seen on a device.
 | "Offline packs" was larger than the page title | "Reading & offline" and "Offline packs" are both `GroupHeading`; "N packs installed · size" stays under the second |
 | An import result was three loose lines | Results and messages sit in a quiet card with one icon: a warning for errors, information otherwise. An unfinished import or update uses the same lines inside its card |
 
+A second run on the phone (the same build, before the fixes above) added:
+
+| Seen | Fix |
+| --- | --- |
+| A row grew two full-width buttons and a note for every image volume | One card of compact rows: the volume and its state ("Not installed", "Installed", "Downloading 40%"), "Get" when the catalog offers it, and a quiet "Import" or "Restore". The catalog hint appears once. "Remove…" and "Licence and credits" stay outside the disclosure |
+| "Hide licence and credits" kept a right-pointing chevron | Disclosures point down while closed and up while open, and are announced as collapsed or expanded |
+| "9079 image credits. Showing 50" seemed to have no way to see more | "Show more" was already there, after the fiftieth credit; the count line now says so |
+| Rows were cut off under the page title with no edge | A hairline at the top of the list once it is scrolled |
+| At font scale 1.3 a pack's title wrapped beside "Ready" | The title takes the width; "Ready" moves below when both do not fit |
+| The closing note said the offline choice does not "enable bookmarks" | Removed from the sentence, now a string resource (the desktop app does not share it) |
+
+There is no "Get all" for volumes: downloads run one at a time with no queue
+for single volumes, and adding one was not part of this.
+
 "Update all", which the first restyle left out, is described in
 `ANDROID_UPDATE_ALL_2026-12-24.md`.
 

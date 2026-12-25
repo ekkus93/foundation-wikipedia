@@ -821,6 +821,7 @@ fun OfflinePacksSection(
                             canImport,
                             onPickFile = { picker.launch(arrayOf("*/*")) },
                             onDownload = { volumeRequest = it },
+                            progress = official?.progress,
                         )
                     }
                     FlowRow(
@@ -1026,10 +1027,10 @@ internal fun InstalledPackStatus(pack: LibraryPack) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).widthIn(min = 180.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 "${pack.packId} · version ${pack.version}",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),

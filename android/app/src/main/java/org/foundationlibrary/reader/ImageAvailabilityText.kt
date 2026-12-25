@@ -30,6 +30,16 @@ object ImageAvailabilityText {
         }
     }
 
+    /** A volume's state in a few words, beside its name in the pack's list. */
+    fun stateLabel(status: VolumeStatus): String = when (status) {
+        VolumeStatus.PRESENT -> "Installed"
+        VolumeStatus.NOT_INSTALLED -> "Not installed"
+        VolumeStatus.FILE_MISSING -> "File missing"
+        VolumeStatus.DAMAGED -> "File damaged"
+        VolumeStatus.FAILED_VERIFICATION -> "Failed verification"
+        VolumeStatus.OTHER_SOURCE -> "From another source, not used"
+    }
+
     /** Lines for every volume that is not present, in the order given. */
     fun volumeLines(volumes: List<VolumeDependency>): List<String> =
         volumes.mapNotNull(::volumeLine)
@@ -71,7 +81,7 @@ object ImageAvailabilityText {
 
     /** Shown beside a disabled official download: its pack is not in the verified catalog yet. */
     const val REFRESH_CATALOG_HINT =
-        "Refresh the official catalog to download this volume, or import the volume file."
+        "Refresh the official catalog to download missing volumes, or import their files."
 
     /** Shown when a volume download is asked for while another download is running. */
     const val VOLUME_DOWNLOAD_BUSY_MESSAGE =

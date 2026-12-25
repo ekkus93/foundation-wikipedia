@@ -73,4 +73,5 @@
     </plurals>
     <string name="update_all_old_usable">Packs that were not updated keep their installed version.</string>
     <string name="update_all_notice_title">Updating offline packs</string>
+    <string name="offline_choice_note">The offline choice is kept when the app restarts. It does not download articles or certify missing images and attribution.</string>
 </resources>

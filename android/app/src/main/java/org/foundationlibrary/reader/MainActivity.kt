@@ -65,6 +65,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -635,8 +636,7 @@ private fun FoundationApp(session: ChatSession) {
                         },
                         footer = {
                             Note(
-                                "The offline choice persists across app restarts. It does not download " +
-                                    "articles, enable bookmarks, or certify missing images and attribution.",
+                                stringResource(R.string.offline_choice_note),
                             )
                         },
                     )

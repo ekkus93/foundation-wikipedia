@@ -46,7 +46,8 @@ internal fun creditText(credit: PackCredit): String = buildString {
 fun PackNoticesToggle(library: RustOfflineLibrary?, digest: String, name: String) {
     var open by remember(digest) { mutableStateOf(false) }
     val label = if (open) "Hide licence and credits" else "Licence and credits"
-    LinkButton(
+    DisclosureButton(
+        open = open,
         onClick = { open = !open },
         enabled = library != null,
         // QA-001: which pack, when several are listed.
@@ -109,6 +110,7 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
         } else {
             Text(
                 "$total image credit${if (total == 1L) "" else "s"}. Showing ${credits.size}." +
+                    (if (credits.size < total) " “Show more” at the end of the list adds the next ones." else "") +
                     if (notices.truncated) " This pack has more credits than can be listed here." else "",
             )
             for (credit in credits) {

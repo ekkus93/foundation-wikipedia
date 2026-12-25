@@ -112,7 +112,7 @@ class ImageAvailabilityTextTest {
     @Test
     fun theDisabledDownloadHintNamesTheCatalogAndTheImportFallback() {
         assertEquals(
-            "Refresh the official catalog to download this volume, or import the volume file.",
+            "Refresh the official catalog to download missing volumes, or import their files.",
             ImageAvailabilityText.REFRESH_CATALOG_HINT,
         )
     }

@@ -25,6 +25,7 @@ import org.foundationlibrary.reader.CardRow
 import org.foundationlibrary.reader.DockedList
 import org.foundationlibrary.reader.OfficialPackRow
 import org.foundationlibrary.reader.PACK_DOCK_TAG
+import org.foundationlibrary.reader.PACK_EDGE_TAG
 import org.foundationlibrary.reader.PACK_LIST_TAG
 import org.foundationlibrary.reader.PackAttention
 import org.foundationlibrary.reader.PackFilter
@@ -80,6 +81,14 @@ class PackScreenPartsTest {
         compose.onNodeWithTag(PACK_LIST_TAG).performScrollToNode(hasText("Row 59"))
         compose.onNodeWithText("Row 59").assertIsDisplayed()
         assertTrue(bottom("Row 59") <= top("Dock"))
+    }
+
+    @Test
+    fun aHairlineMarksTheTopOnceTheListIsScrolled() {
+        list()
+        compose.onNodeWithTag(PACK_EDGE_TAG).assertDoesNotExist()
+        compose.onNodeWithTag(PACK_LIST_TAG).performScrollToNode(hasText("Row 59"))
+        compose.onNodeWithTag(PACK_EDGE_TAG).assertIsDisplayed()
     }
 
     @Test

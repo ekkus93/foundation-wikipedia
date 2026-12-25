@@ -1,5 +1,11 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -86,6 +92,9 @@ private val FADE_HEIGHT = 12.dp
 /** The dock's own backing above its button. */
 private val DOCK_GAP = 12.dp
 
+/** Test tag of the hairline at the list's top, shown once it is scrolled. */
+internal const val PACK_EDGE_TAG = "pack-edge"
+
 /** Test tag of the docked button's opaque backing. */
 internal const val PACK_DOCK_TAG = "pack-dock"
 
@@ -157,6 +166,9 @@ internal fun DockedList(
                     if (!docked) item(key = "dock") { Box(Modifier.padding(top = 16.dp)) { dock() } }
                     item(key = "footer") { Column(Modifier.padding(top = 16.dp)) { footer() } }
                 }
+                // Once rows pass under the page's title, an edge says so.
+                val scrolled by remember(state) { derivedStateOf { state.canScrollBackward } }
+                if (scrolled) HairlineDivider(Modifier.align(Alignment.TopCenter).testTag(PACK_EDGE_TAG))
                 if (docked) {
                     Box(
                         Modifier
@@ -313,6 +325,35 @@ internal fun AttentionAction(
 }
 
 internal const val PACK_HERO_TAG = "pack-hero"
+
+/**
+ * A text button that opens and closes what is under it: the chevron points
+ * down while closed and up while open, and TalkBack says which it is.
+ */
+@Composable
+internal fun DisclosureButton(
+    open: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 48.dp)
+            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        contentPadding = PaddingValues(start = 4.dp, end = 2.dp),
+    ) {
+        content()
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+            modifier = Modifier.padding(start = 4.dp).size(18.dp),
+        )
+    }
+}
 
 /** A card's headline. */
 @Composable
