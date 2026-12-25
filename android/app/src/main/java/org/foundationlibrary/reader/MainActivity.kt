@@ -1,5 +1,8 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Snackbar
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -31,13 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -320,7 +320,11 @@ private fun FoundationApp(session: ChatSession) {
                     )
                 }
             },
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    Snackbar(data, shape = RoundedCornerShape(14.dp))
+                }
+            },
             bottomBar = {
                 // Hidden in Settings and while chat is open (it would sit
                 // under the sheet).
@@ -462,13 +466,12 @@ private fun FoundationApp(session: ChatSession) {
                     )
                 }
                 askToStream?.let { media ->
-                    AlertDialog(
-                        modifier = Modifier.focusRing(),
+                    AppDialog(
                         onDismissRequest = { askToStream = null },
-                        title = { Text("Play from Wikimedia?") },
-                        text = { Text(AV_STREAM_DISCLOSURE) },
+                        title = "Play from Wikimedia?",
+                        text = AV_STREAM_DISCLOSURE,
                         confirmButton = {
-                            TextButton(onClick = {
+                            InkButton(onClick = {
                                 // Play only once the choice is stored.
                                 val saved = offlinePreferences.edit()
                                     .putString(
@@ -481,7 +484,7 @@ private fun FoundationApp(session: ChatSession) {
                             }) { Text("Play") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { askToStream = null }) { Text("Cancel") }
+                            PaperButton(onClick = { askToStream = null }) { Text("Cancel") }
                         },
                     )
                 }
@@ -571,23 +574,26 @@ private fun FoundationApp(session: ChatSession) {
                             .background(MaterialTheme.colorScheme.background),
                         header = {
                             Text("Reading & offline", style = MaterialTheme.typography.titleLarge)
-                            Row(
-                                modifier = Modifier.switchRow(
-                                    checked = shell.offline,
-                                    onCheckedChange = setOfflineChoice,
-                                ),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Work offline", modifier = Modifier.weight(1f))
-                                Switch(checked = shell.offline, onCheckedChange = null)
+                            AppCard(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.switchRow(
+                                        checked = shell.offline,
+                                        onCheckedChange = setOfflineChoice,
+                                    ).padding(horizontal = CARD_INSET, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Text("Work offline", modifier = Modifier.weight(1f))
+                                    Switch(checked = shell.offline, onCheckedChange = null)
+                                }
                             }
                             if (offlinePersistenceFailed) {
-                                Text(
+                                ErrorLine(
                                     "The offline preference could not be saved. This session stays " +
                                         "offline; a previous choice may return after restart."
                                 )
                             }
-                            Text(
+                            Note(
                                 if (shell.offline) {
                                     "Work offline is on: the reader shows only articles from your " +
                                         "offline packs and makes no network requests."
@@ -598,7 +604,7 @@ private fun FoundationApp(session: ChatSession) {
                             )
                         },
                         footer = {
-                            Text(
+                            Note(
                                 "The offline choice persists across app restarts. It does not download " +
                                     "articles, enable bookmarks, or certify missing images and attribution.",
                             )
@@ -623,27 +629,33 @@ private fun FoundationApp(session: ChatSession) {
                             )
                         } else if (category == ReaderSettingsCategory.APPEARANCE_READING) {
                             Text("Appearance & Reading", style = MaterialTheme.typography.titleLarge)
-                            Text("Color theme")
-                            for (mode in ReaderThemeMode.entries) {
-                                Row(
-                                    modifier = Modifier.choiceRow(selected = themeMode == mode) {
-                                        setThemeChoice(mode)
-                                    },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(selected = themeMode == mode, onClick = null)
-                                    Text(mode.title)
+                            GroupHeading("Color theme", modifier = Modifier.padding(bottom = 8.dp))
+                            AppCard(modifier = Modifier.fillMaxWidth()) {
+                                ReaderThemeMode.entries.forEachIndexed { index, mode ->
+                                    if (index > 0) HairlineDivider()
+                                    Row(
+                                        modifier = Modifier.choiceRow(selected = themeMode == mode) {
+                                            setThemeChoice(mode)
+                                        }.padding(horizontal = CARD_INSET, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        RadioButton(selected = themeMode == mode, onClick = null)
+                                        Text(mode.title)
+                                    }
                                 }
                             }
                             if (themePersistenceFailed) {
-                                Text(
+                                ErrorLine(
                                     "Could not save the appearance choice. The previous theme remains " +
                                         "active; try again when storage is available.",
+                                    modifier = Modifier.padding(top = 8.dp),
                                 )
                             }
-                            Text(
+                            Note(
                                 "System follows the Android appearance setting. Light and Dark " +
                                     "override it for this app. Other reading controls are not available yet.",
+                                modifier = Modifier.padding(top = 8.dp),
                             )
                         } else if (category == ReaderSettingsCategory.HISTORY_SAVED_CONTENT) {
                             SavedContentSection(
@@ -666,9 +678,9 @@ private fun FoundationApp(session: ChatSession) {
                         } else if (category == ReaderSettingsCategory.AI_ASSISTANT) {
                             Text("AI Assistant", style = MaterialTheme.typography.titleLarge)
                             OnDeviceModelSection()
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                            HairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
                             LocalAiSection()
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                            HairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
                             HostedAiSection()
                         } else if (category == ReaderSettingsCategory.STORAGE) {
                             StorageSection()
@@ -678,7 +690,7 @@ private fun FoundationApp(session: ChatSession) {
                             AboutSection()
                         } else {
                             Text(category.title, style = MaterialTheme.typography.titleLarge)
-                            Text(
+                            Note(
                                 "No controls are available for this category in the development build. " +
                                     "Reader, AI and pack capabilities must be verified before settings " +
                                     "for those features are enabled.",

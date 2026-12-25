@@ -33,14 +33,16 @@ content descriptions and test tags are unchanged.
 | `ChatMarkdown.kt`, `ChatMath.kt` | | Produce styled text only; nothing to restyle. |
 | `AskSelectionActivity.kt` | | Shows no UI of its own except a system toast. Unchanged. |
 
-My files have no checkbox, slider, chip or snackbar.
+In `MainActivity.kt`: the "Color theme" radios and the "Work offline" switch are
+rows in cards, the "Play from Wikimedia?" dialog is an `AppDialog` (`InkButton`
+"Play", `PaperButton` "Cancel"), and the snackbar has 14 dp corners with the
+theme's inverse colours. The pack manager still hosts the "Reading & offline"
+header and footer.
+
+There is no checkbox, slider or chip in these screens.
 
 ## Not consistent, and why
 
-- The "Appearance & Reading" radios, the "Work offline" switch, the other
-  Settings page headings, the "Play from Wikimedia?" dialog and the snackbar
-  are drawn in `MainActivity.kt`, which is outside this change. They are not
-  in cards and the dialog keeps Material's text buttons.
 - The top bar's back control is words, not a 48 dp icon button: tests and
   TalkBack use those words.
 - Resting text fields are rimmed with `outline`, not the hairline: a field's
