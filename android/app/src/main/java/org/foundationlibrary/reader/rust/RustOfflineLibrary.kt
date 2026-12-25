@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -19,6 +20,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import uniffi.wiki_ffi.ArticleOfflineStatus
 import uniffi.wiki_ffi.ArticlePage
 import uniffi.wiki_ffi.SaveOutcome
@@ -491,7 +493,12 @@ internal fun requireOffMainThread() {
 
 /**
  * Rust asks about a pack on its own thread and waits there for [decide], which
- * may wait for the user. [caller] is the coroutine that asked for the install.
+ * may wait for the user. [caller] is the coroutine that asked for the install:
+ * cancelling it ends the wait as a refusal, so that a screen that is gone (the
+ * activity recreated with the review open) does not leave the library held.
  */
-internal fun awaitDecision(caller: CoroutineContext, decide: suspend () -> Boolean): Boolean =
-    runBlocking { decide() }
+internal fun awaitDecision(caller: CoroutineContext, decide: suspend () -> Boolean): Boolean = try {
+    runBlocking(caller[Job] ?: EmptyCoroutineContext) { decide() }
+} catch (_: CancellationException) {
+    false
+}
