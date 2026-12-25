@@ -154,6 +154,46 @@ fn a_failed_install_leaves_the_library_as_it_was() {
     assert!(points >= FAULTS.len(), "only {points} failure points");
 }
 
+/// REM-021.6: when the storage fails an install, the clean-up of what it had
+/// staged can fail with it. Trying again without restarting the app must
+/// then install the pack, not report it already installed.
+#[test]
+fn a_pack_whose_clean_up_also_failed_installs_on_the_next_try() {
+    let comet = second().bytes();
+    let mut points = 0;
+    for nth in 0.. {
+        let base = temp_root("fault-leftover");
+        let library = with_biology(&base);
+        fault::arm_storage_gone(nth, EIO);
+        let result = install(&library, &comet);
+        if !fault::disarm() {
+            result.unwrap();
+            let _ = std::fs::remove_dir_all(&base);
+            break;
+        }
+        points += 1;
+        let at = format!("storage gone after {nth} operations");
+        let header = wiki_pack_format::v2::container::read_header(&mut comet.as_slice(), u64::MAX);
+        let digest = header.unwrap().digest_hex();
+        let published = library
+            .packs()
+            .unwrap()
+            .iter()
+            .any(|pack| pack.digest == digest);
+        if !published {
+            assert!(
+                !library.is_installed(comet.as_slice(), u64::MAX).unwrap(),
+                "{at}: reported installed"
+            );
+            install(&library, &comet).unwrap_or_else(|error| panic!("{at}: {error:?}"));
+        }
+        assert_eq!(search_titles(&library, "coma"), vec!["Comet"], "{at}");
+        drop(library);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+    assert!(points > 0);
+}
+
 #[test]
 fn a_failed_supersede_leaves_exactly_one_readable_version() {
     let points = sweep(
