@@ -53,7 +53,7 @@ Level counts traced after every article batch of a 49-pack fresh import: each pa
 
 ## Tests
 
-- `library::tests::batch_merge` (new; a few seconds). FTS5 is given `hashsize` 1 and `pgsz` 64, so that 40-article packs behave as real ones do, and the pages each transaction writes are counted from SQLite's statement trace. `no_install_of_a_batch_pays_for_a_merge_cascade` allows one transaction four packs' index; before the fix the 7th pack wrote seven. `an_index_about_to_cascade_is_merged_in_steps_by_the_next_install` starts from 15 segments on levels 0 and 1. Both failed in commit `1a460382`. The other two cover deletes during a half-done merge and a merge step that fails.
+- `library::tests::batch_merge` (new; a few seconds). FTS5 is given `hashsize` 1 and `pgsz` 64, so that 40-article packs behave as real ones do, and the pages each transaction writes are counted from SQLite's statement trace. `no_install_of_a_batch_pays_for_a_merge_cascade` allows one transaction four packs' index; before the fix the 7th pack wrote seven. `an_index_about_to_cascade_is_merged_in_steps_by_the_next_install` starts from 15 segments on levels 0 and 1. Both failed in commit `e10be586`. The other two cover deletes during a half-done merge and a merge step that fails.
 - Three older tests installed ten or more tiny packs and expected no merge at all; they now install fewer.
 - Kill sweep: a `paydown` operation (two installs that merge as they go, one of them an update, then the merge), with a kill point before every step and before every step's commit.
 
