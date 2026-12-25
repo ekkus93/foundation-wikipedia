@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -349,5 +350,32 @@ class UpdateAllRunTest {
         PendingImport.write(context, PendingImport(folder, listOf("a.wpack"), "Not done."))
         assertFalse(FolderImportRun.startUpdates(context, items()))
         assertEquals(listOf("a.wpack"), PendingImport.read(context)?.names)
+    }
+
+    /** REM-021.6: the merge after the batch is part of the update. */
+    @Test
+    fun theUpdateIsNotDoneWhileTheFinalMergeRuns(): Unit = runBlocking {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val mayEnd = java.util.concurrent.CountDownLatch(1)
+        updater.merges = SearchMergeSchedule(scope, MERGE_DELAY_MS) {
+            started.countDown()
+            mayEnd.await(20, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        start()
+        val run = scope.async(Dispatchers.Default) {
+            FolderImportRun.runUpdates(
+                context, updater, PendingImport.read(context)!!,
+                gate = { gate }, systemStopped = { false }, onProgress = {},
+            )
+        }
+        assertTrue(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        Thread.sleep(SETTLE_MS)
+        val during = FolderImportRun.state.value
+        mayEnd.countDown()
+        run.await()
+        assertTrue("still running: $during", during.running)
+        assertEquals(0, during.finished)
+        assertFalse(FolderImportRun.state.value.running)
+        assertEquals(1, FolderImportRun.state.value.finished)
     }
 }
