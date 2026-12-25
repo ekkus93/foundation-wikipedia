@@ -25,13 +25,29 @@ import uniffi.wiki_ffi.PackTrust
 /** Stands for "an Update all" where [PendingImport] names a folder. */
 internal val UPDATES_TREE: Uri get() = Uri.parse("updates://official")
 
-/**
- * Search index room allowed for each pack of a batch, on top of its
- * download. An estimate: merging waits for the end of the batch
- * (SearchMergeSchedule), so the index can grow while it runs. On a PC, 49
- * packs grew it by about 2 GB.
+/*
+ * Room for the search index during an Update all, on top of the downloads:
+ * a fixed headroom for the batch plus an amount for each of its packs.
+ *
+ * Measured on a PC (ext4 on NVMe) on 2026-12-24, with the store merging in
+ * bounded steps during a batch (ADR 0014,
+ * docs/REM_021_6_BOUNDED_BATCH_MERGE_2026-12-24.md): updating 49 article
+ * packs, the database and its log together peaked at 2,034 MB from a start of
+ * 1,176 MB, 858 MB more, about 17.5 MB a pack; the old entries wait to be
+ * rewritten, and the log stayed near 50 MB. Importing the same packs into an
+ * empty library peaked 38 MB above its end size.
+ *
+ * The allowance is at least twice what was measured (2.2 times at 49 packs).
+ * The phone, exFAT, a nearly full card and batches of a few packs are
+ * unmeasured. Each pack is also checked before it starts, for its download
+ * plus HOLDING_FREE_MARGIN_BYTES.
  */
-internal const val UPDATE_SEARCH_ALLOWANCE_BYTES = 64L shl 20
+internal const val UPDATE_INDEX_HEADROOM_BYTES = 256L shl 20
+internal const val UPDATE_INDEX_BYTES_PER_PACK = 32L shl 20
+
+/** The search index allowance for a batch of [packs] packs. */
+internal fun updateIndexAllowanceBytes(packs: Int): Long =
+    if (packs == 0) 0 else UPDATE_INDEX_HEADROOM_BYTES + packs * UPDATE_INDEX_BYTES_PER_PACK
 
 /** Network failures in a row after which the batch waits for the person. */
 private const val NETWORK_FAILURES_BEFORE_PAUSE = 3
@@ -122,7 +138,7 @@ internal fun planUpdateAll(
         publisher = catalog.publisher,
         generated = catalog.generated,
         downloadBytes = download,
-        extraBytes = download + same.size * UPDATE_SEARCH_ALLOWANCE_BYTES,
+        extraBytes = download + updateIndexAllowanceBytes(same.size),
         freeBytes = freeBytes,
         withImages = same.count { it.downloadBytes > it.bytes },
         mobileData = mobileData,
