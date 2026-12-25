@@ -33,6 +33,24 @@ thread_local! {
     static KILL: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The operations made on this thread since [`trace`].
+    static TRACE: std::cell::RefCell<Option<Vec<Op>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Record every operation on this thread from now on.
+#[cfg(test)]
+pub(crate) fn trace() {
+    TRACE.with(|trace| *trace.borrow_mut() = Some(Vec::new()));
+}
+
+/// The operations recorded since [`trace`].
+#[cfg(test)]
+pub(crate) fn traced() -> Vec<Op> {
+    TRACE.with(|trace| trace.borrow_mut().take().unwrap_or_default())
+}
+
 /// Let the next `nth` operations of any kind on this thread pass, then end
 /// the process before the one after, with no unwinding or cleanup (for a
 /// child process of a kill harness; REM-008.4).
@@ -70,6 +88,11 @@ pub(crate) fn disarm() -> bool {
 pub(crate) fn hit(op: Op) -> io::Result<()> {
     #[cfg(test)]
     {
+        TRACE.with(|trace| {
+            if let Some(trace) = trace.borrow_mut().as_mut() {
+                trace.push(op);
+            }
+        });
         KILL.with(|kill| match kill.get() {
             Some(0) => std::process::abort(),
             Some(n) => kill.set(Some(n - 1)),

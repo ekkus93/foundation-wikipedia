@@ -171,6 +171,7 @@ impl Library {
                 let mut guard = lock(&self.conn);
                 let conn = Unflushed::new(&mut guard)?;
                 let changes = conn.0.total_changes();
+                fault::hit(Op::Commit)?;
                 conn.0.execute(
                     "INSERT INTO article_fts(article_fts, rank) VALUES('merge', ?1)",
                     params![MERGE_STEP_PAGES],

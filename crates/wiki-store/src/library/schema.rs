@@ -728,6 +728,7 @@ impl Library {
                     break;
                 }
                 let pages = (free - keep).min(RECLAIM_STEP_PAGES);
+                fault::hit(Op::Commit)?;
                 // A lost step is only pages still free.
                 let conn = Unflushed::new(&mut guard)?;
                 let mut stmt = conn

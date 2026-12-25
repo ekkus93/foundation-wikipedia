@@ -687,14 +687,42 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+// For the kill sweep's power-loss states (REM-009.5): the length of each log
+// after the latest flushed commit, written to a file the parent reads.
+#[cfg(test)]
+thread_local! {
+    static FLUSH_LOG: std::cell::RefCell<Option<(Vec<PathBuf>, PathBuf)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+const FULL_LEVEL: i64 = 2;
+
+#[cfg(test)]
+fn note_flushed() {
+    FLUSH_LOG.with(|log| {
+        if let Some((logs, out)) = log.borrow().as_ref() {
+            let lengths: Vec<String> = logs
+                .iter()
+                .map(|path| fs::metadata(path).map_or(0, |meta| meta.len()).to_string())
+                .collect();
+            let _ = fs::write(out, lengths.join(" "));
+        }
+    });
+}
+
 fn commit(tx: rusqlite::Transaction<'_>) -> Result<(), LibraryError> {
     fault::hit(Op::Commit)?;
     #[cfg(test)]
-    {
-        let level = tx.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
-        COMMIT_LEVELS.with(|levels| levels.borrow_mut().push(level));
-    }
+    let level: i64 = tx.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
     tx.commit()?;
+    #[cfg(test)]
+    {
+        COMMIT_LEVELS.with(|levels| levels.borrow_mut().push(level));
+        if level == FULL_LEVEL {
+            note_flushed();
+        }
+    }
     Ok(())
 }
 

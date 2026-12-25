@@ -29,6 +29,7 @@ mod pack_saves;
 mod redirect_names;
 mod schema;
 mod split;
+mod sweep;
 mod title_ranking;
 
 /// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
