@@ -24,6 +24,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use wiki_core::work_offline;
+
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 
@@ -66,6 +68,8 @@ pub struct HostedChatProvider {
     provider: HostedProvider,
     key: ApiKey,
     target: Target,
+    /// The Work offline switch this provider asks before it connects.
+    gate: &'static work_offline::Gate,
 }
 
 impl std::fmt::Debug for HostedChatProvider {
@@ -128,6 +132,7 @@ impl HostedChatProvider {
                 port: 443,
                 tls: Arc::new(tls),
             },
+            gate: work_offline::global(),
         })
     }
 
@@ -148,6 +153,7 @@ impl HostedChatProvider {
                 port,
                 tls: Arc::new(tls),
             },
+            gate: work_offline::global(),
         }
     }
 
@@ -653,5 +659,52 @@ mod tests {
         let debug = format!("{provider:?}");
         assert!(debug.contains("api.anthropic.com"));
         assert!(!debug.contains("sk-test-secret-value"));
+    }
+
+    /// Work offline: neither the chat request nor the connection check (one
+    /// streamed prompt) opens a socket to the provider.
+    #[test]
+    fn work_offline_refuses_a_hosted_request_before_connecting() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let tls = ClientConfig::builder_with_provider(ring())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth();
+        let gate: &'static work_offline::Gate = Box::leak(Box::default());
+        gate.set_offline(true);
+        for hosted in [HostedProvider::Anthropic, HostedProvider::OpenAi] {
+            let mut provider = HostedChatProvider::with_test_target(
+                hosted,
+                ApiKey::new("sk-test-not-a-real-key".into()).unwrap(),
+                "localhost",
+                port,
+                tls.clone(),
+            );
+            provider.gate = gate;
+            let request = GenerateRequest {
+                model: "m".into(),
+                messages: vec![Message {
+                    role: MessageRole::User,
+                    content: "question".into(),
+                }],
+                max_output_tokens: 8,
+            };
+            // The handshake of an allowed request would wait for this
+            // listener for ever; the cancellation bounds the failure.
+            let cancellation = CancellationToken::default();
+            let canceller = cancellation.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(5));
+                canceller.cancel();
+            });
+            assert_eq!(
+                provider.stream(&request, &cancellation, &mut |_| Ok(())),
+                Err(ProviderError::WorkingOffline)
+            );
+            assert!(listener.accept().is_err(), "no connection may be made");
+        }
     }
 }

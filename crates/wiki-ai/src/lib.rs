@@ -130,6 +130,9 @@ pub enum ProviderError {
     /// `length`, stop reason `max_tokens`), not because the model finished
     /// or refused. No part of it is used as an answer.
     OutputLimit,
+    /// Work offline is on: no connection was made, or the one in progress
+    /// was stopped (`wiki_core::work_offline`).
+    WorkingOffline,
 }
 
 /// Cooperative cancellation shared across UI and adapter threads.

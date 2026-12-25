@@ -1393,6 +1393,8 @@ pub enum HostedAiError {
     /// Connection, TLS or certificate failure.
     Network,
     InvalidResponse,
+    /// Work offline is on: nothing was sent, or the request was stopped.
+    WorkingOffline,
 }
 
 impl std::fmt::Display for HostedAiError {
@@ -1413,6 +1415,7 @@ impl From<wiki_ai::ProviderError> for HostedAiError {
             E::Timeout | E::Cancelled => Self::Timeout,
             E::Transport => Self::Network,
             E::InvalidResponse => Self::InvalidResponse,
+            E::WorkingOffline => Self::WorkingOffline,
         }
     }
 }
@@ -1567,6 +1570,9 @@ pub enum ChatError {
     /// model spent it all thinking, so there is no complete answer. Not a
     /// refusal; a shorter question or a model that thinks less may work.
     OutputLimit,
+    /// Work offline is on: nothing was sent to the model server or provider,
+    /// or the request to it was stopped.
+    WorkingOffline,
 }
 
 /// Why the on-device model cannot answer now.
@@ -1630,6 +1636,7 @@ impl From<wiki_ai::ProviderError> for ChatError {
                 HostedAiError::Network => Self::Network,
                 HostedAiError::InvalidResponse => Self::InvalidResponse,
                 HostedAiError::InvalidKey | HostedAiError::InvalidRequest => Self::InvalidInput,
+                HostedAiError::WorkingOffline => Self::WorkingOffline,
             },
         }
     }
@@ -1710,6 +1717,8 @@ pub enum LocalAiError {
     /// The server lists no models.
     NoModels,
     Cancelled,
+    /// Work offline is on: the server was not contacted.
+    WorkingOffline,
 }
 
 impl std::fmt::Display for LocalAiError {
@@ -1727,6 +1736,7 @@ impl From<wiki_ai::local_selection::SelectionError> for LocalAiError {
         match error {
             S::InvalidEndpoint(_) | S::UnknownModel => Self::InvalidEndpoint,
             S::Provider(P::Cancelled) => Self::Cancelled,
+            S::Provider(P::WorkingOffline) => Self::WorkingOffline,
             S::Provider(P::Timeout) => Self::Timeout,
             S::Provider(P::Transport) => Self::Unreachable,
             S::Provider(P::InvalidRequest | P::DestinationNotAllowed | P::Unsupported) => {
