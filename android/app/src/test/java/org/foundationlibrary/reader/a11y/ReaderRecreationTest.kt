@@ -66,7 +66,7 @@ private fun articlePack(n: Int, volumes: List<VolumeDependency>) = LibraryPack(
 )
 
 /** A library with one article, "Moon", in the second of two packs. */
-private class MoonLibrary : OfflineLibrary(NoHandle) {
+internal class MoonLibrary : OfflineLibrary(NoHandle) {
     override fun listPacks() = listOf(articlePack(1, emptyList()), articlePack(2, missing))
     override fun hasLegacyPacks() = false
     override fun searchState() = SearchIndexState.READY
