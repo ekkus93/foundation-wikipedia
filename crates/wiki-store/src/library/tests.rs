@@ -19,6 +19,7 @@ use crate::record_codec::append_record_frame;
 use crate::search_index::TermMatch;
 
 mod availability;
+mod batch_merge;
 mod faults;
 mod ingest;
 mod kill;
