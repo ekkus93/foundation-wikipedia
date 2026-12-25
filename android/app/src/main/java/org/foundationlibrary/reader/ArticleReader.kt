@@ -43,6 +43,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -176,6 +178,20 @@ internal fun documentResponse(html: String): WebResourceResponse = WebResourceRe
     ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)),
 )
 
+/**
+ * What the app adds to a page's own style. Its padding already clears the
+ * floating toolbar; this keeps what a keyboard scrolls to clear of it too, and
+ * draws an image that is not installed as a quiet box in the page's colours.
+ */
+private const val APP_PAGE_STYLE =
+    "html{scroll-padding-bottom:96px}" +
+        ".foundation-image-note.foundation-image-unavailable" +
+        "{border:1px solid var(--rule);background:transparent;color:var(--muted)}"
+
+/** [document] (built in Rust) with [APP_PAGE_STYLE] after its own style. */
+internal fun withAppStyle(document: String): String =
+    document.replaceFirst("</head>", "<style>$APP_PAGE_STYLE</style></head>")
+
 private const val WELCOME_HTML = """
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -183,7 +199,7 @@ private const val WELCOME_HTML = """
 <style>
 @font-face{font-family:Literata;src:url(https://foundation.invalid/fonts/literata_regular.ttf)}
 html{background:#fbf8f1}:root.dark{background:#1b1d21}
-body{margin:24px;font:17px/1.65 Literata,Georgia,serif;color:#1f2430}
+body{margin:24px 24px 96px;font:17px/1.65 Literata,Georgia,serif;color:#1f2430}
 :root.dark body{color:#e8e4da}
 h1{font:400 28px Literata,Georgia,serif;border-bottom:1px solid #d5cfc3}
 :root.dark h1{border-bottom-color:#45474c}
@@ -221,6 +237,8 @@ fun ArticleReader(
     controls: ReaderControls = remember { ReaderControls() },
     /** The chat sheet, actions menu or Settings is open above the reader: Back belongs to it. */
     overlayOpen: Boolean = false,
+    /** The height at the foot that the floating toolbar covers. */
+    bottomOverlay: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -648,6 +666,10 @@ fun ArticleReader(
     // A new page starts with the search bar showing.
     LaunchedEffect(navigation.position, navigation.stops.size) { barShown = true }
 
+    // What the article page is painted in; the reader's own surfaces match it.
+    val pageColor = Color(ReaderBackground.argb(dark))
+    // The images notice closed for these articles, until the app is left.
+    var dismissedNotices by rememberSaveable { mutableStateOf(listOf<String>()) }
     Column(modifier = modifier.fillMaxSize()) {
         if (!hidden && libraryProblem != null) {
             ReaderErrorLine(libraryProblem!!)
@@ -851,8 +873,8 @@ fun ArticleReader(
                     // that to Wikimedia's image hosts.
                     view.settings.blockNetworkLoads = shown !is ReaderContent.Online || workingOffline
                     val (url, html) = when (shown) {
-                        is ReaderContent.Article -> shown.page.baseUrl to shown.page.document
-                        is ReaderContent.Online -> shown.page.baseUrl to shown.page.document
+                        is ReaderContent.Article -> shown.page.baseUrl to withAppStyle(shown.page.document)
+                        is ReaderContent.Online -> shown.page.baseUrl to withAppStyle(shown.page.document)
                         ReaderContent.Welcome -> ReaderLinks.ORIGIN + "/" to
                             if (dark) WELCOME_HTML.replace("<html lang=\"en\">", "<html lang=\"en\" class=\"dark\">")
                             else WELCOME_HTML
@@ -902,8 +924,18 @@ fun ArticleReader(
             // REM-014.2: what the pack deliberately left out, with no action.
             val omittedLine = (content as? ReaderContent.Article)?.page?.omittedImages
                 ?.let(ImageAvailabilityText::omittedLine)
-            if (!hidden && navigation.results == null) {
-                ImageNotices(imageBanner, omittedLine, onManagePacks, Modifier.align(Alignment.BottomCenter))
+            val noticeKey = (content as? ReaderContent.Article)?.page
+                ?.let { "${it.project}:${it.pageId}" }
+            if (!hidden && navigation.results == null && noticeKey != null && noticeKey !in dismissedNotices) {
+                ImageNotices(
+                    imageBanner,
+                    omittedLine,
+                    onManagePacks,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = bottomOverlay),
+                    onDismiss = {
+                        dismissedNotices = (dismissedNotices + noticeKey).takeLast(ReaderNavigation.MAX_DEPTH)
+                    },
+                )
             }
             val shownResults = navigation.results
             if (!hidden && shownResults != null) {
@@ -921,8 +953,11 @@ fun ArticleReader(
                     SideEffect { resultsList.set(at to listState) }
                     LazyColumn(
                         state = listState,
+                        // Ends above the toolbar, so that a row reached by
+                        // keyboard is never behind it.
                         modifier = Modifier.fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surface)
+                            .background(pageColor)
+                            .padding(bottom = bottomOverlay)
                             .semantics { contentDescription = "Search results" },
                     ) {
                         if (shownResults.hits == null) {
@@ -957,7 +992,8 @@ fun ArticleReader(
                     it,
                     onRetry = OfflineLibraryHolder::retry,
                     modifier = Modifier.fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(pageColor)
+                        .padding(bottom = bottomOverlay)
                         .verticalScroll(rememberScrollState())
                         .padding(24.dp),
                 )

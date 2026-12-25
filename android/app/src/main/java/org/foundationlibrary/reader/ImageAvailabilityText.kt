@@ -77,21 +77,30 @@ object ImageAvailabilityText {
             counts.entries.joinToString(", ") { (label, n) -> "$label ($n)" } + "."
     }
 
-    /** What the reader says about the images an open article cannot show. */
+    /**
+     * What the reader says about the images an open article cannot show: the
+     * [headline] counts them and their volumes; [volumeLines] name each
+     * volume, for whoever asks.
+     */
     data class ArticleBanner(val headline: String, val volumeLines: List<String>)
 
     /** Null when every image can be shown. */
     fun articleBanner(unavailable: List<UnavailableImage>): ArticleBanner? {
         if (unavailable.isEmpty()) return null
         val n = unavailable.size
-        val headline = if (n == 1) "1 image in this article is not available offline."
-        else "$n images in this article are not available offline."
+        val images = if (n == 1) "1 image in this article is not available offline"
+        else "$n images in this article are not available offline"
         val volumes = unavailable.mapNotNull { it.volume }.distinctBy { it.lineage }
-        val lines = if (volumes.isEmpty()) {
-            listOf("The image volume that holds them is not installed.")
-        } else {
-            volumes.map { volumeLine(it) ?: "Image volume ${it.lineage} does not hold them." }
+        // Older packs do not say which volume holds an image.
+        if (volumes.isEmpty()) {
+            val whose = if (n == 1) "its" else "their"
+            return ArticleBanner("$images: $whose image volume is not installed.", emptyList())
         }
-        return ArticleBanner(headline, lines)
+        val count = volumes.size
+        // "Not installed" only when that is what is wrong with all of them.
+        val state = if (volumes.all { it.status == VolumeStatus.NOT_INSTALLED }) "not installed" else "unavailable"
+        val why = if (count == 1) "1 image volume is $state" else "$count image volumes are $state"
+        val lines = volumes.map { volumeLine(it) ?: "Image volume ${it.lineage} does not hold them." }
+        return ArticleBanner("$images: $why.", lines)
     }
 }

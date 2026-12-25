@@ -68,3 +68,15 @@ Nothing has been seen on a phone. CI ran the instrumented tests on its API 35
 emulator for `1db7f684`: 95 passed. The on-device model rows, bookmarks, history and the dialogs were
 not rendered. TalkBack, keyboard focus, landscape, RTL and font scale 1.3 have
 not been checked on a device.
+
+## After the first look on a phone (Galaxy A54, 2026-12-24)
+
+- Settings was titled twice, and other pages showed a second title under the
+  bar. The bar now has the way back on its own row and the page's one title
+  below it; the pages no longer title themselves. "Reading & offline" is a
+  group heading.
+- Switches and radio buttons take their colours from `appSwitchColors()` and
+  `appRadioColors()` (`SettingsParts.kt`): a quiet thumb on a rimmed neutral
+  track when off, ink when on. The pack manager's own switch and radios are
+  left to its owner.
+- No text field takes the keyboard outline; its own rim turns to ink.

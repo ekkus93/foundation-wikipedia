@@ -77,10 +77,13 @@ class ImageAvailabilityTextTest {
                 UnavailableImage("C.png", "cc", vol(VolumeStatus.DAMAGED, "a/2")),
             ),
         )!!
-        assertEquals("3 images in this article are not available offline.", banner.headline)
+        assertEquals(
+            "3 images in this article are not available offline: 2 image volumes are unavailable.",
+            banner.headline,
+        )
         assertEquals(2, banner.volumeLines.size)
         assertEquals(
-            "1 image in this article is not available offline.",
+            "1 image in this article is not available offline: 1 image volume is not installed.",
             ImageAvailabilityText.articleBanner(listOf(UnavailableImage("A.png", "aa", missing)))!!.headline,
         )
     }
@@ -88,7 +91,22 @@ class ImageAvailabilityTextTest {
     @Test
     fun anImageWithNoKnownVolumeStillGetsAnExplanation() {
         val banner = ImageAvailabilityText.articleBanner(listOf(UnavailableImage("", "aa", null)))!!
-        assertEquals(1, banner.volumeLines.size)
+        assertEquals(
+            "1 image in this article is not available offline: its image volume is not installed.",
+            banner.headline,
+        )
+        assertEquals(emptyList<String>(), banner.volumeLines)
+    }
+
+    @Test
+    fun volumesThatAreAllNotInstalledAreCountedAsSuch() {
+        val images = (1..12).map {
+            UnavailableImage("$it.png", "$it", vol(VolumeStatus.NOT_INSTALLED, "a/${it % 6}"))
+        }
+        assertEquals(
+            "12 images in this article are not available offline: 6 image volumes are not installed.",
+            ImageAvailabilityText.articleBanner(images)!!.headline,
+        )
     }
 
     @Test

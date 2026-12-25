@@ -91,3 +91,26 @@ Not checked: nothing was seen on a device or emulator, and no instrumented test
 was run. Appearance in both themes, landscape, right-to-left layout, font scale
 1.3 on a 360 dp screen, TalkBack order, D-pad focus and the keyboard over the
 toolbar are all unverified.
+
+## After the first look on a phone (Galaxy A54, 2026-12-24)
+
+- **Pale rectangle in the toolbar.** The bar was 92 % opaque with an elevation
+  shadow. Android draws that shadow under the surface, where it showed through
+  as an uneven rectangle. The bar is now opaque.
+- **Seam between chrome and page.** On the reader, everything behind the search
+  field, the toolbar and the system bars is now the article page's colour
+  (`ReaderBackground`). The page runs on under the toolbar, down to the
+  phone's navigation bar; this replaces "the article does not run under the
+  toolbar" above. The article style already had 96 px of bottom padding; the
+  welcome page was given the same. Search results, image notices and the
+  upgrade card stay above the toolbar.
+- **Images notice.** One short card: a sentence with the image and volume
+  counts, "Manage image volumes", "Show volumes" for the names, and a close
+  button that hides it for that article until the app is left.
+- **"Image not installed" box.** A hairline box in the page's own colours,
+  added by the app after the page's style (`withAppStyle`); the Rust
+  stylesheet, which the desktop app shares, is unchanged.
+- **Search field focus.** While the field has focus its rim is 2 dp ink, and
+  the keyboard outline is not drawn round any text field (`typingFocus`).
+  Buttons and other controls are outlined as before.
+- **Source menu.** Card surface, 14 dp corners, hairline rim.

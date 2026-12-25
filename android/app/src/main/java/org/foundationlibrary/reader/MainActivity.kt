@@ -25,7 +25,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -56,9 +64,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
@@ -310,6 +318,14 @@ private fun FoundationApp(session: ChatSession) {
     MaterialTheme(colorScheme = scheme, typography = ReaderTypography) {
         Scaffold(
             modifier = Modifier.focusRing(),
+            // The reader is one surface in the article page's colour, behind
+            // the system bars, the search field and the floating toolbar.
+            containerColor = if (shell.settingsOpen) {
+                MaterialTheme.colorScheme.background
+            } else {
+                Color(ReaderBackground.argb(isDark))
+            },
+            contentColor = MaterialTheme.colorScheme.onBackground,
             // Reading needs no title bar: the search bar is at the top.
             topBar = {
                 if (shell.settingsOpen) {
@@ -353,8 +369,20 @@ private fun FoundationApp(session: ChatSession) {
         ) { padding ->
             // Consumed so the chat sheet's keyboard padding does not add the
             // navigation bar a second time.
+            // The toolbar floats over the article, which runs on beneath it
+            // down to the phone's navigation bar.
+            val direction = LocalLayoutDirection.current
+            val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val underToolbar = (padding.calculateBottomPadding() - navigationBar).coerceAtLeast(0.dp)
             Box(
-                modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                modifier = Modifier.fillMaxSize()
+                    .padding(
+                        start = padding.calculateStartPadding(direction),
+                        top = padding.calculateTopPadding(),
+                        end = padding.calculateEndPadding(direction),
+                        bottom = padding.calculateBottomPadding() - underToolbar,
+                    )
+                    .consumeWindowInsets(padding)
                     // REM-016.3: Escape closes the reader menu, as Back does.
                     .onPreviewKeyEvent { event ->
                         val escape = event.key == Key.Escape && event.type == KeyEventType.KeyDown
@@ -402,6 +430,7 @@ private fun FoundationApp(session: ChatSession) {
                             .openSettingsCategory(ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA)
                     },
                     controls = readerControls,
+                    bottomOverlay = underToolbar,
                     onMessage = { requested, requestedUrl ->
                         // An outside link is offered only when it could work
                         // now; otherwise the reader says what is needed.
@@ -559,7 +588,8 @@ private fun FoundationApp(session: ChatSession) {
                     // The menu opened from the bottom bar's ⋮, above that overlay.
                     if (!shell.chatOpen) {
                         ReaderActionsMenu(
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = underToolbar + 12.dp),
                             chatFocus = chatActionFocus,
                             onChat = { shell = shell.showChat() },
                             onOffline = { openOfflineSheet() },
@@ -573,7 +603,7 @@ private fun FoundationApp(session: ChatSession) {
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
                         header = {
-                            Text("Reading & offline", style = MaterialTheme.typography.titleLarge)
+                            GroupHeading("Reading & offline", Modifier.semantics { heading() })
                             AppCard(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                                 Row(
                                     modifier = Modifier.switchRow(
@@ -584,7 +614,7 @@ private fun FoundationApp(session: ChatSession) {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Text("Work offline", modifier = Modifier.weight(1f))
-                                    Switch(checked = shell.offline, onCheckedChange = null)
+                                    Switch(checked = shell.offline, onCheckedChange = null, colors = appSwitchColors())
                                 }
                             }
                             if (offlinePersistenceFailed) {
@@ -614,21 +644,19 @@ private fun FoundationApp(session: ChatSession) {
                     Column(
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
-                            .verticalScroll(rememberScrollState()).padding(20.dp),
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp),
                     ) {
                         val category = shell.settingsCategory
                         if (category == null) {
-                            Text("Settings", style = MaterialTheme.typography.titleLarge)
                             SettingsMenu(
                                 ReaderSettingsCategory.entries.map { item ->
                                     SettingsMenuEntry(item.title, item.description, item.icon) {
                                         shell = shell.openSettingsCategory(item)
                                     }
                                 },
-                                modifier = Modifier.padding(top = 12.dp),
                             )
                         } else if (category == ReaderSettingsCategory.APPEARANCE_READING) {
-                            Text("Appearance & Reading", style = MaterialTheme.typography.titleLarge)
                             GroupHeading("Color theme", modifier = Modifier.padding(bottom = 8.dp))
                             AppCard(modifier = Modifier.fillMaxWidth()) {
                                 ReaderThemeMode.entries.forEachIndexed { index, mode ->
@@ -640,7 +668,7 @@ private fun FoundationApp(session: ChatSession) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
-                                        RadioButton(selected = themeMode == mode, onClick = null)
+                                        RadioButton(selected = themeMode == mode, onClick = null, colors = appRadioColors())
                                         Text(mode.title)
                                     }
                                 }
@@ -676,7 +704,6 @@ private fun FoundationApp(session: ChatSession) {
                                 },
                             )
                         } else if (category == ReaderSettingsCategory.AI_ASSISTANT) {
-                            Text("AI Assistant", style = MaterialTheme.typography.titleLarge)
                             OnDeviceModelSection()
                             HairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
                             LocalAiSection()
@@ -689,7 +716,6 @@ private fun FoundationApp(session: ChatSession) {
                         } else if (category == ReaderSettingsCategory.ABOUT) {
                             AboutSection()
                         } else {
-                            Text(category.title, style = MaterialTheme.typography.titleLarge)
                             Note(
                                 "No controls are available for this category in the development build. " +
                                     "Reader, AI and pack capabilities must be verified before settings " +

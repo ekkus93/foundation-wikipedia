@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -152,10 +153,16 @@ internal fun ReaderSearchBar(
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            // A card with a hairline rim, which darkens while typing.
+            // A card with a hairline rim, which turns to ink while it has
+            // focus, in place of the keyboard outline (see typingFocus).
             modifier = Modifier.fillMaxWidth()
+                .typingFocus()
                 .shadow(1.dp, shape)
-                .border(1.dp, if (focused) colors.outline else colors.outlineVariant, shape)
+                .border(
+                    if (focused) 2.dp else 1.dp,
+                    if (focused) colors.onSurface else colors.outlineVariant,
+                    shape,
+                )
                 .fieldName(if (online) "Search Wikipedia" else "Search offline articles"),
         )
         if (below) SourceButton(online, workingOffline, onChooseSource)
@@ -205,6 +212,9 @@ private fun SourceButton(online: Boolean, workingOffline: Boolean, onChooseSourc
             expanded = menu,
             onDismissRequest = { menu = false },
             modifier = Modifier.focusRing(),
+            shape = RoundedCornerShape(14.dp),
+            containerColor = colors.surfaceContainerLowest,
+            border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
             DropdownMenuItem(
                 text = { Text("Offline packs") },

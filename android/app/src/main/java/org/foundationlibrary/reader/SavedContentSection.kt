@@ -115,7 +115,6 @@ fun SavedContentSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("History & Saved Content", style = MaterialTheme.typography.titleLarge)
         AppCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.switchRow(checked = historyEnabled, onCheckedChange = onHistoryChoice)
@@ -124,7 +123,7 @@ fun SavedContentSection(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Save reading history", modifier = Modifier.weight(1f))
-                Switch(checked = historyEnabled, onCheckedChange = null)
+                Switch(checked = historyEnabled, onCheckedChange = null, colors = appSwitchColors())
             }
         }
         Note(

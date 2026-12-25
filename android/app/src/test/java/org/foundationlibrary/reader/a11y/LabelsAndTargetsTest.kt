@@ -166,4 +166,23 @@ class LabelsAndTargetsTest {
         compose.onNodeWithText("2 images are not installed.").assertExists()
         compose.onNodeWithText("Manage image volumes").assertExists()
     }
+
+    @Test
+    fun theImageNoticeKeepsVolumeNamesBehindADisclosureAndCanBeDismissed() {
+        val banner = ImageAvailabilityText.ArticleBanner("2 images are not installed.", listOf("Volume A"))
+        var dismissed = 0
+        compose.setContent { AppTheme { ImageNotices(banner, null, onManagePacks = {}, onDismiss = { dismissed++ }) } }
+        compose.onNodeWithText("Volume A").assertDoesNotExist()
+        compose.onNodeWithText("Show volumes").performClick()
+        compose.onNodeWithText("Volume A").assertExists()
+        compose.onNodeWithText("Hide volumes").performClick()
+        compose.onNodeWithText("Volume A").assertDoesNotExist()
+        val min = with(compose.density) { 48.dp.toPx() } - 0.5f
+        for (node in clickable()) {
+            val touch = node.touchBoundsInRoot
+            assertTrue("${node.spoken()}: ${touch.width} x ${touch.height}", touch.width >= min && touch.height >= min)
+        }
+        compose.onNodeWithContentDescription("Dismiss image notice").performClick()
+        assertEquals(1, dismissed)
+    }
 }

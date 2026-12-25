@@ -34,6 +34,19 @@ class AppPolicyTest {
         assertEquals(emptyList<File>(), using)
     }
 
+    /** A field being typed in is not ringed; see `typingFocus`. */
+    @Test
+    fun everyTextFieldShowsTypingFocusNotTheOutline() {
+        val opening = Regex("""(?<![A-Za-z.])(TextField|OutlinedTextField|BasicTextField)\(""")
+        val missing = File("src/main/java/org/foundationlibrary").walk().filter { it.extension == "kt" }
+            .filter { source ->
+                val text = source.readText()
+                opening.findAll(text).count() > Regex("""\.typingFocus\(\)""").findAll(text).count()
+            }
+            .map { it.name }.sorted().toList()
+        assertEquals(emptyList<String>(), missing)
+    }
+
     /** A dialog, menu or sheet is its own window, so each draws the focus outline itself. */
     @Test
     fun everyWindowOutlinesKeyboardFocus() {

@@ -135,7 +135,6 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
     val current = choices.firstOrNull { it.id == chosen }
     val missing = current != null && !current.available
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ScreenTitle("Storage", summary = null)
         GroupHeading("Where offline data is kept", Modifier.semantics { heading() })
         Text(
             "Installed packs, saved articles, their images and on-device AI models are kept together. " +

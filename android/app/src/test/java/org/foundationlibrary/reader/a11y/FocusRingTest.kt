@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import org.foundationlibrary.reader.InkAndPaperDark
 import org.foundationlibrary.reader.InkAndPaperLight
 import org.foundationlibrary.reader.InkButton
 import org.foundationlibrary.reader.focusRing
+import org.foundationlibrary.reader.typingFocus
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -144,6 +146,62 @@ class FocusRingTest {
         compose.runOnIdle { second.requestFocus() }
         assertTrue("second", outlined(116))
         assertFalse("first after", outlined(44))
+    }
+
+    /**
+     * A field being typed in shows its own border, not the outline; the
+     * control after it, and a control inside it, are still outlined.
+     */
+    @Test
+    fun aTextFieldBeingTypedInHasNoOutlineAndTheControlsStillDo() {
+        val field = FocusRequester()
+        val inside = FocusRequester()
+        val after = FocusRequester()
+        lateinit var request: () -> Unit
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            val input = LocalInputModeManager.current
+            request = { input.requestInputMode(InputMode.Keyboard) }
+            AppTheme(scheme = InkAndPaperLight) {
+                Column(Modifier.size(280.dp, 200.dp).focusRing().padding(20.dp)) {
+                    TextField(
+                        value = "cell",
+                        onValueChange = {},
+                        leadingIcon = {
+                            Box(Modifier.size(24.dp).focusRequester(inside).focusable())
+                        },
+                        modifier = Modifier.size(200.dp, 56.dp).typingFocus().focusRequester(field),
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    InkButton(onClick = {}, modifier = Modifier.size(120.dp, 48.dp).focusRequester(after)) {
+                        Text("Send")
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { request() }
+        // Any pixel of the outline's colour on a line across the outline's side.
+        fun outlined(middle: Int, from: Float, to: Float): Boolean {
+            compose.waitForIdle()
+            val drawn = compose.runOnIdle {
+                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                    .also { view.draw(Canvas(it)) }
+            }
+            return with(compose.density) {
+                (from.dp.roundToPx() until to.dp.roundToPx()).any {
+                    Color(drawn.getPixel(it, middle.dp.roundToPx())) == InkAndPaperLight.primary
+                }
+            }
+        }
+        // The field starts 20 dp in; the outline would lie 2 to 5 dp outside it.
+        compose.runOnIdle { field.requestFocus() }
+        assertFalse("round the field", outlined(48, 14f, 19f))
+        compose.runOnIdle { after.requestFocus() }
+        assertTrue("round the button", outlined(124, 14f, 19f))
+        compose.runOnIdle { inside.requestFocus() }
+        compose.waitForIdle()
+        assertTrue("round the control in the field", outlined(48, 20f, 44f))
     }
 
     @Test

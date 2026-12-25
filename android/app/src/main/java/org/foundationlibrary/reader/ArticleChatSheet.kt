@@ -552,7 +552,7 @@ fun ArticleChatSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            RadioButton(selected = choice == option, onClick = null)
+                            RadioButton(selected = choice == option, onClick = null, colors = appRadioColors())
                             Text(option.label)
                         }
                     }
@@ -570,7 +570,7 @@ fun ArticleChatSheet(
                     enabled = !busy,
                     shape = FieldShape,
                     colors = appFieldColors(),
-                    modifier = Modifier.fillMaxWidth().fieldName("${chosen.provider.label()} model"),
+                    modifier = Modifier.fillMaxWidth().typingFocus().fieldName("${chosen.provider.label()} model"),
                 )
                 is ChatChoice.Local -> Note("Model ${chosen.local.model} at ${chosen.local.endpoint}")
                 is ChatChoice.OnDevice ->
@@ -652,7 +652,7 @@ fun ArticleChatSheet(
             enabled = !busy,
             shape = FieldShape,
             colors = appFieldColors(),
-            modifier = Modifier.fillMaxWidth().fieldName("Question"),
+            modifier = Modifier.fillMaxWidth().typingFocus().fieldName("Question"),
         )
         ChatRequestButtons(
             running = request != null,

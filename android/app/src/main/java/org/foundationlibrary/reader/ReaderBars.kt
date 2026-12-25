@@ -121,16 +121,17 @@ fun ReaderBottomBar(
         offlineArticleShown = offlineArticleShown,
         coveredByChatOrSettings = actionsOpen,
     )
+    // No background of its own: the bar floats over the page.
     Box(
         modifier = Modifier.fillMaxWidth()
-            .background(colors.background)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 12.dp, vertical = margin),
     ) {
         val shape = RoundedCornerShape(22.dp)
         Surface(
-            // Nearly opaque: there is no blur behind it on older phones.
-            color = colors.surfaceContainerLowest.copy(alpha = 0.92f),
+            // Opaque: Android draws an elevated surface's shadow underneath
+            // it, which shows through any translucency as a pale rectangle.
+            color = colors.surfaceContainerLowest,
             contentColor = colors.onSurface,
             shape = shape,
             border = BorderStroke(1.dp, colors.outlineVariant),

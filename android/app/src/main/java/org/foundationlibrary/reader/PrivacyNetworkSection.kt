@@ -67,7 +67,6 @@ fun PrivacyNetworkSection() {
     // Large text needs the card's width to keep words whole (REM-016.3).
     val inset = if (LocalDensity.current.fontScale > 1.3f) 8.dp else CARD_INSET
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Privacy & Network", style = MaterialTheme.typography.titleLarge)
         AppCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -92,7 +91,7 @@ fun PrivacyNetworkSection() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("Download packs over mobile data", modifier = Modifier.weight(1f))
-                Switch(checked = allowMobileData, onCheckedChange = null)
+                Switch(checked = allowMobileData, onCheckedChange = null, colors = appSwitchColors())
             }
         }
         Note(

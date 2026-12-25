@@ -127,7 +127,7 @@ fun HostedAiSection() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    RadioButton(selected = provider == option, onClick = null)
+                    RadioButton(selected = provider == option, onClick = null, colors = appRadioColors())
                     Text(option.title())
                 }
             }
@@ -158,7 +158,7 @@ fun HostedAiSection() {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
             shape = FieldShape,
             colors = appFieldColors(),
-            modifier = Modifier.fillMaxWidth().fieldName("${provider.title()} API key"),
+            modifier = Modifier.fillMaxWidth().typingFocus().fieldName("${provider.title()} API key"),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InkButton(enabled = !busy && keyInput.isNotBlank(), onClick = {
@@ -181,7 +181,7 @@ fun HostedAiSection() {
             singleLine = true,
             shape = FieldShape,
             colors = appFieldColors(),
-            modifier = Modifier.fillMaxWidth().fieldName("Model name"),
+            modifier = Modifier.fillMaxWidth().typingFocus().fieldName("Model name"),
         )
         PaperButton(
             enabled = !busy && configured == true && model.isNotBlank(),

@@ -338,7 +338,7 @@ internal fun OfflineSheetContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Work offline (no network)", modifier = Modifier.weight(1f))
-                Switch(checked = workOffline, enabled = !saving, onCheckedChange = null)
+                Switch(checked = workOffline, enabled = !saving, onCheckedChange = null, colors = appSwitchColors())
             }
         }
     }

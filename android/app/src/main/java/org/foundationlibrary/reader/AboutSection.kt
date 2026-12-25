@@ -31,7 +31,6 @@ fun AboutSection() {
         null
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("About", style = MaterialTheme.typography.titleLarge)
         AppCard(modifier = Modifier.fillMaxWidth()) {
             val row = Modifier.padding(CARD_INSET)
             Text("Foundation Library ${version?.let { "version $it " } ?: ""}— development preview.", row)

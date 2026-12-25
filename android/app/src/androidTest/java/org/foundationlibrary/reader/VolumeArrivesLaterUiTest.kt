@@ -99,7 +99,7 @@ class VolumeArrivesLaterUiTest {
         }
         // The banner names the missing volume; no figure is drawn.
         compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("2 images in this article are not available offline.")
+            compose.onAllNodesWithText("2 images in this article are not available offline", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.waitForIdle()
@@ -114,7 +114,7 @@ class VolumeArrivesLaterUiTest {
         // The open article now draws its figure and drops the banner.
         compose.waitUntil(timeoutMillis = 30_000) { redPixels() > 2_000 }
         compose.waitUntil(timeoutMillis = 15_000) {
-            compose.onAllNodesWithText("2 images in this article are not available offline.")
+            compose.onAllNodesWithText("2 images in this article are not available offline", substring = true)
                 .fetchSemanticsNodes().isEmpty()
         }
     }

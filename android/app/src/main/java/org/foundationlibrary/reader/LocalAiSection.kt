@@ -181,7 +181,7 @@ fun LocalAiSection() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    RadioButton(selected = protocol == option, onClick = null)
+                    RadioButton(selected = protocol == option, onClick = null, colors = appRadioColors())
                     Text(option.label())
                 }
             }
@@ -198,7 +198,7 @@ fun LocalAiSection() {
             shape = FieldShape,
             colors = appFieldColors(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrect = false),
-            modifier = Modifier.fillMaxWidth().fieldName("Server address"),
+            modifier = Modifier.fillMaxWidth().typingFocus().fieldName("Server address"),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PaperButton(enabled = !busy && endpoint.isNotBlank(), icon = Icons.Filled.Search, onClick = {
@@ -246,6 +246,7 @@ fun LocalAiSection() {
                         RadioButton(
                             selected = choice?.model == model && choice?.endpoint == endpoint,
                             onClick = null,
+                            colors = appRadioColors(),
                         )
                         Text(model)
                     }
@@ -262,7 +263,7 @@ fun LocalAiSection() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    RadioButton(selected = choice == null, onClick = null)
+                    RadioButton(selected = choice == null, onClick = null, colors = appRadioColors())
                     Text("Off — don't use a local model")
                 }
                 for (profile in profiles.profiles) {
@@ -274,7 +275,7 @@ fun LocalAiSection() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        RadioButton(selected = profile == choice, onClick = null)
+                        RadioButton(selected = profile == choice, onClick = null, colors = appRadioColors())
                         Text("${profile.model} at ${profile.endpoint}", modifier = Modifier.weight(1f))
                     }
                     FlowRow(

@@ -14,6 +14,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButtonColors
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -67,6 +71,33 @@ internal fun appFieldColors(): TextFieldColors {
         unfocusedContainerColor = scheme.surfaceContainerLowest,
         disabledContainerColor = scheme.surfaceContainerLowest,
         errorContainerColor = scheme.surfaceContainerLowest,
+    )
+}
+
+/**
+ * Every switch: off, a neutral track with a quiet thumb and a rim that stands
+ * out at 3:1; on, the theme's ink with its contrasting thumb. Never the accent.
+ */
+@Composable
+internal fun appSwitchColors(): SwitchColors {
+    val scheme = MaterialTheme.colorScheme
+    return SwitchDefaults.colors(
+        uncheckedTrackColor = scheme.outlineVariant,
+        uncheckedThumbColor = scheme.onSurfaceVariant,
+        uncheckedBorderColor = scheme.outline,
+        checkedTrackColor = scheme.primary,
+        checkedThumbColor = scheme.onPrimary,
+        checkedBorderColor = scheme.primary,
+    )
+}
+
+/** Every radio button: chosen in the theme's ink. */
+@Composable
+internal fun appRadioColors(): RadioButtonColors {
+    val scheme = MaterialTheme.colorScheme
+    return RadioButtonDefaults.colors(
+        selectedColor = scheme.primary,
+        unselectedColor = scheme.onSurfaceVariant,
     )
 }
 
