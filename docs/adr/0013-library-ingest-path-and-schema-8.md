@@ -3,7 +3,8 @@
 **Status:** Accepted. Implemented on master on 2026-12-24, before this record was written. Still the owner's to decide: where the search index lives on Android (left switched off until there are phone measurements), and whether the bytes written per install meet R-021's "small multiple". The requalification in REM-021.6 is not finished, and this record does not claim R-021 is met.  
 **Date:** 2026-12-24  
 **Requirements:** R-021 (REM-021.2), ARCH-001, MOBPACK-004, UPD-002  
-**Amends:** [ADR 0012](0012-library-store-and-pack-format-v2.md): how an install writes the library (§2, §3), the database schema (§2) and when index segments are merged. Its decision for one library database and one library-wide index stands, as does pack format v2.
+**Amends:** [ADR 0012](0012-library-store-and-pack-format-v2.md): how an install writes the library (§2, §3), the database schema (§2) and when index segments are merged. Its decision for one library database and one library-wide index stands, as does pack format v2.  
+**Amended by:** [REM-022](../REM_022_FTS_RANKING_TOTALS_2026-12-24.md): the store keeps the totals bm25 ranks with, so deleted entries no longer count in them (Consequences, "Dead entries stay longer").
 
 ## Context
 
@@ -187,7 +188,7 @@ Side-by-side test app (debug Kotlin, release Rust), not the real app or its libr
 ## Consequences
 
 - **More segments during a big import.** Nothing merges until the batch ends (about 30 in the middle of a five-pack batch on the host), so searches made meanwhile seek more. FTS5's crisis merge still bounds 16 a level. A process killed mid-batch merges after the next open.
-- **Dead entries stay longer.** Up to 40% of a large segment can be deleted entries before it is rewritten, so the database can be larger and reads longer for a while; the rewrite, when it comes, still costs the size of that segment. Until then, deleted entries also count in bm25's average length, so ranks can differ in their last digits from a rebuilt index.
+- **Dead entries stay longer.** Up to 40% of a large segment can be deleted entries before it is rewritten, so the database can be larger and reads longer for a while; the rewrite, when it comes, still costs the size of that segment. They do not count in bm25's totals, which the store keeps itself (REM-022).
 - **Higher peak memory.** The page cache may use 32 MiB (64 MiB with a separate index); host process peak during installs went from 26 MB to about 60 MB.
 - **The upgrade is long and can restart.** There is no foreground service. Android may freeze or kill a backgrounded app, and a killed migration starts again. The progress bar can stand still for minutes.
 - **No room means no library.** A library that cannot be migrated is not opened until space is freed; the old database is kept. An app build from before schema 8 cannot open a migrated one.
