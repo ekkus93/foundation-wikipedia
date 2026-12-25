@@ -221,7 +221,8 @@ fun ArticleReader(
     onPageShown: (ShownPage?) -> Unit = {},
     openEntry: ReaderEntry? = null,
     onOpenConsumed: () -> Unit = {},
-    onManagePacks: () -> Unit = {},
+    /** Open the pack manager, at this pack (its digest) when one is known. */
+    onManagePacks: (pack: String?) -> Unit = {},
     controls: ReaderControls = remember { ReaderControls() },
     /** The chat sheet, actions menu or Settings is open above the reader: Back belongs to it. */
     overlayOpen: Boolean = false,
@@ -809,7 +810,9 @@ fun ArticleReader(
                             (content as? ReaderContent.Article)?.page?.let { page ->
                                 when (url) {
                                     MANAGE_IMAGES_URL -> {
-                                        onManagePacks()
+                                        scope.launch {
+                                            onManagePacks(packOfArticle(library, page))
+                                        }
                                         return true
                                     }
                                     DISMISS_NOTICE_URL -> {

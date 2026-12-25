@@ -55,7 +55,7 @@ import uniffi.wiki_ffi.SearchRebuildResult
  * a call already inside Rust runs to completion (offline operations are
  * bounded). One instance owns its data directory; create it once per process.
  */
-class RustOfflineLibrary private constructor(
+class RustOfflineLibrary @androidx.annotation.VisibleForTesting internal constructor(
     private val library: OfflineLibrary,
     private val dispatcher: CoroutineDispatcher,
     /** The directory this library owns. */

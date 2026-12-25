@@ -133,3 +133,37 @@ Those screenshots are of the build before the changes above.
   neutral highlight, and the selection handles take the theme's ink
   (`themes.xml`; the handles are unverified).
 - **Chat** shows only "Checking AI models…" until it knows what can answer.
+
+## After the third device look (Galaxy A54, 2026-12-24)
+
+- **Article lost after a font size change: a regression from today.** The
+  second-look fixes (`34d66fe4`) gave each Settings page its own scroll state
+  with `key(shell.settingsCategory) { rememberScrollState() }`. That put
+  everything composed after it under the category's key: opening a Settings
+  page rebuilt the whole screen, the reader and its WebView included, and a
+  recreation while a page was open restored the rebuilt, empty reader. Dark and
+  light did not show it because `uiMode` is in `android:configChanges` and
+  never recreates. The scroll state is now keyed on the category alone.
+  Robolectric tests recreate at font scale 1.3 with the article in front, with
+  a Settings page and with the pack manager over it; instrumented
+  `FontScaleRestoreUiTest` changes the system setting on CI's emulator.
+- **Images notice.** One row of actions that wraps: "Manage image volumes",
+  "Show volumes" / "Hide volumes" with a chevron drawn in CSS, "Dismiss". The
+  open list is volume names only, with a state where they differ. No script.
+  Checked in headless Chromium 156, light and dark, normal and large text; not
+  in the phone's WebView.
+- **"Manage image volumes"** opens the pack manager at the article's own pack
+  with its volumes open, and Back returns to the article (as does "Manage
+  packs" on the offline copy sheet). The page does not say which pack it came
+  from, so the app finds it by searching for the title, or else by the volumes
+  the article lacks; if neither names one pack, the manager opens at the top.
+- **Back on the chat** closes it at any height, keeps the typed question for
+  next time, and returns keyboard focus to Ask when Ask opened it (to ⋮ when
+  the menu did). The lowered sheet remains where it is deliberate: dragging
+  it down, and following a citation. Close still drops the question. This
+  supersedes the note above about focus going to ⋮.
+- **Source menu** marks the chosen source with a check, and says "selected".
+
+Possible follow-up, not done: after the process is killed, the chat's open
+state and height are not restored (the question and answers are deliberately
+never saved).

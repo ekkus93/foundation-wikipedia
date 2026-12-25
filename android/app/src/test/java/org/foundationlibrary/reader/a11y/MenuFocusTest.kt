@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
+import org.foundationlibrary.reader.ASK_CHAT
 import org.foundationlibrary.reader.MainActivity
 import org.junit.Rule
 import org.junit.Test
@@ -20,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** REM-016.3: with a keyboard, focus goes back to the button that opened the menu. */
+/** REM-016.3: with a keyboard, focus goes back to the button that opened what closed. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -66,5 +67,15 @@ class MenuFocusTest {
         compose.onNodeWithText("Close").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Open reader actions").assertIsFocused()
+    }
+
+    @Test
+    fun backClosesTheChatOpenedWithAskAndFocusesAsk() {
+        compose.onNodeWithContentDescription(ASK_CHAT).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Article chat").assertExists()
+        back()
+        compose.onNodeWithText("Article chat").assertDoesNotExist()
+        compose.onNodeWithContentDescription(ASK_CHAT).assertIsFocused()
     }
 }

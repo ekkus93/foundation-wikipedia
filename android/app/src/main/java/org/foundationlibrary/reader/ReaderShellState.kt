@@ -35,6 +35,8 @@ data class ReaderShellState(
     val settingsCategory: ReaderSettingsCategory? = null,
     val chatOpen: Boolean = false,
     val chatHeight: ChatSheetHeight = ChatSheetHeight.HALF,
+    /** The pack manager was opened from the reader, so Back returns there. */
+    val settingsFromReader: Boolean = false,
 ) {
     fun toggleActions(): ReaderShellState =
         if (settingsOpen || chatOpen) this else copy(actionsOpen = !actionsOpen)
@@ -59,22 +61,35 @@ data class ReaderShellState(
 
     /** Settings covers an open chat, which is shown again on return. */
     fun showSettings(): ReaderShellState =
-        copy(settingsOpen = true, settingsCategory = null, actionsOpen = false)
+        copy(settingsOpen = true, settingsCategory = null, actionsOpen = false, settingsFromReader = false)
+
+    /**
+     * Straight from the reader to the pack manager (the images notice and the
+     * offline copy sheet), with no Settings menu in between.
+     */
+    fun showPackManager(): ReaderShellState = copy(
+        settingsOpen = true,
+        settingsCategory = ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA,
+        actionsOpen = false,
+        settingsFromReader = true,
+    )
 
     /** The chat sheet is on screen (open and not under Settings). */
     val chatShown: Boolean get() = chatOpen && !settingsOpen
 
     /** Leave Settings for the reader (and any chat it covered). */
-    fun closeSettings(): ReaderShellState = copy(settingsOpen = false, settingsCategory = null)
+    fun closeSettings(): ReaderShellState =
+        copy(settingsOpen = false, settingsCategory = null, settingsFromReader = false)
 
     fun openSettingsCategory(category: ReaderSettingsCategory): ReaderShellState =
         if (!settingsOpen) this else copy(settingsCategory = category, actionsOpen = false)
 
     fun back(): ReaderShellState = when {
+        settingsFromReader && settingsOpen -> closeSettings()
         settingsCategory != null -> copy(settingsCategory = null)
         settingsOpen -> copy(settingsOpen = false)
-        // Back lowers an open chat to its peek height first, then closes it.
-        chatOpen && chatHeight != ChatSheetHeight.PEEK -> copy(chatHeight = ChatSheetHeight.PEEK)
+        // Back closes an open chat at any height. The lowered (peek) sheet
+        // is reached by dragging or by following a citation, not by Back.
         chatOpen -> closeChat()
         actionsOpen -> copy(actionsOpen = false)
         else -> this
@@ -92,11 +107,13 @@ data class ReaderShellState(
             categoryName: String? = null,
             chatOpen: Boolean = false,
             chatHeight: ChatSheetHeight = ChatSheetHeight.HALF,
+            settingsFromReader: Boolean = false,
         ): ReaderShellState = ReaderShellState(
             offline = offline,
             chatOpen = chatOpen,
             chatHeight = if (chatOpen) chatHeight else ChatSheetHeight.HALF,
             settingsOpen = settingsOpen,
+            settingsFromReader = settingsOpen && settingsFromReader,
             settingsCategory = if (settingsOpen) {
                 ReaderSettingsCategory.entries.firstOrNull { it.name == categoryName }
             } else {

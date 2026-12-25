@@ -90,3 +90,21 @@ not been checked on a device.
 - "Colour theme" everywhere (British spelling, as elsewhere in the app).
 - Privacy now says the mobile data switch is above the list, not below; the
   model server note no longer mentions the Android emulator.
+
+## After the third device look (Galaxy A54, 2026-12-24)
+
+- **Privacy & Network** said the reader makes no network requests, which is
+  false with Work offline off. The page now has one text for each setting, in
+  string resources. Checked against the code: live search, articles and their
+  images; audio and video; outside links; the pack list and downloads; model
+  downloads from Hugging Face; AI servers. **Work offline does not block AI
+  requests or finding and testing model servers**, and the page says so;
+  whether it should is the owner's decision. Not verified: whether Android
+  contacts certificate authorities (the text says "may"), what the system
+  WebView does on its own (Safe Browsing), and whether a pack download already
+  running stops when Work offline is turned on.
+- **Storage:** "Offline data here" sits under the location's name.
+- **Switches:** the on and off tracks differ by far more than 3:1 in both
+  themes (rendered and tested).
+
+Not seen on the phone.

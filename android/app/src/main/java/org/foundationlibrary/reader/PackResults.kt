@@ -12,12 +12,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -73,9 +72,12 @@ internal fun ImageVolumesStatus(
     onDownload: (packId: String) -> Unit,
     /** The download under way, if any. */
     progress: DownloadProgress? = null,
+    /** Open the volume list: the user came here to act on it. */
+    showVolumes: Boolean = false,
 ) {
     val several = ImageAvailabilityText.volumesSummary(pack.textInstalled, pack.volumes)
     var open by rememberSaveable(pack.digest) { mutableStateOf(false) }
+    LaunchedEffect(showVolumes) { if (showVolumes) open = true }
     val line = several ?: ImageAvailabilityText.summary(pack.textInstalled, pack.imagesComplete)
     line?.let {
         Text(
@@ -169,14 +171,7 @@ private fun VolumeRow(
                 val label = ImageAvailabilityText.actionLabel(action)
                 val described = Modifier.semantics { contentDescription = label }
                 if (ImageAvailabilityText.usesFilePicker(action.kind)) {
-                    TextButton(
-                        onClick = onPickFile,
-                        enabled = enabled,
-                        modifier = described.heightIn(min = 48.dp),
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    ) {
+                    LinkButton(onClick = onPickFile, enabled = enabled, modifier = described) {
                         val restore = action.kind == RepairKind.RESTORE_VOLUME_FILE
                         Text(if (restore) "Restore" else "Import")
                     }

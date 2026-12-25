@@ -37,11 +37,27 @@ private fun appStyle(bottom: Int): String =
         ".foundation-image-note.foundation-image-unavailable" +
         "{border:1px solid var(--rule);background:transparent;color:var(--muted)}" +
         ".foundation-app-notice{border:1px solid var(--rule);border-radius:12px;" +
-        "padding:.6em .9em .1em;margin:0 0 1.2em;font:14px/1.45 Inter,sans-serif}" +
+        "padding:.7em .9em 0;margin:0 0 1.2em;font:14px/1.45 Inter,sans-serif}" +
         ".foundation-app-notice p{margin:0}" +
-        ".foundation-app-notice a{display:inline-block;line-height:48px;margin-right:24px;font-weight:600}" +
-        ".foundation-app-notice summary{line-height:48px;color:var(--muted)}" +
-        ".foundation-app-notice ul{margin:0 0 .6em;padding-left:1.2em}"
+        // One row of actions that wraps at large text. The volume list is
+        // a row of its own, last, so that opening it moves no action.
+        ".foundation-notice-actions{display:flex;flex-wrap:wrap;align-items:center;column-gap:20px}" +
+        ".foundation-notice-actions a,.foundation-notice-actions summary" +
+        "{display:inline-flex;align-items:center;min-height:48px;min-width:48px;font-weight:600}" +
+        ".foundation-notice-actions details,.foundation-notice-actions details::details-content" +
+        "{display:contents}" +
+        ".foundation-notice-actions summary{list-style:none;cursor:pointer}" +
+        ".foundation-notice-actions summary::-webkit-details-marker{display:none}" +
+        // The chevron of the app's own disclosures: down closed, up open.
+        ".foundation-notice-actions summary::after{content:\"\";width:6px;height:6px;margin-left:8px;" +
+        "border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}" +
+        ".foundation-notice-actions details[open] summary::after{transform:translateY(2px) rotate(225deg)}" +
+        ".foundation-notice-actions details[open] .shut," +
+        ".foundation-notice-actions details:not([open]) .open," +
+        ".foundation-notice-actions details:not([open]) ul{display:none}" +
+        ".foundation-notice-dismiss{order:1}" +
+        ".foundation-notice-actions ul{order:2;flex-basis:100%;list-style:none;margin:0 0 .8em;" +
+        "padding:0;color:var(--muted);overflow-wrap:anywhere}"
 
 /** [document] with the app's style after its own. */
 internal fun withAppStyle(document: String, bottomPaddingDp: Int): String =
@@ -67,15 +83,16 @@ internal fun withImageNotice(
         append(">")
         if (banner != null) append("<p>${escape(banner.headline)}</p>")
         omittedLine?.let { append("<p>${escape(it)}</p>") }
-        append("<p>")
+        append("<div class=\"foundation-notice-actions\">")
         if (banner != null) append("<a href=\"$MANAGE_IMAGES_URL\">Manage image volumes</a>")
-        append("<a href=\"$DISMISS_NOTICE_URL\" aria-label=\"Dismiss image notice\">Dismiss</a></p>")
         if (banner != null && banner.volumeLines.isNotEmpty()) {
-            append("<details><summary>Show volumes</summary><ul>")
+            append("<details><summary><span class=\"shut\">Show volumes</span>")
+            append("<span class=\"open\">Hide volumes</span></summary><ul>")
             banner.volumeLines.forEach { append("<li>${escape(it)}</li>") }
             append("</ul></details>")
         }
-        append("</aside>")
+        append("<a class=\"foundation-notice-dismiss\" href=\"$DISMISS_NOTICE_URL\" ")
+        append("aria-label=\"Dismiss image notice\">Dismiss</a></div></aside>")
     }
     // The first <main> is the page's own: the title before it is escaped.
     return document.replaceFirst("<main>", "$notice<main>")

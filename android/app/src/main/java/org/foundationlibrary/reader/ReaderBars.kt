@@ -101,15 +101,18 @@ fun ReaderBottomBar(
     /** Give the menu button keyboard focus: what it opened has closed. */
     takeFocus: Boolean = false,
     onFocusTaken: () -> Unit = {},
+    /** What closed was opened with Ask: focus that button instead. */
+    focusAsk: Boolean = false,
     /** An article from the offline packs is shown: the only kind chat reads. */
     offlineArticleShown: Boolean = false,
     /** Open the chat, as the menu's Chat does. */
     onChat: () -> Unit = {},
 ) {
     val menuFocus = remember { FocusRequester() }
+    val askFocus = remember { FocusRequester() }
     LaunchedEffect(takeFocus) {
         if (takeFocus) {
-            menuFocus.requestFocus()
+            (if (focusAsk) askFocus else menuFocus).requestFocus()
             onFocusTaken()
         }
     }
@@ -178,7 +181,8 @@ fun ReaderBottomBar(
                     }
                     AccentButton(
                         onClick = { if (askAboutSelection) controls.askAboutSelection() else onChat() },
-                        modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = spoken },
+                        modifier = Modifier.padding(start = 4.dp).focusRequester(askFocus)
+                            .semantics { contentDescription = spoken },
                         // With text selected the well shows a selection, so
                         // that the change can be seen as well as heard.
                         icon = when {

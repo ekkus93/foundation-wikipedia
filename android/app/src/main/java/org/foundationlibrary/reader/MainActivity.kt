@@ -202,7 +202,7 @@ private fun FoundationApp(session: ChatSession) {
         listSaver<ReaderShellState, Any>(
             save = {
                 // Offline mode is durable; only restore presentation navigation.
-                listOf(it.settingsOpen, it.settingsCategory?.name ?: "")
+                listOf(it.settingsOpen, it.settingsCategory?.name ?: "", it.settingsFromReader)
             },
             restore = {
                 ReaderShellState.restore(
@@ -211,6 +211,7 @@ private fun FoundationApp(session: ChatSession) {
                     it.getOrNull(1) as? String,
                     chatOpen = session.open,
                     chatHeight = session.height,
+                    settingsFromReader = it.getOrNull(2) as? Boolean ?: false,
                 )
             },
         )
@@ -222,10 +223,8 @@ private fun FoundationApp(session: ChatSession) {
         session.open = shell.chatOpen
         session.height = shell.chatHeight
     }
-    // Closing the chat drops an unsent question.
-    LaunchedEffect(shell.chatOpen) {
-        if (!shell.chatOpen) session.draft = ChatDraft()
-    }
+    // The pack the pack manager is to show, with its volumes open.
+    var focusPack by rememberSaveable { mutableStateOf<String?>(null) }
     // Offline changes must be durable before the shell can display "Go online".
     // A failed write retains offline mode for this session, never online.
     var offlinePersistenceFailed by remember { mutableStateOf(false) }
@@ -251,6 +250,8 @@ private fun FoundationApp(session: ChatSession) {
     // Set while the menu, the chat or Settings covers the reader; the menu
     // button then takes keyboard focus back (no effect while touching).
     var returnFocus by remember { mutableStateOf(false) }
+    // The chat was opened with Ask, so focus goes back to Ask, not to ⋮.
+    var focusAsk by rememberSaveable { mutableStateOf(false) }
     val readerControls = remember { ReaderControls() }
 
     fun toggleBookmark() {
@@ -309,6 +310,7 @@ private fun FoundationApp(session: ChatSession) {
         ReaderSelection.selections.collect { offered ->
             if (offered != null) {
                 session.selection = ReaderSelection.take()
+                focusAsk = true
                 shell = shell.showChat()
             }
         }
@@ -348,7 +350,11 @@ private fun FoundationApp(session: ChatSession) {
                 if (shell.settingsOpen) {
                     SettingsTopBar(
                         title = shell.settingsCategory?.title ?: "Settings",
-                        backLabel = if (shell.settingsCategory != null) "← Settings" else "← Reader",
+                        backLabel = if (shell.settingsCategory != null && !shell.settingsFromReader) {
+                            "← Settings"
+                        } else {
+                            "← Reader"
+                        },
                         // The pack page scrolls its own list.
                         scrolled = shell.settingsCategory != ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA &&
                             settingsScroll.canScrollBackward,
@@ -371,14 +377,17 @@ private fun FoundationApp(session: ChatSession) {
                         pageShown = shownPage != null,
                         actionsOpen = shell.actionsOpen,
                         takeFocus = returnFocus && !covered,
+                        focusAsk = focusAsk,
                         onFocusTaken = { returnFocus = false },
                         onBookmark = { toggleBookmark() },
                         offlineArticleShown = chatTarget != null,
                         onChat = {
+                            focusAsk = true
                             snackbarHostState.currentSnackbarData?.dismiss()
                             shell = shell.showChat()
                         },
                         onActions = {
+                            focusAsk = false
                             // A message would cover the menu above the bar.
                             snackbarHostState.currentSnackbarData?.dismiss()
                             shell = shell.toggleActions()
@@ -445,9 +454,9 @@ private fun FoundationApp(session: ChatSession) {
                     },
                     openEntry = openEntry,
                     onOpenConsumed = { openEntry = null },
-                    onManagePacks = {
-                        shell = shell.showSettings()
-                            .openSettingsCategory(ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA)
+                    onManagePacks = { pack ->
+                        focusPack = pack
+                        shell = shell.showPackManager()
                     },
                     controls = readerControls,
                     bottomOverlay = underToolbar,
@@ -508,8 +517,8 @@ private fun FoundationApp(session: ChatSession) {
                         onWorkOffline = setOfflineChoice,
                         onManagePacks = {
                             offlineSheet = false
-                            shell = shell.showSettings()
-                                .openSettingsCategory(ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA)
+                            focusPack = null
+                            shell = shell.showPackManager()
                         },
                         onDismiss = { offlineSheet = false },
                     )
@@ -589,7 +598,12 @@ private fun FoundationApp(session: ChatSession) {
                                 shell = shell.showSettings()
                                     .openSettingsCategory(ReaderSettingsCategory.AI_ASSISTANT)
                             },
-                            onClose = { shell = shell.closeChat() },
+                            // Close drops an unsent question; Back keeps it
+                            // for the next time the chat is opened.
+                            onClose = {
+                                session.draft = ChatDraft()
+                                shell = shell.closeChat()
+                            },
                             onNeedRoom = { shell = shell.resizeChat(ChatSheetHeight.FULL) },
                             compact = compact,
                             active = !shell.settingsOpen,
@@ -622,6 +636,8 @@ private fun FoundationApp(session: ChatSession) {
                     OfflinePacksSection(
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
+                        focusPack = focusPack,
+                        onPackFocused = { focusPack = null },
                         header = {
                             GroupHeading("Reading & offline", Modifier.semantics { heading() })
                             AppCard(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

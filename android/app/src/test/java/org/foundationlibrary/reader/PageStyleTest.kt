@@ -38,7 +38,9 @@ class PageStyleTest {
         assertTrue(shown, "aria-label=\"Images not available\"" in shown)
         assertTrue(shown, "<p>2 images &lt;missing&gt;.</p>" in shown)
         assertTrue(shown, "<li>Volume &quot;A&quot;</li>" in shown)
-        assertTrue(shown, "<summary>Show volumes</summary>" in shown)
+        assertTrue(shown, "<span class=\"shut\">Show volumes</span><span class=\"open\">Hide volumes</span>" in shown)
+        // Dismiss is the row's last action.
+        assertTrue(shown, shown.indexOf(DISMISS_NOTICE_URL) > shown.indexOf("</details>"))
         assertTrue(shown, "href=\"$MANAGE_IMAGES_URL\">Manage image volumes</a>" in shown)
         assertTrue(shown, "href=\"$DISMISS_NOTICE_URL\"" in shown)
         assertTrue(shown, "Left out of this pack: map (1)." in shown)

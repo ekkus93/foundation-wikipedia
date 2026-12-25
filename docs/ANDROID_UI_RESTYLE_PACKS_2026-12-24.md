@@ -119,3 +119,18 @@ for single volumes, and adding one was not part of this.
 
 "Download over mobile data" and the update-check choices use the shared
 `appSwitchColors` and `appRadioColors`.
+
+## After the third device look (Galaxy A54, 2026-12-24)
+
+- A pack row reads: status and summary, "Show volumes", "Licence and
+  credits", then "Remove…" last. In the volume list "Import" is an
+  ink-coloured text button, no longer grey.
+- The licence panel's credit count is in the quiet note style.
+- Dialogs that ask about a named thing no longer put the name in the title:
+  "Remove this pack?" (and the model and storage questions) with the name as
+  the first line of the body. The install review uses the same dialog.
+- The pinned header's edge is the settings pages' `HeaderEdge`.
+- The update check's note now says when the installed version is removed:
+  only once the new one is in place; a failed update keeps it.
+
+Not seen on the phone.

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -252,6 +251,9 @@ fun OfflinePacksSection(
     header: @Composable ColumnScope.() -> Unit = {},
     /** The page's closing words, the last row of the list. */
     footer: @Composable ColumnScope.() -> Unit = {},
+    /** A pack to scroll to and show the volumes of, then [onPackFocused]. */
+    focusPack: String? = null,
+    onPackFocused: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val readFolder: suspend (Uri) -> List<FolderPackFile> =
@@ -585,6 +587,24 @@ fun OfflinePacksSection(
     val listState = rememberLazyListState()
     val canImport = library != null && !busy && !folderRunning
 
+    // The pack whose volumes were asked for: kept after the focus request is
+    // consumed, for its row, which may only be composed after the scroll.
+    var volumesOpenFor by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusPack, packsListed) {
+        val digest = focusPack ?: return@LaunchedEffect
+        if (!packsListed) return@LaunchedEffect
+        val row = packs.indexOfFirst { it.digest == digest }
+        if (row >= 0) {
+            volumesOpenFor = digest
+            // The Updates tab does not list installed packs.
+            if (chosenFilter == PackFilter.UPDATES) chosenFilter = PackFilter.ALL
+            // Above the row: header, title, the cards, the filter when
+            // shown, the import actions and the "Installed packs" heading.
+            listState.scrollToItem(2 + attention.size + (if (filterShown) 1 else 0) + 2 + row)
+        }
+        onPackFocused()
+    }
+
     DockedList(
         modifier = modifier,
         state = listState,
@@ -823,22 +843,19 @@ fun OfflinePacksSection(
                             onPickFile = { picker.launch(arrayOf("*/*")) },
                             onDownload = { volumeRequest = it },
                             progress = official?.progress,
+                            showVolumes = pack.digest == volumesOpenFor,
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DangerButton(
-                            enabled = !busy && !folderRunning,
-                            icon = Icons.Filled.Delete,
-                            onClick = { confirmRemove = pack },
-                            modifier = Modifier.semantics { contentDescription = "Remove ${pack.packId}…" },
-                        ) { Text("Remove…") }
-                        if (pack.kind == PackKind.ARTICLES && pack.available) {
-                            PackNoticesToggle(library, pack.digest, pack.packId)
-                        }
+                    if (pack.kind == PackKind.ARTICLES && pack.available) {
+                        PackNoticesToggle(library, pack.digest, pack.packId)
                     }
+                    // What changes the pack comes after what only shows it.
+                    DangerButton(
+                        enabled = !busy && !folderRunning,
+                        icon = Icons.Filled.Delete,
+                        onClick = { confirmRemove = pack },
+                        modifier = Modifier.semantics { contentDescription = "Remove ${pack.packId}…" },
+                    ) { Text("Remove…") }
                 }
             }
         }
@@ -897,7 +914,8 @@ fun OfflinePacksSection(
     confirmRemove?.let { pack ->
         AppDialog(
             onDismissRequest = { confirmRemove = null },
-            title = "Remove ${pack.packId}?",
+            title = "Remove this pack?",
+            name = pack.packId,
             text = when (pack.kind) {
                 PackKind.ARTICLES ->
                     "Its articles will no longer be available offline. Bookmarks and " +
@@ -982,30 +1000,12 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
     // Defence in depth: only a verified status may be confirmed here.
     val installable = review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
         review.trust == PackTrust.VERIFIED_PUBLISHER
-    AlertDialog(
-        modifier = Modifier.focusRing(),
+    AppDialog(
         onDismissRequest = { onDecision(false) },
-        title = {
-            Text(
-                when (review.trust) {
-                    PackTrust.CUSTOM_INTEGRITY_VERIFIED -> "Install custom pack?"
-                    PackTrust.VERIFIED_PUBLISHER -> "Install official pack?"
-                    else -> "This pack cannot be installed"
-                },
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                PackTrustBadge(review.trust)
-                Text("Pack: ${review.packId} (version ${review.version})")
-                Text("Wikipedia edition: ${review.project}")
-                Text("Contents: ${packContents(review.kind, review.articles, review.images)}")
-                Text("Size: ${formatBytes(review.declaredBytes)}")
-                Text(review.licenseNotice)
-                if (review.restores) {
-                    Text("This restores the installed copy of this pack, which is missing or damaged.")
-                }
-            }
+        title = when (review.trust) {
+            PackTrust.CUSTOM_INTEGRITY_VERIFIED -> "Install custom pack?"
+            PackTrust.VERIFIED_PUBLISHER -> "Install official pack?"
+            else -> "This pack cannot be installed"
         },
         confirmButton = {
             if (installable) {
@@ -1015,7 +1015,17 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
         dismissButton = {
             PaperButton(onClick = { onDecision(false) }) { Text("Cancel") }
         },
-    )
+    ) {
+        PackTrustBadge(review.trust)
+        Text("Pack: ${review.packId} (version ${review.version})")
+        Text("Wikipedia edition: ${review.project}")
+        Text("Contents: ${packContents(review.kind, review.articles, review.images)}")
+        Text("Size: ${formatBytes(review.declaredBytes)}")
+        Text(review.licenseNotice)
+        if (review.restores) {
+            Text("This restores the installed copy of this pack, which is missing or damaged.")
+        }
+    }
 }
 
 /**

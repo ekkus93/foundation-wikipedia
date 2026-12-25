@@ -60,4 +60,15 @@ class RecreationTest {
         compose.waitForIdle()
         assertEquals("", session().draft.question)
     }
+
+    @Test
+    fun backKeepsTheUnsentQuestionForNextTime() {
+        openChat()
+        compose.runOnIdle { session().draft.question = "How far away is it?" }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Article chat").assertDoesNotExist()
+        openChat()
+        assertEquals("How far away is it?", session().draft.question)
+    }
 }

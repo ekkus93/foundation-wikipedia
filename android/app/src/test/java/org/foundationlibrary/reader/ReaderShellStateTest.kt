@@ -153,27 +153,45 @@ class ReaderShellStateTest {
         assertFalse(chat.actionsOpen)
         assertTrue(chat.offline)
         assertEquals(reader, chat.closeChat())
-        assertEquals(reader, chat.back().back())
+        assertEquals(reader, chat.back())
         assertEquals(chat, chat.toggleActions())
     }
 
     @Test
-    fun chatSheetOpensAtHalfHeightResizesAndBackLowersItBeforeClosing() {
+    fun chatSheetOpensAtHalfHeightResizesAndBackClosesIt() {
         val reader = ReaderShellState()
         val half = reader.showChat()
         assertEquals(ChatSheetHeight.HALF, half.chatHeight)
         assertFalse(half.readerCovered)
         val full = half.resizeChat(ChatSheetHeight.FULL)
         assertTrue(full.readerCovered)
-        val peek = full.back()
+        assertEquals(reader, full.back())
+        assertEquals(reader, half.back())
+        val peek = full.resizeChat(ChatSheetHeight.PEEK)
         assertTrue(peek.chatOpen)
-        assertEquals(ChatSheetHeight.PEEK, peek.chatHeight)
         assertFalse(peek.readerCovered)
         assertEquals(reader, peek.back())
         // A closed sheet cannot be resized, and reopening starts at half height.
         assertEquals(reader, reader.resizeChat(ChatSheetHeight.FULL))
         assertEquals(ChatSheetHeight.HALF, full.closeChat().showChat().chatHeight)
         assertEquals(ChatSheetHeight.HALF, peek.showChat().chatHeight)
+    }
+
+    /** The images notice leads straight to the pack manager, and Back straight back. */
+    @Test
+    fun backFromThePackManagerOpenedInTheReaderReturnsToTheReader() {
+        val reader = ReaderShellState(offline = true)
+        val packs = reader.showPackManager()
+        assertEquals(ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA, packs.settingsCategory)
+        assertEquals(reader, packs.back())
+        val restored = ReaderShellState.restore(
+            true, true, packs.settingsCategory?.name, settingsFromReader = true,
+        )
+        assertEquals(reader, restored.back())
+        // Reached through the Settings menu, Back still goes to the menu.
+        val viaMenu = reader.showSettings()
+            .openSettingsCategory(ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA)
+        assertEquals(reader.showSettings(), viaMenu.back())
     }
 
     @Test
@@ -184,10 +202,10 @@ class ReaderShellStateTest {
         assertTrue(covered.chatOpen)
         assertFalse(covered.chatShown)
         assertFalse("Settings, not the hidden chat, covers the reader", covered.readerCovered)
-        // Back: category → Settings → the same open chat → peek → reader.
+        // Back: category → Settings → the same open chat → reader.
         assertEquals(chat, covered.back().back())
         assertTrue(covered.back().back().chatShown)
-        assertEquals(ChatSheetHeight.PEEK, covered.back().back().back().chatHeight)
+        assertEquals(reader, covered.back().back().back())
         val settings = reader.showSettings()
         assertEquals(settings, settings.showChat())
         val restored = ReaderShellState.restore(

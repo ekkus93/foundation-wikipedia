@@ -15,13 +15,11 @@ class ReaderBackTest {
     }
 
     @Test
-    fun backWithTheChatOpenLowersThenClosesItAndOnlyThenNavigates() {
+    fun backWithTheChatOpenClosesItAndOnlyThenNavigates() {
         var shell = ReaderShellState(offline = true).showChat()
         val overlay = { s: ReaderShellState -> s.chatOpen || s.actionsOpen || s.settingsOpen }
         var navigated = 0
-        repeat(2) {
-            if (readerOwnsBack(false, true, overlay(shell))) navigated++ else shell = shell.back()
-        }
+        if (readerOwnsBack(false, true, overlay(shell))) navigated++ else shell = shell.back()
         assertFalse(shell.chatOpen)
         assertEquals(0, navigated)
         assertTrue(readerOwnsBack(false, true, overlay(shell)))

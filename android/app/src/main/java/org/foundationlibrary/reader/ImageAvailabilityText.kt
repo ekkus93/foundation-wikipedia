@@ -106,7 +106,7 @@ object ImageAvailabilityText {
     /**
      * What the reader says about the images an open article cannot show: the
      * [headline] counts them and their volumes; [volumeLines] name each
-     * volume, for whoever asks.
+     * volume (with its state where they differ), for whoever asks.
      */
     data class ArticleBanner(val headline: String, val volumeLines: List<String>)
 
@@ -126,7 +126,14 @@ object ImageAvailabilityText {
         // "Not installed" only when that is what is wrong with all of them.
         val state = if (volumes.all { it.status == VolumeStatus.NOT_INSTALLED }) "not installed" else "unavailable"
         val why = if (count == 1) "1 image volume is $state" else "$count image volumes are $state"
-        val lines = volumes.map { volumeLine(it) ?: "Image volume ${it.lineage} does not hold them." }
+        // Names only when the headline already says what is wrong with each.
+        val lines = volumes.map {
+            when {
+                state == "not installed" -> it.lineage
+                it.status == VolumeStatus.PRESENT -> "${it.lineage} · Does not hold them"
+                else -> "${it.lineage} · ${stateLabel(it.status)}"
+            }
+        }
         return ArticleBanner("$images: $why.", lines)
     }
 }
