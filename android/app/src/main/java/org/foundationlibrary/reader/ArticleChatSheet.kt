@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -488,8 +489,12 @@ fun ArticleChatSheet(
         if (withDraft) update?.draft?.takeIf { it.isNotBlank() }?.let { DraftAnswer(it) }
     }
 
+    // A phone on its side: the sheet's rows are fewer, so that the question
+    // and its buttons still fit.
+    val short = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
+            .padding(bottom = if (short) 8.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // The title wraps in its own cell; Close keeps its width beside it.
@@ -502,6 +507,9 @@ fun ArticleChatSheet(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(top = 8.dp),
             )
+            if (short && !compact && target != null && !choices.isNullOrEmpty()) {
+                TextButton(enabled = !busy, onClick = onOpenAiSettings) { Text("AI settings") }
+            }
             TextButton(onClick = onClose) { Text("Close") }
         }
         if (target == null) {
@@ -552,19 +560,28 @@ fun ArticleChatSheet(
                 return@Column
             }
             available.isEmpty() -> {
-                Text(
-                    "Chat needs a model: one downloaded to this phone, a local or LAN model " +
-                        "server (such as Ollama), or a hosted AI provider with an API key. " +
-                        "Questions and article excerpts you send go to the model you choose.",
-                )
-                PaperButton(onClick = onOpenAiSettings) { Text("Set up in Settings › AI Assistant") }
+                // Scrolls if even the whole sheet is too low for it.
+                Column(
+                    // The padding keeps the button's shadow inside what scrolls.
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                        .padding(bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Chat needs a model: one downloaded to this phone, a local or LAN model " +
+                            "server (such as Ollama), or a hosted AI provider with an API key. " +
+                            "Questions and article excerpts you send go to the model you choose.",
+                    )
+                    PaperButton(onClick = onOpenAiSettings) { Text("Set up in Settings › AI Assistant") }
+                }
                 return@Column
             }
         }
 
         // The chat stays open (and is shown again) behind Settings. Its own
         // line under the title, never beside or over it.
-        LinkButton(enabled = !busy, onClick = onOpenAiSettings) { Text("AI settings") }
+        // (In a short window it is beside Close instead.)
+        if (!short) LinkButton(enabled = !busy, onClick = onOpenAiSettings) { Text("AI settings") }
 
         // Everything between the title and the question scrolls, so the
         // question and buttons stay reachable at half height; it follows new content.
@@ -693,7 +710,7 @@ fun ArticleChatSheet(
                 if (changed) discardPreview()
             },
             label = { Text("Question") },
-            maxLines = 4,
+            maxLines = if (short) 2 else 4,
             enabled = !busy,
             shape = FieldShape,
             colors = appFieldColors(),

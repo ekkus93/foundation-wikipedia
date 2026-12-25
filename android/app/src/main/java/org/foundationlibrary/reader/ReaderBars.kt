@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -127,7 +132,10 @@ fun ReaderBottomBar(
     // No background of its own: the bar floats over the page.
     Box(
         modifier = Modifier.fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(
+                WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+            )
             .padding(horizontal = 12.dp, vertical = margin),
     ) {
         val shape = RoundedCornerShape(22.dp)
@@ -181,7 +189,14 @@ fun ReaderBottomBar(
                     }
                     AccentButton(
                         onClick = { if (askAboutSelection) controls.askAboutSelection() else onChat() },
-                        modifier = Modifier.padding(start = 4.dp).focusRequester(askFocus)
+                        // In the compact bar a full-height button filled it
+                        // over its rim.
+                        modifier = Modifier.padding(start = 4.dp)
+                            .then(
+                                if (compact) Modifier.padding(vertical = 3.dp).height(ReaderChrome.MIN_TARGET_DP.dp)
+                                else Modifier,
+                            )
+                            .focusRequester(askFocus)
                             .semantics { contentDescription = spoken },
                         // With text selected the well shows a selection, so
                         // that the change can be seen as well as heard.

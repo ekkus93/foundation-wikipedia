@@ -1,10 +1,19 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package org.foundationlibrary.reader
 
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -34,23 +43,43 @@ internal fun SettingsTopBar(
     scrolled: Boolean = false,
     onBack: () -> Unit,
 ) {
+    // A short window (a phone on its side) has no height for two rows: the
+    // title follows the way back, and wraps below it if it must.
+    val compact = ReaderChrome.isCompact(LocalConfiguration.current.screenHeightDp)
     Surface(color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxWidth()
-                .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                .windowInsetsPadding(
+                    TopAppBarDefaults.windowInsets.union(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+                    ),
+                )
                 .padding(top = 4.dp),
         ) {
-            TextButton(
-                onClick = onBack,
-                // The button's own 12 dp puts its word at the page's inset.
-                modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-            ) { Text(backLabel, fontWeight = FontWeight.SemiBold) }
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
-            )
+            val back = @Composable {
+                TextButton(
+                    onClick = onBack,
+                    // The button's own 12 dp puts its word at the page's inset.
+                    modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+                ) { Text(backLabel, fontWeight = FontWeight.SemiBold) }
+            }
+            val heading = @Composable {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
+                )
+            }
+            if (compact) {
+                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                    back()
+                    heading()
+                }
+            } else {
+                back()
+                heading()
+            }
             HeaderEdge(scrolled, Modifier.padding(top = 4.dp))
         }
     }

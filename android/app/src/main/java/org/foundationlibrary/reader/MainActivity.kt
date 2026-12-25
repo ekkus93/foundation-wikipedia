@@ -31,6 +31,10 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
@@ -339,6 +343,8 @@ private fun FoundationApp(session: ChatSession) {
     MaterialTheme(colorScheme = scheme, typography = ReaderTypography) {
         Scaffold(
             modifier = Modifier.focusRing(),
+            // Sideways, the camera cutout is at one side.
+            contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
             // The reader is one surface in the article page's colour, behind
             // the system bars, the search field and the floating toolbar.
             containerColor = if (shell.settingsOpen) {
@@ -403,7 +409,8 @@ private fun FoundationApp(session: ChatSession) {
             // The toolbar floats over the article, which runs on beneath it
             // down to the phone's navigation bar.
             val direction = LocalLayoutDirection.current
-            val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val navigationBar = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+                .asPaddingValues().calculateBottomPadding()
             val underToolbar = (padding.calculateBottomPadding() - navigationBar).coerceAtLeast(0.dp)
             Box(
                 modifier = Modifier.fillMaxSize()
@@ -636,7 +643,7 @@ private fun FoundationApp(session: ChatSession) {
                 }
                 if (shell.settingsOpen && shell.settingsCategory == ReaderSettingsCategory.WIKIPEDIA_OFFLINE_DATA) {
                     // The pack manager scrolls itself: its list is lazy and its button is docked.
-                    OfflinePacksSection(
+                    CompositionLocalProvider(LocalWorkOffline provides shell.offline) { OfflinePacksSection(
                         modifier = Modifier.fillMaxSize()
                             .background(MaterialTheme.colorScheme.background),
                         focusPack = focusPack,
@@ -679,7 +686,7 @@ private fun FoundationApp(session: ChatSession) {
                                 stringResource(R.string.offline_choice_note),
                             )
                         },
-                    )
+                    ) }
                 } else if (shell.settingsOpen) {
                     Column(
                         modifier = Modifier.fillMaxSize()

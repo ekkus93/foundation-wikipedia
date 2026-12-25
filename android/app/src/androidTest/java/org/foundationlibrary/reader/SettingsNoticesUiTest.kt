@@ -59,7 +59,17 @@ class SettingsNoticesUiTest {
         check(total > 0) { "the image fixture pack has no image credits" }
         compose.onNodeWithText("$total image credit", substring = true).assertExists()
         for (credit in expected.credits) {
-            compose.onAllNodesWithText(creditText(credit)).onFirst().performScrollTo().assertExists()
+            // Everything the credit says is shown; with no Work offline
+            // choice provided the address is shown whole.
+            val parts = listOfNotNull(
+                credit.file.takeIf { it.isNotEmpty() },
+                creditByline(credit),
+                credit.note.takeIf { it.isNotEmpty() },
+                credit.sourceLink.takeIf { it.isNotEmpty() }?.let { "Source: $it" },
+            )
+            for (part in parts) {
+                compose.onAllNodesWithText(part).onFirst().performScrollTo().assertExists()
+            }
         }
     }
 }

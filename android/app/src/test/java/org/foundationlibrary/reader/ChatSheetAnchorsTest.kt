@@ -15,6 +15,12 @@ class ChatSheetAnchorsTest {
         assertEquals(ChatSheetAnchors(350f, 350f, 500f), ChatSheetAnchors.forSpace(500f, 350f))
     }
 
+    /** A phone on its side: nothing the sheet offers is left below the fold. */
+    @Test
+    fun inAShortWindowHalfTakesAllTheSpace() {
+        assertEquals(ChatSheetAnchors(300f, 900f, 900f), ChatSheetAnchors.forSpace(900f, 300f, short = true))
+    }
+
     @Test
     fun aSlowReleaseSettlesAtTheNearestHeight() {
         assertEquals(ChatSheetHeight.PEEK, anchors.settle(600f, 0f, fling))

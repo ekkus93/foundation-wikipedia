@@ -77,10 +77,19 @@ data class ChatSheetAnchors(val peek: Float, val half: Float, val full: Float) {
         fun peekHeight(fontScale: Float): Dp = PEEK_HEIGHT + 96.dp * (fontScale - 1f).coerceAtLeast(0f)
 
         /** "Half" grows with the text size, so the question and buttons still fit. */
-        fun forSpace(spacePx: Float, peekPx: Float, fontScale: Float = 1f): ChatSheetAnchors {
+        /**
+         * [short]: a window too low to divide (a phone on its side). Half
+         * then takes all of it, so that what the sheet offers is in view
+         * without dragging.
+         */
+        fun forSpace(spacePx: Float, peekPx: Float, fontScale: Float = 1f, short: Boolean = false): ChatSheetAnchors {
             val peek = peekPx.coerceAtMost(spacePx)
-            return ChatSheetAnchors(peek, (spacePx * (fontScale / 2).coerceIn(0.5f, 0.85f)).coerceAtLeast(peek), spacePx.coerceAtLeast(peek))
+            val part = if (short) 1f else (fontScale / 2).coerceIn(0.5f, 0.85f)
+            return ChatSheetAnchors(peek, (spacePx * part).coerceAtLeast(peek), spacePx.coerceAtLeast(peek))
         }
+
+        /** Under this much space the sheet does not stop half way. */
+        val SHORT_SPACE: Dp = 480.dp
     }
 }
 
@@ -132,7 +141,25 @@ fun ChatSheetFrame(
         contentAlignment = Alignment.BottomCenter,
     ) {
         val space = constraints.maxHeight.toFloat()
-        val anchors = ChatSheetAnchors.forSpace(space, with(density) { ChatSheetAnchors.peekHeight(fontScale).toPx() }, fontScale)
+        val anchors = ChatSheetAnchors.forSpace(
+            space,
+            with(density) { ChatSheetAnchors.peekHeight(fontScale).toPx() },
+            fontScale,
+            short = space < with(density) { ChatSheetAnchors.SHORT_SPACE.toPx() },
+        )
+        // Where half is all there is, the handle steps between it and the
+        // lowered sheet.
+        val twoSteps = anchors.half >= anchors.full
+        val up = when {
+            height == ChatSheetHeight.PEEK -> ChatSheetHeight.HALF
+            height == ChatSheetHeight.HALF && !twoSteps -> ChatSheetHeight.FULL
+            else -> null
+        }
+        val down = when {
+            height == ChatSheetHeight.PEEK -> null
+            height == ChatSheetHeight.FULL && !twoSteps -> ChatSheetHeight.HALF
+            else -> ChatSheetHeight.PEEK
+        }
         var dragging by remember { mutableStateOf(false) }
         var dragged by remember { mutableFloatStateOf(0f) }
         // Typing at half height would leave too little room above the
@@ -149,7 +176,6 @@ fun ChatSheetFrame(
             dragged = (dragged - delta).coerceIn(anchors.peek, anchors.full)
         }
         val flingPx = with(density) { 600.dp.toPx() }
-        val steps = ChatSheetHeight.entries
         Surface(
             modifier = Modifier.fillMaxWidth().height(animated),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -177,18 +203,16 @@ fun ChatSheetFrame(
                             },
                         )
                         .clickable(role = Role.Button) {
-                            onHeight(if (height == ChatSheetHeight.FULL) ChatSheetHeight.HALF else steps[height.ordinal + 1])
+                            // Up a step, and from the top back down one.
+                            onHeight(up ?: down!!)
                         }
                         .semantics {
                             contentDescription = "Chat sheet size"
-                            stateDescription = height.label()
+                            stateDescription =
+                                (if (twoSteps && height == ChatSheetHeight.HALF) ChatSheetHeight.FULL else height).label()
                             customActions = buildList {
-                                if (height != ChatSheetHeight.FULL) {
-                                    add(CustomAccessibilityAction("Expand") { onHeight(steps[height.ordinal + 1]); true })
-                                }
-                                if (height != ChatSheetHeight.PEEK) {
-                                    add(CustomAccessibilityAction("Collapse") { onHeight(steps[height.ordinal - 1]); true })
-                                }
+                                up?.let { next -> add(CustomAccessibilityAction("Expand") { onHeight(next); true }) }
+                                down?.let { next -> add(CustomAccessibilityAction("Collapse") { onHeight(next); true }) }
                             }
                         },
                     contentAlignment = Alignment.Center,
