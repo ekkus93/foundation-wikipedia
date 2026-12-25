@@ -363,7 +363,11 @@ internal fun LazyListScope.officialPackItems(official: OfficialPacks, updatesOnl
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Download over mobile data", modifier = Modifier.weight(1f))
-                    Switch(checked = official.allowMobileData, onCheckedChange = null)
+                    Switch(
+                        checked = official.allowMobileData,
+                        onCheckedChange = null,
+                        colors = appSwitchColors(),
+                    )
                 }
             }
         }
@@ -384,7 +388,11 @@ internal fun LazyListScope.officialPackItems(official: OfficialPacks, updatesOnl
                             },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = official.updateCheck == option, onClick = null)
+                            RadioButton(
+                                selected = official.updateCheck == option,
+                                onClick = null,
+                                colors = appRadioColors(),
+                            )
                             Text(option.label, modifier = Modifier.padding(start = 8.dp))
                         }
                     }

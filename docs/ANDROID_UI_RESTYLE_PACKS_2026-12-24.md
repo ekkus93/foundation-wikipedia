@@ -103,5 +103,5 @@ been seen on a device.
 "Update all", which the first restyle left out, is described in
 `ANDROID_UPDATE_ALL_2026-12-24.md`.
 
-The shared switch and radio colours were not yet on `master`, so "Download over
-mobile data" and the update-check choices keep the default colours.
+"Download over mobile data" and the update-check choices use the shared
+`appSwitchColors` and `appRadioColors`.
