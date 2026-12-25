@@ -73,10 +73,23 @@ class UpdateAllPlanTest {
             catalogOf(offered("a", images = 50 * MB), offered("b", partial = 40 * MB)),
         )
         assertEquals(210 * MB, plan.downloadBytes)
-        assertEquals(210 * MB + 2 * UPDATE_SEARCH_ALLOWANCE_BYTES, plan.extraBytes)
+        // The download, 256 MiB for the batch and 32 MiB for each of its packs.
+        assertEquals(210 * MB + 320 * MB, plan.extraBytes)
         assertEquals(1, plan.withImages)
         assertFalse(plan.mayNotFit)
         assertFalse(plan.nothingFits)
+    }
+
+    /**
+     * The host measurement the allowance comes from (REM-021.6): updating 49
+     * packs, the database and its log peaked 858 MB above where they started.
+     */
+    @Test
+    fun theIndexAllowanceIsAtLeastTwiceWhatTheFullUpdateWasMeasuredToNeed() {
+        val catalog = catalogOf(*Array(49) { offered("p$it") })
+        val allowed = plan(catalog).extraBytes - plan(catalog).downloadBytes
+        assertTrue("only $allowed bytes", allowed >= 2 * 858_000_000L)
+        assertEquals((256 + 49 * 32) * MB, allowed)
     }
 
     @Test
