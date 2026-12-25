@@ -119,11 +119,11 @@ threads. None of the writes below does that.
 | `FolderImport.kt:454`, `:485` and its other `update` calls | worker / I/O | `StateFlow.update` | safe |
 | `OfflineArticleSheet.kt:190` `downloaded` | Rust download observer | snapshot state | safe |
 | `OfficialPacksSection.kt:219` `progress` | Rust download observer | snapshot state | safe |
-| `OfflinePacksSection.kt:538` `rebuildProgress` | Rust rebuild observer | snapshot state | safe |
+| `OfflinePacksSection.kt:540` `rebuildProgress` | Rust rebuild observer | snapshot state | safe |
 | `StorageSection.kt:109` `progress` | copy loop, I/O | snapshot state | safe |
 | `ArticleChatSheet.kt:408` `progress` | Rust chat progress | snapshot state | safe |
 | `OnDeviceModelSection.kt:221`, `:309` `progress` | Rust model observer | snapshot state | safe |
-| `OfflinePacksSection.kt:345-346`, `OfficialPacksSection.kt:214-215` review dialog | Rust install reviewer, inside `runBlocking` | snapshot state | writes safe; **the wait was not** (below) |
+| `OfflinePacksSection.kt:347-348`, `OfficialPacksSection.kt:214-215` review dialog | Rust install reviewer, inside `runBlocking` | snapshot state | writes safe; **the wait was not** (below) |
 | `ArticleReader.kt` `shouldInterceptRequest`, `ImageViewer.kt` | WebView thread | reads atomics only, writes nothing | safe |
 | `AskSelectionActivity.kt`, `AvPlayer.kt` listeners, WebView callbacks | main thread | — | main |
 
