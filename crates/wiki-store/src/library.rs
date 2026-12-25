@@ -1155,12 +1155,13 @@ impl Library {
     fn discard_staged(&self, digest: &str) -> Result<(), LibraryError> {
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM article_fts WHERE rowid IN
-               (SELECT fts_rowid FROM articles
-                WHERE pack=(SELECT id FROM packs WHERE digest=?1) AND fts_rowid IS NOT NULL)",
-            params![digest],
+        let entries = entry_rowids(
+            &tx,
+            "SELECT fts_rowid FROM articles
+             WHERE pack=(SELECT id FROM packs WHERE digest=?1) AND fts_rowid IS NOT NULL",
+            digest,
         )?;
+        ranking_totals::delete_entries(&tx, &entries)?;
         tx.execute(
             "DELETE FROM packs WHERE digest=?1 AND state='staging'",
             params![digest],
@@ -1639,13 +1640,14 @@ impl Library {
         // with everything staged before it.
         conn.pragma_update(None, "synchronous", "FULL")?;
         let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM article_fts WHERE rowid IN
-               (SELECT o.fts_rowid FROM articles n JOIN articles o
-                  ON o.project=n.project AND o.page_id=n.page_id AND o.pack<>n.pack
-                WHERE n.pack=(SELECT id FROM packs WHERE digest=?1) AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL)",
-            params![digest],
+        let beaten = entry_rowids(
+            &tx,
+            "SELECT o.fts_rowid FROM articles n JOIN articles o
+               ON o.project=n.project AND o.page_id=n.page_id AND o.pack<>n.pack
+             WHERE n.pack=(SELECT id FROM packs WHERE digest=?1) AND n.fts_rowid IS NOT NULL AND o.fts_rowid IS NOT NULL",
+            digest,
         )?;
+        ranking_totals::delete_entries(&tx, &beaten)?;
         // Driven by the new pack's articles, so its cost does not grow with
         // the library (ARCH-001 scale test).
         tx.execute(
@@ -1983,11 +1985,8 @@ impl Library {
             })?;
             rows.collect::<Result<_, _>>()?
         };
-        for (_, _, row) in &pages {
-            if let Some(row) = row {
-                tx.execute("DELETE FROM article_fts WHERE rowid=?1", params![row])?;
-            }
-        }
+        let entries: Vec<i64> = pages.iter().filter_map(|(_, _, row)| *row).collect();
+        ranking_totals::delete_entries(&tx, &entries)?;
         tx.execute("DELETE FROM packs WHERE digest=?1", params![digest])?;
         // A page another pack also holds is searchable again through it.
         let searched: Vec<(String, i64)> = pages
@@ -3070,6 +3069,13 @@ fn counted_search_health(
     Ok(SearchHealth::Ready)
 }
 
+/// The search entries `sql` names, for the pack with `digest`.
+fn entry_rowids(conn: &Connection, sql: &str, digest: &str) -> Result<Vec<i64>, LibraryError> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(params![digest], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// A search entry to be written, for one pack's copy of a page.
 struct Entry {
     project: String,
@@ -3116,9 +3122,12 @@ fn settle_winners(
 ) -> Result<(), LibraryError> {
     for batch in pages.chunks(ARTICLE_BATCH) {
         let mut entries = Vec::new();
+        let mut beaten = Vec::new();
         for (project, page) in batch {
-            entries.extend(settle_winner(conn, root, project, *page)?);
+            entries.extend(settle_winner(conn, root, project, *page, &mut beaten)?);
         }
+        // Before the inserts, which may take a deleted entry's rowid.
+        ranking_totals::delete_entries(conn, &beaten)?;
         add_entries(conn, entries)?;
     }
     Ok(())
@@ -3126,13 +3135,15 @@ fn settle_winners(
 
 /// Make the search index hold exactly the winning copy of a page among
 /// ready and missing packs: the winner, if its pack is ready, has the only
-/// search entry. Staging copies are left alone. Other copies' entries go
-/// now; the winner's, if it has none, is returned for [`add_entries`].
+/// search entry. Staging copies are left alone. Other copies' entries are
+/// added to `beaten`, to be deleted; the winner's, if it has none, is
+/// returned for [`add_entries`].
 fn settle_winner(
     conn: &Connection,
     root: &Path,
     project: &str,
     page: i64,
+    beaten: &mut Vec<i64>,
 ) -> Result<Option<Entry>, LibraryError> {
     let copies: Vec<(String, Option<i64>, bool)> = {
         let mut stmt = conn.prepare(
@@ -3149,7 +3160,7 @@ fn settle_winner(
     let winner = copies.first().filter(|(_, _, ready)| *ready).cloned();
     for (pack, row, _) in copies.iter().skip(usize::from(winner.is_some())) {
         if let Some(row) = row {
-            conn.execute("DELETE FROM article_fts WHERE rowid=?1", params![row])?;
+            beaten.push(*row);
             conn.execute(
                 "UPDATE articles SET fts_rowid=NULL
                  WHERE project=?1 AND page_id=?2 AND pack=(SELECT id FROM packs WHERE digest=?3)",
@@ -3225,6 +3236,7 @@ fn search_row(article: &Article, redirects: &[&str]) -> Result<(String, String),
 #[cfg(test)]
 mod tests;
 
+mod ranking_totals;
 mod saved_search;
 mod title_search;
 pub use title_search::{title_match, TitleMatch};

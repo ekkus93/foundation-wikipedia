@@ -144,18 +144,8 @@ fn search_results_do_not_depend_on_how_the_index_was_written() {
     assert_eq!(pragma(&library, "synchronous"), FULL);
     assert_eq!(answers(&library), installed, "after a merge");
     library.rebuild_search(&|| false, &|_, _| {}).unwrap();
-    // A rebuild drops the deleted entries from bm25's average length, so
-    // the ranks move in their last digits; the hits and their order do not.
-    let titles = |all: Vec<Vec<(String, u64)>>| -> Vec<Vec<String>> {
-        all.into_iter()
-            .map(|hits| hits.into_iter().map(|(title, _)| title).collect())
-            .collect()
-    };
-    assert_eq!(
-        titles(answers(&library)),
-        titles(installed),
-        "after a rebuild"
-    );
+    // Not even in the last digits: the update left nothing in bm25's totals.
+    assert_eq!(answers(&library), installed, "after a rebuild");
 
     let size = |library: &Library| pragma(library, "page_count");
     install(&library, &pack("enwiki/ingest/01", 3, 1..700)).unwrap();
@@ -280,11 +270,10 @@ fn ranked_documents(library: &Library) -> u64 {
 }
 
 /// R-021 / R-022, found 2026-12-24: FTS5 does not take a contentless delete
-/// out of the totals bm25 ranks with, so every update or removal leaves the
-/// library counting articles it no longer holds, a merge included, and its
-/// searches drift from a fresh library's. Only a rebuild resets them.
+/// out of the totals bm25 ranks with, so every update or removal left the
+/// library counting articles it no longer held, a merge included, and its
+/// searches drifted from a fresh library's (`library/ranking_totals.rs`).
 #[test]
-#[ignore = "known defect: deleted entries stay in bm25's totals until a rebuild"]
 fn an_update_leaves_no_deleted_entries_in_the_ranking_totals() {
     let root = temp_root("ingest-totals");
     let library = open(&root);

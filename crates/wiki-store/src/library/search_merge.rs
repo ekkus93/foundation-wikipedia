@@ -23,6 +23,8 @@
 //! - Between steps no lock is held, so searches, reads, installs and
 //!   removals interleave with a merge. A step holds the database for the
 //!   time it takes to merge a few thousand pages.
+//! - Before the first step the totals bm25 ranks with are counted again and
+//!   set right if wrong (`ranking_totals`).
 //! - Free database pages beyond what is worth keeping are then given back,
 //!   in steps too (`Library::reclaim_free_pages`, REM-021.4).
 //! - The work is the log-structured kind: segments of a level merge into
@@ -157,7 +159,11 @@ impl Library {
             // FTS5 merges a level only once it holds `usermerge` segments
             // (4 by default, so up to three would stay at every level).
             let _writer = lock(&self.writer);
-            configure(&lock(&self.conn))?;
+            let conn = lock(&self.conn);
+            configure(&conn)?;
+            // REM-022: repairs the totals of a library changed before they
+            // were kept.
+            ranking_totals::recount(&conn)?;
         }
         while report.steps < MAX_STEPS {
             if cancelled() {

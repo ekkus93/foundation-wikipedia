@@ -11,8 +11,9 @@
 //! The parent then opens the library as an app does, and requires its state
 //! to be one of the states the operation passes through when nothing is
 //! killed (never a mix), its packs to verify, its databases to pass SQLite's
-//! and FTS5's integrity checks, no orphan row or file to remain, and the
-//! interrupted operation, repeated, to reach the same end state.
+//! and FTS5's integrity checks, no orphan row or file to remain, the totals
+//! bm25 ranks with to be those of the entries the index holds (REM-022), and
+//! the interrupted operation, repeated, to reach the same end state.
 //!
 //! Killing a process keeps the operating system's page cache, so these say
 //! nothing about power loss. The write-ahead log test below imitates the part
@@ -281,6 +282,7 @@ fn operations() -> Vec<Operation> {
             op("batch", &[install, update, Step::Merge]),
             op("remove", &[Step::Remove(updated)]),
             op("merge", &[Step::Merge]),
+            op("recount", &[Step::Merge]),
             op("rebuild", &[Step::Rebuild]),
             op("migrate", &[]),
         ];
@@ -302,6 +304,8 @@ fn operations() -> Vec<Operation> {
         ),
         op("remove", &[Step::Remove("enwiki/sweep/physics")]),
         op("merge", &[Step::Merge]),
+        // The merge's repair of totals an app without them left.
+        op("recount", &[Step::Merge]),
         op("rebuild", &[Step::Rebuild]),
         op("repair", &[Step::Rebuild]),
         op("restore", &[Step::Install("family1")]),
@@ -394,6 +398,15 @@ impl Place {
     }
 }
 
+/// The database file holding the search index.
+fn index_file(place: &Place) -> PathBuf {
+    if place.split {
+        place.dir.join("index").join("search-index.sqlite")
+    } else {
+        place.root().join(DATABASE)
+    }
+}
+
 /// The base library an operation starts from.
 fn build_base(name: &str, place: &Place) {
     std::fs::create_dir_all(place.root()).unwrap();
@@ -448,12 +461,7 @@ fn build_base(name: &str, place: &Place) {
     match name {
         // Entries lost, as a damaged index is found: search asks for repair.
         "repair" => {
-            let file = if place.split {
-                place.dir.join("index").join("search-index.sqlite")
-            } else {
-                place.root().join(DATABASE)
-            };
-            Connection::open(file)
+            Connection::open(index_file(place))
                 .unwrap()
                 .execute_batch("DELETE FROM article_fts WHERE rowid % 3 = 0")
                 .unwrap();
@@ -465,6 +473,23 @@ fn build_base(name: &str, place: &Place) {
                 .unwrap();
         }
         "migrate" => as_version_6(&place.root(), 3_000),
+        // Entries added and deleted with FTS5 alone, which leaves them in
+        // the totals.
+        "recount" => {
+            let conn = Connection::open(index_file(place)).unwrap();
+            for n in 0..200 {
+                conn.execute(
+                    "INSERT INTO article_fts (title, body) VALUES ('gone', ?1)",
+                    ["alpha3 theorem1 ".repeat(50 + n)],
+                )
+                .unwrap();
+                conn.execute(
+                    "DELETE FROM article_fts WHERE rowid = ?1",
+                    [conn.last_insert_rowid()],
+                )
+                .unwrap();
+            }
+        }
         _ => {}
     }
 }
@@ -579,6 +604,41 @@ struct State {
     reads: Vec<String>,
     /// Each query's hits as a set; `None` while search needs a rebuild.
     hits: Option<Vec<BTreeSet<String>>>,
+    /// Each query's ranked results; `None` while search needs a rebuild.
+    ranked: Option<Vec<String>>,
+    /// Whether bm25 ranks with the totals of the entries the index holds;
+    /// `None` while search needs a rebuild.
+    totals_exact: Option<bool>,
+}
+
+/// The varints of an FTS5 record.
+fn varints(record: &[u8]) -> Vec<u64> {
+    let mut values = Vec::new();
+    let mut value = 0;
+    for byte in record {
+        value = (value << 7) | u64::from(byte & 0x7f);
+        if byte & 0x80 == 0 {
+            values.push(std::mem::take(&mut value));
+        }
+    }
+    values
+}
+
+/// Whether the averages record is the count of `%_docsize` rows and the sum
+/// of each column's tokens in them.
+fn totals_exact(conn: &Connection) -> bool {
+    let record = |sql: &str| -> Vec<Vec<u64>> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, Vec<u8>>(0)).unwrap();
+        rows.map(|row| varints(&row.unwrap())).collect()
+    };
+    let mut live = vec![0, 0, 0];
+    for sizes in record("SELECT sz FROM article_fts_docsize") {
+        live = vec![live[0] + 1, live[1] + sizes[0], live[2] + sizes[1]];
+    }
+    let mut averages = record("SELECT block FROM article_fts_data WHERE id = 1").remove(0);
+    averages.resize(3, 0);
+    averages == live
 }
 
 const TABLES: &[(&str, &str)] = &[
@@ -669,7 +729,7 @@ fn check_databases(
     place: &Place,
     at: &str,
     search_ready: bool,
-) -> Vec<(&'static str, Vec<String>)> {
+) -> (Vec<(&'static str, Vec<String>)>, Option<bool>) {
     let conn = Connection::open(place.root().join(DATABASE)).unwrap();
     if place.split {
         let file = place.dir.join("index").join("search-index.sqlite");
@@ -733,13 +793,10 @@ fn check_databases(
     if search_ready && claimed == ready {
         assert_eq!((entries, matched), (claimed, claimed), "{at}: search rows");
     }
-    tables
+    (tables, search_ready.then(|| totals_exact(&conn)))
 }
 
-/// Every article a query matches. Not the ranked top: entries an
-/// interrupted install discarded stay counted in bm25's statistics until a
-/// rebuild (as after any removal), which moves ranks and so the cut. Order
-/// is compared after a rebuild ([`rebuilt_order`]).
+/// Every article a query matches, however far down the ranking.
 fn every_match(library: &Library, query: &str) -> BTreeSet<String> {
     let expression = query_expression_matching(query, TermMatch::All).unwrap();
     let conn = crate::library::lock(&library.conn);
@@ -869,12 +926,24 @@ fn observe(place: &Place, at: &str, repairs: &mut u32, may_need_repair: bool) ->
             })
             .collect()
     });
+    let ranked = search_ready.then(|| {
+        queries()
+            .iter()
+            .flat_map(|query| {
+                [TermMatch::All, TermMatch::Any]
+                    .map(|terms| format!("{:?}", library.search(query, 100, terms).unwrap()))
+            })
+            .collect()
+    });
     drop(library);
+    let (tables, totals_exact) = check_databases(place, at, search_ready);
     State {
         search_ready,
-        tables: check_databases(place, at, search_ready),
+        tables,
         reads,
         hits,
+        ranked,
+        totals_exact,
     }
 }
 
@@ -912,6 +981,12 @@ fn difference(a: &State, b: &State) -> String {
     }
     if a.hits != b.hits {
         out += "search hits differ\n";
+    }
+    if a.ranked != b.ranked {
+        out += "ranked results differ\n";
+    }
+    if a.totals_exact != b.totals_exact {
+        out += &format!("totals {:?} / {:?}\n", a.totals_exact, b.totals_exact);
     }
     out
 }
@@ -1000,6 +1075,15 @@ impl Sweep {
             states.push(observe(&reference, "reference", &mut repairs, false));
         }
         assert_eq!(repairs, 0, "the unkilled operation needed repair");
+        // Only the repair of wrong totals starts with them.
+        for (n, state) in states.iter().enumerate() {
+            let wrong = name == "recount" && n == 0;
+            assert_eq!(
+                state.totals_exact,
+                state.search_ready.then_some(!wrong),
+                "{name}: totals in state {n}"
+            );
+        }
         let order = rebuilt_order(&reference);
         std::fs::remove_dir_all(&reference.dir).unwrap();
         let mut sweep = Self {

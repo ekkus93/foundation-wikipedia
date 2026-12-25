@@ -17,8 +17,8 @@
 //! per op. `rchar` and `wchar` are the bytes passed to read and write calls;
 //! `read_bytes` and `write_bytes` are what reached the block layer.
 //!
-//! `dump` writes `state.txt` (every installed pack, article and title row)
-//! and `answers.txt` (searches made the way the apps make them, and opened
+//! `dump` writes `state.txt` (every installed pack, article and title row,
+//! and what bm25 ranks with) and `answers.txt` (searches made the way the apps make them, and opened
 //! articles), so two libraries can be compared with `cmp`.
 //!
 //! `read` issues a stream of article opens, title lookups, image reads and
@@ -351,6 +351,20 @@ fn dump(root: &Path, out: &Path) {
         "SELECT 'article ' || p.digest || ' ' || a.page_id || ' ' || a.revision_id || ' '
                 || hex(a.frame_sha256) || ' ' || (a.fts_rowid IS NOT NULL) || ' ' || a.title
          FROM articles a JOIN packs p ON p.id=a.pack ORDER BY p.digest, a.page_id",
+        &mut state,
+    );
+    // What bm25 ranks with (REM-022): the number of entries and each column's
+    // tokens, and each searched article's own lengths.
+    rows(
+        &conn,
+        "SELECT 'totals ' || hex(block) FROM article_fts_data WHERE id=1",
+        &mut state,
+    );
+    rows(
+        &conn,
+        "SELECT 'length ' || p.digest || ' ' || a.page_id || ' ' || hex(d.sz)
+         FROM articles a JOIN packs p ON p.id=a.pack
+         JOIN article_fts_docsize d ON d.id=a.fts_rowid ORDER BY p.digest, a.page_id",
         &mut state,
     );
     rows(
