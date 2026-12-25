@@ -48,14 +48,31 @@ Rust deletes the file; updating it on its own downloads it again.
 
 ### The space estimate
 
-Extra space = what is still to download + 64 MiB per pack for the search
-index. It ignores that each old version is removed once its replacement is in
-place. The index part is a rough allowance, not a measurement: search segments
-are merged only when a batch ends (`SearchMergeSchedule`), and on a PC a
-49-pack batch grew the index by about 2 GB. Update all goes through
-`SearchMergeSchedule`, so a change to when long batches merge applies to it
-without edits here; the allowance should then be looked at again. Each pack is
-also checked before it starts, and needs its own size plus 1 GiB free.
+Extra space = what is still to download + 256 MiB + 32 MiB per pack for the
+search index. It ignores that each old version is removed once its replacement
+is in place. Each pack is also checked before it starts, and needs its own size
+plus 1 GiB free.
+
+**2026-12-25.** The index part replaces 64 MiB per pack, which dated from when
+merging waited for the end of a batch. The store now merges in bounded steps
+during it
+([REM_021_6_BOUNDED_BATCH_MERGE_2026-12-24.md](REM_021_6_BOUNDED_BATCH_MERGE_2026-12-24.md),
+ADR 0014). Measured there, on a PC only:
+
+| 49 article packs | Database and log, peak above the start | Above the end size |
+| --- | --- | --- |
+| Update, version 2 to 3 | 858 MB (17.5 MB a pack) | 746 MB |
+| Fresh import into an empty library | 1,264 MB (its whole size) | 38 MB |
+
+| Packs | New allowance | Old allowance |
+| --- | --- | --- |
+| 2 | 320 MiB | 128 MiB |
+| 10 | 576 MiB | 640 MiB |
+| 49 | 1,824 MiB (2.2 times the measured 858 MB) | 3,136 MiB |
+
+The fixed 256 MiB is for what does not shrink with the batch (the log, a merge
+under way). **Unmeasured:** the phone, exFAT, a nearly full card, and a batch
+of a few packs over a large library.
 
 ## Running
 
