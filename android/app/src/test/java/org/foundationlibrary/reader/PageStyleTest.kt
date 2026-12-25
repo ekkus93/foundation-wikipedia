@@ -37,10 +37,13 @@ class PageStyleTest {
         assertTrue(shown, notice > shown.indexOf("class=\"revision\"") && notice < shown.indexOf("<main>"))
         assertTrue(shown, "aria-label=\"Images not available\"" in shown)
         assertTrue(shown, "<p>2 images &lt;missing&gt;.</p>" in shown)
-        assertTrue(shown, "<li>Volume &quot;A&quot;</li>" in shown)
-        assertTrue(shown, "<span class=\"shut\">Show volumes</span><span class=\"open\">Hide volumes</span>" in shown)
+        // Closed until asked for.
+        assertTrue(shown, "href=\"$TOGGLE_VOLUMES_URL\" aria-expanded=\"false\">Show volumes</a>" in shown)
+        assertFalse(shown, "<li>" in shown)
+        val open = withImageNotice(page, banner, null, volumesOpen = true)
+        assertTrue(open, "<li>Volume &quot;A&quot;</li>" in open)
         // Dismiss is the row's last action.
-        assertTrue(shown, shown.indexOf(DISMISS_NOTICE_URL) > shown.indexOf("</details>"))
+        assertTrue(open, open.indexOf(DISMISS_NOTICE_URL) > open.indexOf("</ul>"))
         assertTrue(shown, "href=\"$MANAGE_IMAGES_URL\">Manage image volumes</a>" in shown)
         assertTrue(shown, "href=\"$DISMISS_NOTICE_URL\"" in shown)
         assertTrue(shown, "Left out of this pack: map (1)." in shown)
@@ -52,7 +55,23 @@ class PageStyleTest {
         val shown = withImageNotice(page, null, "Left out of this pack: map (1).")
         assertTrue(shown, DISMISS_NOTICE_URL in shown)
         assertFalse(shown, MANAGE_IMAGES_URL in shown)
-        assertFalse(shown, "<details>" in shown)
+        assertFalse(shown, TOGGLE_VOLUMES_URL in shown)
         assertEquals(page, withImageNotice(page, null, null))
+    }
+
+    /** The volume's short name only; the notice has the rest. */
+    @Test
+    fun theNoteInPlaceOfAnImageIsShort() {
+        fun note(text: String) = "<span class=\"foundation-image-note foundation-image-unavailable\">$text</span>"
+        assertEquals(
+            note("Image not installed · biology 03") + note("Image not installed"),
+            withShortImageNotes(
+                note("Image not installed: it is in image volume enwiki/images/biology/03.") +
+                    note("Image not installed: its image volume is not installed."),
+            ),
+        )
+        // A volume that is there but wrong keeps its explanation.
+        val damaged = note("Image not installed: image volume e is installed, but its file is damaged.")
+        assertEquals(damaged, withShortImageNotes(damaged))
     }
 }

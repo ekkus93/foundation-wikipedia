@@ -98,4 +98,22 @@
     <string name="privacy_keys">API keys are kept in Android\'s secure Keystore, never shown again and not backed up.</string>
     <string name="privacy_backups">Nothing the app keeps (library, saved articles, bookmarks, history, chats, settings) is included in Android backups or in transfers to a new phone.</string>
     <string name="privacy_analytics">The app sends no analytics or usage data. Its article viewer has Safe Browsing lookups and usage reports turned off.</string>
+    <!-- The reader's welcome page. -->
+    <string name="welcome_online_lead">Search above to read Wikipedia online, or switch to your offline packs.</string>
+    <string name="welcome_online_detail">Online, articles come from live Wikipedia and are not saved; their images load from Wikimedia.</string>
+    <string name="welcome_online_install">Install packs in Settings › Wikipedia &amp; Offline Data to read without a connection: search covers every installed pack.</string>
+    <plurals name="welcome_online_installed">
+        <item quantity="one">Your offline pack can be read without a connection.</item>
+        <item quantity="other">Your %1$d offline packs can be read without a connection.</item>
+    </plurals>
+    <plurals name="welcome_search_packs">
+        <item quantity="one">Search above to look through your offline article pack (%2$s articles).</item>
+        <item quantity="other">Search above to look through your %1$d offline article packs (%2$s articles).</item>
+    </plurals>
+    <string name="welcome_switch_online">To read live Wikipedia instead, choose Wikipedia with the source button by the search field.</string>
+    <string name="welcome_work_offline">Work offline is on: the search covers only what is on this phone.</string>
+    <string name="welcome_packs_unlisted">Search above to look through your offline packs.</string>
+    <string name="welcome_no_packs">No offline article packs are installed. Install them in Settings › Wikipedia &amp; Offline Data; the search then covers every installed pack.</string>
+    <string name="welcome_no_packs_or_online">Or choose Wikipedia with the source button by the search field to read it online.</string>
+    <string name="welcome_packs_link">Open Wikipedia &amp; Offline Data</string>
 </resources>

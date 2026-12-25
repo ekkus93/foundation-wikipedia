@@ -1,5 +1,6 @@
 package org.foundationlibrary.reader
 
+import android.content.Context
 import android.annotation.SuppressLint
 import android.util.Log
 import android.view.GestureDetector
@@ -180,26 +181,6 @@ internal fun documentResponse(html: String): WebResourceResponse = WebResourceRe
     ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)),
 )
 
-private const val WELCOME_HTML = """
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src https://foundation.invalid">
-<style>
-@font-face{font-family:Literata;src:url(https://foundation.invalid/fonts/literata_regular.ttf)}
-html{background:#fbf8f1}:root.dark{background:#1b1d21}
-body{margin:24px;font:17px/1.65 Literata,Georgia,serif;color:#1f2430}
-:root.dark body{color:#e8e4da}
-h1{font:400 28px Literata,Georgia,serif;border-bottom:1px solid #d5cfc3}
-:root.dark h1{border-bottom-color:#45474c}
-</style></head><body>
-<h1>Foundation Library</h1>
-<p>Search above to read Wikipedia online, or switch to your offline packs.</p>
-<p>Online, articles come from live Wikipedia and are not saved; their images
-load from Wikimedia. Install packs in Settings › Wikipedia &amp; Offline Data
-to read without a connection: search covers every installed pack.</p>
-</body></html>
-"""
-
 /**
  * MOB-002 article reader: search live Wikipedia or every installed pack, read an
  * article in a locked-down WebView, follow article links within the same
@@ -268,6 +249,7 @@ fun ArticleReader(
     var searchOnline by rememberSaveable { mutableStateOf<Boolean?>(null) }
     // Null until the library has opened and listed them.
     var hasPacks by remember { mutableStateOf<Boolean?>(null) }
+    var installed by remember { mutableStateOf<InstalledArticles?>(null) }
     // REM-021.4: an older library being upgraded, or refused for lack of space.
     val upgrade by OfflineLibraryHolder.upgrade.collectAsState()
     val offlineNow by rememberUpdatedState(workingOffline)
@@ -317,11 +299,17 @@ fun ArticleReader(
         scroll = scroll.with(project, pageId, stored / 1_000_000f, navigation.entries)
     }
 
+    val libraryChanges by remember(library) {
+        library?.contentChanges ?: kotlinx.coroutines.flow.MutableStateFlow(0L)
+    }.collectAsState()
+
     // Rechecked on returning from Settings, where packs may be installed.
-    LaunchedEffect(library, hidden) {
+    LaunchedEffect(library, hidden, libraryChanges) {
         val lib = library ?: return@LaunchedEffect
         hasPacks = try {
-            lib.listPacks().isNotEmpty()
+            val packs = lib.listPacks()
+            installed = installedArticles(packs)
+            packs.isNotEmpty()
         } catch (ignored: Exception) {
             ignored.rethrowIfCancelled()
             false
@@ -353,10 +341,7 @@ fun ArticleReader(
     // REM-014.4: an offline page reloads when packs, image volumes or saved
     // articles change, so figures whose volume arrives later appear in it.
     // (An online page is not refetched for that.)
-    val contentChanges by remember(library) {
-        library?.contentChanges ?: kotlinx.coroutines.flow.MutableStateFlow(0L)
-    }.collectAsState()
-    val offlineContent = if (navigation.current?.online == true) 0L else contentChanges
+    val offlineContent = if (navigation.current?.online == true) 0L else libraryChanges
 
     // Load (or reload, e.g. on theme change, after restore, or when the
     // library's content changes) the current entry.
@@ -662,8 +647,22 @@ fun ArticleReader(
     val tallestToolbar = remember { floatArrayOf(0f) }
     tallestToolbar[0] = maxOf(tallestToolbar[0], bottomOverlay.value)
     val pagePadding = pageBottomPaddingDp(tallestToolbar[0])
-    // The images notice closed for these articles, until the app is left.
-    var dismissedNotices by rememberSaveable { mutableStateOf(listOf<String>()) }
+    // Dismissal is kept across restarts; an open volume list across
+    // configuration changes.
+    val openVolumes = rememberSaveable { mutableStateOf<String?>(null) }
+    val notice = remember {
+        ImageNoticeState(
+            context.getSharedPreferences(ReaderOfflinePreference.FILE, Context.MODE_PRIVATE),
+            openVolumes,
+        )
+    }
+    // Where the page was when the notice was opened or closed, in pixels.
+    val keptScroll = remember { java.util.concurrent.atomic.AtomicReference<Int?>(null) }
+    LaunchedEffect(content) {
+        val page = (content as? ReaderContent.Article)?.page ?: return@LaunchedEffect
+        notice.shown(page.project, page.pageId, page.unavailableImages)
+    }
+    val welcome = welcomeText(context.resources, online, workingOffline, installed)
     Column(modifier = modifier.fillMaxSize()) {
         if (!hidden && libraryProblem != null) {
             ReaderErrorLine(libraryProblem!!)
@@ -769,6 +768,19 @@ fun ArticleReader(
                             // Only the document being loaded now: an earlier
                             // page finishing late must not end the guard.
                             if (url?.substringBefore('#') != served.get()?.first) return
+                            // The same page again, with the notice opened or
+                            // closed: exactly where it was.
+                            keptScroll.getAndSet(null)?.let { y ->
+                                val document = served.get()?.first
+                                web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        if (served.get()?.first != document) return
+                                        loading.set(false)
+                                        web.scrollTo(0, y)
+                                    }
+                                })
+                                return
+                            }
                             loadStarted.getAndSet(0).takeIf { it > 0 }?.let { started ->
                                 Log.i(
                                     "FoundationLibrary",
@@ -811,6 +823,11 @@ fun ArticleReader(
                             request: WebResourceRequest?,
                         ): Boolean {
                             val url = request?.url?.toString() ?: return true
+                            // The welcome page's link to the pack manager.
+                            if (url == MANAGE_PACKS_URL && content == ReaderContent.Welcome) {
+                                onManagePacks(null)
+                                return true
+                            }
                             // The images notice's own links.
                             (content as? ReaderContent.Article)?.page?.let { page ->
                                 when (url) {
@@ -821,8 +838,12 @@ fun ArticleReader(
                                         return true
                                     }
                                     DISMISS_NOTICE_URL -> {
-                                        dismissedNotices = (dismissedNotices + "${page.project}:${page.pageId}")
-                                            .takeLast(ReaderNavigation.MAX_DEPTH)
+                                        notice.dismiss(page.project, page.pageId, page.unavailableImages)
+                                        return true
+                                    }
+                                    TOGGLE_VOLUMES_URL -> {
+                                        keptScroll.set(view?.scrollY)
+                                        notice.toggleVolumes(page.project, page.pageId)
                                         return true
                                     }
                                 }
@@ -892,22 +913,13 @@ fun ArticleReader(
                     view.settings.blockNetworkLoads = block
                     val (url, plain) = when (shown) {
                         is ReaderContent.Article -> shown.page.baseUrl to shown.page.let { page ->
-                            if ("${page.project}:${page.pageId}" in dismissedNotices) {
-                                page.document
-                            } else {
-                                // REM-014 and REM-014.2: images this article
-                                // cannot show, and what its pack left out.
-                                withImageNotice(
-                                    page.document,
-                                    ImageAvailabilityText.articleBanner(page.unavailableImages),
-                                    ImageAvailabilityText.omittedLine(page.omittedImages),
-                                )
-                            }
+                            notice.page(
+                                page.project, page.pageId, page.document,
+                                page.unavailableImages, page.omittedImages,
+                            )
                         }
                         is ReaderContent.Online -> shown.page.baseUrl to shown.page.document
-                        ReaderContent.Welcome -> ReaderLinks.ORIGIN + "/" to
-                            if (dark) WELCOME_HTML.replace("<html lang=\"en\">", "<html lang=\"en\" class=\"dark\">")
-                            else WELCOME_HTML
+                        ReaderContent.Welcome -> ReaderLinks.ORIGIN + "/" to welcomeHtml(dark, welcome)
                     }
                     val html = withAppStyle(plain, pagePadding)
                     val fragment = (shown as? ReaderContent.Article)?.fragment
@@ -932,7 +944,7 @@ fun ArticleReader(
                         // old document, without the highlight. Load the page
                         // itself first, then jump (onPageFinished above).
                         val sameUrl = view.url?.substringBefore('#') == url
-                        pendingFragment.set(fragment?.takeIf { sameUrl })
+                        pendingFragment.set(fragment?.takeIf { sameUrl && keptScroll.get() == null })
                         view.loadUrl(if (fragment != null && !sameUrl) "$url#$fragment" else url)
                     }
                     view.setBackgroundColor(ReaderBackground.argb(dark))
