@@ -99,7 +99,23 @@ Load averages were 6 to 25, from other work on the machine. The "before" merge c
 
 ## Kill sweep
 
-@@SWEEP@@
+A new operation, `paydown` (installs over an index already close to a cascade, then a merge), runs bounded steps in the middle of installs; in one run it made 51 steps, 30 of which left a merge half done. Both kill points of a step (before its transaction, and just before its commit) are in the sweep.
+
+Long mode, release build, `WIKI_KILL_SWEEP=long` with `paydown, install, adopt, update, replace, batch, remove, merge, recount`, run on the branch before it was rebased over the offline and Android commits (which do not touch `wiki-store`):
+
+| Operation | Step kills (one index file / split) | Timed kills, each | Log cuts (one / split) |
+|---|---|---|---|
+| paydown | 83 of 115 / 83 of 115 | 200 | 308 / 378 |
+| install | 50 of 50 | 200 | 238 / 322 |
+| adopt | 10 of 10 | 200 | 114 / 144 |
+| update | 43 of 43 | 200 | 204 / 294 |
+| replace | 41 of 41 | 200 | 192 / 278 |
+| batch | 72 of 2,223 | 200 | 274 / 358 |
+| remove | 2 of 2 | 200 | 64 / 124 |
+| merge | 4 of 4 | 200 | 334 / 502 |
+| recount | 5 of 5 | 200 | 388 / 556 |
+
+All passed. No run with one index file needed a repair. Runs with the index in its own file asked for up to 17 (paydown), which is the known behaviour of that layout (REM-009.5, Observed 2); neither app uses it. The step kills of `paydown` and `batch` are a sample, not every step.
 
 ## Not measured
 
