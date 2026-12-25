@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -50,6 +52,20 @@ class FontScaleRestoreUiTest {
             // A previous test in this process installed it.
         }
         pack.delete()
+        // No stored place, so the page opens at its top and the only scroll
+        // kept is the test's; history on, so the test can see it being kept.
+        val state = ReaderStateHolder.get(context)
+        historyWasOn = state.savedContent().historyEnabled
+        state.setHistoryEnabled(true)
+        if (state.isBookmarked("enwiki", 1)) state.removeBookmark("enwiki", 1)
+        state.clearHistory()
+    }
+
+    private var historyWasOn = false
+
+    @After
+    fun restoreHistoryChoice(): Unit = runBlocking {
+        ReaderStateHolder.get(instrumentation.targetContext).setHistoryEnabled(historyWasOn)
     }
 
     private fun shell(command: String): String =
@@ -84,8 +100,32 @@ class FontScaleRestoreUiTest {
         compose.waitUntil(timeoutMillis = 30_000) {
             onWebView { it.title == "Moon" && contentPx(it) > 3 * it.height } == true
         }
-        onWebView { it.scrollTo(0, contentPx(it) / 3) }
-        compose.waitForIdle()
+        scrollAThirdDownUntilKept()
+    }
+
+    /**
+     * The page has its title and height before the reader listens for
+     * scrolling, so a scroll made at once can go unnoticed (it did on CI):
+     * scroll again until the reader has stored the place.
+     */
+    private fun scrollAThirdDownUntilKept() {
+        val state = runBlocking { ReaderStateHolder.get(instrumentation.targetContext) }
+        val kept = {
+            runBlocking { state.position("enwiki", 1, 7001) }?.let { it in 280_000..390_000 } == true
+        }
+        repeat(10) {
+            onWebView { web ->
+                web.scrollTo(0, 0)
+                web.scrollTo(0, contentPx(web) / 3)
+            }
+            try {
+                compose.waitUntil(timeoutMillis = 3_000) { kept() }
+                return
+            } catch (_: ComposeTimeoutException) {
+                // Not yet listening; try again.
+            }
+        }
+        throw AssertionError("The reader never stored the scrolled place")
     }
 
     /** Set another system font size, run [check] on the recreated activity, and put it back. */
@@ -109,11 +149,16 @@ class FontScaleRestoreUiTest {
     }
 
     private fun waitForMoonAt(expected: Float) {
-        compose.waitOrDescribe("Moon at $expected after the font size change") {
-            onWebView {
-                it.title == "Moon" && contentPx(it) > it.height &&
-                    kotlin.math.abs(it.scrollY.toFloat() / contentPx(it) - expected) < 0.08f
-            } == true
+        try {
+            compose.waitOrDescribe("Moon at $expected after the font size change") {
+                onWebView {
+                    it.title == "Moon" && contentPx(it) > it.height &&
+                        kotlin.math.abs(it.scrollY.toFloat() / contentPx(it) - expected) < 0.08f
+                } == true
+            }
+        } catch (error: AssertionError) {
+            val page = onWebView { "title ${it.title}, scroll ${it.scrollY} of ${contentPx(it)}" }
+            throw AssertionError("${error.message}\nPage: $page", error)
         }
     }
 
