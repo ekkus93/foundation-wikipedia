@@ -258,3 +258,40 @@ fn an_update_of_a_fifth_does_not_rewrite_the_merged_index() {
     drop(library);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The number of documents FTS5 counts when it ranks (the first varint of
+/// its averages record).
+fn ranked_documents(library: &Library) -> u64 {
+    let record: Vec<u8> = lock(&library.conn)
+        .query_row(
+            "SELECT block FROM article_fts_data WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut value = 0;
+    for byte in record {
+        value = (value << 7) | u64::from(byte & 0x7f);
+        if byte & 0x80 == 0 {
+            break;
+        }
+    }
+    value
+}
+
+/// R-021 / R-022, found 2026-12-24: FTS5 does not take a contentless delete
+/// out of the totals bm25 ranks with, so every update or removal leaves the
+/// library counting articles it no longer holds, a merge included, and its
+/// searches drift from a fresh library's. Only a rebuild resets them.
+#[test]
+#[ignore = "known defect: deleted entries stay in bm25's totals until a rebuild"]
+fn an_update_leaves_no_deleted_entries_in_the_ranking_totals() {
+    let root = temp_root("ingest-totals");
+    let library = open(&root);
+    install(&library, &pack("enwiki/ingest/01", 1, 1..100)).unwrap();
+    install(&library, &pack("enwiki/ingest/01", 2, 1..100)).unwrap();
+    library.merge_search_index(&|| false).unwrap();
+    assert_eq!(ranked_documents(&library), 99);
+    drop(library);
+    let _ = std::fs::remove_dir_all(&root);
+}
