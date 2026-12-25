@@ -31,6 +31,7 @@ mod schema;
 mod split;
 mod sweep;
 mod title_ranking;
+mod totals;
 
 /// Throwaway test key: never pinned in `OFFICIAL_KEYS`.
 const SECRET: [u8; 32] = [7; 32];
