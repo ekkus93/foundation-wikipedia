@@ -102,6 +102,10 @@ jobs:
             # read screen pixels and then see only the dimmed scrim.
             adb shell settings put global hide_error_dialogs 1
             adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+            # A dialog raised during boot, before the setting above, stays up and
+            # ignores that broadcast; stopping the hung launcher closes it.
+            adb shell am force-stop com.google.android.apps.nexuslauncher
+            adb shell dumpsys window | grep mCurrentFocus || true
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -r org.foundationlibrary.reader.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/android-ffi-bridge.log
