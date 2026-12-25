@@ -52,20 +52,19 @@ class FontScaleRestoreUiTest {
             // A previous test in this process installed it.
         }
         pack.delete()
-        // No stored place, so the page opens at its top and the only scroll
-        // kept is the test's; history on, so the test can see it being kept.
+        // Moon bookmarked and left at its top: the reader stores the place of
+        // a bookmarked page whether or not history is on (the app sets that
+        // switch from its own preference), so the test can see its scroll
+        // being kept; and no earlier test's place moves the page.
         val state = ReaderStateHolder.get(context)
-        historyWasOn = state.savedContent().historyEnabled
-        state.setHistoryEnabled(true)
-        if (state.isBookmarked("enwiki", 1)) state.removeBookmark("enwiki", 1)
-        state.clearHistory()
+        if (!state.isBookmarked("enwiki", 1)) state.toggleBookmark("enwiki", 1, 7001)
+        assertTrue(state.savePosition("enwiki", 1, 7001, 0))
     }
 
-    private var historyWasOn = false
-
     @After
-    fun restoreHistoryChoice(): Unit = runBlocking {
-        ReaderStateHolder.get(instrumentation.targetContext).setHistoryEnabled(historyWasOn)
+    fun removeTheBookmark(): Unit = runBlocking {
+        val state = ReaderStateHolder.get(instrumentation.targetContext)
+        if (state.isBookmarked("enwiki", 1)) state.removeBookmark("enwiki", 1)
     }
 
     private fun shell(command: String): String =
