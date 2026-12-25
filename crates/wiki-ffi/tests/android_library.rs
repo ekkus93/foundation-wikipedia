@@ -477,7 +477,7 @@ mod streamed {
                 matches!(
                     result,
                     Err(LibraryError::VerificationFailed
-                        | LibraryError::Storage
+                        | LibraryError::Storage { .. }
                         | LibraryError::SourceFailed)
                 ),
                 "{label}: {result:?}"
@@ -1581,7 +1581,7 @@ fn a_damaged_library_database_fails_closed_and_keeps_the_pack_files() {
     fs::write(&database, b"corrupted").unwrap();
     assert!(matches!(
         OfflineLibrary::new(dir.0.join("library").to_string_lossy().into_owned()),
-        Err(LibraryError::Storage)
+        Err(LibraryError::Storage { detail }) if detail.contains("SQLITE_NOTADB")
     ));
     assert_eq!(fs::read(&file).unwrap(), before);
 }

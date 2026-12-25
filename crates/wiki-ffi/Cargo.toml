@@ -40,6 +40,10 @@ rustls-platform-verifier = "0.7.1"
 # hand-written unsafe); versions must match those of rustls-platform-verifier.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
+# REM-021.6: the cause of a storage error, written to logcat. Used directly,
+# not installed as the process's logger.
+log = "0.4"
+android_logger = { version = "0.15", default-features = false }
 
 [dev-dependencies]
 sha2 = "0.10"

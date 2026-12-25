@@ -45,7 +45,7 @@ internal fun ResultLines(text: String, error: Boolean, modifier: Modifier = Modi
             tint = if (error) scheme.error else scheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
-        Text(text, style = MaterialTheme.typography.bodyMedium)
+        ErrorText(text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

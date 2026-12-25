@@ -226,6 +226,12 @@ fn catalog_dto(catalog: OfficialCatalogInfo, free_bytes: Option<u64>) -> Officia
 }
 
 fn official_message(error: LibraryError) -> String {
+    if let LibraryError::Storage { detail } = &error {
+        return crate::offline_packs::with_detail(
+            "Storage error. Check free space and try again.",
+            detail,
+        );
+    }
     match error {
         LibraryError::Network => {
             "Could not reach the official catalog. Check the connection and try again."
@@ -241,7 +247,6 @@ fn official_message(error: LibraryError) -> String {
         LibraryError::NewerVersionInstalled => {
             "A newer version of this pack is already installed. Nothing was changed."
         }
-        LibraryError::Storage => "Storage error. Check free space and try again.",
         _ => "The official pack request failed.",
     }
     .to_owned()

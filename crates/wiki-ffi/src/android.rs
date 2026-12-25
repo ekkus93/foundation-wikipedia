@@ -23,6 +23,7 @@ use wiki_pack_format::v2::container::ContainerError;
 use wiki_pack_format::v2::manifest::PackKind as StoreKind;
 use wiki_pack_format::v2::signature::Trust;
 use wiki_store::library::{self as store, Library, PackSummary};
+use wiki_store::search_index::SearchError;
 
 const MAX_PACK_BYTES: u64 = 8 << 30;
 const MAX_QUERY_BYTES: usize = 1024;
@@ -62,8 +63,12 @@ pub enum LibraryError {
     ArticleTooComplex,
     /// These images are still used by installed article packs.
     ImagesInUse,
-    /// Filesystem or database failure.
-    Storage,
+    /// Filesystem or database failure. `detail` is one line saying what
+    /// failed and with which SQLite or operating-system code (REM-021.6),
+    /// fit to show and to report: it holds no directory, title or content.
+    Storage {
+        detail: String,
+    },
     /// The app-side pack source failed while being read.
     SourceFailed,
     /// A download failed (no connection, timeout, refused redirect, bad
@@ -111,6 +116,7 @@ impl std::error::Error for LibraryError {}
 impl From<store::LibraryError> for LibraryError {
     fn from(error: store::LibraryError) -> Self {
         use store::LibraryError as E;
+        let cause = error.storage_cause();
         match error {
             E::Io(error) if error.kind() == std::io::ErrorKind::Other => Self::SourceFailed,
             // REM-009.3: bytes that end early are an incomplete pack, not a
@@ -118,7 +124,6 @@ impl From<store::LibraryError> for LibraryError {
             E::Io(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
                 Self::VerificationFailed
             }
-            E::Io(_) | E::Sql(_) | E::UnsafeDirectory(_) => Self::Storage,
             E::NoRoomToUpgrade { needed, free } => Self::NoRoomToUpgrade {
                 needed_bytes: needed,
                 free_bytes: free,
@@ -142,6 +147,14 @@ impl From<store::LibraryError> for LibraryError {
             E::NotInstalled => Self::NotInstalled,
             E::NewerLibrary { .. } => Self::LibraryNeedsNewerApp,
             E::Saved(error) => error.into(),
+            // REM-021.6: storage failures, the search index's own among
+            // them, carry their cause.
+            E::Io(_)
+            | E::Sql(_)
+            | E::UnsafeDirectory(_)
+            | E::Search(SearchError::Io(_) | SearchError::Sql(_)) => {
+                storage::failed(&cause.unwrap_or_default())
+            }
             E::Container(_)
             | E::Signature(_)
             | E::Records(_)
@@ -756,14 +769,15 @@ pub struct ArticlePage {
 
 /// The canonical library directory for `data_dir`, created if needed.
 fn library_root(data_dir: String) -> Result<PathBuf, LibraryError> {
+    let _doing = storage::operation("opening the library");
     let requested = PathBuf::from(&data_dir);
     if !requested.is_absolute() || data_dir.contains('\0') {
         return Err(LibraryError::InvalidInput);
     }
-    std::fs::create_dir_all(&requested).map_err(|_| LibraryError::Storage)?;
+    std::fs::create_dir_all(&requested).map_err(storage::io_failed)?;
     // Resolve the app-supplied path once. Android's app directories sit
     // under /data/user/0, a system symlink to /data/data.
-    std::fs::canonicalize(&requested).map_err(|_| LibraryError::Storage)
+    std::fs::canonicalize(&requested).map_err(storage::io_failed)
 }
 
 /// One app-private offline library. Create a single instance per data
@@ -796,7 +810,8 @@ impl OfflineLibrary {
         keyring: &[wiki_pack_format::signature::TrustedKey],
         progress: &dyn Fn(u64, u64),
     ) -> Result<Arc<Self>, LibraryError> {
-        std::fs::create_dir_all(root.join(HOLDING_DIR)).map_err(|_| LibraryError::Storage)?;
+        let _doing = storage::operation("opening the library");
+        std::fs::create_dir_all(root.join(HOLDING_DIR)).map_err(storage::io_failed)?;
         let library = Library::open_with_progress(&root.join(LIBRARY_DIR), keyring, progress)?;
         // REM-008: saves of earlier versions move into the library, a bounded
         // amount per open; any left (or a failure) stay readable where they
@@ -849,6 +864,7 @@ impl OfflineLibrary {
         reviewer: Arc<dyn InstallReviewer>,
         max_bytes: u64,
     ) -> Result<LibraryPack, LibraryError> {
+        let _doing = storage::operation("installing a pack");
         if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
             return Err(LibraryError::InvalidInput);
         }
@@ -868,6 +884,7 @@ impl OfflineLibrary {
         reviewer: Arc<dyn InstallReviewer>,
         max_bytes: u64,
     ) -> Result<LibraryPack, LibraryError> {
+        let _doing = storage::operation("installing a pack");
         if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
             return Err(LibraryError::InvalidInput);
         }
@@ -889,6 +906,7 @@ impl OfflineLibrary {
         source: Arc<dyn PackSource>,
         max_bytes: u64,
     ) -> Result<bool, LibraryError> {
+        let _doing = storage::operation("checking a pack");
         if max_bytes == 0 || max_bytes > MAX_PACK_BYTES {
             return Err(LibraryError::InvalidInput);
         }
@@ -906,6 +924,7 @@ impl OfflineLibrary {
     /// Installed packs, article packs and image volumes, by lineage then
     /// version.
     pub fn list_packs(&self) -> Result<Vec<LibraryPack>, LibraryError> {
+        let _doing = storage::operation("listing packs");
         let installed = self.library.packs()?;
         Ok(installed
             .iter()
@@ -936,6 +955,7 @@ impl OfflineLibrary {
         &self,
         observer: Arc<dyn DownloadObserver>,
     ) -> Result<SearchRebuildResult, LibraryError> {
+        let _doing = storage::operation("rebuilding search");
         let report = self
             .library
             .rebuild_search(&|| observer.is_cancelled(), &|done, total| {
@@ -960,6 +980,7 @@ impl OfflineLibrary {
         &self,
         observer: Arc<dyn DownloadObserver>,
     ) -> Result<SearchMergeResult, LibraryError> {
+        let _doing = storage::operation("merging the search index");
         let report = self
             .library
             .merge_search_index(&|| observer.is_cancelled())?;
@@ -981,6 +1002,7 @@ impl OfflineLibrary {
         &self,
         observer: Arc<dyn DownloadObserver>,
     ) -> Result<SearchWarmResult, LibraryError> {
+        let _doing = storage::operation("warming the search index");
         let report = self.library.warm_search(&|| observer.is_cancelled())?;
         Ok(SearchWarmResult {
             length_rows: report.length_rows,
@@ -992,6 +1014,7 @@ impl OfflineLibrary {
     /// Remove an installed pack. An image volume still used by installed
     /// article packs is refused with `ImagesInUse`.
     pub fn remove_pack(&self, digest: String) -> Result<(), LibraryError> {
+        let _doing = storage::operation("removing a pack");
         if !valid_digest(&digest) {
             return Err(LibraryError::InvalidInput);
         }
@@ -1011,11 +1034,12 @@ impl OfflineLibrary {
     /// images) and settings are kept; if a saved article's image list
     /// cannot be read, nothing is deleted that it might own (REM-001).
     pub fn remove_legacy_packs(&self) -> Result<(), LibraryError> {
+        let _doing = storage::operation("removing old packs");
         let _running = self
             .legacy_removal
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        wiki_store::legacy_store::remove_legacy_store(&self.root).map_err(|_| LibraryError::Storage)
+        wiki_store::legacy_store::remove_legacy_store(&self.root).map_err(storage::io_failed)
     }
 
     /// Full-text search of every installed article, best match first, then
@@ -1023,6 +1047,7 @@ impl OfflineLibrary {
     /// One index ranks the whole library; an article several packs hold is
     /// listed once, from the copy that opens.
     pub fn search(&self, query: String, limit: u32) -> Result<Vec<SearchHit>, LibraryError> {
+        let _doing = storage::operation("searching");
         if query.trim().is_empty() || query.len() > MAX_QUERY_BYTES || limit == 0 {
             return Err(LibraryError::InvalidInput);
         }
@@ -1070,6 +1095,7 @@ impl OfflineLibrary {
         offset: u64,
         limit: u32,
     ) -> Result<PackNotices, LibraryError> {
+        let _doing = storage::operation("reading pack notices");
         if !valid_digest(&digest) || limit == 0 {
             return Err(LibraryError::InvalidInput);
         }
@@ -1132,6 +1158,7 @@ impl OfflineLibrary {
     /// One image of an installed pack, or else of a saved article (UX-004),
     /// by SHA-256, re-hashed on every read; `None` if none holds it.
     pub fn read_image(&self, sha256: String) -> Result<Option<PackImageFile>, LibraryError> {
+        let _doing = storage::operation("reading an image");
         // Volumes, then the saves' own store, by index (REM-008).
         if let Some((mime, bytes)) = self.library.image(&sha256)? {
             return Ok(Some(PackImageFile { mime, bytes }));
@@ -1159,6 +1186,7 @@ impl OfflineLibrary {
         project: String,
         page_id: u64,
     ) -> Result<Option<ArticlePage>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         self.open_page_for_display(
             project,
             page_id,
@@ -1177,6 +1205,7 @@ impl OfflineLibrary {
         page_id: u64,
         image_base: &str,
     ) -> Result<Option<ArticlePage>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
         let Some((article, text_license, pack)) = self.open_article_with_source(&key)? else {
@@ -1227,6 +1256,7 @@ impl OfflineLibrary {
         &self,
         key: &ArticleKey,
     ) -> Result<Option<SourcedArticle>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         if let Some((article, license, pack)) = self.find_pack_article(key)? {
             return Ok(Some((article, license, Some(pack))));
         }
@@ -1250,6 +1280,7 @@ impl OfflineLibrary {
         pack: Option<&str>,
         by_file: &std::collections::HashMap<String, String>,
     ) -> Result<Vec<UnavailableImage>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         // A saved copy can miss images too: ones that were not on the device
         // when it was saved from a pack. (An earlier version's copy not yet
         // moved in holds all of its own.)
@@ -1305,6 +1336,7 @@ impl OfflineLibrary {
         &self,
         key: &ArticleKey,
     ) -> Result<Option<(Article, Option<String>, String)>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         Ok(self
             .library
             .article_with_source(&key.project, key.page_id)?
@@ -2395,7 +2427,7 @@ impl ArticleChat {
                 &summary,
                 through,
             )
-            .map_err(|_| ChatError::Storage)?;
+            .map_err(chat_state)?;
         if !saved {
             return Err(crate::article_chat::ArticleChatError::StalePersonalData.into());
         }
@@ -2508,13 +2540,11 @@ impl ChatHistory {
     }
 
     fn open(&self) -> Result<wiki_store::user_state::UserState, ChatError> {
-        wiki_store::user_state::UserState::open(&self.database).map_err(|_| ChatError::Storage)
+        wiki_store::user_state::UserState::open(&self.database).map_err(chat_state)
     }
 
     fn generation(&self) -> Result<u64, ChatError> {
-        self.open()?
-            .personal_generation()
-            .map_err(|_| ChatError::Storage)
+        self.open()?.personal_generation().map_err(chat_state)
     }
 }
 
@@ -2527,8 +2557,19 @@ fn article_key(project: String, page_id: u64) -> Result<ArticleKey, ChatError> {
 fn store_error(error: wiki_store::user_state::UserStateError) -> ChatError {
     match error {
         wiki_store::user_state::UserStateError::InvalidValue => ChatError::InvalidInput,
-        _ => ChatError::Storage,
+        other => chat_state(other),
     }
+}
+
+/// REM-021.6: chat errors carry no detail, so the cause is only logged.
+fn chat_state(error: wiki_store::user_state::UserStateError) -> ChatError {
+    storage::report(&error.cause());
+    ChatError::Storage
+}
+
+fn chat_io(error: std::io::Error) -> ChatError {
+    storage::report(&wiki_store::diagnosis::io_cause(&error));
+    ChatError::Storage
 }
 
 /// Split stored answer text at its `[[cite:BLOCK]]` markers.
@@ -2578,8 +2619,8 @@ impl ChatHistory {
         if !requested.is_absolute() || data_dir.contains('\0') {
             return Err(ChatError::InvalidInput);
         }
-        std::fs::create_dir_all(&requested).map_err(|_| ChatError::Storage)?;
-        let root = std::fs::canonicalize(&requested).map_err(|_| ChatError::Storage)?;
+        std::fs::create_dir_all(&requested).map_err(chat_io)?;
+        let root = std::fs::canonicalize(&requested).map_err(chat_io)?;
         let history = Self {
             database: root.join("chat-history.sqlite"),
         };
@@ -2803,6 +2844,7 @@ impl OfflineLibrary {
         project: String,
         page_id: u64,
     ) -> Result<bool, LibraryError> {
+        let _doing = storage::operation("preparing an article");
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
         let (article, _, _) = self
@@ -2810,7 +2852,7 @@ impl OfflineLibrary {
             .ok_or(LibraryError::NotInstalled)?;
         self.embeddings
             .prepare(&article)
-            .map_err(|_| LibraryError::Storage)
+            .map_err(|_| storage::failed("article vectors"))
     }
 }
 
@@ -3043,6 +3085,7 @@ impl OfflineLibrary {
         block_id: String,
         dark: bool,
     ) -> Result<Option<CitedReaderPage>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         use wiki_source::reader_document::{reader_document_with_citation, CitedPassage};
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
@@ -3075,6 +3118,7 @@ impl OfflineLibrary {
         page_id: u64,
         dark: bool,
     ) -> Result<Option<ReaderPage>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
         self.open_article_with_source(&key)?
@@ -3095,6 +3139,7 @@ impl OfflineLibrary {
         title: String,
         dark: bool,
     ) -> Result<Option<ReaderPage>, LibraryError> {
+        let _doing = storage::operation("reading an article");
         let probe = ArticleKey {
             project: project.clone(),
             page_id: 1,
@@ -3244,15 +3289,15 @@ mod reader_url_tests {
 
 use crate::official_packs::{self, OfficialError, OfficialSource};
 use crate::pack_download::{DownloadError, TlsConnector, CATALOG_SIGNATURE_URL, CATALOG_URL};
+use crate::storage;
 use wiki_pack_format::publisher_catalog::Catalog;
 
 impl From<OfficialError> for LibraryError {
     fn from(error: OfficialError) -> Self {
         match error {
             OfficialError::Download(DownloadError::Cancelled) => Self::Cancelled,
-            OfficialError::Download(DownloadError::Storage) | OfficialError::Storage => {
-                Self::Storage
-            }
+            OfficialError::Download(DownloadError::Storage(cause))
+            | OfficialError::Storage(cause) => storage::failed(&cause),
             OfficialError::Download(_) => Self::Network,
             OfficialError::Catalog(_) => Self::CatalogRejected,
             OfficialError::NotInCatalog => Self::InvalidInput,
@@ -3379,6 +3424,7 @@ impl OfflineLibrary {
         observer: &dyn DownloadObserver,
         reviewer: &dyn InstallReviewer,
     ) -> Result<Vec<LibraryPack>, LibraryError> {
+        let _doing = storage::operation("downloading a pack");
         let installed = official_packs::download_and_install(
             &self.root,
             &self.library,
@@ -3411,6 +3457,7 @@ impl OfflineLibrary {
         &self,
         observer: Arc<dyn DownloadObserver>,
     ) -> Result<OfficialCatalogInfo, LibraryError> {
+        let _doing = storage::operation("checking for official packs");
         let source = production_source()?;
         let catalog =
             official_packs::refresh_catalog(&self.root, &source, &|| observer.is_cancelled())?;
@@ -3439,6 +3486,7 @@ impl OfflineLibrary {
         observer: Arc<dyn DownloadObserver>,
         reviewer: Arc<dyn InstallReviewer>,
     ) -> Result<Vec<LibraryPack>, LibraryError> {
+        let _doing = storage::operation("downloading a pack");
         let source = production_source()?;
         self.download_from(&source, &pack_id, observer.as_ref(), reviewer.as_ref())
     }

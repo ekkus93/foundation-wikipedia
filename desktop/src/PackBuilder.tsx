@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import OfflinePacksSettings from "./OfflinePacksSettings";
 import TabList, { panelId, tabId } from "./TabList";
 import { formatBytes } from "./offlineArticle";
+import { ErrorMessage } from "./ErrorMessage";
 import {
   BUILDER_DESTINATIONS,
   estimateSummary,
@@ -114,7 +115,7 @@ export default function PackBuilder({ onClose }: { onClose: () => void }) {
       <TabList id="builder" label="Pack Builder" names={BUILDER_DESTINATIONS} selected={destination}
         onSelect={(name) => { setDestination(name); setNotice(null); setReviewPaths(null); }} />
       {notice && <p role="status" className="pack-builder-notice">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorMessage message={error} /></p>}
       <div role="tabpanel" id={panelId("builder")} aria-labelledby={tabId("builder", destination)}>
         {destination === "Installed" && <OfflinePacksSettings reviewPaths={reviewPaths} />}
         {destination === "Official Packs" && <OfficialPacks />}
@@ -206,7 +207,7 @@ function OfficialPacks() {
         {progress && progress[1] > 0 && ` ${formatBytes(progress[0])} of ${formatBytes(progress[1])}`}
         {working !== "catalog" && <button type="button" onClick={() => void invoke("builder_cancel_download")}>Cancel</button>}
       </p>}
-      {status && <p role="status">{status}</p>}
+      {status && <p role="status"><ErrorMessage message={status} /></p>}
       {checked && catalog === null && !status && <p>No catalog has been checked yet. Checking contacts the project's release host on GitHub.</p>}
       {catalog && <>
         <p>Catalog {catalog.sequence} from {catalog.publisher}, published {snapshotDate(catalog.generated)}.</p>

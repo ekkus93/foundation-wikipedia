@@ -58,7 +58,12 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for OnDeviceModelError {
 impl From<StoreError> for OnDeviceModelError {
     fn from(error: StoreError) -> Self {
         match error {
-            StoreError::Io(_) | StoreError::SizeMismatch => Self::Storage,
+            // Its text is free-form, so it is not repeated.
+            StoreError::Io(_) => {
+                crate::storage::report("on-device model files");
+                Self::Storage
+            }
+            StoreError::SizeMismatch => Self::Storage,
             StoreError::DigestMismatch => Self::VerificationFailed,
             StoreError::NotInstalled => Self::NotInstalled,
             StoreError::Cancelled => Self::Cancelled,
@@ -70,7 +75,10 @@ impl From<DownloadError> for OnDeviceModelError {
     fn from(error: DownloadError) -> Self {
         match error {
             DownloadError::Cancelled => Self::Cancelled,
-            DownloadError::Storage => Self::Storage,
+            DownloadError::Storage(cause) => {
+                crate::storage::report(&cause);
+                Self::Storage
+            }
             DownloadError::Unsupported => Self::NotReady,
             _ => Self::Network,
         }

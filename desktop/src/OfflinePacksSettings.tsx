@@ -7,6 +7,7 @@ import { parseSavedArticles, savedSummary, type SavedOfflineArticle } from "./of
 import PackNoticesView from "./PackNoticesView";
 import { escapeCancels, focusOnMount, useReturnFocus } from "./focus";
 import { parseOfficialCatalog } from "./packBuilderData";
+import { ErrorMessage } from "./ErrorMessage";
 import {
   actionLabel, actionNote, packAvailabilityLines, parseRepairActions, parseVolumes,
   type RepairAction, type VolumeDependency,
@@ -434,7 +435,7 @@ export default function OfflinePacksSettings({ reviewPaths = null, repairRequest
       <button type="button" disabled={busy || review !== null} onClick={() => { rememberOpener(); void importFolder(); }}>
         Import a folder of packs
       </button>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status"><ErrorMessage message={message} /></p>}
       {downloading !== null && <button type="button" onClick={() => void invoke("builder_cancel_download")}>Cancel download</button>}
       {confirmDownload !== null && (
         <div className="pack-review" role="dialog" aria-label="Download image volume?" ref={focusOnMount}
@@ -586,7 +587,7 @@ function SavedArticlesList() {
     <>
       <h3>Saved articles</h3>
       <p>Articles you saved with the reader's Offline action, with their images. Removing one keeps any image an installed pack uses.</p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert"><ErrorMessage message={error} /></p>}
       {saved === null ? (error ? null : <p>Loading…</p>) : saved.length === 0 ? <p>No articles are saved.</p> : (
         <ul className="installed-packs">
           {saved.map((article) => (

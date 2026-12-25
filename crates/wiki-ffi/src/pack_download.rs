@@ -80,8 +80,13 @@ pub enum DownloadError {
     Http(u16),
     /// The response is larger than allowed or its size is wrong.
     SizeMismatch,
-    /// Writing the partial file failed.
-    Storage,
+    /// Writing the partial file failed, with the cause
+    /// (`wiki_store::diagnosis`).
+    Storage(String),
+}
+
+fn storage_error(error: std::io::Error) -> DownloadError {
+    DownloadError::Storage(wiki_store::diagnosis::io_cause(&error))
 }
 
 impl std::fmt::Display for DownloadError {
@@ -648,10 +653,10 @@ pub fn download_resumable_from(
         .create(true)
         .truncate(false)
         .open(partial)
-        .map_err(|_| DownloadError::Storage)?;
-    let mut have = file.metadata().map_err(|_| DownloadError::Storage)?.len();
+        .map_err(storage_error)?;
+    let mut have = file.metadata().map_err(storage_error)?.len();
     if have > expected_bytes {
-        file.set_len(0).map_err(|_| DownloadError::Storage)?;
+        file.set_len(0).map_err(storage_error)?;
         have = 0;
     }
     progress(have, expected_bytes);
@@ -683,13 +688,12 @@ pub fn download_resumable_from(
             if length != expected_bytes {
                 return Err(DownloadError::SizeMismatch);
             }
-            file.set_len(0).map_err(|_| DownloadError::Storage)?;
+            file.set_len(0).map_err(storage_error)?;
             have = 0;
         }
         status => return Err(DownloadError::Http(status)),
     }
-    file.seek(SeekFrom::Start(have))
-        .map_err(|_| DownloadError::Storage)?;
+    file.seek(SeekFrom::Start(have)).map_err(storage_error)?;
     let mut buf = vec![0u8; CHUNK];
     while have < expected_bytes {
         let want = buf.len().min((expected_bytes - have) as usize);
@@ -699,18 +703,17 @@ pub fn download_resumable_from(
             let _ = file.sync_data();
             return Err(DownloadError::Transport);
         }
-        file.write_all(&buf[..n])
-            .map_err(|_| DownloadError::Storage)?;
+        file.write_all(&buf[..n]).map_err(storage_error)?;
         have += n as u64;
         progress(have, expected_bytes);
     }
-    file.sync_all().map_err(|_| DownloadError::Storage)?;
+    file.sync_all().map_err(storage_error)?;
     Ok(())
 }
 
 /// Open a finished download for installation.
 pub fn open_downloaded(partial: &Path) -> Result<File, DownloadError> {
-    File::open(partial).map_err(|_| DownloadError::Storage)
+    File::open(partial).map_err(storage_error)
 }
 
 #[cfg(test)]

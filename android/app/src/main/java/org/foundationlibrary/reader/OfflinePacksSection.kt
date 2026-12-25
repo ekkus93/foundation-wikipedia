@@ -181,7 +181,8 @@ fun packErrorMessage(
             "the app access."
     is LibraryException.SourceFailed, is java.io.IOException ->
         "The selected file could not be read."
-    is LibraryException.Storage -> "Storage error. Check free space and try again."
+    is LibraryException.Storage ->
+        "Storage error. Check free space and try again." + errorDetail(error.detail)
     is LibraryException.NoRoomToUpgrade ->
         "There is not enough free space to upgrade your library: " +
             "${OfflineArticleText.bytes(error.neededBytes.toLong())} is needed and " +
@@ -794,7 +795,7 @@ fun OfflinePacksSection(
                     folderRun.message?.let { ResultCard(it, error = folderRun.troubled) }
                 }
                 // Its own section, which says this, is filtered out.
-                if (filter == PackFilter.INSTALLED) official?.message?.let { Text(it) }
+                if (filter == PackFilter.INSTALLED) official?.message?.let { ErrorText(it) }
             }
         }
         if (filter != PackFilter.UPDATES) {

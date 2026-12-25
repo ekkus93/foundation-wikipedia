@@ -478,7 +478,7 @@ private fun FoundationApp(session: ChatSession) {
                         }
                         scope.launch {
                             val result = snackbarHostState.showSnackbar(
-                                message,
+                                plainErrorMessage(context.resources, message),
                                 actionLabel = externalUrl?.let { "Open in browser" },
                                 withDismissAction = externalUrl != null,
                             )

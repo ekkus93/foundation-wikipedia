@@ -262,3 +262,5 @@ body { color: var(--reader-text); background: var(--reader-bg); }
 .library-upgrade { padding: 12px 24px; border-bottom: 1px solid var(--reader-border); background: var(--reader-surface); color: var(--reader-text); }
 .library-upgrade p { margin: 0 0 8px; }
 .library-upgrade progress { width: min(360px, 70vw); vertical-align: middle; }
+/* REM-021.6: what failed, under a storage error. */
+.error-detail { display: block; margin-top: 4px; font-size: 13px; color: var(--reader-muted); user-select: text; overflow-wrap: anywhere; }

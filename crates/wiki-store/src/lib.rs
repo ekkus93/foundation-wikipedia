@@ -14,6 +14,7 @@ pub mod media_ownership;
 
 pub mod legacy_store;
 
+pub mod diagnosis;
 mod fault;
 pub mod library;
 pub mod media_gc;

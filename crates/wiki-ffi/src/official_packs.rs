@@ -48,7 +48,9 @@ pub enum OfficialError {
     /// The downloaded pack is not the pack the catalog lists.
     Mismatch,
     Install(store::LibraryError),
-    Storage,
+    /// Writing the stored catalog or preparing a folder failed, with the
+    /// cause (`wiki_store::diagnosis`).
+    Storage(String),
 }
 
 impl From<DownloadError> for OfficialError {
@@ -98,20 +100,26 @@ pub fn stored_catalog(root: &Path, keyring: &[TrustedKey]) -> Option<Catalog> {
 }
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), OfficialError> {
-    let parent = path.parent().ok_or(OfficialError::Storage)?;
-    fs::create_dir_all(parent).map_err(|_| OfficialError::Storage)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| OfficialError::Storage("no parent directory".into()))?;
+    fs::create_dir_all(parent).map_err(storage_error)?;
     let temporary = parent.join(".incoming");
     let mut file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .open(&temporary)
-        .map_err(|_| OfficialError::Storage)?;
+        .map_err(storage_error)?;
     file.write_all(bytes)
         .and_then(|()| file.sync_all())
-        .map_err(|_| OfficialError::Storage)?;
-    fs::rename(&temporary, path).map_err(|_| OfficialError::Storage)?;
-    sync_dir(parent).map_err(|_| OfficialError::Storage)
+        .map_err(storage_error)?;
+    fs::rename(&temporary, path).map_err(storage_error)?;
+    sync_dir(parent).map_err(storage_error)
+}
+
+fn storage_error(error: std::io::Error) -> OfficialError {
+    OfficialError::Storage(wiki_store::diagnosis::io_cause(&error))
 }
 
 /// Flush a folder's entries to disk. Windows cannot open a folder as a file
@@ -260,7 +268,7 @@ pub fn download_and_install(
     }
     let total: u64 = files.iter().map(|file| file.bytes).sum();
     let holding = root.join(HOLDING_DIR);
-    fs::create_dir_all(&holding).map_err(|_| OfficialError::Storage)?;
+    fs::create_dir_all(&holding).map_err(storage_error)?;
     let mut installed = Vec::new();
     let mut done = 0;
     for file in &files {

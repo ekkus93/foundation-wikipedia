@@ -355,7 +355,7 @@ fn sizes_that_lie_truncation_and_trailing_bytes_are_refused() {
                 refused(&dir.0, &library, &good[..cut.max(1)]),
                 LibraryError::VerificationFailed
                     | LibraryError::SourceFailed
-                    | LibraryError::Storage
+                    | LibraryError::Storage { .. }
             ),
             "cut at {cut}"
         );

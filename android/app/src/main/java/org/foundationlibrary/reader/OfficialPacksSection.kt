@@ -408,7 +408,7 @@ internal fun LazyListScope.officialPackItems(official: OfficialPacks, updatesOnl
                 enabled = official.enabled && !official.busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Check for official packs") }
-            official.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            official.message?.let { ErrorText(it, style = MaterialTheme.typography.bodyMedium) }
             Text(
                 if (current == null) {
                     "No official pack list yet."

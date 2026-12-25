@@ -217,8 +217,17 @@ const NEEDS_NEWER_APP: &str = "This pack was made for a newer version of Foundat
 const LIBRARY_NEEDS_NEWER_APP: &str = "Your offline library was saved by a newer version of Foundation Library. Update the app to open it. Nothing was changed.";
 const NO_LONGER_SUPPORTED: &str = "This pack uses an older format this version of Foundation Library no longer reads. Install a current copy of it. Nothing was changed.";
 
+/// REM-021.6: a plain sentence, and under it what failed (the line the
+/// interface shows quietly, `src/errorDetail.ts`).
+pub(crate) fn with_detail(sentence: &str, detail: &str) -> String {
+    format!("{sentence}\nDetails: {detail}")
+}
+
 /// Plain-language text for a failed pack operation.
 fn message(error: LibraryError) -> String {
+    if let LibraryError::Storage { detail } = &error {
+        return with_detail("Storage error. Check free space and try again.", detail);
+    }
     if let LibraryError::NoRoomToUpgrade { needed_bytes, free_bytes } = error {
         let gigabytes = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9);
         return format!(
@@ -249,7 +258,6 @@ fn message(error: LibraryError) -> String {
             "These images are used by installed article packs. Remove those packs first."
         }
         LibraryError::NotInstalled => "This pack is not installed.",
-        LibraryError::Storage => "Storage error. Check free space and try again.",
         LibraryError::NeedsNewerApp => NEEDS_NEWER_APP,
         LibraryError::LibraryNeedsNewerApp => LIBRARY_NEEDS_NEWER_APP,
         LibraryError::FormatNoLongerSupported => NO_LONGER_SUPPORTED,

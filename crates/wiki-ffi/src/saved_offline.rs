@@ -34,6 +34,7 @@ use wiki_store::saved_articles::{self, SaveReport, SavedArticle, SavedArticleErr
 use crate::android::{DownloadObserver, LibraryError, OfflineLibrary};
 use crate::online_https::WikipediaHttps;
 use crate::pack_download::{Connector, DownloadError, TlsConnector};
+use crate::storage;
 
 /// Where an article is available offline, most durable first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -144,10 +145,11 @@ pub fn offline_availability_description(availability: OfflineAvailability) -> St
 
 impl From<SavedArticleError> for LibraryError {
     fn from(error: SavedArticleError) -> Self {
+        let cause = error.storage_cause();
         match error {
             SavedArticleError::Io(_)
             | SavedArticleError::UnsafeRoot
-            | SavedArticleError::TooMany => Self::Storage,
+            | SavedArticleError::TooMany => storage::failed(&cause.unwrap_or_default()),
             SavedArticleError::InvalidArticle | SavedArticleError::Damaged => {
                 Self::VerificationFailed
             }
@@ -217,6 +219,7 @@ pub(crate) fn save_online_article(
     progress: &dyn Fn(u64, u64),
     saved_at: u64,
 ) -> Result<Option<(SaveReport, u64)>, LibraryError> {
+    let _doing = storage::operation("saving an article");
     key.validate().map_err(|_| LibraryError::InvalidInput)?;
     let language = key
         .project
@@ -270,7 +273,7 @@ pub(crate) fn save_online_article(
     let root = library.root.as_path();
     // Downloads wait in staging (reclaimed after a crash, like an install).
     let staging = root.join("staging");
-    std::fs::create_dir_all(&staging).map_err(|_| LibraryError::Storage)?;
+    std::fs::create_dir_all(&staging).map_err(storage::io_failed)?;
     let downloads = staging.join(format!(
         "{}{}-{}",
         saved_articles::SAVE_DOWNLOAD_PREFIX,
@@ -279,7 +282,8 @@ pub(crate) fn save_online_article(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos())
     ));
-    let mut media = DumpMediaStore::create(&downloads).map_err(|_| LibraryError::Storage)?;
+    let mut media = DumpMediaStore::create(&downloads)
+        .map_err(|_| storage::failed("creating the image download folder"))?;
     let result = (|| {
         let mut article = render_dump_article(
             &mut transport,
@@ -373,7 +377,7 @@ fn keep_drawn_maps(
             break;
         };
         let name = asset.sha256.as_deref().unwrap_or_default();
-        std::fs::write(images.join(name), bytes).map_err(|_| LibraryError::Storage)?;
+        std::fs::write(images.join(name), bytes).map_err(storage::io_failed)?;
         kept.push(asset);
     }
     attach_maps(article, kept).map_err(|_| LibraryError::VerificationFailed)
@@ -390,6 +394,7 @@ impl OfflineLibrary {
         page_id: u64,
         cached_online: bool,
     ) -> Result<ArticleOfflineStatus, LibraryError> {
+        let _doing = storage::operation("checking a saved article");
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
         let pack_revision = match self.find_pack_article(&key) {
@@ -430,6 +435,7 @@ impl OfflineLibrary {
         page_id: u64,
         observer: Arc<dyn DownloadObserver>,
     ) -> Result<Option<SaveOutcome>, LibraryError> {
+        let _doing = storage::operation("saving an article");
         let connector = TlsConnector::platform().map_err(|_| LibraryError::Network)?;
         self.save_article_offline_with(Arc::new(connector), project, page_id, observer)
     }
@@ -441,6 +447,7 @@ impl OfflineLibrary {
         project: String,
         page_id: u64,
     ) -> Result<Option<SaveOutcome>, LibraryError> {
+        let _doing = storage::operation("saving an article");
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
         // Move an earlier version's saves in first, so the copy replaced
@@ -472,6 +479,7 @@ impl OfflineLibrary {
         project: String,
         page_id: u64,
     ) -> Result<bool, LibraryError> {
+        let _doing = storage::operation("removing a saved article");
         let key = ArticleKey { project, page_id };
         key.validate().map_err(|_| LibraryError::InvalidInput)?;
         let in_library = self.library.remove_saved_article(&key)?;
@@ -483,6 +491,7 @@ impl OfflineLibrary {
 
     /// Every saved article.
     pub fn list_saved_articles(&self) -> Result<Vec<SavedArticleInfo>, LibraryError> {
+        let _doing = storage::operation("listing saved articles");
         let mut saved = self.library.saved_articles()?;
         if self.library.old_saves_remain()? {
             for old in saved_articles::list_saved_articles(&self.root)? {
@@ -503,6 +512,7 @@ impl OfflineLibrary {
     /// The saved copy itself, from the library's store or an earlier
     /// version's folder.
     pub(crate) fn saved_copy(&self, key: &ArticleKey) -> Result<Option<Article>, LibraryError> {
+        let _doing = storage::operation("reading a saved article");
         Ok(match self.library.open_saved_article(key)? {
             Some(article) => Some(article),
             None if self.library.old_saves_remain()? => {
@@ -515,6 +525,7 @@ impl OfflineLibrary {
     /// The saved copy's description: the library's store, or else an
     /// earlier version's folder not moved in yet (REM-008).
     fn saved_info(&self, key: &ArticleKey) -> Result<Option<SavedArticleInfo>, LibraryError> {
+        let _doing = storage::operation("reading a saved article");
         if let Some(saved) = self.library.saved_article(key)? {
             return Ok(Some(saved.into()));
         }

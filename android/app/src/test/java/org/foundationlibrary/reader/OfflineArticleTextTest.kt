@@ -103,7 +103,7 @@ class OfflineArticleTextTest {
         for (error in listOf(
             LibraryException.Network(),
             LibraryException.Cancelled(),
-            LibraryException.Storage(),
+            LibraryException.Storage("saving an article: SQLITE_FULL (13)"),
         )) {
             assertTrue(error.toString(), OfflineArticleText.saveError(error).contains("Nothing was saved"))
         }

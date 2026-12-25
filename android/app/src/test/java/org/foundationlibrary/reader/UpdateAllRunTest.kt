@@ -273,9 +273,9 @@ class UpdateAllRunTest {
 
     @Test
     fun aStorageErrorStopsTheBatch(): Unit = runBlocking {
-        updater.onDownload = { if (it == "b") throw LibraryException.Storage() }
+        updater.onDownload = { if (it == "b") throw LibraryException.Storage("installing a pack: SQLITE_FULL (13)") }
         val run = updatePacks(updater, items(), { gate })
-        assertEquals(UpdatePause.Storage, run.pause)
+        assertEquals(UpdatePause.Storage("installing a pack: SQLITE_FULL (13)"), run.pause)
         assertEquals(listOf("a"), updater.updated)
     }
 

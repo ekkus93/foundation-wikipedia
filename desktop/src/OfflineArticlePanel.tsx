@@ -5,6 +5,7 @@ import { keepFocus } from "./focus";
 import { listen } from "@tauri-apps/api/event";
 import type { ReaderArticleContext } from "./OnlineReader";
 import type { ReaderOfflineMode } from "./readerOfflineMode";
+import { ErrorMessage } from "./ErrorMessage";
 import {
   formatBytes,
   offlineActions,
@@ -159,7 +160,7 @@ export default function OfflineArticlePanel({ article, offlineMode, onClose, onM
         <button type="button" onClick={() => void invoke("cancel_offline_save")}>Cancel</button>
       </p>}
       {result && <p role="status">{result}</p>}
-      {error && <p role="alert" className="offline-error">{error}</p>}
+      {error && <p role="alert" className="offline-error"><ErrorMessage message={error} /></p>}
       {actions && !saving && <div className="offline-actions">
         <button type="button" disabled={actions.done || actions.saveBlockedReason !== null || busy}
           onClick={() => void (actions.from === "pack" ? saveFromPack() : save())}>{actions.save}</button>

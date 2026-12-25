@@ -46,6 +46,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 
+use crate::diagnosis::{step, step_batch};
 use crate::fault::{self, Op};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -832,6 +833,7 @@ impl Library {
         search_dir: Option<&Path>,
         progress: &dyn Fn(u64, u64),
     ) -> Result<Self, LibraryError> {
+        step("checking the library's folders");
         fs::create_dir_all(root)?;
         let plain_dir = |path: &Path| {
             fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !meta.is_symlink())
@@ -855,6 +857,7 @@ impl Library {
                 return Err(LibraryError::UnsafeDirectory(path));
             }
         }
+        step("opening the database");
         schema::recover_upgrade(root)?;
         let database = root.join(DATABASE);
         if fs::symlink_metadata(&database).is_ok_and(|meta| !meta.is_file()) {
@@ -875,9 +878,11 @@ impl Library {
             return Err(LibraryError::NewerLibrary { version });
         }
         if schema::is_old(&conn)? {
+            step("migrating the library");
             schema::upgrade(conn, root, progress)?;
             conn = connect()?;
         }
+        step("setting up the database");
         // Takes effect only on a new, empty database, and only before the
         // log is turned on.
         conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
@@ -911,6 +916,7 @@ impl Library {
             old_saves: Mutex::new(None),
             split: search_dir.is_some(),
         };
+        step("recovering after an interruption");
         library.recover()?;
         let health = library.check_search_unlocked(false);
         *lock(&library.search_health) = health;
@@ -1329,6 +1335,7 @@ impl Library {
         replacing: &[String],
         approve: impl FnOnce(&PackSummary) -> bool,
     ) -> Result<InstalledPack, LibraryError> {
+        step("creating the pack's copy");
         let incoming = self.root.join(INCOMING_DIR);
         let part_path = incoming.join(format!(
             "{}-{}.part",
@@ -1368,6 +1375,7 @@ impl Library {
         max_bytes: u64,
         approve: impl FnOnce(&PackSummary) -> bool,
     ) -> Result<InstalledPack, LibraryError> {
+        step("opening the pack file");
         if !same_file_system(path, &self.root.join(PACKS_DIR))? {
             return self.install(
                 io::BufReader::with_capacity(1 << 20, File::open(path)?),
@@ -1398,7 +1406,9 @@ impl Library {
     ) -> Result<InstalledPack, LibraryError> {
         // Installs run one at a time, so any staging rows are what a failed
         // install could not clean up (REM-021.6).
+        step("preparing the install");
         self.discard_interrupted()?;
+        step("checking the pack");
         let header = read_header(tee, max_bytes)?;
         let trust = verify(&header, &self.keyring).map_err(LibraryError::Signature)?;
         let authority = authority(trust_publisher(&trust));
@@ -1443,6 +1453,7 @@ impl Library {
         if publisher.is_none() && matches!(manifest.origin, Origin::Official { .. }) {
             return Err(LibraryError::Signature(SignatureError::Unsigned));
         }
+        step("recording the pack");
         let mut conn = lock(&self.conn);
         let staging = Unflushed::new(&mut conn)?;
         let tx = staging.0.transaction()?;
@@ -1494,6 +1505,7 @@ impl Library {
         }
         // What it replaces goes once it is ready (recovery finishes this
         // after a crash: the replacements are recorded).
+        step("removing the replaced version");
         for old in replaces {
             self.remove_unchecked(&old)?;
         }
@@ -1523,6 +1535,7 @@ impl Library {
                 "{digest} is not the recorded pack"
             )));
         }
+        step("restoring the pack");
         read_objects(tee, header, |_, _, _| Ok(()))?;
         sync_file(tee.out)?;
         let final_path = self.pack_path(installed.kind, &digest);
@@ -1552,6 +1565,7 @@ impl Library {
         let manifest = &header.manifest;
         let mut record_table = Vec::new();
         let mut volume_map = Vec::new();
+        step("copying the pack");
         match manifest.kind {
             PackKind::Images => self.stream_volume(header, tee, digest)?,
             PackKind::Articles => {
@@ -1574,6 +1588,7 @@ impl Library {
                 })?;
             }
         }
+        step("flushing the pack to disk");
         sync_file(tee.out)?;
         if manifest.kind == PackKind::Articles {
             self.index_articles(header, tee.out, &record_table, digest)?;
@@ -1581,8 +1596,10 @@ impl Library {
                 self.index_image_volumes(header, &volume_map, digest)?;
             }
         }
+        step("moving the pack into place");
         rename(part_path, final_path)?;
         sync_dir(final_path.parent().expect("pack directory"))?;
+        step("publishing");
         self.publish(digest)
     }
 
@@ -1595,6 +1612,7 @@ impl Library {
         map: &[u8],
         digest: &str,
     ) -> Result<(), LibraryError> {
+        step("staging the image map");
         let entries = image_volume_map::decode(map, header.manifest.image_volumes.len())
             .map_err(|error| LibraryError::Corrupt(format!("image-volume map: {error:?}")))?;
         let mut conn = lock(&self.conn);
@@ -1660,6 +1678,7 @@ impl Library {
             if pending.is_empty() {
                 return Ok(());
             }
+            step("staging images");
             let mut conn = lock(&self.conn);
             let staging = Unflushed::new(&mut conn)?;
             let tx = staging.0.transaction()?;
@@ -1748,6 +1767,7 @@ impl Library {
         record_table: &[u8],
         digest: &str,
     ) -> Result<(), LibraryError> {
+        step("reading the article index");
         let manifest = &header.manifest;
         let version = as_i64(manifest.version)?;
         let (shard, shard_offset) = header
@@ -1774,6 +1794,7 @@ impl Library {
                 .or_default()
                 .push(&title.normalized);
         }
+        step("staging title rows");
         for batch in table.titles.chunks(ARTICLE_BATCH) {
             let mut conn = lock(&self.conn);
             let staging = Unflushed::new(&mut conn)?;
@@ -1797,7 +1818,8 @@ impl Library {
         search_merge::configure(&lock(&self.conn))?;
         part.seek(SeekFrom::Start(shard_offset))?;
         let mut frame = Vec::new();
-        for batch in table.records.chunks(ARTICLE_BATCH) {
+        for (number, batch) in table.records.chunks(ARTICLE_BATCH).enumerate() {
+            step_batch("staging article batch", number + 1);
             // Read, check and prepare the batch without holding the
             // database, then write it in one short transaction.
             let mut prepared = Vec::with_capacity(batch.len());

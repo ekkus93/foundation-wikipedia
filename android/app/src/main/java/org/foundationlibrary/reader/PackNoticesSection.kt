@@ -88,7 +88,7 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         HairlineDivider()
-        error?.let { ErrorLine(it) }
+        error?.let { ResultLines(it, error = true) }
         val notices = first
         if (notices == null) {
             if (error == null) Text("Reading the pack…")

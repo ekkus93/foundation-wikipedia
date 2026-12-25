@@ -92,7 +92,7 @@ class LibraryUpgradeTest {
         val failed = runCatching {
             opening.get { report ->
                 report(0, 0)
-                throw LibraryException.Storage()
+                throw LibraryException.Storage("opening the library: SQLITE_FULL (13)")
             }
         }
         assertTrue(failed.exceptionOrNull() is LibraryException.Storage)

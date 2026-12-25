@@ -17,6 +17,7 @@ import ImageViewer from "./ImageViewer";
 import { parseClickedImage, type ClickedImage } from "./imageZoom";
 import { omittedLine, parsePackArticle, type OmittedImage, type RepairAction, type UnavailableImage } from "./packAvailability";
 import { navigationTitleKey, normalizedReaderSearchQuery, parseReaderArticle, parseReaderCitation, parseReaderSearchHits, validReaderTitleInput, type ReaderSearchHit } from "./readerResponse";
+import { ErrorMessage } from "./ErrorMessage";
 
 
 export interface ReaderArticleContext {
@@ -546,7 +547,7 @@ export default function OnlineReader({ onArticleChange, bookmarkRequest, citatio
           ? "Offline: search and articles come from the active installed pack (Settings › Wikipedia & Offline Data). Images stored in the pack show with no connection; other images and media stay unloaded. Links to other articles open from the same pack."
           : "Online: articles come from live Wikipedia. Images and equations load from Wikimedia and are not saved, so these pages are not available offline. Article links open here; other links ask before opening your browser."}
       </p>
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status"><ErrorMessage message={notice} /></p>}
       {externalLink && (
         <div className="external-link-confirm" role="alertdialog" aria-label="Open link in your browser"
           onKeyDown={escapeCancels(() => { setExternalLink(null); returnToArticle(); })}>

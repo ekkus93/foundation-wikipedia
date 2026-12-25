@@ -107,6 +107,12 @@ impl From<SaveOutcome> for SaveOutcomeDto {
 }
 
 fn save_message(error: LibraryError) -> String {
+    if let LibraryError::Storage { detail } = &error {
+        return crate::offline_packs::with_detail(
+            "Storage error. Check free space and try again. Nothing was saved.",
+            detail,
+        );
+    }
     match error {
         LibraryError::Network => {
             "Could not download the article and its images. Check the connection and try again. Nothing was saved."
@@ -121,7 +127,6 @@ fn save_message(error: LibraryError) -> String {
         LibraryError::VerificationFailed => {
             "Wikipedia's reply could not be verified, so the article was not saved."
         }
-        LibraryError::Storage => "Storage error. Check free space and try again. Nothing was saved.",
         _ => "This article cannot be saved.",
     }
     .to_owned()
@@ -273,7 +278,9 @@ mod tests {
         for error in [
             LibraryError::Network,
             LibraryError::Cancelled,
-            LibraryError::Storage,
+            LibraryError::Storage {
+                detail: "saving an article: SQLITE_FULL (13)".into(),
+            },
         ] {
             assert!(
                 save_message(error.clone()).contains("Nothing was saved"),

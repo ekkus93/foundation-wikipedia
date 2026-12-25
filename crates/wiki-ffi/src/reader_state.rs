@@ -42,8 +42,20 @@ impl std::fmt::Display for ReaderStateError {
 fn store_error(error: UserStateError) -> ReaderStateError {
     match error {
         UserStateError::InvalidValue => ReaderStateError::InvalidInput,
-        _ => ReaderStateError::Storage,
+        other => state_storage(other),
     }
+}
+
+/// REM-021.6: reader-state errors carry no detail, so the cause is only
+/// logged.
+fn state_storage(error: UserStateError) -> ReaderStateError {
+    crate::storage::report(&error.cause());
+    ReaderStateError::Storage
+}
+
+fn state_io(error: std::io::Error) -> ReaderStateError {
+    crate::storage::report(&wiki_store::diagnosis::io_cause(&error));
+    ReaderStateError::Storage
 }
 
 /// One saved article: a bookmark or a history visit.
@@ -82,7 +94,7 @@ pub struct ReaderState {
 
 impl ReaderState {
     fn open(&self) -> Result<UserState, ReaderStateError> {
-        UserState::open(&self.database).map_err(|_| ReaderStateError::Storage)
+        UserState::open(&self.database).map_err(state_storage)
     }
 
     fn key(project: String, page_id: u64) -> Result<ArticleKey, ReaderStateError> {
@@ -132,8 +144,8 @@ impl ReaderState {
         if !requested.is_absolute() || data_dir.contains('\0') {
             return Err(ReaderStateError::InvalidInput);
         }
-        std::fs::create_dir_all(&requested).map_err(|_| ReaderStateError::Storage)?;
-        let root = std::fs::canonicalize(&requested).map_err(|_| ReaderStateError::Storage)?;
+        std::fs::create_dir_all(&requested).map_err(state_io)?;
+        let root = std::fs::canonicalize(&requested).map_err(state_io)?;
         let state = Self {
             database: root.join("chat-history.sqlite"),
         };
@@ -309,7 +321,7 @@ impl ReaderState {
             .saved_panel_snapshot_for_generation(generation)
             .map_err(|error| match error {
                 UserStateError::InvalidValue => ReaderStateError::Changed,
-                _ => ReaderStateError::Storage,
+                other => state_storage(other),
             })?;
         let library = library.as_deref();
         Ok(SavedContent {

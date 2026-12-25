@@ -62,6 +62,7 @@
     <string name="update_all_review_trust">Not installed: its publisher is not verified. Choose Update to review it.</string>
     <string name="update_all_review_licence">Not installed: its text licence differs from your installed version, or could not be compared. Choose Update to review it.</string>
     <string name="update_all_paused_storage">Paused: storage error. Check free space, then resume.</string>
+    <string name="error_details">Details: %1$s</string>
     <string name="update_all_paused_network">Paused: the downloads keep failing. Check your connection, then resume.</string>
     <plurals name="update_all_paused_left">
         <item quantity="one">The update is paused; %d pack is still to update.</item>

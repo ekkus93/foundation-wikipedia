@@ -10865,12 +10865,16 @@ sealed class LibraryException: kotlin.Exception() {
     }
     
     /**
-     * Filesystem or database failure.
+     * Filesystem or database failure. `detail` is one line saying what
+     * failed and with which SQLite or operating-system code (REM-021.6),
+     * fit to show and to report: it holds no directory, title or content.
      */
     class Storage(
+        
+        val `detail`: kotlin.String
         ) : LibraryException() {
         override val message
-            get() = ""
+            get() = "detail=${ `detail` }"
     }
     
     /**
@@ -10994,7 +10998,9 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             8 -> LibraryException.MediaInvalid()
             9 -> LibraryException.ArticleTooComplex()
             10 -> LibraryException.ImagesInUse()
-            11 -> LibraryException.Storage()
+            11 -> LibraryException.Storage(
+                FfiConverterString.read(buf),
+                )
             12 -> LibraryException.SourceFailed()
             13 -> LibraryException.Network()
             14 -> LibraryException.Cancelled()
@@ -11056,6 +11062,7 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             is LibraryException.Storage -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
+                + FfiConverterString.allocationSize(value.`detail`)
             )
             is LibraryException.SourceFailed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -11142,6 +11149,7 @@ public object FfiConverterTypeLibraryError : FfiConverterRustBuffer<LibraryExcep
             }
             is LibraryException.Storage -> {
                 buf.putInt(11)
+                FfiConverterString.write(value.`detail`, buf)
                 Unit
             }
             is LibraryException.SourceFailed -> {

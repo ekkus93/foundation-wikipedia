@@ -609,7 +609,9 @@ impl PackSource for Breaking {
     fn read(&self, max_bytes: u32) -> Result<Vec<u8>, LibraryError> {
         let mut bytes = self.bytes.lock().unwrap();
         if bytes.is_empty() {
-            return Err(LibraryError::Storage);
+            return Err(LibraryError::Storage {
+                detail: "the download was cut".into(),
+            });
         }
         let take = bytes.len().min(max_bytes as usize);
         Ok(bytes.drain(..take).collect())

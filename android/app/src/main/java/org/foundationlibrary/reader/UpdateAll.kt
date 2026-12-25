@@ -214,7 +214,8 @@ enum class ReviewReason { CHANGED, TRUST, LICENCE }
 /** Why the whole batch waits for the person. */
 sealed class UpdatePause {
     data class Blocked(val gate: DownloadGate) : UpdatePause()
-    data object Storage : UpdatePause()
+    /** [detail] is what failed (REM-021.6). */
+    data class Storage(val detail: String) : UpdatePause()
     data object NetworkFailing : UpdatePause()
 }
 
@@ -311,7 +312,8 @@ suspend fun updatePacks(
                     results += item to UpdateOutcome.NeedsReview(ReviewReason.CHANGED)
                 error is LibraryUnavailableException -> throw error
                 stoppedByPolicy != null -> pause = UpdatePause.Blocked(stoppedByPolicy)
-                error is LibraryException.Storage -> pause = UpdatePause.Storage
+                error is LibraryException.Storage ->
+                    pause = UpdatePause.Storage(error.detail)
                 error is LibraryException.Network &&
                     ++networkFailures >= NETWORK_FAILURES_BEFORE_PAUSE -> {
                     results += item to UpdateOutcome.Failed(packErrorMessage(error, report))
@@ -380,7 +382,8 @@ internal fun updateSummary(context: Context, total: Int, run: UpdateRun): String
     if (pause != null) {
         val why = when (pause) {
             is UpdatePause.Blocked -> downloadGateMessage(pause.gate)
-            UpdatePause.Storage -> context.getString(R.string.update_all_paused_storage)
+            is UpdatePause.Storage ->
+                context.getString(R.string.update_all_paused_storage) + errorDetail(pause.detail)
             UpdatePause.NetworkFailing -> context.getString(R.string.update_all_paused_network)
         }
         if (left > 0) lines += res.getQuantityString(R.plurals.update_all_paused_left, left, left)

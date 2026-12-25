@@ -658,7 +658,7 @@ object FolderImportNotices {
                     "Installing offline packs"
                 },
             )
-            .setContentText(message)
+            .setContentText(plainErrorMessage(context.resources, message))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)

@@ -111,7 +111,9 @@ object OfflineArticleText {
             "This article is too large or too deeply nested to display safely, so it was not saved."
         is LibraryException.VerificationFailed ->
             "Wikipedia's reply could not be verified, so the article was not saved."
-        is LibraryException.Storage -> "Storage error. Check free space and try again. Nothing was saved."
+        is LibraryException.Storage ->
+            "Storage error. Check free space and try again. Nothing was saved." +
+                errorDetail(error.detail)
         else -> "This article cannot be saved."
     }
 
@@ -303,7 +305,7 @@ internal fun OfflineSheetContent(
             }
         }
         message?.let {
-            Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            ErrorText(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         if (shown != null && !saving) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

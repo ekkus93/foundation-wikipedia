@@ -73,3 +73,7 @@ This is not what the phone showed: its retry gave the storage message again.
 The smallest change that leaves every exported signature alone: add `log`, and `android_logger` for the Android target, to `wiki-ffi`; set the logger up once when the library is opened; and log the store error with `{:?}` at the point where it is turned into `Storage`. It reaches `logcat` on a release build. The text can name files in the app's own folders, and holds no article or user content. It adds two dependencies, so it is left for a decision.
 
 If it happens again, before clearing anything: capture `logcat`, try again after restarting the app, copy `library.sqlite` and its log off the card, and run `PRAGMA integrity_check` and FTS5's `integrity-check` on the copy.
+
+## Since: the cause is now carried
+
+A later change the same day puts the cause on screen and in logcat: [REM_021_6_STORAGE_ERROR_DETAIL_2026-12-24.md](REM_021_6_STORAGE_ERROR_DETAIL_2026-12-24.md). It does not explain the failure described here.

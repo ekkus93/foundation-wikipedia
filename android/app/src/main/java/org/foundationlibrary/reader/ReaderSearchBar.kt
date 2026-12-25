@@ -290,7 +290,7 @@ internal fun ReaderErrorLine(message: String, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-        Text(message, color = MaterialTheme.colorScheme.error, modifier = modifier.weight(1f))
+        ErrorText(message, modifier.weight(1f), color = MaterialTheme.colorScheme.error)
     }
 }
 

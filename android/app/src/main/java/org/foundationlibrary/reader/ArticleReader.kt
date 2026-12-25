@@ -82,6 +82,8 @@ internal fun onlineErrorMessage(error: Throwable): String = when (error) {
     is LibraryException.Network, is java.io.IOException ->
         "Could not reach Wikipedia. Check your connection and try again."
     is LibraryException.InvalidInput -> "That search was not valid."
+    is LibraryException.Storage ->
+        "Storage error. Check free space and try again." + errorDetail(error.detail)
     else -> "Wikipedia's reply could not be checked, so it was not shown."
 }
 
