@@ -17,3 +17,4 @@ Each ADR documents a decision, its alternatives, consequences, validation eviden
 | 0011 | On-device chat model | Accepted, in use |
 | 0012 | Library database, image volumes, `FWPACK02` | Built; see its implementation-status note for differences and open items |
 | 0013 | Library ingest path and schema 8 | Built 2026-12-24; search index location and the write budget remain owner decisions |
+| 0014 | Bounded index merging during a batch of installs | Built 2026-12-24; amends 0013 §2; not measured on the phone |

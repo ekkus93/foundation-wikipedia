@@ -197,23 +197,23 @@ fn segments(library: &Library) -> Vec<i64> {
     rows.map(Result::unwrap).collect()
 }
 
-/// An install adds a segment a batch, not one an article, and merges none:
-/// that is the separate merge call's, which no install waits for.
+/// An install adds a segment a batch, not one an article, and merges none
+/// while a level holds fewer than ten (REM-021.6, `batch_merge`).
 #[test]
 fn installs_merge_nothing() {
     let root = temp_root("ingest-no-merge");
     let library = open(&root);
-    for n in 0..9u64 {
+    for n in 0..6u64 {
         let lineage: &'static str = Box::leak(format!("enwiki/ingest/m{n}").into_boxed_str());
         install(&library, &pack(lineage, 1, 100 * n + 1..100 * n + 41)).unwrap();
     }
-    assert_eq!(segments(&library).len(), 9);
+    assert_eq!(segments(&library).len(), 6);
     // Three batches, three segments; a rebuild adds one a batch too.
     install(&library, &pack("enwiki/ingest/big", 1, 2001..2601)).unwrap();
-    assert_eq!(segments(&library).len(), 12);
+    assert_eq!(segments(&library).len(), 9);
     library.rebuild_search(&|| false, &|_, _| {}).unwrap();
     let rebuilt = segments(&library).len();
-    assert!(rebuilt <= 4, "{rebuilt} segments for 960 articles");
+    assert!(rebuilt <= 4, "{rebuilt} segments for 840 articles");
     drop(library);
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -1818,6 +1818,8 @@ impl Library {
             commit(tx)?;
         }
         search_merge::configure(&lock(&self.conn))?;
+        // What an earlier batch, or one a crash ended, left to merge.
+        self.merge_during_install()?;
         part.seek(SeekFrom::Start(shard_offset))?;
         let mut frame = Vec::new();
         for (number, batch) in table.records.chunks(ARTICLE_BATCH).enumerate() {
@@ -1931,6 +1933,9 @@ impl Library {
             }
             add_entries(&tx, winners)?;
             commit(tx)?;
+            drop(staging);
+            drop(conn);
+            self.merge_during_install()?;
         }
         Ok(())
     }

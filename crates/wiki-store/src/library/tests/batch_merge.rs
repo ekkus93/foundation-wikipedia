@@ -229,3 +229,42 @@ fn a_removal_and_an_update_during_a_half_done_merge_are_kept() {
     drop(library);
     done(&root);
 }
+
+/// A merge step that fails, between two steps or inside one (at its commit),
+/// as when the card goes away: the install fails whole, the index stays sound,
+/// and the next install carries the merge on.
+#[test]
+fn a_failed_merge_step_fails_its_install_and_a_later_one_carries_on() {
+    let root = temp_root("batch-merge-fault");
+    let library = open(&root);
+    small_segments(&library);
+    for n in 0..5 {
+        install(&library, &batch_pack(n, 1)).unwrap();
+    }
+    // Without a merge an install of one batch commits four times (the pack,
+    // its titles, its articles, publishing): later commit points are steps.
+    let (mut n, mut in_steps) = (5, 0);
+    for nth in (4..10).cycle().take(14) {
+        crate::fault::arm(crate::fault::Op::Commit, nth, 5);
+        let result = install(&library, &batch_pack(n, 1));
+        if crate::fault::disarm() && result.is_err() {
+            in_steps += 1;
+            assert_eq!(library.check_search(true), SearchHealth::Ready, "{nth}");
+            install(&library, &batch_pack(n, 1)).unwrap();
+        }
+        n += 1;
+    }
+    assert!(in_steps > 2, "{in_steps} installs failed at a later commit");
+    assert!(library.merge_search_index(&|| false).unwrap().settled);
+    assert_eq!(library.check_search(true), SearchHealth::Ready);
+    let found: u64 = lock(&library.conn)
+        .query_row(
+            "SELECT count(*) FROM article_fts WHERE article_fts MATCH 'enzyme'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(found, n * ARTICLES);
+    drop(library);
+    done(&root);
+}

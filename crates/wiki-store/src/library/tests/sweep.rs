@@ -306,6 +306,16 @@ fn operations() -> Vec<Operation> {
         op("merge", &[Step::Merge]),
         // The merge's repair of totals an app without them left.
         op("recount", &[Step::Merge]),
+        // REM-021.6: installs that merge in steps as they go, an update
+        // deleting entries meanwhile (`build_base` makes the segments small).
+        op(
+            "paydown",
+            &[
+                Step::Install("mapped"),
+                Step::Install("family2"),
+                Step::Merge,
+            ],
+        ),
         op("rebuild", &[Step::Rebuild]),
         op("repair", &[Step::Rebuild]),
         op("restore", &[Step::Install("family1")]),
@@ -411,6 +421,18 @@ fn index_file(place: &Place) -> PathBuf {
 fn build_base(name: &str, place: &Place) {
     std::fs::create_dir_all(place.root()).unwrap();
     let library = place.open();
+    if name == "paydown" {
+        // A segment an article and a step of 16 KB, so that a few hundred
+        // articles merge as tens of thousands do.
+        let conn = crate::library::lock(&library.conn);
+        for (key, value) in [("pgsz", 32), ("hashsize", 1)] {
+            conn.execute(
+                "INSERT INTO article_fts(article_fts, rank) VALUES(?1, ?2)",
+                rusqlite::params![key, value],
+            )
+            .unwrap();
+        }
+    }
     let add = |bytes: Vec<u8>| {
         install(&library, &bytes).unwrap();
     };

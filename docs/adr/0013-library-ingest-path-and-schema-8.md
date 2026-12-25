@@ -4,7 +4,7 @@
 **Date:** 2026-12-24  
 **Requirements:** R-021 (REM-021.2), ARCH-001, MOBPACK-004, UPD-002  
 **Amends:** [ADR 0012](0012-library-store-and-pack-format-v2.md): how an install writes the library (§2, §3), the database schema (§2) and when index segments are merged. Its decision for one library database and one library-wide index stands, as does pack format v2.  
-**Amended by:** [REM-022](../REM_022_FTS_RANKING_TOTALS_2026-12-24.md): the store keeps the totals bm25 ranks with, so deleted entries no longer count in them (Consequences, "Dead entries stay longer").
+**Amended by:** [REM-022](../REM_022_FTS_RANKING_TOTALS_2026-12-24.md): the store keeps the totals bm25 ranks with, so deleted entries no longer count in them (Consequences, "Dead entries stay longer"). Also [ADR 0014](0014-bounded-merging-during-a-batch.md): an install now merges index segments in bounded steps.
 
 ## Context
 

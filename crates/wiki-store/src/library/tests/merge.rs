@@ -67,7 +67,8 @@ fn segments_in_index(library: &Library) -> u32 {
 fn installs_leave_segments_and_a_merge_joins_them_without_changing_results() {
     let root = temp_root("merge");
     let library = open(&root);
-    install_many(&library, 12, 40);
+    // Fewer than an install merges by itself (`batch_merge`).
+    install_many(&library, 9, 40);
     let before = library.search_segments().unwrap().expect("a structure");
     assert_eq!(
         before,
@@ -175,7 +176,7 @@ fn install_many_from(library: &Library, first: usize, packs: usize, each: usize)
 fn a_stopped_merge_changes_nothing_and_a_later_one_finishes() {
     let root = temp_root("merge-stopped");
     let library = open(&root);
-    install_many(&library, 10, 30);
+    install_many(&library, 9, 30);
     let before = library.search_segments().unwrap();
     let wanted = answers(&library);
     let stopped = library.merge_search_index(&|| true).unwrap();

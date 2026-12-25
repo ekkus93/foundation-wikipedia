@@ -10,7 +10,11 @@
 //! ```
 //!
 //! `batch` runs the operations as one batch, then the search merge once, as
-//! the Android app does (`SearchMergeSchedule`). An op is a pack file to
+//! the Android app does (`SearchMergeSchedule`). Meanwhile another thread
+//! looks up a title every 10 ms: `wait_ms` is the longest it waited during
+//! the operation (about the longest hold of the database), and `db_peak`,
+//! `wal_peak` and `both_peak` the largest the database, its log and the two
+//! together were seen. An op is a pack file to
 //! install (streamed in, never moved) or `-<pack_id>` to remove that pack.
 //! Each op is preceded by a `statx` of `/library-ops-mark/<n>`, so that
 //! `strace -f --seccomp-bpf -e trace=fsync,fdatasync,statx` can count syncs
@@ -33,6 +37,7 @@ use std::fs::File;
 use std::io::{BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags};
@@ -221,6 +226,41 @@ fn remove(library: &Library, pack_id: &str) {
     library.remove(&pack.digest).expect("remove");
 }
 
+/// What the probe of `batch` saw since it was last taken.
+#[derive(Default)]
+struct Seen {
+    wait_ms: f64,
+    db_peak: u64,
+    wal_peak: u64,
+    both_peak: u64,
+}
+
+fn probe(library: &Library, root: &Path, seen: &Mutex<Seen>, stop: &AtomicBool) {
+    while !stop.load(Ordering::Relaxed) {
+        let started = Instant::now();
+        library.lookup_title(PROJECT, "DNA").expect("title");
+        let wait_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let db = file_bytes(root.join("library.sqlite"));
+        let wal = file_bytes(root.join("library.sqlite-wal"));
+        {
+            let mut seen = seen.lock().expect("probe");
+            seen.wait_ms = seen.wait_ms.max(wait_ms);
+            seen.db_peak = seen.db_peak.max(db);
+            seen.wal_peak = seen.wal_peak.max(wal);
+            seen.both_peak = seen.both_peak.max(db + wal);
+        }
+        std::thread::sleep(READ_PAUSE);
+    }
+}
+
+fn taken(seen: &Mutex<Seen>) -> String {
+    let seen = std::mem::take(&mut *seen.lock().expect("probe"));
+    format!(
+        "wait_ms={:.0} db_peak={} wal_peak={} both_peak={}",
+        seen.wait_ms, seen.db_peak, seen.wal_peak, seen.both_peak
+    )
+}
+
 /// Run `work` and describe what it cost.
 fn measured(root: &Path, work: impl FnOnce()) -> String {
     let before = io_counts();
@@ -246,33 +286,42 @@ fn batch(root: &Path, ops: &[String]) {
     let library = open(root);
     println!("open seconds={:.2}", started.elapsed().as_secs_f64());
     let total = Instant::now();
-    for (n, op) in ops.iter().enumerate() {
-        mark(n);
-        let (name, cost) = match op.strip_prefix('-') {
-            Some(pack_id) => (
-                format!("remove {pack_id}"),
-                measured(root, || remove(&library, pack_id)),
-            ),
-            None => {
-                let path = Path::new(op);
-                let name = path.file_name().expect("file name").to_string_lossy();
-                (
-                    format!("install {name}"),
-                    measured(root, || install(&library, path)),
-                )
-            }
-        };
-        let segments = library.search_segments().expect("segments");
-        println!("op {n} {name} {cost} segments={segments:?}");
-    }
-    println!("ops seconds={:.2}", total.elapsed().as_secs_f64());
-    mark(ops.len());
-    let mut report = None;
-    let cost = measured(root, || {
-        report = Some(library.merge_search_index(&|| false).expect("merge"));
+    let seen = Mutex::new(Seen::default());
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| probe(&library, root, &seen, &stop));
+        for (n, op) in ops.iter().enumerate() {
+            mark(n);
+            let (name, cost) = match op.strip_prefix('-') {
+                Some(pack_id) => (
+                    format!("remove {pack_id}"),
+                    measured(root, || remove(&library, pack_id)),
+                ),
+                None => {
+                    let path = Path::new(op);
+                    let name = path.file_name().expect("file name").to_string_lossy();
+                    (
+                        format!("install {name}"),
+                        measured(root, || install(&library, path)),
+                    )
+                }
+            };
+            let segments = library.search_segments().expect("segments");
+            println!(
+                "op {n} {name} {cost} {} segments={segments:?}",
+                taken(&seen)
+            );
+        }
+        println!("ops seconds={:.2}", total.elapsed().as_secs_f64());
+        mark(ops.len());
+        let mut report = None;
+        let cost = measured(root, || {
+            report = Some(library.merge_search_index(&|| false).expect("merge"));
+        });
+        mark(ops.len() + 1);
+        println!("merge {cost} {} report={report:?}", taken(&seen));
+        stop.store(true, Ordering::Relaxed);
     });
-    mark(ops.len() + 1);
-    println!("merge {cost} report={report:?}");
     println!("batch seconds={:.2}", total.elapsed().as_secs_f64());
     drop(library);
     println!("after {}", sizes(root, true));
