@@ -167,12 +167,22 @@ recreation before `onPageFinished` still loses such a scroll.
 
 ### `PackImagesUiTest` (two tests) and `VolumeArrivesLaterUiTest`
 
-**Cause not found.** The figure is drawn, but the whole app is dimmed as it is
-behind a dialog (white reads `#606060`), so the pixel counts fail. The same
-three failed with the same colours on 2026-12-23 (run 51307318641, under the
-old rule), so this is neither new nor caused by these changes. The logcat of
-that run names no other window. The failure message now says which window has
-focus.
+**Test environment, not the app.** The figure was drawn, but the screen was
+dimmed (white read `#606060`), so the pixel counts failed. The window with
+focus was `Application Not Responding: com.google.android.apps.nexuslauncher`
+(run 51733164207 attempt 1): the emulator's launcher had hung and its dialog
+covered the app. The same colours appear on 2026-12-23 (run 51307318641).
+`hide_error_dialogs` was already set, but only after boot, which leaves a
+dialog already up. The workflow now also stops the launcher, which closes it.
+The hang is random, so this has not been seen to work against a live dialog.
+
+### The stored-place wait in `FontScaleRestoreUiTest`
+
+`5cf299c2` failed every time (five attempts of run 51733164207, both tests,
+"The reader never stored the scrolled place"): the app sets the history switch
+from its own preference, which undid the test turning it on. `c1a3c4df` reads
+the place through a bookmark instead and passed (run 51734953979). This was a
+test defect.
 
 ## What remains unproven
 
