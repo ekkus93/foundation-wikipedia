@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import org.foundationlibrary.reader.CardRow
 import org.foundationlibrary.reader.DockedList
 import org.foundationlibrary.reader.OfficialPackRow
+import org.foundationlibrary.reader.PACK_DOCK_TAG
 import org.foundationlibrary.reader.PACK_LIST_TAG
 import org.foundationlibrary.reader.PackAttention
 import org.foundationlibrary.reader.PackFilter
@@ -79,6 +80,20 @@ class PackScreenPartsTest {
         compose.onNodeWithTag(PACK_LIST_TAG).performScrollToNode(hasText("Row 59"))
         compose.onNodeWithText("Row 59").assertIsDisplayed()
         assertTrue(bottom("Row 59") <= top("Dock"))
+    }
+
+    @Test
+    fun theDockedButtonHasItsOwnBackingToTheBottom() {
+        list()
+        val dock = compose.onNodeWithTag(PACK_DOCK_TAG).fetchSemanticsNode().boundsInRoot
+        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val gap = 12 * compose.density.density
+        assertEquals(root.left, dock.left)
+        assertEquals(root.right, dock.right)
+        assertEquals(root.bottom, dock.bottom)
+        assertTrue(top("Dock") - dock.top >= gap)
+        compose.onNodeWithTag(PACK_LIST_TAG).performScrollToNode(hasText("Row 59"))
+        assertTrue(bottom("Row 59") <= dock.top)
     }
 
     @Test

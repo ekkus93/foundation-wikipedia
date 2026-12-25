@@ -80,8 +80,14 @@ internal val PACK_SCREEN_PADDING = 20.dp
 
 private val CARD_RADIUS = 20.dp
 
-/** How far above the docked button the list fades. */
-private val FADE_HEIGHT = 24.dp
+/** How far above the dock the list fades. */
+private val FADE_HEIGHT = 12.dp
+
+/** The dock's own backing above its button. */
+private val DOCK_GAP = 12.dp
+
+/** Test tag of the docked button's opaque backing. */
+internal const val PACK_DOCK_TAG = "pack-dock"
 
 /** Below this height (a phone on its side) the bottom button scrolls with the list. */
 private val MIN_DOCK_SCREEN_HEIGHT = 480.dp
@@ -119,8 +125,9 @@ internal fun packSummary(count: Int, bytes: Long): String = when (count) {
 }
 
 /**
- * A lazy list with [dock] fixed under it, the list fading out above the
- * button, so no row is ever behind it. On a short screen the dock is a row
+ * A lazy list with [dock] fixed under it on an opaque backing with a hairline
+ * at its top, the list fading out above it, so no row is ever behind the
+ * button or seen around it. On a short screen the dock is a row
  * of the list instead.
  */
 @Composable
@@ -161,8 +168,18 @@ internal fun DockedList(
                 }
             }
             if (docked) {
-                Box(Modifier.padding(start = PACK_SCREEN_PADDING, end = PACK_SCREEN_PADDING, bottom = 16.dp)) {
-                    dock()
+                Column(Modifier.fillMaxWidth().background(background).testTag(PACK_DOCK_TAG)) {
+                    HairlineDivider()
+                    Box(
+                        Modifier.padding(
+                            start = PACK_SCREEN_PADDING,
+                            end = PACK_SCREEN_PADDING,
+                            top = DOCK_GAP,
+                            bottom = 16.dp,
+                        ),
+                    ) {
+                        dock()
+                    }
                 }
             }
         }
