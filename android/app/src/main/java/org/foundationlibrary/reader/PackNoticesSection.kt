@@ -106,9 +106,9 @@ private fun PackNoticesPanel(library: RustOfflineLibrary, digest: String) {
         )
         val total = notices.totalCredits.toLong()
         if (total == 0L) {
-            Text("This pack has no images.")
+            Note("This pack has no images.")
         } else {
-            Text(
+            Note(
                 "$total image credit${if (total == 1L) "" else "s"}. Showing ${credits.size}." +
                     (if (credits.size < total) " “Show more” at the end of the list adds the next ones." else "") +
                     if (notices.truncated) " This pack has more credits than can be listed here." else "",

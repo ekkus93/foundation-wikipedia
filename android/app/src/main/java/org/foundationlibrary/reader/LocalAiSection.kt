@@ -303,7 +303,8 @@ fun LocalAiSection() {
     confirmRemove?.let { profile ->
         AppDialog(
             onDismissRequest = { confirmRemove = null },
-            title = "Remove ${profile.model}?",
+            title = "Remove this model?",
+            name = profile.model,
             text = if (profile == choice) {
                 "Chat is using it. Afterwards no local model is used until you choose one."
             } else {

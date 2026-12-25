@@ -168,7 +168,12 @@ internal fun DockedList(
                 }
                 // Once rows pass under the page's title, an edge says so.
                 val scrolled by remember(state) { derivedStateOf { state.canScrollBackward } }
-                if (scrolled) HairlineDivider(Modifier.align(Alignment.TopCenter).testTag(PACK_EDGE_TAG))
+                // The same edge as the settings pages' pinned header.
+                HeaderEdge(
+                    scrolled,
+                    Modifier.align(Alignment.TopCenter)
+                        .then(if (scrolled) Modifier.testTag(PACK_EDGE_TAG) else Modifier),
+                )
                 if (docked) {
                     Box(
                         Modifier

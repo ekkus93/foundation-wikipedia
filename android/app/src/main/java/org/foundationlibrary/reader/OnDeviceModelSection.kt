@@ -348,7 +348,8 @@ fun OnDeviceModelSection() {
     confirmRemove?.let { model ->
         AppDialog(
             onDismissRequest = { confirmRemove = null },
-            title = "Remove ${model.name}?",
+            title = "Remove this model?",
+            name = model.name,
             text = "This frees ${formatStorage(model.bytes.toLong())}. Chat on this device stops " +
                 "until a model is downloaded again.",
             confirmButton = {

@@ -1,5 +1,7 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -218,6 +220,8 @@ private fun SourceButton(online: Boolean, workingOffline: Boolean, onChooseSourc
         ) {
             DropdownMenuItem(
                 text = { Text("Offline packs") },
+                modifier = Modifier.semantics { selected = !online },
+                trailingIcon = { SelectedMark(!online) },
                 onClick = {
                     menu = false
                     onChooseSource(false)
@@ -226,6 +230,8 @@ private fun SourceButton(online: Boolean, workingOffline: Boolean, onChooseSourc
             DropdownMenuItem(
                 text = { Text(if (workingOffline) "Wikipedia (Work offline is on)" else "Wikipedia") },
                 enabled = !workingOffline,
+                modifier = Modifier.semantics { selected = online },
+                trailingIcon = { SelectedMark(online) },
                 onClick = {
                     menu = false
                     onChooseSource(true)
@@ -294,3 +300,11 @@ internal fun ReaderErrorLine(message: String, modifier: Modifier = Modifier) {
     }
 }
 
+/** The check beside the chosen source; its item says "selected" to TalkBack. */
+@Composable
+private fun SelectedMark(selected: Boolean) {
+    // The space is kept, so that the two names line up with their marks.
+    Box(Modifier.size(20.dp)) {
+        if (selected) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(20.dp))
+    }
+}

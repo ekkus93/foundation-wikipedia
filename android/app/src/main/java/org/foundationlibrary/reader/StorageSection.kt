@@ -178,20 +178,14 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
                             progress == null,
                         onMove = { confirm = choice },
                         current = choice.id == chosen,
+                        // Under the name, not after the row's 48 dp.
+                        detail = if (choice.id == chosen && choice.available) {
+                            used?.let { "Offline data here: ${OfflineArticleText.bytes(it)}" }
+                                ?: "Offline data here: counting…".takeIf { counting }
+                        } else {
+                            null
+                        },
                     )
-                    if (choice.id == chosen && choice.available) {
-                        val size = used
-                        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-                        if (size != null) {
-                            Text(
-                                "Offline data here: ${OfflineArticleText.bytes(size)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = quiet,
-                            )
-                        } else if (counting) {
-                            Text("Offline data here: counting…", style = MaterialTheme.typography.bodySmall, color = quiet)
-                        }
-                    }
                 }
             }
         }
@@ -212,7 +206,8 @@ fun StorageSection(measure: (java.io.File) -> Long = LibraryLocation::treeBytes)
     confirm?.let { target ->
         AppDialog(
             onDismissRequest = { confirm = null },
-            title = "Move offline data to ${target.name}?",
+            title = "Move offline data?",
+            name = "To ${target.name}",
             text = "${used?.let { OfflineArticleText.bytes(it) } ?: "Your offline data"} will be copied " +
                 "and checked, then removed from its current place. Keep the app open until it " +
                 "finishes." + if (target.removable) " ${StorageText.CARD_NOTE}" else "",
@@ -235,18 +230,29 @@ internal fun packsStillRead(readBefore: Set<String>?, copied: List<LibraryPack>)
 
 /** One place offline data can be kept, and the button that moves it there. */
 @Composable
-internal fun StorageChoiceRow(line: String, canMove: Boolean, onMove: () -> Unit, current: Boolean = false) {
+internal fun StorageChoiceRow(
+    line: String,
+    canMove: Boolean,
+    onMove: () -> Unit,
+    current: Boolean = false,
+    detail: String? = null,
+) {
     // The button goes under the name when they do not fit side by side (REM-016.3).
     FlowRow(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            line,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(line, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            detail?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         if (current) CheckStatus("In use")
         if (canMove) {
             TintButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onMove) { Text("Move here") }

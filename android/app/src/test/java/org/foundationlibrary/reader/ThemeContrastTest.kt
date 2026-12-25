@@ -111,6 +111,15 @@ class ThemeContrastTest {
         }
     }
 
+    /** A switch that is on differs from one that is off by more than the thumb's place. */
+    @Test
+    fun theSwitchTracksOnAndOffCanBeToldApart() {
+        for (scheme in listOf(InkAndPaperLight, InkAndPaperDark)) {
+            val seen = ratio(scheme.primary, scheme.outlineVariant)
+            assertTrue("${"%.2f".format(seen)}", seen >= 3.0)
+        }
+    }
+
     /** One accent, the same crimson in both themes, and the same dark hero card. */
     @Test
     fun theAccentAndHeroCardAreTheSameInBothThemes() {

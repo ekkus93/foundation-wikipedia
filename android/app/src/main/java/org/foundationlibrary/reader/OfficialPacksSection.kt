@@ -376,7 +376,9 @@ internal fun LazyListScope.officialPackItems(official: OfficialPacks, updatesOnl
                 Text("Check for pack updates automatically", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Only the signed pack list is checked, over an allowed network. Updates are " +
-                        "never installed without you, and the earlier version is kept.",
+                        "never installed without you. While an update downloads and is checked, " +
+                        "the installed version stays usable; it is removed only once the new one " +
+                        "is in place, and stays if the update fails.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

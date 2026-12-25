@@ -1,5 +1,9 @@
 package org.foundationlibrary.reader
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -111,6 +115,23 @@ internal fun AppDialog(
     text: String,
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable () -> Unit,
+    /** The thing asked about, when its name is long: the body's first line. */
+    name: String? = null,
+) {
+    AppDialog(onDismissRequest, title, confirmButton, dismissButton) {
+        name?.let { Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)) }
+        Text(text)
+    }
+}
+
+/** As above, with a body of several parts. */
+@Composable
+internal fun AppDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: @Composable () -> Unit,
+    body: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
     AlertDialog(
@@ -131,7 +152,13 @@ internal fun AppDialog(
                 ),
             )
         },
-        text = { Text(text) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                content = body,
+            )
+        },
         confirmButton = confirmButton,
         dismissButton = dismissButton,
     )
