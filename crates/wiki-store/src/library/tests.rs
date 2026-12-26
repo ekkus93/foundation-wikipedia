@@ -20,6 +20,7 @@ use crate::search_index::TermMatch;
 
 mod availability;
 mod batch_merge;
+mod concurrent_reads;
 mod faults;
 mod ingest;
 mod kill;
