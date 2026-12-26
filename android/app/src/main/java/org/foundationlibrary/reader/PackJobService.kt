@@ -10,7 +10,18 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.app.CoreComponentFactory
 import androidx.work.impl.foreground.SystemForegroundService
 
-/** WorkManager's foreground service, as this app runs it. */
+/**
+ * WorkManager's foreground service, started in the foreground once: while it
+ * is there, a further startForeground only replaces its notification.
+ *
+ * Android 15 to 17 limit `dataSync` services to six hours a day and keep the
+ * count in ActiveServices. startForeground on a service already in the
+ * foreground, with the app in front, resets the count and then adds the time
+ * since the phone started to it (maybeUpdateFgsTrackingLocked). WorkManager
+ * calls it twice for every setForeground. After a phone had been up for six
+ * hours, a job restarted in the background was therefore told its time was
+ * used up the moment it started, and stopped (REM-021.6, twice on the A54).
+ */
 @SuppressLint("RestrictedApi")
 class PackJobService : SystemForegroundService() {
     /** The type this service is in the foreground with now; 0 when it is not. */
@@ -24,7 +35,11 @@ class PackJobService : SystemForegroundService() {
         notificationType: Int,
         notification: Notification,
     ) {
-        super.startForeground(notificationId, notificationType, notification)
+        if (notificationType != 0 && currentType() == notificationType) {
+            notify(notificationId, notification)
+        } else {
+            super.startForeground(notificationId, notificationType, notification)
+        }
     }
 }
 
