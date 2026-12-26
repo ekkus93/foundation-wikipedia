@@ -11,8 +11,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Shows the import's progress; asked for when an import starts. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--
+        REM-021.6: PackJobComponents gives Android this app's subclass of
+        WorkManager's foreground service (read on Android 9 and later). It
+        extends the factory androidx.core declares.
+    -->
     <application
         android:name=".FoundationLibraryApp"
+        android:appComponentFactory="org.foundationlibrary.reader.PackJobComponents"
+        tools:replace="android:appComponentFactory"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
