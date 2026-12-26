@@ -20,6 +20,7 @@
         android:name=".FoundationLibraryApp"
         android:appComponentFactory="org.foundationlibrary.reader.PackJobComponents"
         tools:replace="android:appComponentFactory"
+        tools:targetApi="p"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"

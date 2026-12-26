@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.unit.dp
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -279,7 +281,12 @@ fun OfflinePacksSection(
     // The message, when it says something went wrong.
     var failure by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<LibraryPack?>(null) }
+    // The pack being removed, by digest and name, and what became of the last one.
+    var removing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var removed by remember { mutableStateOf<RemovalOutcome?>(null) }
     var pendingReview by remember { mutableStateOf<PackReview?>(null) }
+    // The person said yes to it and it is being installed.
+    var installing by remember { mutableStateOf(false) }
     // Trust of the pack being imported: Not yet checked while Rust verifies
     // it, Verification failed if it was rejected, cleared otherwise.
     var importTrust by remember { mutableStateOf<PackTrust?>(null) }
@@ -336,17 +343,21 @@ fun OfflinePacksSection(
     fun import(lib: RustOfflineLibrary, uri: Uri) {
         scope.launch {
             busy = true
+            removed = null
             importTrust = PackTrust.NOT_YET_CHECKED
             message = "Verifying pack…"
             message = try {
                 val size = withContext(Dispatchers.IO) { documentSize(context, uri) }
                 val installed = context.contentResolver.openInputStream(uri)?.use { input ->
                     readingWholeFile(input, size) { whole ->
-                        lib.importPack(whole) { review ->
-                            val answer = CompletableDeferred<Boolean>()
-                            decision = answer
-                            pendingReview = review
-                            answer.await()
+                        // A batch of one: searches are told it is installing.
+                        lib.batch {
+                            lib.importPack(whole) { review ->
+                                val answer = CompletableDeferred<Boolean>()
+                                decision = answer
+                                pendingReview = review
+                                answer.await()
+                            }
                         }
                     }
                 } ?: throw java.io.IOException("unreadable document")
@@ -367,6 +378,7 @@ fun OfflinePacksSection(
                 failed(error)
             } finally {
                 pendingReview = null
+                installing = false
                 decision = null
                 busy = false
             }
@@ -610,6 +622,9 @@ fun OfflinePacksSection(
     DockedList(
         modifier = modifier,
         state = listState,
+        notice = {
+            RemovalNotice(removing?.second, removed) { removed = null }
+        },
         dock = {
             if (!unavailable) {
                 InkButton(
@@ -879,7 +894,15 @@ fun OfflinePacksSection(
                         icon = Icons.Filled.Delete,
                         onClick = { confirmRemove = pack },
                         modifier = Modifier.semantics { contentDescription = "Remove ${pack.packId}…" },
-                    ) { Text("Remove…") }
+                    ) {
+                        Text(
+                            if (removing?.first == pack.digest) {
+                                stringResource(R.string.pack_removing_button)
+                            } else {
+                                "Remove…"
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -954,14 +977,18 @@ fun OfflinePacksSection(
                     val lib = library ?: return@DangerButton
                     scope.launch {
                         busy = true
-                        message = try {
+                        message = null
+                        removed = null
+                        removing = pack.digest to pack.packId
+                        removed = try {
                             lib.removePack(pack.digest)
                             refresh(lib)
-                            "Removed ${pack.packId}."
+                            RemovalOutcome("Removed ${pack.packId}.", failed = false)
                         } catch (error: Exception) {
                             error.rethrowIfCancelled()
-                            failed(error)
+                            RemovalOutcome(packErrorMessage(error), failed = true)
                         } finally {
+                            removing = null
                             busy = false
                         }
                     }
@@ -1011,7 +1038,10 @@ fun OfflinePacksSection(
     }
 
     pendingReview?.let { review ->
-        PackReviewDialog(review) { approved -> decision?.complete(approved) }
+        PackReviewDialog(review, installing) { approved ->
+            installing = approved
+            decision?.complete(approved)
+        }
     }
 }
 
@@ -1020,7 +1050,25 @@ fun OfflinePacksSection(
  * description come from Rust; only a verified status offers "Install".
  */
 @Composable
-fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
+fun PackReviewDialog(
+    review: PackReview,
+    /** It was said yes to: nothing is left to ask, and nothing can stop it. */
+    installing: Boolean = false,
+    onDecision: (Boolean) -> Unit,
+) {
+    if (installing) {
+        AppDialog(
+            onDismissRequest = {},
+            title = stringResource(R.string.pack_installing_title, review.packId),
+            confirmButton = {},
+            dismissButton = {},
+        ) {
+            val bar = stringResource(R.string.pack_installing_title, review.packId)
+            ThinProgress(null, Modifier.semantics { contentDescription = bar })
+            Text(stringResource(R.string.pack_installing_explain))
+        }
+        return
+    }
     // Defence in depth: only a verified status may be confirmed here.
     val installable = review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
         review.trust == PackTrust.VERIFIED_PUBLISHER
@@ -1048,6 +1096,39 @@ fun PackReviewDialog(review: PackReview, onDecision: (Boolean) -> Unit) {
         Text(review.licenseNotice)
         if (review.restores) {
             Text("This restores the installed copy of this pack, which is missing or damaged.")
+        }
+    }
+}
+
+/** How the last removal went. */
+internal data class RemovalOutcome(val message: String, val failed: Boolean)
+
+/**
+ * REM-021.6: a removal and its result, over the bottom of the list: the row
+ * it was asked from is gone, and the top of the list may be far away.
+ */
+@Composable
+internal fun RemovalNotice(removing: String?, outcome: RemovalOutcome?, onDismiss: () -> Unit) {
+    if (removing != null) {
+        AppCard(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.pack_removing, removing))
+                val bar = stringResource(R.string.pack_removing, removing)
+                ThinProgress(null, Modifier.semantics { contentDescription = bar })
+                Text(
+                    stringResource(R.string.pack_removing_explain),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    } else if (outcome != null) {
+        AppCard(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResultLines(outcome.message, error = outcome.failed)
+                PaperButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.pack_notice_dismiss))
+                }
+            }
         }
     }
 }

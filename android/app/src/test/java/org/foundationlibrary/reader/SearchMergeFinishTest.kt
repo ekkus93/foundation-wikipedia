@@ -98,6 +98,30 @@ class SearchMergeFinishTest {
     }
 
     @Test
+    fun aRemovalUnderWayIsSaidFromItsStart(): Unit = runBlocking {
+        schedule.preparing {
+            assertEquals(SearchPreparation.PREPARING, schedule.preparation.value)
+            // The store's change, which schedules the merge as usual.
+            schedule.changed()
+        }
+        assertEquals(SearchPreparation.IDLE, schedule.preparation.value)
+        Thread.sleep(SETTLE_MS)
+        assertEquals("its merge still runs", 1, merges.get())
+    }
+
+    // On the A54 the writes after one removal or install went on with no note:
+    // a merge was only said after ten steps. A settled library takes two.
+    @Test
+    fun aMergeWithRealWorkIsSaidAfterAFewSteps(): Unit = runBlocking {
+        hold = CountDownLatch(1)
+        steps = 3
+        schedule.changed()
+        assertTrue(held.await(10, TimeUnit.SECONDS))
+        assertEquals(SearchPreparation.PREPARING, schedule.preparation.value)
+        hold.countDown()
+    }
+
+    @Test
     fun onlyALongScheduledMergeIsSaid(): Unit = runBlocking {
         hold = CountDownLatch(1)
         steps = SearchMergeSchedule.SILENT_STEPS - 1

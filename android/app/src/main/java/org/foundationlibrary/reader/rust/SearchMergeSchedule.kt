@@ -69,6 +69,7 @@ class SearchMergeSchedule(
     private var pending: Job? = null
     private var batches = 0
     private var finishing = 0
+    private var changing = 0
     private var changedWhileFinishing = false
 
     /** A scheduled merge has run long enough to be worth saying so. */
@@ -80,7 +81,7 @@ class SearchMergeSchedule(
     private fun publish() {
         mutablePreparation.value = when {
             batches > 0 -> SearchPreparation.INSTALLING
-            finishing > 0 || merging != null -> SearchPreparation.PREPARING
+            finishing > 0 || changing > 0 || merging != null -> SearchPreparation.PREPARING
             else -> SearchPreparation.IDLE
         }
     }
@@ -145,6 +146,25 @@ class SearchMergeSchedule(
     }
 
     /**
+     * Run [block], one change that can make searches slow while it runs (a
+     * removal). Merges are scheduled as usual.
+     */
+    suspend fun <T> preparing(block: suspend () -> T): T {
+        synchronized(this) {
+            changing++
+            publish()
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(this) {
+                changing--
+                publish()
+            }
+        }
+    }
+
+    /**
      * Merge now, as part of the caller's job, instead of after the delay.
      * [stop] is asked before each step and [onStep] told each step's number.
      * True if the merge finished; false if [stop] ended it, it left work, or
@@ -202,6 +222,6 @@ class SearchMergeSchedule(
          * slow. A settled library takes one or two; a step is 500 pages,
          * about 2 MB, of index.
          */
-        const val SILENT_STEPS = 10
+        const val SILENT_STEPS = 3
     }
 }

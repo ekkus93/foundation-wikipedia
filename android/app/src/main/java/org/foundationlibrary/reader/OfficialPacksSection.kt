@@ -293,7 +293,12 @@ internal fun rememberOfficialPacks(
         )
     }
     pendingReview?.let { review ->
-        PackReviewDialog(review) { approved -> decision?.complete(approved) }
+        PackReviewDialog(review) { approved ->
+            // The question goes once answered; the download's card, which
+            // the dialog would hide, shows the rest.
+            pendingReview = null
+            decision?.complete(approved)
+        }
     }
     return OfficialPacks(
         catalog = catalog,

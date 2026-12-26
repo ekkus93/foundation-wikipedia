@@ -87,6 +87,12 @@
     </plurals>
     <string name="update_all_old_usable">Packs that were not updated keep their installed version.</string>
     <string name="update_all_notice_title">Updating offline packs</string>
+    <string name="pack_installing_title">Installing %1$s…</string>
+    <string name="pack_installing_explain">The pack is being checked and installed. A large pack takes a minute or two. Keep the app open until it is done.</string>
+    <string name="pack_removing">Removing %1$s…</string>
+    <string name="pack_removing_explain">This can take a minute.</string>
+    <string name="pack_removing_button">Removing…</string>
+    <string name="pack_notice_dismiss">Dismiss</string>
     <string name="import_notice_title">Installing offline packs</string>
     <string name="finishing_notice_start">Searches may be slow until this ends.</string>
     <string name="finishing_notice_step">Step %1$d. Searches may be slow until this ends.</string>

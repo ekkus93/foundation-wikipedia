@@ -22,7 +22,8 @@ import androidx.work.impl.foreground.SystemForegroundService
  * hours, a job restarted in the background was therefore told its time was
  * used up the moment it started, and stopped (REM-021.6, twice on the A54).
  */
-@SuppressLint("RestrictedApi")
+// MissingPermission: without the notification permission notify posts nothing.
+@SuppressLint("RestrictedApi", "MissingPermission")
 class PackJobService : SystemForegroundService() {
     /** The type this service is in the foreground with now; 0 when it is not. */
     @VisibleForTesting

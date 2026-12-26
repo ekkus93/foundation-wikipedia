@@ -369,7 +369,8 @@ class RustOfflineLibrary @androidx.annotation.VisibleForTesting internal constru
      * Remove an installed pack by digest. An image volume still used by
      * installed article packs is refused.
      */
-    suspend fun removePack(digest: String) = changing { it.removePack(digest) }
+    suspend fun removePack(digest: String) =
+        merges.preparing { changing { it.removePack(digest) } }
 
     /**
      * ADR 0010: load the bundled embedding model from [model] (an app-private

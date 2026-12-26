@@ -145,6 +145,8 @@ internal fun DockedList(
     state: LazyListState = rememberLazyListState(),
     dock: @Composable () -> Unit,
     footer: @Composable () -> Unit = {},
+    /** Said over the bottom of the list, wherever it is scrolled to. */
+    notice: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val background = MaterialTheme.colorScheme.background
@@ -183,6 +185,10 @@ internal fun DockedList(
                             .background(Brush.verticalGradient(listOf(Color.Transparent, background))),
                     )
                 }
+                Box(
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = PACK_SCREEN_PADDING, vertical = DOCK_GAP),
+                ) { notice() }
             }
             if (docked) {
                 Column(Modifier.fillMaxWidth().background(background).testTag(PACK_DOCK_TAG)) {
