@@ -986,6 +986,34 @@ fn a_superseded_version_left_by_an_interrupted_install_is_removed_on_open() {
     assert_eq!(files_in(&root.join("packs")).len(), 1);
 }
 
+/// REM-021.6: a replacement is published before the version it replaces is
+/// removed (two transactions), so a listing in between must not count the
+/// pack twice. On the A54 the pack screen said 50 packs during a 49-pack
+/// update.
+#[test]
+fn a_pack_being_replaced_is_listed_once() {
+    let root = temp_root("listed-once");
+    let library = open(&root);
+    let mut pack = biology();
+    pack.origin = official();
+    let old = install(&library, &pack.bytes()).unwrap();
+    // The library as it stands between the two transactions: both ready.
+    super::lock(&library.conn)
+        .execute(
+            "INSERT INTO packs (digest,kind,pack_id,project,snapshot,lineage,version,
+                                publisher,articles,images,bytes,image_volumes,text_license,
+                                state,authority)
+             SELECT ?1,kind,pack_id,project,snapshot,lineage,version+1,publisher,articles,
+                    images,bytes,image_volumes,text_license,state,authority
+             FROM packs WHERE digest=?2",
+            [&"f".repeat(64), &old.digest],
+        )
+        .unwrap();
+    let packs = library.packs().unwrap();
+    assert_eq!(packs.len(), 1, "{packs:?}");
+    assert_eq!(packs[0].digest, "f".repeat(64));
+}
+
 #[test]
 fn an_article_names_its_pack_and_licence_and_a_pack_lists_its_credits() {
     let root = temp_root("credits");
