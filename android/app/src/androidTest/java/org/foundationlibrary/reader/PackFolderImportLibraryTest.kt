@@ -286,7 +286,7 @@ class PackFolderImportLibraryTest {
             // A pack the copier fetched ahead is not left behind.
             assertTrue(!holding.exists())
             assertTrue(
-                folderImportSummary(results, files.size).contains("Stopped; 1 pack was not tried."),
+                folderImportSummary(context.resources, results, files.size).contains("Stopped; 1 pack was not tried."),
             )
         }
     }

@@ -1,6 +1,7 @@
 package org.foundationlibrary.reader
 
 import android.content.Context
+import android.content.res.Resources
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import uniffi.wiki_ffi.LibraryException
+import uniffi.wiki_ffi.LibraryPack
 import uniffi.wiki_ffi.PackReview
 import uniffi.wiki_ffi.PackTrust
 
@@ -34,6 +36,9 @@ interface PackInstaller {
     suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit): Boolean
     suspend fun packIsInstalled(input: InputStream): Boolean
 
+    /** The packs installed now, to tell an update from a new pack. */
+    suspend fun installedPacks(): List<LibraryPack> = emptyList()
+
     /** [RustOfflineLibrary.importPackFile]; returns the installed pack's ID. */
     suspend fun installCopy(file: File, approve: suspend (PackReview) -> Boolean): String
 }
@@ -47,6 +52,7 @@ fun RustOfflineLibrary.asInstaller(): PackInstaller {
         override suspend fun finishSearch(stop: () -> Boolean, onStep: (Int) -> Unit) =
             library.finishSearch(stop, onStep)
         override suspend fun packIsInstalled(input: InputStream) = library.packIsInstalled(input)
+        override suspend fun installedPacks() = library.listPacks()
         override suspend fun installCopy(file: File, approve: suspend (PackReview) -> Boolean) =
             library.importPackFile(file, approve = approve).packId
     }
@@ -65,7 +71,9 @@ suspend fun importPackFolder(
 
 /** What became of one file of a folder import. */
 sealed class FolderImportOutcome {
-    data class Installed(val snapshotId: String) : FolderImportOutcome()
+    /** [updated]: it replaced an installed version of the same pack. */
+    data class Installed(val snapshotId: String, val updated: Boolean = false) :
+        FolderImportOutcome()
     object AlreadyInstalled : FolderImportOutcome()
     data class Failed(val message: String) : FolderImportOutcome()
 }
@@ -276,6 +284,7 @@ private suspend fun installFolder(
     }
     val results = mutableListOf<Pair<String, FolderImportOutcome>>()
     try {
+        val before = library.installedPacks()
         for (copied in queue) {
             if (shouldStop()) {
                 copied.file?.delete()
@@ -283,11 +292,13 @@ private suspend fun installFolder(
             }
             onProgress(results.size, files.size, copied.name)
             val outcome = copied.outcome ?: try {
+                var updated = false
                 val installed = library.installCopy(copied.file!!) { review ->
+                    updated = replacesInstalled(review, before)
                     review.trust == PackTrust.CUSTOM_INTEGRITY_VERIFIED ||
                         review.trust == PackTrust.VERIFIED_PUBLISHER
                 }
-                FolderImportOutcome.Installed(installed)
+                FolderImportOutcome.Installed(installed, updated)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 // Stopped, not failed: the pack is tried again on resume.
                 throw error
@@ -387,20 +398,37 @@ class HoldingAreaFull : java.io.IOException("not enough free space to copy this 
 /** Said only once the merge after the batch has finished (REM-021.6). */
 internal const val NOW_SEARCHABLE_LINE = "Their articles are now in offline search."
 
+/**
+ * Whether installing [review] retires one of [installed], as the store does:
+ * an official pack replaces older versions of its family, a custom pack
+ * replaces nothing.
+ */
+internal fun replacesInstalled(review: PackReview, installed: List<LibraryPack>): Boolean =
+    review.trust == PackTrust.VERIFIED_PUBLISHER && installed.any {
+        it.trust == PackTrust.VERIFIED_PUBLISHER && it.kind == review.kind &&
+            it.project == review.project && it.lineage == review.lineage &&
+            it.version < review.version
+    }
+
 /** One message for a finished (or stopped) folder import. */
 fun folderImportSummary(
+    resources: Resources,
     results: List<Pair<String, FolderImportOutcome>>,
     total: Int,
 ): String {
-    val installed = results.count { it.second is FolderImportOutcome.Installed }
+    val outcomes = results.mapNotNull { it.second as? FolderImportOutcome.Installed }
+    val updated = outcomes.count { it.updated }
+    val installed = outcomes.size - updated
     val already = results.count { it.second == FolderImportOutcome.AlreadyInstalled }
     val failed = results.filter { it.second is FolderImportOutcome.Failed }
     val lines = mutableListOf<String>()
-    lines += when (installed) {
-        0 -> "No packs were installed."
-        1 -> "Installed 1 pack."
-        else -> "Installed $installed packs."
+    if (installed > 0) {
+        lines += resources.getQuantityString(R.plurals.import_installed, installed, installed)
     }
+    if (updated > 0) {
+        lines += resources.getQuantityString(R.plurals.import_updated, updated, updated)
+    }
+    if (outcomes.isEmpty()) lines += "No packs were installed."
     if (already > 0) {
         lines += if (already == 1) "1 was already installed." else "$already were already installed."
     }
@@ -414,6 +442,6 @@ fun folderImportSummary(
         val left = total - results.size
         lines += if (left == 1) "Stopped; 1 pack was not tried." else "Stopped; $left packs were not tried."
     }
-    if (installed > 0) lines += NOW_SEARCHABLE_LINE
+    if (outcomes.isNotEmpty()) lines += NOW_SEARCHABLE_LINE
     return lines.joinToString("\n")
 }

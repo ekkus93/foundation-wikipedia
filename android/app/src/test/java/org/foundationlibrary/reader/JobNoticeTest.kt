@@ -75,4 +75,31 @@ class JobNoticeTest {
         notice.progress("Finishing: preparing search (step 2)", stopped = true)
         assertEquals(0, shown().size)
     }
+
+    @Test
+    fun aRefusedJobAsksAgainWhenTheAppIsShown(): Unit = runBlocking {
+        var allowed = false
+        val notice = JobNotice(context, updating = false) {
+            if (allowed) granted(it) else refused(it)
+        }
+        notice.start()
+        notice.progress("Installing 1 of 2: a.wpack…", stopped = false)
+        val told = shown().single()
+        assertEquals(0, told.flags and Notification.FLAG_ONGOING_EVENT)
+        assertEquals(context.getString(R.string.job_restricted), text(told))
+
+        allowed = true
+        notice.retry()
+
+        assertEquals(1, ongoing())
+        assertEquals("Installing 1 of 2: a.wpack…", text(shown().single()))
+        notice.end()
+        assertEquals(0, shown().size)
+    }
+
+    private fun text(notice: Notification) =
+        notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+
+    private fun title(notice: Notification) =
+        notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
 }

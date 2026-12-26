@@ -166,6 +166,14 @@ class FolderImportFinishingTest {
             .notification
         assertTrue(notice.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
         assertTrue(notice.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(
+            "Finishing: preparing search",
+            notice.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertTrue(
+            notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+                .startsWith("Step 1."),
+        )
 
         allow.release(2)
         assertTrue(run.await())

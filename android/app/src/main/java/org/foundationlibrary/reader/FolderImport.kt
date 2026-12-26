@@ -19,10 +19,15 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.io.File
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 
 /**
@@ -180,6 +185,27 @@ object FolderImportRun {
     @Volatile private var stopRequested = false
     /** Whether [run] is under way in this process. */
     @Volatile private var active = false
+
+    /** A run of this process ended to be run again. */
+    @Volatile private var waiting = false
+    private val mutableShown = MutableStateFlow(0)
+
+    /** Counts the times the app came to the front; see [appShown]. */
+    val shown: StateFlow<Int> = mutableShown.asStateFlow()
+
+    /**
+     * The app is in front. A running job that was refused its foreground
+     * service asks again; one waiting to be run again is run now rather than
+     * after WorkManager's backoff, which grows with every refusal.
+     */
+    @Synchronized
+    fun appShown(context: Context) {
+        mutableShown.update { it + 1 }
+        if (waiting && !active) {
+            waiting = false
+            enqueue(context.applicationContext, ExistingWorkPolicy.REPLACE)
+        }
+    }
 
     /**
      * The files of the run started in this process, when they cannot be
@@ -390,6 +416,7 @@ object FolderImportRun {
     fun resetForTest() {
         stopRequested = false
         active = false
+        waiting = false
         started = null
         mutableState.value = State()
     }
@@ -519,6 +546,7 @@ object FolderImportRun {
 
     /** The system cut the finishing phase off: still owed, and run again. */
     private fun interrupted(context: Context) {
+        waiting = true
         mutableState.update {
             it.copy(
                 running = false,
@@ -574,6 +602,7 @@ object FolderImportRun {
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
             // Stopped by the system: still owed, and run again.
+            waiting = true
             if (PendingImport.read(app)?.search != null) {
                 interrupted(app)
             } else {
@@ -655,6 +684,7 @@ object FolderImportRun {
     }
 
     private fun continueLater(context: Context): Boolean {
+        waiting = true
         mutableState.update {
             it.copy(running = false, message = context.getString(R.string.update_all_continue_later))
         }
@@ -711,7 +741,8 @@ object FolderImportRun {
                 .map { it.first }
             failed = files.filter { it.name in failedNames }
             unfinished = failedNames
-            val counted = folderImportSummary(results + gone, files.size + gone.size)
+            val counted =
+                folderImportSummary(app.resources, results + gone, files.size + gone.size)
             // A card pulled or access revoked during the run shows here.
             if (failedNames.isEmpty() || folderReadable(app, pending.tree)) {
                 counted
@@ -731,6 +762,7 @@ object FolderImportRun {
             "The pack import is not finished. " + packErrorMessage(error)
         }
         if (!done) {
+            waiting = true
             mutableState.update {
                 it.copy(running = false, message = "The pack import will continue shortly.")
             }
@@ -776,11 +808,22 @@ class FolderImportWorker(
         if (pending.search == SearchOwed.DEFERRED) return Result.success()
         if (pending.problem != null && pending.search == null) return Result.success()
         val notice = JobNotice(applicationContext, updating, ::setForeground)
+        // Read first: the app may be opened while the first start is refused.
+        val seen = FolderImportRun.shown.value
         notice.start()
-        return try {
-            work(pending, updating, notice)
-        } finally {
-            notice.end()
+        return coroutineScope {
+            val again = launch {
+                FolderImportRun.shown.collect { if (it != seen) notice.retry() }
+            }
+            try {
+                work(pending, updating, notice)
+            } finally {
+                withContext(NonCancellable) { again.cancelAndJoin() }
+                notice.end()
+                if (isStopped && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Log.w("FoundationLibrary", "The system stopped the pack job: reason $stopReason")
+                }
+            }
         }
     }
 
@@ -834,26 +877,54 @@ class FolderImportWorker(
 /**
  * The job's notification over one run of [FolderImportWorker]. [enter] is
  * the worker's `setForeground`.
+ *
+ * Only a foreground service carries the ongoing progress notice: the system
+ * removes it with the service. Android refuses the service to an app in the
+ * background (a job restarted after the process died) and ends it after six
+ * hours of `dataSync` in a day; the work then goes on as ordinary background
+ * work, with a notice the person can dismiss, until the app is opened.
  */
 internal class JobNotice(
     private val context: Context,
     private val updating: Boolean,
     private val enter: suspend (ForegroundInfo) -> Unit,
 ) {
+    @Volatile private var foreground = false
+    private var line = "Starting…"
+    private var ended = false
+
     suspend fun start() {
-        try {
-            enter(FolderImportNotices.foregroundInfo(context, "Starting…", updating))
+        foreground = try {
+            enter(FolderImportNotices.foregroundInfo(context, synchronized(this) { line }, updating))
+            true
         } catch (error: Exception) {
             error.rethrowIfCancelled()
             Log.w("FoundationLibrary", "Pack import runs without a foreground notice", error)
+            synchronized(this) {
+                if (!ended) FolderImportNotices.restricted(context, updating)
+            }
+            false
         }
     }
 
-    fun progress(line: String, stopped: Boolean) {
-        FolderImportNotices.update(context, line, updating)
+    /** The app is in front again, where the service is allowed. */
+    suspend fun retry() {
+        if (!foreground) start()
     }
 
-    fun end() {}
+    /** [stopped]: the system stopped the worker, and its service with it. */
+    @Synchronized
+    fun progress(line: String, stopped: Boolean) {
+        this.line = line
+        if (foreground && !stopped && !ended) FolderImportNotices.update(context, line, updating)
+    }
+
+    /** Nothing of this run is left in the shade, whatever became of the service. */
+    @Synchronized
+    fun end() {
+        ended = true
+        FolderImportNotices.cancel(context)
+    }
 }
 
 /** The import's notification channel and progress notice. */
@@ -879,12 +950,33 @@ object FolderImportNotices {
     }
 
     fun update(context: Context, message: String, updating: Boolean = false) {
-        if (!mayNotify(context)) return
-        context.getSystemService(NotificationManager::class.java)
-            ?.notify(NOTIFICATION_ID, notification(context, message, updating))
+        post(context, notification(context, message, updating))
     }
 
-    private fun notification(context: Context, message: String, updating: Boolean): Notification {
+    /** Without a foreground service: not ongoing, so it can be dismissed. */
+    fun restricted(context: Context, updating: Boolean) {
+        val text = context.getString(R.string.job_restricted)
+        post(
+            context,
+            builder(context, updating)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun cancel(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+    }
+
+    private fun post(context: Context, notice: Notification) {
+        if (!mayNotify(context)) return
+        context.getSystemService(NotificationManager::class.java)
+            ?.notify(NOTIFICATION_ID, notice)
+    }
+
+    private fun builder(context: Context, updating: Boolean): NotificationCompat.Builder {
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context,
@@ -892,10 +984,28 @@ object FolderImportNotices {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val finishing = FolderImportRun.state.value.finishing
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(
+                context.getString(
+                    when {
+                        finishing != null -> R.string.finishing_title
+                        updating -> R.string.update_all_notice_title
+                        else -> R.string.import_notice_title
+                    },
+                ),
+            )
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(open)
+    }
+
+    private fun notification(context: Context, message: String, updating: Boolean): Notification {
         // REM-021.6: the finishing phase has no known length: a bar that
         // only moves, and the time it has taken.
         val finishing = FolderImportRun.state.value.finishing
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        return builder(context, updating)
             .apply {
                 if (finishing != null) {
                     setProgress(0, 0, true)
@@ -907,19 +1017,16 @@ object FolderImportNotices {
                     )
                 }
             }
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(
-                if (updating) {
-                    context.getString(R.string.update_all_notice_title)
-                } else {
-                    "Installing offline packs"
+            .setContentText(
+                when {
+                    // The title says what this is; the step is what moves.
+                    finishing == null -> plainErrorMessage(context.resources, message)
+                    finishing.step > 0 ->
+                        context.getString(R.string.finishing_notice_step, finishing.step)
+                    else -> context.getString(R.string.finishing_notice_start)
                 },
             )
-            .setContentText(plainErrorMessage(context.resources, message))
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setContentIntent(open)
             .build()
     }
 

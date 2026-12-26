@@ -85,6 +85,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { FoundationApp(chatSession) }
     }
+
+    override fun onResume() {
+        super.onResume()
+        FolderImportRun.appShown(this)
+    }
 }
 
 

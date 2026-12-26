@@ -87,6 +87,18 @@
     </plurals>
     <string name="update_all_old_usable">Packs that were not updated keep their installed version.</string>
     <string name="update_all_notice_title">Updating offline packs</string>
+    <string name="import_notice_title">Installing offline packs</string>
+    <string name="finishing_notice_start">Searches may be slow until this ends.</string>
+    <string name="finishing_notice_step">Step %1$d. Searches may be slow until this ends.</string>
+    <string name="job_restricted">Android is limiting this work while the app is in the background. Open the app to keep it going.</string>
+    <plurals name="import_installed">
+        <item quantity="one">Installed %d pack.</item>
+        <item quantity="other">Installed %d packs.</item>
+    </plurals>
+    <plurals name="import_updated">
+        <item quantity="one">Updated %d pack.</item>
+        <item quantity="other">Updated %d packs.</item>
+    </plurals>
     <string name="offline_choice_note">The offline choice is kept when the app restarts. It does not download articles or certify missing images and attribution.</string>
     <string name="privacy_mobile_switch">Download packs over mobile data</string>
     <string name="privacy_mobile_on">Pack and model downloads and audio or video may use mobile data and count toward your data plan.</string>
