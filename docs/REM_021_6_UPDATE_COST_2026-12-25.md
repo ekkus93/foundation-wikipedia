@@ -51,7 +51,7 @@ An entry is made of the article decoded from its frame and the pack's titles for
 - **Not reused** while search needs a rebuild: the old rows may be in another format. Otherwise the reuse relies on `SEARCH_FORMAT` being raised whenever a row's content changes, as that constant already requires.
 - No schema, pack format, export or Kotlin change.
 
-Tests (`library::tests::update_cost`, committed failing first): an update writes and deletes only the entries that change, keeps the others' rowids, and answers with the same ranks to the bit as a fresh install and as a rebuild; an identical winning copy in another pack takes the entry over, and removing it writes the next one's. The kill sweep's `update`, `batch` and `paydown` operations update a family in which two thirds of the pages are unchanged, so they cross the new step.
+Tests (`library::tests::update_cost`, committed failing first): an update writes and deletes only the entries that change, keeps the others' rowids, and answers with the same ranks to the bit as a fresh install and as a rebuild; an identical winning copy in another pack takes the entry over, and removing it writes the next one's. The kill sweep's `update`, `batch` and `paydown` operations update a family in which two thirds of the pages are unchanged, so they cross the new step. The long sweep (release, `WIKI_KILL_SWEEP=long`, `paydown, install, adopt, update, replace, batch, remove, merge, recount`, both index layouts, step kills, 200 timed kills each and log cuts) passed once; the step kills of `batch` and `paydown` are a sample.
 
 ## Before and after
 
