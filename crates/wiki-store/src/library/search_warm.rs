@@ -43,7 +43,7 @@ impl Library {
         if matches!(*lock(&self.search_health), SearchHealth::NeedsRebuild(_)) {
             return Ok(report);
         }
-        let (low, high): (Option<i64>, Option<i64>) = lock(&self.conn).query_row(
+        let (low, high): (Option<i64>, Option<i64>) = self.reader()?.query_row(
             "SELECT min(id), max(id) FROM article_fts_docsize",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -57,7 +57,7 @@ impl Library {
                 }
                 let end = start.saturating_add(WARM_STEP_ROWS - 1);
                 // `length(sz)` makes SQLite load each row's page.
-                let rows: i64 = lock(&self.conn).query_row(
+                let rows: i64 = self.reader()?.query_row(
                     "SELECT count(length(sz)) FROM article_fts_docsize
                      WHERE id BETWEEN ?1 AND ?2",
                     params![start, end],
@@ -72,7 +72,7 @@ impl Library {
             report.stopped = true;
             return Ok(report);
         }
-        let rows: i64 = lock(&self.conn).query_row(
+        let rows: i64 = self.reader()?.query_row(
             "SELECT count(length(term)) FROM article_fts_idx",
             [],
             |row| row.get(0),

@@ -27,7 +27,7 @@ use rusqlite::{params, OptionalExtension};
 use wiki_model::{wikipedia_title_key, ArticleKey};
 
 use super::saved_search::{contains_words, saved_body_words, title_words, typed_words};
-use super::{lock, Library, LibraryError};
+use super::{Library, LibraryError};
 use crate::saved_articles::SavedArticle;
 use crate::search_index::{join_phrases, SearchHit, TermMatch};
 
@@ -254,7 +254,7 @@ impl Library {
         limit: usize,
         saved: &[&SavedArticle],
     ) -> Result<(Vec<SearchHit>, bool), LibraryError> {
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let mut candidates: Vec<Candidate> = Vec::new();
         let candidate =
             |hit: SearchHit, pack: Option<i64>, title_tokens: u64, body_tokens: u64| -> Candidate {

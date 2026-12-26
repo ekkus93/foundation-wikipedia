@@ -235,13 +235,15 @@ impl Library {
                 .join(&name),
             crate::shared_media::legacy_media_dir(&root).join(&name),
         ];
-        let keys: Vec<(String, i64)> = lock(&self.conn)
-            .prepare("SELECT project, page_id FROM saved_images WHERE sha256=?1")
-            .and_then(|mut stmt| {
-                stmt.query_map(params![sha256.to_vec()], |row| {
+        let keys: Vec<(String, i64)> = self
+            .reader()
+            .and_then(|conn| {
+                let mut stmt =
+                    conn.prepare("SELECT project, page_id FROM saved_images WHERE sha256=?1")?;
+                let rows = stmt.query_map(params![sha256.to_vec()], |row| {
                     Ok((row.get(0)?, row.get(1)?))
-                })?
-                .collect()
+                })?;
+                Ok(rows.collect::<Result<_, _>>()?)
             })
             .unwrap_or_default();
         for (project, page) in keys {
@@ -261,7 +263,8 @@ impl Library {
         &self,
         sha256: &[u8; 32],
     ) -> Result<Option<(String, Vec<u8>)>, LibraryError> {
-        let found: Option<(String, i64)> = lock(&self.conn)
+        let found: Option<(String, i64)> = self
+            .reader()?
             .query_row(
                 "SELECT mime, bytes FROM saved_objects WHERE sha256=?1 AND mime IS NOT NULL",
                 params![sha256.to_vec()],
@@ -277,7 +280,7 @@ impl Library {
     /// Whether an installed volume holds an image the save of `key` lists and
     /// has no copy of, so saving it again would add it.
     pub fn saved_images_to_add(&self, key: &ArticleKey) -> Result<bool, LibraryError> {
-        Ok(lock(&self.conn).query_row(
+        Ok(self.reader()?.query_row(
             "SELECT EXISTS(
                  SELECT 1 FROM saved_images s WHERE s.project=?1 AND s.page_id=?2
                   AND NOT EXISTS(SELECT 1 FROM saved_objects o WHERE o.sha256=s.sha256)
@@ -330,7 +333,8 @@ impl Library {
 
     /// The text licence of a save made from a pack; `None` for Wikipedia's.
     pub fn saved_text_license(&self, key: &ArticleKey) -> Result<Option<String>, LibraryError> {
-        Ok(lock(&self.conn)
+        Ok(self
+            .reader()?
             .query_row(
                 "SELECT text_license FROM saved WHERE project=?1 AND page_id=?2",
                 params![key.project, as_i64(key.page_id)?],
@@ -363,12 +367,12 @@ impl Library {
     /// What is saved for `key`, without reading the article; `None` if it
     /// is not saved in the library.
     pub fn saved_article(&self, key: &ArticleKey) -> Result<Option<SavedArticle>, LibraryError> {
-        Self::saved_row(&lock(&self.conn), key)
+        Self::saved_row(&*self.reader()?, key)
     }
 
     /// Every article saved in the library, by project and page ID.
     pub fn saved_articles(&self) -> Result<Vec<SavedArticle>, LibraryError> {
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let mut stmt = conn.prepare(
             "SELECT s.project, s.page_id, s.revision_id, s.title, s.saved_at,
                     s.record_sha256, s.record_bytes,
@@ -400,7 +404,7 @@ impl Library {
             return Ok(None);
         }
         let wanted = wikipedia_title_key(title);
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let mut stmt =
             conn.prepare("SELECT page_id, title FROM saved WHERE project=?1 ORDER BY page_id")?;
         let mut rows = stmt.query(params![project])?;
@@ -429,7 +433,7 @@ impl Library {
         // Only the titles are scanned (Unicode-aware matching stays in Rust);
         // the sizes are joined in for the matches alone (REM-017).
         let matches: Vec<ArticleKey> = {
-            let conn = lock(&self.conn);
+            let conn = self.reader()?;
             let mut stmt = conn
                 .prepare("SELECT project, page_id, title FROM saved ORDER BY project, page_id")?;
             let mut rows = stmt.query([])?;
@@ -449,7 +453,7 @@ impl Library {
             }
             matches
         };
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let mut found = Vec::with_capacity(matches.len());
         for key in &matches {
             found.extend(Self::saved_row(&conn, key)?);

@@ -741,6 +741,7 @@ impl Library {
                 drop(stmt);
                 drop(conn);
                 drop(guard);
+                self.bound_log();
                 drop(_writer);
                 std::thread::sleep(RECLAIM_PAUSE);
             }

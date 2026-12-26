@@ -33,9 +33,11 @@
 //! roll-back of the library alone would leave the two files disagreeing and
 //! the whole index to be rebuilt. The attached index is always `FULL`.
 //!
-//! **Concurrency.** One `Library` per directory per process. Every method
-//! takes `&self`: reads share one connection, each holding it only for its
-//! query; installs and removals run one at a time.
+//! **Concurrency.** One `Library` per directory, held by one process. Every
+//! method takes `&self`: installs and removals run one at a time and write
+//! through one connection; reads have their own and do not wait for them,
+//! seeing what was last committed (REM-022, ADR 0015,
+//! `library/connections.rs`).
 //!
 //! **One copy of an article wins:** the highest revision, then the higher
 //! pack version, then the lower digest. Only the winning copy is in the
@@ -575,6 +577,9 @@ fn derivation_rank(derivation: Option<wiki_model::MediaDerivation>) -> u8 {
 
 pub struct Library {
     root: PathBuf,
+    /// Dropped before the writer's, which so closes last and checkpoints.
+    readers: Readers,
+    /// The only connection that writes.
     conn: Mutex<Connection>,
     /// Held by an install or removal for its whole run.
     writer: Mutex<()>,
@@ -586,6 +591,9 @@ pub struct Library {
     old_saves: Mutex<Option<PathBuf>>,
     /// Whether the search index is in its own file (REM-021.5).
     split: bool,
+    /// Dropped last: the library is another's to open once its connections
+    /// are closed.
+    _owner: Owner,
 }
 
 /// A lock whose holder panicked is still usable: every database change is a
@@ -868,38 +876,38 @@ impl Library {
             }
         }
         step("opening the database");
+        let owner = Owner::claim(root)?;
         schema::recover_upgrade(root)?;
         let database = root.join(DATABASE);
         if fs::symlink_metadata(&database).is_ok_and(|meta| !meta.is_file()) {
             return Err(LibraryError::UnsafeDirectory(database));
         }
-        // One process owns the library, so no shared-memory file has to be
-        // mapped through the phone's FUSE layer.
-        let connect = || -> Result<Connection, LibraryError> {
-            let conn = Connection::open(&database)?;
-            conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
-            conn.busy_timeout(std::time::Duration::from_secs(10))?;
-            Ok(conn)
+        // A split index is committed apart from the library, so a reader
+        // could see the two disagree: it keeps the one connection.
+        let connect = || -> Result<(Connection, i64, bool), LibraryError> {
+            if search_dir.is_none() {
+                match connections::open_writer(&database, true) {
+                    Ok((conn, version)) => return Ok((conn, version, true)),
+                    // No shared index of the log here (module docs of
+                    // `connections`): one connection needs none.
+                    Err(LibraryError::Sql(_)) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            connections::open_writer(&database, false).map(|(conn, v)| (conn, v, false))
         };
-        let mut conn = connect()?;
+        let (mut conn, version, mut shared) = connect()?;
         // Nothing of a library a later version wrote is changed (UPD-004).
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > SCHEMA_VERSION {
             return Err(LibraryError::NewerLibrary { version });
         }
         if schema::is_old(&conn)? {
             step("migrating the library");
             schema::upgrade(conn, root, progress)?;
-            conn = connect()?;
+            (conn, _, shared) = connect()?;
         }
         step("setting up the database");
-        // Takes effect only on a new, empty database, and only before the
-        // log is turned on.
-        conn.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        // macOS: a plain fsync stops at the drive's cache. Ignored elsewhere.
-        conn.pragma_update(None, "fullfsync", "ON")?;
+        connections::set_durability(&conn)?;
         // R-021: statement journals otherwise spill to a temporary file, a
         // third of what an install wrote (Android's build already keeps
         // them in memory).
@@ -917,19 +925,25 @@ impl Library {
             conn.pragma_update(index, "cache_size", -CACHE_KIB)?;
             conn.pragma_update(index, "journal_size_limit", LOG_LIMIT_BYTES)?;
         }
-        let library = Self {
+        let mut library = Self {
             root: root.to_path_buf(),
+            readers: Readers::default(),
             conn: Mutex::new(conn),
             writer: Mutex::new(()),
             keyring: keyring.to_vec(),
             search_health: Mutex::new(SearchHealth::Ready),
             old_saves: Mutex::new(None),
             split: search_dir.is_some(),
+            _owner: owner,
         };
         step("recovering after an interruption");
         library.recover()?;
         let health = library.check_search_unlocked(false);
         *lock(&library.search_health) = health;
+        // Last: nothing reads through them before the library is whole.
+        if shared {
+            library.readers = Readers::open(&database)?;
+        }
         Ok(library)
     }
 
@@ -1128,7 +1142,8 @@ impl Library {
 
     /// The recorded state of the pack with this digest, if any.
     fn state_of(&self, digest: &str) -> Result<Option<String>, LibraryError> {
-        Ok(lock(&self.conn)
+        Ok(self
+            .reader()?
             .query_row(
                 "SELECT state FROM packs WHERE digest=?1",
                 params![digest],
@@ -1201,9 +1216,8 @@ impl Library {
         let Ok(trust) = verify(&header, &self.keyring) else {
             return Ok(false);
         };
-        Ok(self
-            .install_blocker(&header, &authority(trust_publisher(&trust)))?
-            .is_some())
+        let authority = authority(trust_publisher(&trust));
+        Ok(Self::install_blocker(&*self.reader()?, &header, &authority)?.is_some())
     }
 
     /// What installing this pack retires (REM-004): for an official pack,
@@ -1265,12 +1279,11 @@ impl Library {
     }
 
     fn install_blocker(
-        &self,
+        conn: &Connection,
         header: &Header,
         authority: &str,
     ) -> Result<Option<LibraryError>, LibraryError> {
         let digest = header.digest_hex();
-        let conn = lock(&self.conn);
         // A staging row is not an installed pack: it is an install still
         // running, or one that failed and could not clean up.
         let usable: bool = conn.query_row(
@@ -1415,7 +1428,8 @@ impl Library {
         let header = read_header(tee, max_bytes)?;
         let trust = verify(&header, &self.keyring).map_err(LibraryError::Signature)?;
         let authority = authority(trust_publisher(&trust));
-        if let Some(blocker) = self.install_blocker(&header, &authority)? {
+        let blocker = Self::install_blocker(&lock(&self.conn), &header, &authority)?;
+        if let Some(blocker) = blocker {
             return Err(blocker);
         }
         let manifest = &header.manifest;
@@ -1512,6 +1526,7 @@ impl Library {
         for old in replaces {
             self.remove_unchecked(&old)?;
         }
+        self.bound_log();
         self.pack(&digest)?.ok_or(LibraryError::NotInstalled)
     }
 
@@ -2053,12 +2068,15 @@ impl Library {
         settle_winners(&tx, &self.root, &searched)?;
         commit(tx)?;
         drop(conn);
+        // A read begun before the commit may still open the file.
+        self.readers.wait();
         match remove_file(&self.pack_path(pack.kind, digest)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             // Left for the next open to remove: no row refers to it now.
             Err(_) => {}
         }
+        self.bound_log();
         Ok(())
     }
 
@@ -2083,7 +2101,7 @@ impl Library {
         filter: &str,
         args: P,
     ) -> Result<Vec<InstalledPack>, LibraryError> {
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let mut stmt = conn.prepare(&format!(
             "SELECT digest,kind,pack_id,project,snapshot,lineage,version,publisher,key_id,
                     articles,images,bytes,image_volumes,state,text_license
@@ -2164,7 +2182,7 @@ impl Library {
         page_id: u64,
     ) -> Result<Option<FoundArticle>, LibraryError> {
         let page = as_i64(page_id)?;
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let winner: Option<(String, String)> = conn
             .query_row(
                 "SELECT p.digest, p.text_license FROM articles a JOIN packs p ON p.id=a.pack
@@ -2191,7 +2209,8 @@ impl Library {
         project: &str,
         page_id: u64,
     ) -> Result<Option<String>, LibraryError> {
-        Ok(lock(&self.conn)
+        Ok(self
+            .reader()?
             .query_row(
                 "SELECT p.digest FROM articles a JOIN packs p ON p.id=a.pack
                  WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
@@ -2210,7 +2229,7 @@ impl Library {
         mut visit: impl FnMut(Article) -> Result<(), E>,
     ) -> Result<(), E> {
         let pages: Vec<(String, i64)> = {
-            let conn = lock(&self.conn);
+            let conn = self.reader()?;
             let mut stmt = conn
                 .prepare(
                     "SELECT project, page_id FROM articles
@@ -2223,7 +2242,7 @@ impl Library {
             rows.collect::<Result<_, _>>().map_err(LibraryError::from)?
         };
         for (project, page) in pages {
-            let article = read_article_copy(&lock(&self.conn), &self.root, &project, page, digest)?;
+            let article = read_article_copy(&*self.reader()?, &self.root, &project, page, digest)?;
             visit(article)?;
         }
         Ok(())
@@ -2282,7 +2301,8 @@ impl Library {
             return Ok(None);
         }
         let key = wikipedia_title_key(title);
-        let page: Option<i64> = lock(&self.conn)
+        let page: Option<i64> = self
+            .reader()?
             .query_row(
                 "SELECT t.page_id FROM titles t JOIN packs p ON p.id=t.pack
                  WHERE t.project=?1 AND t.normalized=?2 AND p.state='ready'
@@ -2307,7 +2327,7 @@ impl Library {
         pack: &str,
         images: &[String],
     ) -> Result<Vec<MissingImage>, LibraryError> {
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let volumes: Vec<String> = conn
             .query_row(
                 "SELECT image_volumes FROM packs WHERE digest=?1",
@@ -2365,7 +2385,9 @@ impl Library {
         let Some(raw) = decode_sha(sha256) else {
             return Ok(None);
         };
-        let found: Option<(String, String, i64, i64)> = lock(&self.conn)
+        // Held until the volume has been read, so it is not deleted between.
+        let conn = self.reader()?;
+        let found: Option<(String, String, i64, i64)> = conn
             .query_row(
                 "SELECT p.digest, i.mime, i.offset, i.bytes FROM images i
                  CROSS JOIN packs p ON p.id=i.pack
@@ -2376,6 +2398,7 @@ impl Library {
             .optional()?;
         let Some((pack, mime, offset, bytes)) = found else {
             // Not in a volume: an image a save owns (REM-008).
+            drop(conn);
             return self.saved_image(&raw);
         };
         let held = read_range(
@@ -2390,6 +2413,7 @@ impl Library {
                 Err(LibraryError::Corrupt(format!("image {sha256}")))
             }
         });
+        drop(conn);
         match held {
             Ok(bytes) => Ok(Some((mime, bytes))),
             // The volume's file was lost or damaged; a save may own a copy.
@@ -2515,7 +2539,7 @@ impl Library {
         if phrases.len() < 2 {
             return Ok(phrases);
         }
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let (low, high): (Option<i64>, Option<i64>) = conn.query_row(
             "SELECT min(id), max(id) FROM article_fts_docsize",
             [],
@@ -2589,7 +2613,7 @@ impl Library {
         if phrases.len() < 2 {
             return Ok(phrases);
         }
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let mut stmt = conn.prepare(
             "SELECT count(*) FROM
                (SELECT 1 FROM article_fts WHERE article_fts MATCH ?1 LIMIT ?2)",
@@ -2629,7 +2653,7 @@ impl Library {
         expression: &str,
         limit: usize,
     ) -> Result<Vec<(SearchHit, f64)>, LibraryError> {
-        let conn = lock(&self.conn);
+        let conn = self.reader()?;
         let mut stmt = conn.prepare(RANKED_SQL)?;
         let rows = stmt.query_map(params![expression, limit.min(100) as i64], |row| {
             Ok((
@@ -2837,6 +2861,7 @@ impl Library {
             }
             commit(tx)?;
             drop(conn);
+            self.bound_log();
             done += pages.len() as u64;
             progress(done.min(total), total);
             after = last;
@@ -3363,6 +3388,8 @@ mod schema;
 use schema::SCHEMA_VERSION;
 mod search_merge;
 
+mod connections;
+use connections::{Owner, Readers};
 mod search_split;
 pub use search_merge::{SearchMerge, MERGE_STEP_PAGES};
 mod search_warm;

@@ -247,7 +247,7 @@ impl Library {
     /// record (one row read). `None` if the record is not in the expected
     /// form.
     pub fn search_segments(&self) -> Result<Option<u32>, LibraryError> {
-        Ok(levels_of(&lock(&self.conn))?
+        Ok(levels_of(&*self.reader()?)?
             .map(|levels| levels.iter().map(|level| level.segments).sum()))
     }
 
@@ -260,6 +260,7 @@ impl Library {
             return Ok(());
         }
         for step in 0..MAX_STEPS {
+            self.bound_log();
             {
                 let mut conn = lock(&self.conn);
                 let Some(levels) = levels_of(&conn)? else {
@@ -324,6 +325,7 @@ impl Library {
                 break;
             }
             report.steps += 1;
+            self.bound_log();
             std::thread::sleep(STEP_PAUSE);
         }
         // Last: merging segments is itself a source of free pages.

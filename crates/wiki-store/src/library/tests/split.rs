@@ -257,6 +257,7 @@ fn a_library_opened_without_the_split_is_laid_out_as_before() {
         [
             "images",
             "incoming",
+            "library.lock",
             "library.sqlite",
             "packs",
             "saved-objects"
