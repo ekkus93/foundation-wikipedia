@@ -77,6 +77,16 @@ const DATABASE: &str = "library.sqlite";
 const PACKS_DIR: &str = "packs";
 const IMAGES_DIR: &str = "images";
 const INCOMING_DIR: &str = "incoming";
+/// The row ids of the packs a ready one supersedes: older versions of an
+/// official family, and recorded replacements.
+const SUPERSEDED: &str = "SELECT old.id FROM packs old JOIN packs new
+       ON new.project=old.project AND new.kind=old.kind
+      AND new.authority=old.authority AND new.lineage=old.lineage
+      AND new.version>old.version AND new.state='ready'
+     WHERE old.authority<>'custom'
+     UNION
+     SELECT r.old FROM replacements r
+       JOIN packs new ON new.id=r.new AND new.state='ready'";
 /// Bump when what a search row holds or how it is tokenized changes: an
 /// index made under another format is rebuilt (REM-006).
 const SEARCH_FORMAT: i64 = 1;
@@ -1068,17 +1078,9 @@ impl Library {
         // the same family is ready, and recorded replacements.
         let superseded: Vec<String> = {
             let conn = lock(&self.conn);
-            let mut stmt = conn.prepare(
-                "SELECT old.digest FROM packs old JOIN packs new
-                   ON new.project=old.project AND new.kind=old.kind
-                  AND new.authority=old.authority AND new.lineage=old.lineage
-                  AND new.version>old.version AND new.state='ready'
-                 WHERE old.authority<>'custom'
-                 UNION
-                 SELECT old.digest FROM replacements r
-                   JOIN packs new ON new.id=r.new AND new.state='ready'
-                   JOIN packs old ON old.id=r.old",
-            )?;
+            let mut stmt = conn.prepare(&format!(
+                "SELECT digest FROM packs WHERE id IN ({SUPERSEDED})"
+            ))?;
             let rows = stmt.query_map([], |row| row.get(0))?;
             rows.collect::<Result<_, _>>()?
         };
@@ -2020,8 +2022,11 @@ impl Library {
     }
 
     /// Every installed pack, by lineage then version.
+    ///
+    /// A replacement is published before what it replaces is removed, so
+    /// for that moment both are recorded: only the replacement is listed.
     pub fn packs(&self) -> Result<Vec<InstalledPack>, LibraryError> {
-        self.packs_where("", [])
+        self.packs_where(&format!("AND id NOT IN ({SUPERSEDED})"), [])
     }
 
     fn packs_where<P: rusqlite::Params>(
