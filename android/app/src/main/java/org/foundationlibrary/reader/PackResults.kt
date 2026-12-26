@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -50,9 +51,16 @@ internal fun ResultLines(text: String, error: Boolean, modifier: Modifier = Modi
 
 /** [ResultLines] on its own quiet card, announced when it changes. */
 @Composable
-internal fun ResultCard(text: String, error: Boolean) {
+internal fun ResultCard(text: String, error: Boolean, onDismiss: (() -> Unit)? = null) {
     AppCard(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
-        ResultLines(text, error, Modifier.padding(16.dp))
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultLines(text, error)
+            if (onDismiss != null) {
+                PaperButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.pack_notice_dismiss))
+                }
+            }
+        }
     }
 }
 

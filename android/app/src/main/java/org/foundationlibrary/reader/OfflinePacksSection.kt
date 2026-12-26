@@ -272,7 +272,8 @@ fun OfflinePacksSection(
     var confirmLegacy by remember { mutableStateOf(false) }
     // False until the first listing, so "No offline packs" does not flash up while it loads.
     var packsListed by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    // What this screen is doing; see [busy] for what holds its buttons.
+    var working by remember { mutableStateOf(false) }
     // REM-014: official volume downloads, by lineage -> catalog pack ID (null: not listed yet).
     var volumeIds by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var catalogTick by remember { mutableStateOf(0) }
@@ -281,9 +282,10 @@ fun OfflinePacksSection(
     // The message, when it says something went wrong.
     var failure by remember { mutableStateOf<String?>(null) }
     var confirmRemove by remember { mutableStateOf<LibraryPack?>(null) }
-    // The pack being removed, by digest and name, and what became of the last one.
-    var removing by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var removed by remember { mutableStateOf<RemovalOutcome?>(null) }
+    // A removal and its result belong to the process (PackRemovalRun): they
+    // are shown again when this screen is.
+    val removal by PackRemovalRun.state.collectAsState()
+    val busy = working || removal.removing != null
     var pendingReview by remember { mutableStateOf<PackReview?>(null) }
     // The person said yes to it and it is being installed.
     var installing by remember { mutableStateOf(false) }
@@ -342,8 +344,7 @@ fun OfflinePacksSection(
 
     fun import(lib: RustOfflineLibrary, uri: Uri) {
         scope.launch {
-            busy = true
-            removed = null
+            working = true
             importTrust = PackTrust.NOT_YET_CHECKED
             message = "Verifying pack…"
             message = try {
@@ -380,7 +381,7 @@ fun OfflinePacksSection(
                 pendingReview = null
                 installing = false
                 decision = null
-                busy = false
+                working = false
             }
         }
     }
@@ -511,7 +512,22 @@ fun OfflinePacksSection(
         }
     }
 
-    LaunchedEffect(Unit) { FolderImportRun.restore(context) }
+    LaunchedEffect(Unit) {
+        FolderImportRun.restore(context)
+        PackRemovalRun.restore(context)
+    }
+
+    // A removal ended, perhaps while this screen was away.
+    LaunchedEffect(library, removal.finished) {
+        val lib = library ?: return@LaunchedEffect
+        if (removal.finished == 0) return@LaunchedEffect
+        try {
+            refresh(lib)
+        } catch (error: Exception) {
+            error.rethrowIfCancelled()
+            message = failed(error)
+        }
+    }
 
     // Refresh the list when a run finishes, even one started before this
     // screen was opened, and as an Update all moves from pack to pack.
@@ -545,7 +561,7 @@ fun OfflinePacksSection(
     fun rebuild() {
         val lib = library ?: return
         scope.launch {
-            busy = true
+            working = true
             message = null
             cancelRebuild.set(false)
             rebuildProgress = 0L to 0L
@@ -571,7 +587,7 @@ fun OfflinePacksSection(
             } finally {
                 rebuildProgress = null
                 stoppingRebuild = false
-                busy = false
+                working = false
             }
         }
     }
@@ -623,7 +639,9 @@ fun OfflinePacksSection(
         modifier = modifier,
         state = listState,
         notice = {
-            RemovalNotice(removing?.second, removed) { removed = null }
+            RemovalNotice(removal.removing?.name, removal.outcome) {
+                PackRemovalRun.dismiss(context)
+            }
         },
         dock = {
             if (!unavailable) {
@@ -830,7 +848,14 @@ fun OfflinePacksSection(
                     message?.let { ResultCard(it, error = it == failure) }
                 }
                 if (message == null && !folderRunning && !importOwed) {
-                    folderRun.message?.let { ResultCard(it, error = folderRun.troubled) }
+                    folderRun.message?.let {
+                        ResultCard(
+                            it,
+                            error = folderRun.troubled,
+                            onDismiss = { FolderImportRun.dismissResult(context) }
+                                .takeIf { folderRun.result },
+                        )
+                    }
                 }
                 if (folderRun.searchDeferred) {
                     PaperButton(
@@ -896,7 +921,7 @@ fun OfflinePacksSection(
                         modifier = Modifier.semantics { contentDescription = "Remove ${pack.packId}…" },
                     ) {
                         Text(
-                            if (removing?.first == pack.digest) {
+                            if (removal.removing?.digest == pack.digest) {
                                 stringResource(R.string.pack_removing_button)
                             } else {
                                 "Remove…"
@@ -940,7 +965,7 @@ fun OfflinePacksSection(
                     confirmLegacy = false
                     val lib = library ?: return@DangerButton
                     scope.launch {
-                        busy = true
+                        working = true
                         message = try {
                             lib.removeLegacyPacks()
                             refresh(lib)
@@ -949,7 +974,7 @@ fun OfflinePacksSection(
                             error.rethrowIfCancelled()
                             failed(error)
                         } finally {
-                            busy = false
+                            working = false
                         }
                     }
                 }) { Text("Remove") }
@@ -975,22 +1000,9 @@ fun OfflinePacksSection(
                 DangerButton(onClick = {
                     confirmRemove = null
                     val lib = library ?: return@DangerButton
-                    scope.launch {
-                        busy = true
-                        message = null
-                        removed = null
-                        removing = pack.digest to pack.packId
-                        removed = try {
-                            lib.removePack(pack.digest)
-                            refresh(lib)
-                            RemovalOutcome("Removed ${pack.packId}.", failed = false)
-                        } catch (error: Exception) {
-                            error.rethrowIfCancelled()
-                            RemovalOutcome(packErrorMessage(error), failed = true)
-                        } finally {
-                            removing = null
-                            busy = false
-                        }
+                    message = null
+                    PackRemovalRun.start(context, pack.digest, pack.packId) {
+                        lib.removePack(pack.digest)
                     }
                 }) { Text("Remove") }
             },

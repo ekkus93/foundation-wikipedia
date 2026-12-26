@@ -40,6 +40,9 @@ import org.foundationlibrary.reader.rust.RustOfflineLibrary
  * A run that ends without installing every file it owes records [problem],
  * what the person is told (REM-009.3): the import then waits for them to
  * try again or forget it, and is not run by itself.
+ *
+ * A run that leaves nothing owed puts its [ImportResult] in the record's
+ * place (REM-021.6), so it is told even if the process goes first.
  */
 data class PendingImport(
     val tree: Uri,
@@ -71,6 +74,9 @@ data class PendingImport(
         /** Starts the line of an owed search merge. */
         private const val SEARCH = '\u0001'
 
+        /** Starts the first line of a finished run's result. */
+        private const val RESULT = '\u0002'
+
         /** Null for anything that is not a folder line and file names. */
         fun decode(text: String): PendingImport? {
             val lines = text.split("\n").filter { it.isNotEmpty() }
@@ -90,17 +96,38 @@ data class PendingImport(
 
         private fun file(context: Context) = File(context.filesDir, FILE)
 
-        fun read(context: Context): PendingImport? =
-            file(context).takeIf { it.isFile }?.let { decode(it.readText()) }
+        private fun decodeResult(text: String): ImportResult? {
+            val lines = text.split("\n")
+            val first = lines.first()
+            if (first.firstOrNull() != RESULT) return null
+            val review = first.drop(1).toIntOrNull() ?: return null
+            val told = lines.drop(1)
+            if (told.isEmpty() || told.any { it.firstOrNull() != PROBLEM }) return null
+            return ImportResult(told.joinToString("\n") { it.drop(1) }, review)
+        }
 
-        fun write(context: Context, pending: PendingImport) {
-            val target = file(context)
-            val partial = File(target.path + ".part")
-            partial.writeText(pending.encode())
-            if (!partial.renameTo(target)) {
-                target.delete()
-                partial.renameTo(target)
-            }
+        /** The record's text, if it is one this version reads; other data is removed. */
+        private fun text(context: Context): String? {
+            val record = file(context).takeIf { it.isFile } ?: return null
+            val text = readRecord(record)
+            if (text != null && (decode(text) != null || decodeResult(text) != null)) return text
+            record.delete()
+            return null
+        }
+
+        /** What is owed; null when nothing is, also when only a result is kept. */
+        fun read(context: Context): PendingImport? = text(context)?.let(::decode)
+
+        /** What the last finished run has to say, until dismissed. */
+        fun readResult(context: Context): ImportResult? = text(context)?.let(::decodeResult)
+
+        fun write(context: Context, pending: PendingImport) =
+            writeRecord(file(context), pending.encode())
+
+        /** In place of what was owed. */
+        fun writeResult(context: Context, result: ImportResult) {
+            val told = result.summary.split("\n").map { PROBLEM + it }
+            writeRecord(file(context), (listOf("$RESULT${result.review}") + told).joinToString("\n"))
         }
 
         fun clear(context: Context) {
@@ -108,6 +135,12 @@ data class PendingImport(
         }
     }
 }
+
+/**
+ * REM-021.6: what a finished import or update had to say. [review] counts the
+ * packs an Update all left for the person to look at.
+ */
+data class ImportResult(val summary: String, val review: Int = 0)
 
 /** REM-021.6: why the search merge after a batch is still owed. */
 enum class SearchOwed {
@@ -149,6 +182,8 @@ object FolderImportRun {
         val finishing: Finishing? = null,
         /** The installs are over, but the search merge was left for later. */
         val searchDeferred: Boolean = false,
+        /** [message] is a finished run's result, kept until dismissed. */
+        val result: Boolean = false,
     ) {
         /** A finished run left something the person should look at. */
         val troubled: Boolean
@@ -291,7 +326,7 @@ object FolderImportRun {
     fun restore(context: Context) {
         if (state.value.running) return
         val app = context.applicationContext
-        val pending = PendingImport.read(app) ?: return
+        val pending = PendingImport.read(app) ?: return showResult(app)
         val update = updateState(pending)
         if (pending.search != null) {
             // Stopped in this process: it stays stopped until asked.
@@ -316,6 +351,29 @@ object FolderImportRun {
                 )
             }
         }
+    }
+
+    /** A result kept from an earlier process, unless this one has news. */
+    private fun showResult(context: Context) {
+        if (state.value.message != null) return
+        val result = PendingImport.readResult(context) ?: return
+        mutableState.update {
+            State(
+                finished = it.finished,
+                message = result.summary,
+                update = UpdateState(review = result.review).takeIf { result.review > 0 },
+                result = true,
+            )
+        }
+    }
+
+    /** REM-021.6: the person has seen the result; it is not shown again. */
+    @Synchronized
+    fun dismissResult(context: Context) {
+        if (state.value.running || !state.value.result) return
+        val app = context.applicationContext
+        if (PendingImport.readResult(app) != null) PendingImport.clear(app)
+        mutableState.update { State(finished = it.finished) }
     }
 
     /**
@@ -526,7 +584,10 @@ object FolderImportRun {
             return true
         }
         val summary = pending.problem.orEmpty()
-        if (pending.names.isEmpty()) {
+        val kept = pending.names.isEmpty() && summary.isNotEmpty()
+        if (kept) {
+            PendingImport.writeResult(app, ImportResult(summary, update?.review ?: 0))
+        } else if (pending.names.isEmpty()) {
             PendingImport.clear(app)
         } else {
             PendingImport.write(app, pending.copy(search = null))
@@ -539,6 +600,7 @@ object FolderImportRun {
                 failedTree = pending.tree.takeIf { failed.isNotEmpty() },
                 unfinished = pending.names.isNotEmpty(),
                 update = update,
+                result = kept,
             )
         }
         return true
@@ -784,6 +846,25 @@ object FolderImportRun {
         } catch (error: FolderUnavailableException) {
             false
         }
+}
+
+/** A small state file's text; null if it cannot be read. */
+internal fun readRecord(file: File): String? =
+    try {
+        file.readText()
+    } catch (error: java.io.IOException) {
+        Log.w("FoundationLibrary", "A state file could not be read", error)
+        null
+    }
+
+/** Replaces [target] whole: a reader never sees half of [text]. */
+internal fun writeRecord(target: File, text: String) {
+    val partial = File(target.path + ".part")
+    partial.writeText(text)
+    if (!partial.renameTo(target)) {
+        target.delete()
+        partial.renameTo(target)
+    }
 }
 
 /**
