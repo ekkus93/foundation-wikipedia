@@ -1593,8 +1593,9 @@ impl Library {
         }
         step("flushing the pack to disk");
         sync_file(tee.out)?;
+        let mut unchanged = Vec::new();
         if manifest.kind == PackKind::Articles {
-            self.index_articles(header, tee.out, &record_table, digest)?;
+            unchanged = self.index_articles(header, tee.out, &record_table, digest)?;
             if !volume_map.is_empty() {
                 self.index_image_volumes(header, &volume_map, digest)?;
             }
@@ -1603,7 +1604,7 @@ impl Library {
         rename(part_path, final_path)?;
         sync_dir(final_path.parent().expect("pack directory"))?;
         step("publishing");
-        self.publish(digest)
+        self.publish(digest, &manifest.project, &unchanged)
     }
 
     /// Record a staging article pack's image-volume map (REM-014). The map
@@ -1636,12 +1637,21 @@ impl Library {
 
     /// Make a staging pack ready: its copies that won take over the search
     /// entries of the copies they beat.
-    fn publish(&self, digest: &str) -> Result<(), LibraryError> {
+    /// Make the staged pack `digest` ready. In the same transaction each of
+    /// its `unchanged` articles takes over the search entry of the copy it
+    /// beats, and the other beaten copies' entries are deleted.
+    fn publish(
+        &self,
+        digest: &str,
+        project: &str,
+        unchanged: &[Unchanged],
+    ) -> Result<(), LibraryError> {
         let mut conn = lock(&self.conn);
         // This commit makes the pack readable, so it must be on the disk
         // with everything staged before it.
         conn.pragma_update(None, "synchronous", "FULL")?;
         let tx = conn.transaction()?;
+        take_over_entries(&tx, digest, project, unchanged)?;
         let beaten = entry_rowids(
             &tx,
             "SELECT o.fts_rowid FROM articles n JOIN articles o
@@ -1764,13 +1774,16 @@ impl Library {
         flush(&mut pending)
     }
 
+    /// Stage an article pack's rows and search entries. Returns the articles
+    /// that need no entry written: the copy now searched has the same one,
+    /// which [`Self::publish`] hands over (REM-021.6).
     fn index_articles(
         &self,
         header: &Header,
         part: &mut File,
         record_table: &[u8],
         digest: &str,
-    ) -> Result<(), LibraryError> {
+    ) -> Result<Vec<Unchanged>, LibraryError> {
         step("reading the article index");
         let manifest = &header.manifest;
         let version = as_i64(manifest.version)?;
@@ -1820,6 +1833,9 @@ impl Library {
             commit(tx)?;
         }
         search_merge::configure(&lock(&self.conn))?;
+        // An index due for a rebuild may hold rows written another way.
+        let reuse = !matches!(*lock(&self.search_health), SearchHealth::NeedsRebuild(_));
+        let mut unchanged = Vec::new();
         // What an earlier batch, or one a crash ended, left to merge.
         self.merge_during_install()?;
         part.seek(SeekFrom::Start(shard_offset))?;
@@ -1865,8 +1881,10 @@ impl Library {
                     return Err(LibraryError::ArticleTooComplex(article.title.clone()));
                 }
                 let own = wikipedia_title_key(&article.title);
-                let names = titles_by_page.get(&record.page_id);
-                if !names.is_some_and(|names| names.contains(&own.as_str())) {
+                let names = titles_by_page
+                    .get(&record.page_id)
+                    .map_or(&[][..], Vec::as_slice);
+                if !names.contains(&own.as_str()) {
                     return Err(mismatch("title missing from the title index"));
                 }
                 let mut known: BTreeSet<String> = BTreeSet::new();
@@ -1875,20 +1893,19 @@ impl Library {
                     known.insert(wikipedia_title_key(alias));
                 }
                 let redirects: Vec<&str> = names
-                    .into_iter()
-                    .flatten()
+                    .iter()
                     .copied()
                     .filter(|name| !known.contains(*name))
                     .collect();
                 let row = search_row(&article, &redirects)?;
-                prepared.push((record, article.revision.revision_id, row));
+                prepared.push((record, article.revision.revision_id, names, row));
             }
             let mut conn = lock(&self.conn);
             // Split: these rows advance the index's generation too.
             let staging = Unflushed::when(&mut conn, !self.split)?;
             let tx = staging.0.transaction()?;
             let mut winners = Vec::with_capacity(prepared.len());
-            for (record, revision, (title, body)) in prepared {
+            for (record, revision, names, (title, body)) in prepared {
                 let page = as_i64(record.page_id)?;
                 let revision = as_i64(revision)?;
                 tx.execute(
@@ -1909,21 +1926,53 @@ impl Library {
                 )?;
                 // The copy that wins now, among ready packs. If this one
                 // beats it, it gets a search entry, unseen until publish.
-                let current: Option<(i64, i64, String)> = tx
+                let current: Option<Current> = tx
                     .query_row(
-                        "SELECT a.revision_id, p.version, p.digest FROM articles a
+                        "SELECT a.revision_id, p.version, p.digest, a.frame_sha256,
+                                a.fts_rowid IS NOT NULL
+                         FROM articles a
                          JOIN packs p ON p.id=a.pack
                          WHERE a.project=?1 AND a.page_id=?2 AND p.state='ready'
                          ORDER BY a.revision_id DESC, p.version DESC, p.digest ASC LIMIT 1",
                         params![manifest.project, page],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                        |row| {
+                            Ok(Current {
+                                revision: row.get(0)?,
+                                version: row.get(1)?,
+                                pack: row.get(2)?,
+                                frame_sha256: row.get(3)?,
+                                searched: row.get(4)?,
+                            })
+                        },
                     )
                     .optional()?;
-                let wins = current.is_none_or(|(rev, ver, pack)| {
+                let wins = current.as_ref().is_none_or(|held| {
                     (Reverse(revision), Reverse(version), digest)
-                        < (Reverse(rev), Reverse(ver), pack.as_str())
+                        < (
+                            Reverse(held.revision),
+                            Reverse(held.version),
+                            held.pack.as_str(),
+                        )
                 });
-                if wins {
+                if !wins {
+                    continue;
+                }
+                // A search row is made of the article in its frame and the
+                // pack's titles for its page: with both the same, so is it.
+                let same = match &current {
+                    Some(held)
+                        if reuse
+                            && held.searched
+                            && held.frame_sha256 == record.frame_sha256
+                            && same_titles(&tx, &manifest.project, page, &held.pack, names)? =>
+                    {
+                        Some(held.pack.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(holder) = same {
+                    unchanged.push(Unchanged { page, holder });
+                } else {
                     winners.push(Entry {
                         project: manifest.project.clone(),
                         page,
@@ -1939,7 +1988,7 @@ impl Library {
             drop(conn);
             self.merge_during_install()?;
         }
-        Ok(())
+        Ok(unchanged)
     }
 
     /// Remove an installed pack. An image volume still named by an installed
@@ -3120,6 +3169,64 @@ fn add_entries(conn: &Connection, entries: Vec<Entry>) -> Result<(), LibraryErro
     )?;
     for (row, project, page, pack) in rows {
         record.execute(params![row, project, page, pack])?;
+    }
+    Ok(())
+}
+
+/// The copy of a page searched before the one being staged.
+struct Current {
+    revision: i64,
+    version: i64,
+    pack: String,
+    frame_sha256: Vec<u8>,
+    searched: bool,
+}
+
+/// A staged article whose search entry is the one `holder`'s copy has.
+struct Unchanged {
+    page: i64,
+    holder: String,
+}
+
+/// Whether `pack` records exactly `names` (in order, as a record table holds
+/// them) as the titles of a page.
+fn same_titles(
+    conn: &Connection,
+    project: &str,
+    page: i64,
+    pack: &str,
+    names: &[&str],
+) -> Result<bool, LibraryError> {
+    let mut stmt = conn.prepare_cached(REDIRECT_TITLES_SQL)?;
+    let held = stmt
+        .query_map(params![project, page, pack], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(held.iter().map(String::as_str).eq(names.iter().copied()))
+}
+
+/// Move each unchanged article's search entry from the copy that held it to
+/// the copy of `digest`. The entry, and so what bm25 ranks with, is untouched.
+/// The writer lock, held since the articles were compared, keeps the holder's
+/// entry where it was.
+fn take_over_entries(
+    conn: &Connection,
+    digest: &str,
+    project: &str,
+    unchanged: &[Unchanged],
+) -> Result<(), LibraryError> {
+    let mut held = conn.prepare(
+        "SELECT fts_rowid FROM articles
+         WHERE project=?1 AND page_id=?2 AND pack=(SELECT id FROM packs WHERE digest=?3)",
+    )?;
+    // `fts_rowid` is unique: the holder lets go first.
+    let mut set = conn.prepare(
+        "UPDATE articles SET fts_rowid=?1
+         WHERE project=?2 AND page_id=?3 AND pack=(SELECT id FROM packs WHERE digest=?4)",
+    )?;
+    for Unchanged { page, holder } in unchanged {
+        let entry: i64 = held.query_row(params![project, page, holder], |row| row.get(0))?;
+        set.execute(params![None::<i64>, project, page, holder])?;
+        set.execute(params![entry, project, page, digest])?;
     }
     Ok(())
 }
