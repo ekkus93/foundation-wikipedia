@@ -97,6 +97,26 @@ class JobNoticeTest {
         assertEquals(0, shown().size)
     }
 
+    // A job that only has the merge left: in a new process nothing has said
+    // yet that it is finishing, and the record on disk is all there is.
+    @Test
+    fun aRefusedFinishingJobSaysItIsFinishing(): Unit = runBlocking {
+        JobNotice(context, updating = false, finishing = true, enter = refused).start()
+        val told = shown().single()
+        assertEquals(context.getString(R.string.finishing_title), title(told))
+        assertEquals(context.getString(R.string.job_restricted), text(told))
+    }
+
+    @Test
+    fun aRestartedFinishingJobNeverSaysItIsInstalling(): Unit = runBlocking {
+        val notice = JobNotice(context, updating = true, finishing = true, enter = granted)
+        notice.start()
+        val first = shown().single()
+        assertEquals(context.getString(R.string.finishing_title), title(first))
+        assertEquals(context.getString(R.string.finishing_notice_start), text(first))
+        notice.end()
+    }
+
     private fun text(notice: Notification) =
         notice.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
 

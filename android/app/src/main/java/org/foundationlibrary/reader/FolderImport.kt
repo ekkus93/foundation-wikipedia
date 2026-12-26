@@ -807,7 +807,12 @@ class FolderImportWorker(
         // A deferred merge waits for the app to start (resumeSearch).
         if (pending.search == SearchOwed.DEFERRED) return Result.success()
         if (pending.problem != null && pending.search == null) return Result.success()
-        val notice = JobNotice(applicationContext, updating, ::setForeground)
+        val notice = JobNotice(
+            applicationContext,
+            updating,
+            finishing = pending.search != null,
+            enter = ::setForeground,
+        )
         // Read first: the app may be opened while the first start is refused.
         val seen = FolderImportRun.shown.value
         notice.start()
@@ -883,10 +888,14 @@ class FolderImportWorker(
  * background (a job restarted after the process died) and ends it after six
  * hours of `dataSync` in a day; the work then goes on as ordinary background
  * work, with a notice the person can dismiss, until the app is opened.
+ *
+ * [finishing]: only the search merge is owed, which in a new process nothing
+ * else says until the merge is under way.
  */
 internal class JobNotice(
     private val context: Context,
     private val updating: Boolean,
+    private val finishing: Boolean = false,
     private val enter: suspend (ForegroundInfo) -> Unit,
 ) {
     @Volatile private var foreground = false
@@ -895,13 +904,14 @@ internal class JobNotice(
 
     suspend fun start() {
         foreground = try {
-            enter(FolderImportNotices.foregroundInfo(context, synchronized(this) { line }, updating))
+            val message = synchronized(this) { line }
+            enter(FolderImportNotices.foregroundInfo(context, message, updating, finishing))
             true
         } catch (error: Exception) {
             error.rethrowIfCancelled()
             Log.w("FoundationLibrary", "Pack import runs without a foreground notice", error)
             synchronized(this) {
-                if (!ended) FolderImportNotices.restricted(context, updating)
+                if (!ended) FolderImportNotices.restricted(context, updating, finishing)
             }
             false
         }
@@ -916,7 +926,9 @@ internal class JobNotice(
     @Synchronized
     fun progress(line: String, stopped: Boolean) {
         this.line = line
-        if (foreground && !stopped && !ended) FolderImportNotices.update(context, line, updating)
+        if (foreground && !stopped && !ended) {
+            FolderImportNotices.update(context, line, updating, finishing)
+        }
     }
 
     /** Nothing of this run is left in the shade, whatever became of the service. */
@@ -940,8 +952,13 @@ object FolderImportNotices {
                 android.Manifest.permission.POST_NOTIFICATIONS,
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    fun foregroundInfo(context: Context, message: String, updating: Boolean = false): ForegroundInfo {
-        val notice = notification(context, message, updating)
+    fun foregroundInfo(
+        context: Context,
+        message: String,
+        updating: Boolean = false,
+        owed: Boolean = false,
+    ): ForegroundInfo {
+        val notice = notification(context, message, updating, owed)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(NOTIFICATION_ID, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -949,16 +966,16 @@ object FolderImportNotices {
         }
     }
 
-    fun update(context: Context, message: String, updating: Boolean = false) {
-        post(context, notification(context, message, updating))
+    fun update(context: Context, message: String, updating: Boolean = false, owed: Boolean = false) {
+        post(context, notification(context, message, updating, owed))
     }
 
     /** Without a foreground service: not ongoing, so it can be dismissed. */
-    fun restricted(context: Context, updating: Boolean) {
+    fun restricted(context: Context, updating: Boolean, owed: Boolean = false) {
         val text = context.getString(R.string.job_restricted)
         post(
             context,
-            builder(context, updating)
+            builder(context, updating, owed)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
@@ -976,7 +993,11 @@ object FolderImportNotices {
             ?.notify(NOTIFICATION_ID, notice)
     }
 
-    private fun builder(context: Context, updating: Boolean): NotificationCompat.Builder {
+    private fun builder(
+        context: Context,
+        updating: Boolean,
+        owed: Boolean,
+    ): NotificationCompat.Builder {
         ensureChannel(context)
         val open = PendingIntent.getActivity(
             context,
@@ -990,7 +1011,7 @@ object FolderImportNotices {
             .setContentTitle(
                 context.getString(
                     when {
-                        finishing != null -> R.string.finishing_title
+                        owed || finishing != null -> R.string.finishing_title
                         updating -> R.string.update_all_notice_title
                         else -> R.string.import_notice_title
                     },
@@ -1001,14 +1022,19 @@ object FolderImportNotices {
             .setContentIntent(open)
     }
 
-    private fun notification(context: Context, message: String, updating: Boolean): Notification {
+    private fun notification(
+        context: Context,
+        message: String,
+        updating: Boolean,
+        owed: Boolean,
+    ): Notification {
         // REM-021.6: the finishing phase has no known length: a bar that
         // only moves, and the time it has taken.
         val finishing = FolderImportRun.state.value.finishing
-        return builder(context, updating)
+        return builder(context, updating, owed)
             .apply {
+                if (owed || finishing != null) setProgress(0, 0, true)
                 if (finishing != null) {
-                    setProgress(0, 0, true)
                     setUsesChronometer(true)
                     setShowWhen(true)
                     setWhen(
@@ -1020,8 +1046,8 @@ object FolderImportNotices {
             .setContentText(
                 when {
                     // The title says what this is; the step is what moves.
-                    finishing == null -> plainErrorMessage(context.resources, message)
-                    finishing.step > 0 ->
+                    finishing == null && !owed -> plainErrorMessage(context.resources, message)
+                    finishing != null && finishing.step > 0 ->
                         context.getString(R.string.finishing_notice_step, finishing.step)
                     else -> context.getString(R.string.finishing_notice_start)
                 },
