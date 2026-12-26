@@ -775,14 +775,16 @@ class FolderImportWorker(
         // A deferred merge waits for the app to start (resumeSearch).
         if (pending.search == SearchOwed.DEFERRED) return Result.success()
         if (pending.problem != null && pending.search == null) return Result.success()
-        try {
-            setForeground(
-                FolderImportNotices.foregroundInfo(applicationContext, "Starting…", updating),
-            )
-        } catch (error: Exception) {
-            error.rethrowIfCancelled()
-            Log.w("FoundationLibrary", "Pack import runs without a foreground notice", error)
+        val notice = JobNotice(applicationContext, updating, ::setForeground)
+        notice.start()
+        return try {
+            work(pending, updating, notice)
+        } finally {
+            notice.end()
         }
+    }
+
+    private suspend fun work(pending: PendingImport, updating: Boolean, notice: JobNotice): Result {
         val library = try {
             OfflineLibraryHolder.get(applicationContext)
         } catch (error: LibraryUnavailableException) {
@@ -806,9 +808,7 @@ class FolderImportWorker(
             FolderImportRun.block(applicationContext, pending, problem)
             return Result.success()
         }
-        val progress = { line: String ->
-            FolderImportNotices.update(applicationContext, line, updating)
-        }
+        val progress = { line: String -> notice.progress(line, stopped = isStopped) }
         val finished = if (updating) {
             FolderImportRun.runUpdates(
                 applicationContext,
@@ -829,6 +829,31 @@ class FolderImportWorker(
         }
         return if (finished) Result.success() else Result.retry()
     }
+}
+
+/**
+ * The job's notification over one run of [FolderImportWorker]. [enter] is
+ * the worker's `setForeground`.
+ */
+internal class JobNotice(
+    private val context: Context,
+    private val updating: Boolean,
+    private val enter: suspend (ForegroundInfo) -> Unit,
+) {
+    suspend fun start() {
+        try {
+            enter(FolderImportNotices.foregroundInfo(context, "Starting…", updating))
+        } catch (error: Exception) {
+            error.rethrowIfCancelled()
+            Log.w("FoundationLibrary", "Pack import runs without a foreground notice", error)
+        }
+    }
+
+    fun progress(line: String, stopped: Boolean) {
+        FolderImportNotices.update(context, line, updating)
+    }
+
+    fun end() {}
 }
 
 /** The import's notification channel and progress notice. */
