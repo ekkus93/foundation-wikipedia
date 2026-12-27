@@ -41,7 +41,7 @@ private const val ARTICLES = 60
 private const val ARTICLE_CHARS = 500_000
 
 /** A library of large articles, each made anew when opened, as from Rust. */
-private class LargeArticles : OfflineLibrary(NoHandle) {
+internal class LargeArticles : OfflineLibrary(NoHandle) {
     val documents = mutableListOf<WeakReference<String>>()
 
     override fun listPacks() = listOf(
@@ -64,6 +64,9 @@ private class LargeArticles : OfflineLibrary(NoHandle) {
         val n = query.removePrefix("q").toULong()
         return listOf(SearchHit("enwiki", n, n, "Article$n", "digest"))
     }
+
+    override fun openReaderTitle(project: String, title: String, dark: Boolean): ReaderPage =
+        openReaderPage(project, title.removePrefix("Article").toULong(), dark)
 
     override fun openReaderPage(project: String, pageId: ULong, dark: Boolean): ReaderPage {
         // Not Latin-1, so two bytes a character, as most articles are.
