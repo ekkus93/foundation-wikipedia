@@ -14,7 +14,7 @@
 
 - `16c39445bf50aa88bb57c7dbbe26eb1146298785`; test APK SHA-256 starting `2e61a81f32a2d279563270ce7565e371`; package name checked with `aapt`; `install -r` over the 49-pack version 3 library on the SD card.
 - Battery temperature 32.7 to 35.9 °C, thermal status 0 at every reading (the crash run: 39 to 44 °C, status 2 to 3). Battery about 75% at the start, on USB power. Screen on, no call.
-- No accessibility service enabled; TalkBack was not used. No phone-wide setting changed.
+- No accessibility service enabled for series 1 to 4 and the result cards (TalkBack was tried later, below). No phone-wide setting changed.
 - **Each series is one run.** Each heap reading: `run-as … kill -10 <pid>` (the log then shows `SIGUSR1 forcing GC` and an explicit GC), 2 s, then "Java Heap" and "TOTAL PSS" from `dumpsys meminfo`. The process id did not change within a series.
 - Scripts, readings, logs and the heap dump: `tmp/rem022-mem/` (not committed).
 
@@ -91,11 +91,36 @@ JNI global: org.chromium…DevicePosturePlatformProviderAndroid
 
 `am dumpheap` did not restart or visibly disturb the process. The forced GCs did not either.
 
+## TalkBack check: not measured
+
+26 December 20:09 to 27 December 00:38. The question was whether a TalkBack user would see the node cache grow. **No heap series was taken with TalkBack on, so it is not answered.** The only reading is one baseline of 20.7 MB before any article was counted.
+
+TalkBack 17.2 (`com.google.android.marvin.talkback`), test app only, turned on with the owner's approval through the secure settings.
+
+| Attempt | TalkBack on | How it ended |
+|---|---|---|
+| 1, 20:09 | about 6 min, mostly working out the input | An incoming call. TalkBack turned off, run stopped |
+| 2, 00:26 | about 2 s | TalkBack asked for notification permission; the run stopped on the other window. Not answered; closed with Back |
+| 3, 00:29 | 5.0 min | The method worked. The harness then stopped itself: no window had focus for over 3 s while it restarted the test app |
+| 4, 00:34 | not started | The session's permission control blocked turning TalkBack on again |
+
+In attempt 1 the call rang at 20:15:08 and was answered at 20:15:25. A tap from the script had been sent near the top of the screen at about that time, and an earlier note said it could not be ruled out that it hit the call banner; the coordinating session reported a touch on the in-call window one second before the answer (not re-read here). Later attempts polled call state and focus continuously, checked both before every input and kept taps off the top third.
+
+**Method that works, for a later run.**
+
+- `input tap` and `input swipe` **bypass TalkBack**: a tap activates at once. A temporary virtual touchscreen (`uinput`) is read by TalkBack as a finger is.
+- Touch the `Ask` button, swipe forward (about three times) to the search field, double-tap in the middle of the screen; type and `input keyevent 66`; swipe forward three times to the first result; double-tap.
+- After an article opens, linear swipes stop on the web view as a whole. Touch inside the article first; next-item swipes then step through text and links and scroll. Seen once, on "Photosynthesis", for 15 swipes.
+- Start the fresh app process before turning TalkBack on.
+- Scripts: `tmp/rem022-tb2/` (`safe.py`, `server.py`, `t1.py`, `touch.py` in the same folder; not committed).
+
+**Side effects.** TalkBack's welcome dialog was closed in attempt 1. A bookmark was added to "Periodic table" in the test app by a stray tap and removed. At the end: no accessibility service, touch exploration off, media volume 7 and accessibility volume 8 (as read before attempt 2), notification permission of the test app and of TalkBack not granted, launcher in front, a plain tap working, 49 packs, real app unchanged.
+
 ## What this says about the crash
 
 Inferred from series 1, 2, 4 and the heap dump: the two crashes came from the measurement script's `uiautomator dump` before each tap, not from the app keeping pages. Each dump makes WebView build and cache a node for every element of the article; the cache is not emptied when the reader loads the next article.
 
-This is not only a test matter. An accessibility service that asks WebView for nodes uses the same interface, so **a person using one might see the same growth**. That was not tested: a service may ask for far fewer nodes than a full dump. Whether the app can have the cache dropped (a new WebView per article, for one) was not investigated.
+This is not only a test matter. An accessibility service that asks WebView for nodes uses the same interface, so **a person using one might see the same growth**. That was not measured (see the TalkBack check): a service may ask for far fewer nodes than a full dump. Whether the app can have the cache dropped (a new WebView per article, for one) was not investigated.
 
 ## Persisted results (`67928502`)
 
@@ -130,7 +155,7 @@ Screenshots with an `INDEX.md`: `tmp/restyle-shots/device-r6/` (not committed).
 
 ## Not covered
 
-- **TalkBack or any other accessibility service.** Whether a real assistive service grows the heap in the same way is not known.
+- **TalkBack or any other accessibility service** as a heap measurement (tried, see above). Whether a real assistive service grows the heap in the same way is not known.
 - A run of series 4 to the crash; a second run of any series; a control on the older build.
 - A heap dump after series 4 was left idle, to see whether the memory is ever released.
 - The import summary after a killed job, after Stop, with a failed pack, and Update all's summary.
