@@ -41,7 +41,7 @@ private const val ARTICLES = 60
 private const val ARTICLE_CHARS = 500_000
 
 /** A library of large articles, each made anew when opened, as from Rust. */
-internal class LargeArticles : OfflineLibrary(NoHandle) {
+internal open class LargeArticles : OfflineLibrary(NoHandle) {
     val documents = mutableListOf<WeakReference<String>>()
 
     override fun listPacks() = listOf(

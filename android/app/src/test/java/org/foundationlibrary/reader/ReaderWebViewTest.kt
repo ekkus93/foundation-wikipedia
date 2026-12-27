@@ -61,6 +61,10 @@ class DrawingShadowWebView : ShadowWebView() {
     @Implementation
     fun getContentHeight(): Int = pageHeight
 
+    /** So that the page can be scrolled further, as the search bar asks. */
+    @Implementation
+    fun computeVerticalScrollRange(): Int = pageHeight
+
     fun draw() {
         val drawn = waiting.toList()
         waiting.clear()
@@ -436,5 +440,205 @@ class ReaderWebViewTest {
         draw(again)
         idle(200)
         compose.runOnUiThread { assertEquals(1_200, again.scrollY) }
+    }
+
+    private fun finishAt(web: WebView, address: String) {
+        compose.runOnUiThread { shadowOf(web).webViewClient.onPageFinished(web, address) }
+        compose.waitForIdle()
+    }
+
+    private fun tall(web: WebView) = compose.runOnUiThread { shadow(web).pageHeight = 3_000 }
+
+    private fun scroll(web: WebView, y: Int) {
+        compose.runOnUiThread { web.scrollTo(0, y) }
+        compose.waitForIdle()
+    }
+
+    private fun assertAt(web: WebView, y: Int) = compose.runOnUiThread { assertEquals(y, web.scrollY) }
+
+    /** Let any restoring and drawing still owed happen. */
+    private fun settle(web: WebView) {
+        repeat(2) {
+            draw(web)
+            idle(4_000)
+        }
+    }
+
+    /**
+     * A link within the page, as seen on the A54: WebView reports the page
+     * finished again, and only then has the view scrolled.
+     */
+    private fun jump(web: WebView, anchor: String, y: Int) {
+        finishAt(web, "https://foundation.invalid/wiki/Article1#$anchor")
+        draw(web)
+        scroll(web, y)
+        settle(web)
+    }
+
+    /** Article 1 scrolled to 1200, then article 2 and Back: article 1 again, not yet finished. */
+    private fun backToAScrolledArticle(): WebView {
+        val first = open(1)
+        tall(first)
+        scroll(first, 1_200)
+        follow(first, 2)
+        back()
+        return viewOf(1).also(::tall)
+    }
+
+    /** Article 1 scrolled to 1200 and given its document again, not yet finished. */
+    private fun reloadedAt1200(): WebView {
+        val web = open(1)
+        tall(web)
+        scroll(web, 1_200)
+        val before = html(web)
+        tap(web, DISMISS_NOTICE_URL)
+        compose.waitUntil(10_000) { html(web) != before }
+        return web
+    }
+
+    private fun touch(web: WebView) = compose.runOnUiThread {
+        val event = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 10f, 10f, 0)
+        web.dispatchTouchEvent(event)
+        event.recycle()
+    }
+
+    @Test
+    fun aJumpWithinThePageStaysAndIsThePlaceRemembered() {
+        val web = open(1)
+        tall(web)
+        scroll(web, 1_200)
+        jump(web, "cite_note-1", 2_400)
+        assertAt(web, 2_400)
+        jump(web, "cite_ref-2", 600)
+        assertAt(web, 600)
+        jump(web, "cite_note-2", 2_000)
+        assertAt(web, 2_000)
+        follow(web, 2)
+        back()
+        val again = viewOf(1).also(::tall)
+        finish(again, 1)
+        settle(again)
+        assertAt(again, 2_000)
+    }
+
+    @Test
+    fun aJumpBeforeTheSavedPlaceIsBackIsNotUndone() {
+        val again = backToAScrolledArticle()
+        finish(again, 1)
+        // Loaded, and a link followed before the saved place was put back.
+        finishAt(again, "https://foundation.invalid/wiki/Article1#cite_note-1")
+        scroll(again, 2_400)
+        settle(again)
+        assertAt(again, 2_400)
+        assertEquals(listOf(again), webViews())
+    }
+
+    @Test
+    fun aPageTheReaderMovedBeforeItFinishedIsNotPutBack() {
+        val web = reloadedAt1200()
+        touch(web)
+        scroll(web, 600)
+        finish(web, 1)
+        settle(web)
+        assertAt(web, 600)
+    }
+
+    @Test
+    fun aTapThatMovesNothingStillLeavesTheSavedPlaceToBePutBack() {
+        val web = reloadedAt1200()
+        scroll(web, 0)
+        touch(web)
+        finish(web, 1)
+        settle(web)
+        assertAt(web, 1_200)
+    }
+
+    @Test
+    fun theSameArticleLaidOutAgainKeepsItsPlace() {
+        val web = reloadedAt1200()
+        // The new document starts at its top.
+        scroll(web, 0)
+        finish(web, 1)
+        settle(web)
+        assertAt(web, 1_200)
+    }
+
+    @Test
+    fun aPageReportedFinishedTwiceStillGoesToItsSavedPlace() {
+        // As for a load cut short by another of the same page.
+        val again = backToAScrolledArticle()
+        finish(again, 1)
+        finish(again, 1)
+        settle(again)
+        assertAt(again, 1_200)
+    }
+
+    @Test
+    fun forwardReturnsToWhereTheArticleWasLeft() {
+        val first = open(1)
+        val second = follow(first, 2)
+        tall(second)
+        scroll(second, 1_800)
+        back()
+        waitForPage(1)
+        compose.onNodeWithContentDescription("Forward").performClick()
+        val again = viewOf(2).also(::tall)
+        finish(again, 2)
+        settle(again)
+        assertAt(again, 1_800)
+    }
+
+    @Test
+    fun aLinkToASectionOfAnotherArticleOpensThatArticle() {
+        val first = open(1)
+        tap(first, "https://foundation.invalid/wiki/Article2#History")
+        assertGone(first, waitForPage(2))
+    }
+
+    @Test
+    fun turningAfterAJumpKeepsTheNewPlace() {
+        val web = open(1)
+        tall(web)
+        scroll(web, 1_200)
+        jump(web, "cite_note-1", 2_400)
+        compose.runOnUiThread {
+            shadow(web).pageHeight = 2_000
+            web.layout(web.left, web.top, web.right + 200, web.bottom)
+        }
+        idle(4_000)
+        assertAt(web, 1_600)
+    }
+
+    private fun searchFields() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size
+
+    /** An article scrolled down, so that the search bar is put away. */
+    private fun readingWithTheBarHidden(): WebView {
+        val web = open(1)
+        tall(web)
+        scroll(web, 1_200)
+        assertEquals(0, searchFields())
+        return web
+    }
+
+    @Test
+    fun theSearchBarComesBackWithTheNewArticleNotBeforeIt() {
+        val first = readingWithTheBarHidden()
+        val second = followUndrawn(first, 2)
+        // The old article is still seen: nothing may move it.
+        assertEquals(0, searchFields())
+        finish(second, 2)
+        assertEquals(0, searchFields())
+        draw(second)
+        assertEquals(1, searchFields())
+    }
+
+    @Test
+    fun theSearchBarStaysWhenAResultIsOpenedAfterGoingBackToTheResults() {
+        readingWithTheBarHidden()
+        back()
+        assertEquals(1, searchFields())
+        compose.onAllNodesWithText("Article1").onFirst().performClick()
+        compose.waitForIdle()
+        assertEquals(1, searchFields())
     }
 }
