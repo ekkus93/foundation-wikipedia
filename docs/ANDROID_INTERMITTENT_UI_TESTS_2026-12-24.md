@@ -266,3 +266,28 @@ non-Latin input in particular), autofill, TalkBack, and the look of the five
 state-based Material fields. In the app the reader and Settings fields are
 laid out again within a frame less often than the chat sheet, which the
 keyboard resizes: it takes a window change such as split screen or rotation.
+
+## Two JVM screen tests, 2026-12-27
+
+Both failed once on `c517b52e` (a licence change), in different full runs of
+444 tests, and passed four repeats run by themselves. Neither is an app defect.
+
+- `ReaderCitationJumpTest.aThemeChangeKeepsTheReadersPlaceAndACitationTappedAgainJumpsAgain`
+  (local run: `expected:<2> but was:<1>`). **Test defect, reproduced.** The
+  cited page is read on `Dispatchers.IO`, which `waitForIdle` does not wait for,
+  and the test checked the result straight after it. With a 500 ms delay in the
+  fake library's citation read the old test fails with this same error and the
+  new one passes. The new wait calls `waitForIdle` in each turn: `waitUntil`
+  alone timed out every time.
+- `ReaderRecreationTest.aFontSizeChangeUnderThePackManagerKeepsTheArticleAndTheWayBack`
+  (Platform shells, second attempt: `IndexOutOfBoundsException` out of
+  `scenario.recreate()`). **Probable test-setup defect, not reproduced.** The
+  log holds no stack below the test. The class used the old Compose rule, which
+  resumes effects on the I/O thread, the attributed cause of sections 2 and 3
+  above. It now uses the `junit4.v2` rule.
+
+This corrects the statement above that no JVM screen test had failed this way.
+The other JVM screen tests still use the old rule; moving them is open.
+
+The first attempt of that Platform shells run failed for another reason:
+Robolectric could not download its Android runtime from Maven (236 tests).
