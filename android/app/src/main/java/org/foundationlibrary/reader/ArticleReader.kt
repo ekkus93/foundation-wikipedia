@@ -690,7 +690,7 @@ fun ArticleReader(
                 },
             )
             setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) place.cancel()
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) place.touched()
                 taps.onTouchEvent(event)
                 false
             }
@@ -788,6 +788,28 @@ fun ArticleReader(
                             // Only the document being loaded now: an earlier
                             // page finishing late must not end the guard.
                             if (url?.substringBefore('#') != served.get()?.first) return
+                            val place = (web as? SelectionWebView)?.place ?: return
+                            val withFragment = url?.contains('#') == true
+                            // The reader's place is where the view is now.
+                            fun remember() {
+                                val page = (shownContent.get() as? ReaderContent.Article)?.page ?: return
+                                val kept = place.scrolled(web.scrollY) ?: return
+                                scroll = scroll.with(page.project, page.pageId.toLong(), kept, shownEntries.get())
+                            }
+                            // A link within the page finishes it again, before
+                            // the view has scrolled: the saved place is by now
+                            // the old one, and must not be put back.
+                            if (withFragment && place.finished) {
+                                place.jumped()
+                                loading.set(false)
+                                val document = served.get()?.first
+                                web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        if (served.get()?.first == document) remember()
+                                    }
+                                })
+                                return
+                            }
                             // Once this document is drawn, it can be seen in
                             // place of what was there before.
                             val loadedDocument = served.get()?.first
@@ -803,12 +825,13 @@ fun ArticleReader(
                             // The same page again, with the notice opened or
                             // closed: exactly where it was.
                             keptScroll.getAndSet(null)?.let { y ->
+                                place.finished = true
                                 val document = served.get()?.first
                                 web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
                                     override fun onComplete(requestId: Long) {
                                         if (served.get()?.first != document) return
                                         loading.set(false)
-                                        web.scrollTo(0, y)
+                                        if (place.moved(web.scrollY)) remember() else web.scrollTo(0, y)
                                     }
                                 })
                                 return
@@ -827,7 +850,11 @@ fun ArticleReader(
                                 web.loadUrl("$document#$fragment")
                                 return
                             }
+                            place.finished = true
                             val article = shownContent.get() as? ReaderContent.Article
+                            // A link within the page was followed before the
+                            // load was reported finished.
+                            if (withFragment && article?.fragment == null) place.jumped()
                             val saved = article?.takeIf { it.fragment == null }
                                 ?.let { scroll.at(it.page.project, it.page.pageId.toLong()) }
                             if (saved == null) {
@@ -836,7 +863,7 @@ fun ArticleReader(
                                 // The page can be scrolled before it has finished loading, and
                                 // that scrolling was not recorded: record where the view is.
                                 val page = article?.page ?: return
-                                val kept = (web as? SelectionWebView)?.place?.loaded(web.scrollY) ?: return
+                                val kept = place.loaded(web.scrollY) ?: return
                                 scroll = scroll.with(page.project, page.pageId.toLong(), kept, shownEntries.get())
                                 return
                             }
@@ -846,7 +873,11 @@ fun ArticleReader(
                                 override fun onComplete(requestId: Long) {
                                     if (served.get()?.first != document) return // another page now
                                     loading.set(false)
-                                    val place = (web as? SelectionWebView)?.place ?: return
+                                    if (place.moved(web.scrollY)) {
+                                        remember()
+                                        revealWhenDrawn()
+                                        return
+                                    }
                                     // Seen only once it is where it was left.
                                     place.whenPlaced = { revealWhenDrawn() }
                                     place.restore(saved)

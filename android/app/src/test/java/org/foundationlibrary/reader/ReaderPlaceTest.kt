@@ -1,7 +1,9 @@
 package org.foundationlibrary.reader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** REM-016.3: the same passage after the page is laid out again. */
@@ -125,4 +127,35 @@ class ReaderPlaceTest {
         assertEquals(0, page.y)
         assert(page.polls < 100) { "${page.polls} polls" }
     }
+
+    @Test
+    fun aJumpEndsRestoringAndTellsWhoWaitsForThePlace() {
+        val page = Page(contentPx = 10_000, viewportPx = 2_000)
+        val place = ReaderPlace(page)
+        var told = 0
+        place.whenPlaced = { told++ }
+        place.restore(0.4f)
+        place.jumped()
+        page.y = 7_000
+        page.run()
+        assertEquals(7_000, page.y)
+        assertEquals(1, told)
+        assertEquals(0.7f, place.scrolled(7_000)!!, 1e-6f)
+    }
+
+    @Test
+    fun aPageIsMovedByAJumpOrByATouchThatScrolledItUntilTheNextLoad() {
+        val place = ReaderPlace(Page(contentPx = 10_000, viewportPx = 2_000))
+        assertFalse(place.moved(500))
+        place.touched()
+        assertFalse(place.moved(0))
+        assertTrue(place.moved(500))
+        place.finished = true
+        place.newPage()
+        assertFalse(place.finished)
+        assertFalse(place.moved(500))
+        place.jumped()
+        assertTrue(place.moved(0))
+    }
 }
+

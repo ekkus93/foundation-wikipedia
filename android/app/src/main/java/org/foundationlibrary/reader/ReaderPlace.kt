@@ -27,6 +27,12 @@ internal class ReaderPlace(private val view: PlaceView) {
     /** Counts restorings; a later one, or a touch, ends an earlier one. */
     private var turn = 0
 
+    /** This load has been reported finished, and dealt with. */
+    var finished = false
+
+    private var touched = false
+    private var jumped = false
+
     /** Run once, when [restore] first puts the page in its place or gives up. */
     var whenPlaced: (() -> Unit)? = null
 
@@ -59,11 +65,34 @@ internal class ReaderPlace(private val view: PlaceView) {
         placed = null
     }
 
+    /** A finger is on the page: end any restoring. */
+    fun touched() {
+        touched = true
+        cancel()
+    }
+
+    /** A link within the page moves it: nothing puts it back. */
+    fun jumped() {
+        jumped = true
+        cancel()
+        placedOnce()
+    }
+
+    /**
+     * Whether the reader has moved this load of the page, now at [y], so that
+     * a saved place must no longer be put over it. A touch that left the page
+     * at its top moved nothing.
+     */
+    fun moved(y: Int): Boolean = jumped || touched && y > 0
+
     /** Another document: it has no place yet. */
     fun newPage() {
         cancel()
         fraction = null
         whenPlaced = null
+        finished = false
+        touched = false
+        jumped = false
     }
 
     /**

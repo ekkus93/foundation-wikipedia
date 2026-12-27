@@ -603,7 +603,8 @@ class ReaderWebViewTest {
         jump(web, "cite_note-1", 2_400)
         compose.runOnUiThread {
             shadow(web).pageHeight = 2_000
-            web.layout(web.left, web.top, web.right + 200, web.bottom)
+            // What a new width asks for; the JVM's WebView reports no size.
+            (web as SelectionWebView).place.widthChanged()
         }
         idle(4_000)
         assertAt(web, 1_600)
