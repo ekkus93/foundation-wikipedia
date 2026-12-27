@@ -31,6 +31,26 @@ class ReaderLinksTest {
     }
 
     @Test
+    fun sectionNamesWithCharactersAUriCannotHoldStillResolve() {
+        // As WebView reports them: a real link in enwiki-biology-01 and the like.
+        assertEquals(
+            ReaderLink.Article("Diagnostic microbiology", "6.5%_salt_broth"),
+            ReaderLinks.classify(
+                "https://foundation.invalid/wiki/Diagnostic_microbiology#6.5%_salt_broth",
+                current,
+            ),
+        )
+        assertEquals(
+            ReaderLink.Article("Set", "{x|x}_\u2013_1"),
+            ReaderLinks.classify("https://foundation.invalid/wiki/Set#{x|x}_%E2%80%93_1", current),
+        )
+        assertEquals(
+            ReaderLink.InPage("{a}"),
+            ReaderLinks.classify("https://foundation.invalid/wiki/Moon#{a}", current),
+        )
+    }
+
+    @Test
     fun anchorsInTheCurrentDocumentStayInPage() {
         assertEquals(
             ReaderLink.InPage("cite_note-1"),
