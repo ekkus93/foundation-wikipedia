@@ -182,3 +182,79 @@ Screenshots with an `INDEX.md`: `tmp/restyle-shots/device-r6/` (not committed).
 - Whether the cache is ever released over a long idle, or when a memory warning arrives.
 - The import summary after a killed job, after Stop, with a failed pack, and Update all's summary.
 - A removal that fails; light theme; the real app.
+
+## After the fix
+
+27 December, 08:08 to 08:45, one run. Build `ad083548`, which includes `a9d1961e`, `181ff69e` and `60493219` (each article in a WebView of its own, the one before destroyed). Test APK SHA-256 `88c42cee41baec44c99cde0f122ca6349981a2266930ba2a6f5bd9b2b1c696d7`, package checked with `aapt`, installed with `install -r`. Test app only; 49 packs; no TalkBack or other accessibility service.
+
+**Verdict: the growth is gone under `uiautomator dump`** (measured). TalkBack itself was not tried after the fix.
+
+### The series 4 method had to change
+
+Series 4's one dump on the results screen no longer reaches any article: those dumps returned 70 or 71 nodes, against thousands before. With a view per article, the first dump against a view that has not been asked yet returns a short tree (38 nodes on an article screen), and the second returns the whole article (measured on one page: 38, then 3,782 twice). A first attempt with the old method (11 loops) was stopped as it tested nothing.
+
+So each loop was: search, open the first result, **two dumps on the article screen**, and the second one's node count checked. A heap reading after a forced GC every 2 loops. 40 loops, one process (pid 13545), 16 queries repeating. Every loop's second dump returned the full tree: 2,155 to 25,441 nodes, mean 10,604.
+
+| Loops | Java heap, MB | Native heap, MB | TOTAL PSS, MB | WebViews | Battery, °C |
+|---|---|---|---|---|---|
+| 0 | 14.0 | 41.8 | 245.6 | 1 | 28.7 |
+| 2 | 20.1 | 41.8 | 269.5 | 1 | 29.2 |
+| 4 | 24.2 | 36.6 | 255.2 | 1 | 29.7 |
+| 6 | 30.2 | 37.0 | 269.1 | 1 | 30.1 |
+| 8 | 24.1 | 36.9 | 252.8 | 1 | 30.5 |
+| 10 | 25.7 | 30.4 | 250.8 | 1 | 31.0 |
+| 12 | 36.0 | 32.0 | 278.5 | 1 | 31.6 |
+| 14 | 14.0 | 27.9 | 235.2 | 1 | 31.9 |
+| 16 | 16.5 | 32.5 | 240.5 | 1 | 32.0 |
+| 18 | 16.4 | 33.8 | 242.2 | 1 | 32.3 |
+| 20 | 23.5 | 34.2 | 254.7 | 1 | 32.7 |
+| 22 | 27.8 | 15.8 | 208.7 | 1 | 32.9 |
+| 24 | 23.4 | 22.6 | 261.7 | 1 | 33.3 |
+| 26 | 25.2 | 27.3 | 265.6 | 1 | 33.6 |
+| 28 | 35.3 | 29.6 | 285.7 | 1 | 34.2 |
+| 30 | 13.6 | 30.7 | 241.7 | 1 | 34.4 |
+| 32 | 16.2 | 28.6 | 243.8 | 1 | 34.4 |
+| 34 | 16.0 | 27.3 | 245.9 | 1 | 34.7 |
+| 36 | 23.0 | 28.9 | 259.6 | 1 | 34.9 |
+| 38 | 29.2 | 31.0 | 272.4 | 1 | 35.0 |
+| 40 | 23.2 | 31.3 | 261.6 | 1 | 35.2 |
+
+| Criterion | Result | |
+|---|---|---|
+| 40 loops in one process | Pass | pid 13545 throughout |
+| No reading above 60 MB | Pass | highest 36.0 MB |
+| Mean of loops 32-40 at most 10 MB above mean of loops 4-12 | Pass | 21.5 against 28.0 MB |
+| 1 or 2 WebViews | Pass | 1 at every reading |
+
+Native heap and PSS did not climb either: means 34.6 and 261.3 MB in loops 4-12, 29.4 and 256.7 MB in loops 32-40. Before the fix, series 4 was at 161.8 MB of Java heap at loop 18. The two methods differ, so the figures are not a like-for-like pair; this one walks the whole article after every open.
+
+### Ordinary use and open times
+
+20 distinct articles in a fresh process, `input` only. Times from just before the tap to `Showed the page`, as in [the old and new build reads](REM_022_A54_OLD_VS_NEW_READS_2026-12-27.md).
+
+| Opens | Java heap, MB | Native heap, MB | TOTAL PSS, MB |
+|---|---|---|---|
+| 0 | 15.3 | 43.2 | 248.1 |
+| 5 | 16.4 | 124.2 | 340.3 |
+| 10 | 15.2 | 123.1 | 338.9 |
+| 15 | 14.2 | 63.8 | 276.8 |
+| 20 | 14.0 | 132.5 | 330.0 |
+
+- Native heap and PSS move up and down without a trend. Series 1, before the fix, swung similarly (46 to 193 MB native, 233 to 406 MB PSS).
+- **Open time: median 0.81 s, 90th percentile 1.56 s, worst 1.67 s** (20 opens). Idle opens before the fix: median 1.03 s, worst 1.68 s (12 opens of six queries). No slowdown seen. The query sets differ; for the six in common the single new opens were 1.67, 0.52, 1.41, 1.56, 0.99 and 0.77 s. The slowest was the first open of the process.
+
+### Following a link, and Back
+
+"Photosynthesis", scrolled, the link "carbohydrates", then system Back, recorded once with `screenrecord` (video deleted; cropped frames in `tmp/restyle-shots/device-r6/view-fix-link-and-back.png`, not committed). Times are from frame timestamps.
+
+- **Back returned to the same article at the same place:** no pixel differed in the article area between the screenshots before the link and after Back.
+- **No white flash.**
+- **A blank between articles:** the reader's background, then a near-black panel, then the new page. About **0.17 s** following the link and **0.28 s** going Back.
+- **On Back the article showed at its top for about 0.1 s** before jumping to the saved place.
+- The old build was not recorded, so whether the blank or the jump is new with the fix is not known.
+
+### Not covered
+
+- **TalkBack after the fix.** It stays connected, so it may load a new view's tree differently from a dump; where its focus lands after a link or Back was not seen either.
+- The other ways a page is laid out again (theme, images notice, a volume installed), online articles, chat citations, "Ask about this", image zoom.
+- Light theme, a second run, the real app.
