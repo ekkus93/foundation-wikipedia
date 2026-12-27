@@ -123,7 +123,7 @@ class ReaderMemoryTest {
 
     private fun waitForPage(n: Int) {
         // Looked up each time: another article is shown in another view.
-        compose.waitUntil(10_000) { (webView().tag as? String)?.contains("marker$n ") == true }
+        compose.waitUntil(10_000) { (webView().tag as? LoadedPage)?.html?.contains("marker$n ") == true }
         val web = webView()
         compose.runOnUiThread {
             shadowOf(web).webViewClient.onPageFinished(web, "https://foundation.invalid/wiki/Article$n")
@@ -138,7 +138,7 @@ class ReaderMemoryTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Article$n").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText("Article$n").onFirst().performClick()
         waitForPage(n)
-        shown += WeakReference(webView().tag as String)
+        shown += WeakReference((webView().tag as LoadedPage).html)
     }
 
     private fun back() {

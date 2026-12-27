@@ -87,7 +87,7 @@ class VolumeArrivesLaterUiTest {
     /** The notice is part of the page, which the reader keeps as the WebView's tag. */
     private fun pageSaysImagesAreMissing(): Boolean {
         var page = ""
-        compose.runOnUiThread { page = webView().tag as? String ?: "" }
+        compose.runOnUiThread { page = (webView().tag as? LoadedPage)?.html.orEmpty() }
         return "2 images in this article are not available offline" in page
     }
 

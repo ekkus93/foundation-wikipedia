@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import org.foundationlibrary.reader.MANAGE_IMAGES_URL
+import org.foundationlibrary.reader.LoadedPage
 import org.foundationlibrary.reader.MainActivity
 import org.foundationlibrary.reader.OfflineLibraryHolder
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
@@ -121,7 +122,7 @@ class ReaderRecreationTest {
     private fun page(): String {
         val web = webView() ?: return ""
         var tag = ""
-        compose.runOnUiThread { tag = web.tag as? String ?: "" }
+        compose.runOnUiThread { tag = (web.tag as? LoadedPage)?.html.orEmpty() }
         return tag
     }
 

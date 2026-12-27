@@ -3,6 +3,9 @@ package org.foundationlibrary.reader
 import android.content.Context
 import android.widget.FrameLayout
 
+/** What a reader's view was last given to show: its tag. */
+internal data class LoadedPage(val nonce: Long, val html: String)
+
 /**
  * Holds the reader's WebView, and replaces it for another article (REM-022).
  *

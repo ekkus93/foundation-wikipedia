@@ -79,7 +79,7 @@ class ReaderWebViewTest {
     private fun page(): String {
         val web = webViews().singleOrNull() ?: return ""
         var page = ""
-        compose.runOnUiThread { page = (web.tag as? String).orEmpty() }
+        compose.runOnUiThread { page = (web.tag as? LoadedPage)?.html.orEmpty() }
         return page
     }
 

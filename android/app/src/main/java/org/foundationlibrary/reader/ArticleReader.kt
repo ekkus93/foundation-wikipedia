@@ -942,9 +942,10 @@ fun ArticleReader(
                     val nonce = (shown as? ReaderContent.Article)?.nonce ?: 0
                     // Reload only when the document (or a citation tap) changes, so
                     // scrolling and in-page anchors survive unrelated recompositions.
-                    val tag = "$nonce|$html"
-                    if (view.tag != tag) {
-                        view.tag = tag
+                    // The tag holds the string the client serves, not a copy.
+                    val loaded = LoadedPage(nonce, html)
+                    if (view.tag != loaded) {
+                        view.tag = loaded
                         // The document is served by the client above for this
                         // URL only (loadDataWithBaseURL with an https base is
                         // blocked as a network load by blockNetworkLoads). A
