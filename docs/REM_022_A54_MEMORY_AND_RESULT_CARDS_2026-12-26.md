@@ -258,3 +258,79 @@ Native heap and PSS did not climb either: means 34.6 and 261.3 MB in loops 4-12,
 - **TalkBack after the fix.** It stays connected, so it may load a new view's tree differently from a dump; where its focus lands after a link or Back was not seen either.
 - The other ways a page is laid out again (theme, images notice, a volume installed), online articles, chat citations, "Ask about this", image zoom.
 - Light theme, a second run, the real app.
+
+## After the old article is kept until the new one is drawn
+
+27 December, 09:27 to 10:03, one run. Build `bf181e83`, test APK SHA-256 `2acb0392518375151f8f9b8d8976a0326295c173cf929e1536e5b9c2d4020eed`, package checked with `aapt`, installed with `install -r`. Test app only, 49 packs, night mode, no accessibility service.
+
+| Check | Result |
+|---|---|
+| A covered WebView reports that it is drawn | Pass |
+| No blank or near-black frame between articles | Pass |
+| Quick link and Back sequences | Pass, with taps on a covered page ignored |
+| An in-page (citation) link jumps to its place | **Fail**: it jumps, then snaps back (no 2 s wait) |
+| Memory, 40 loops | Pass |
+
+### The draw report and open times
+
+`Showed the article without a report that it was drawn` did **not** appear: 0 lines in the log of the whole run (88 `Showed the page` lines).
+
+Times for 14 opens by search, link and Back, while `screenrecord` was running:
+
+| From just before the input to | Median | Worst |
+|---|---|---|
+| The new article on screen (from frame clock stamps) | 1.01 s | 1.67 s |
+| `Showed the page` in the log | 0.91 s | 1.62 s |
+
+The run before had a median of 0.81 s and a worst of 1.67 s (log line, 20 search opens, nothing recording). The mix of opens and the recording differ, so no difference in speed is claimed either way.
+
+### Frames
+
+Recordings with `screenrecord` (deleted; frame strips in `tmp/restyle-shots/device-r6/article-change-*.png`, not committed). No frame of the article-change recordings had an empty or near-black page area.
+
+- **Link and Back** ("Photosynthesis", scrolled, "carbohydrates", system Back): each was one change from one article to the next. Photosynthesis never showed at its top on Back.
+- **First open after restarting the process:** the welcome page stayed until Photosynthesis appeared; no near-black panel. The app's launch itself was not recorded.
+- **After tapping a search result**, the article that was open before shows under the closing keyboard for up to about a second, then the new one.
+- **When the search bar is hidden**, a link tap brings it back and the old article drops 204 px for about 0.35 s before the new one replaces it.
+
+### Quick navigation
+
+Each input was checked for call state and focus on the phone first, which makes the real gaps 0.4 s or more.
+
+| Sequence | Ended on | WebViews after |
+|---|---|---|
+| Link, Back before the new page was seen | Photosynthesis | 1 |
+| Link, Back, link, Back (1.6 s apart) | Photosynthesis | 1 |
+| Link "carbohydrates", then link "phytoplankton" 0.4 s later | Carbohydrate: the second tap was ignored | 1 |
+| Back, then link "phytoplankton" | Phytoplankton | 1 |
+
+A tap on a covered page does nothing, while Back still works. In a first sequence (link, Back, link, Back, link, from an article opened from search results) the middle tap was ignored in this way, so the second Back went to the results list and the last tap opened the row under the finger. WebViews read 2 after that sequence, with no forced collection.
+
+### Fail: the first jump to an in-page anchor is undone
+
+"Early life of Isaac Newton", opened from search and scrolled by one swipe.
+
+1. Tap the citation `[1]`: the references appear, and about 0.2 s later the page is back where it was.
+2. Tap `[1]` again: it jumps and stays.
+3. Tap note 2's `^` (another anchor): the page jumps to `[2]`, and about 0.08 s later is back at the references.
+
+**Cause, inferred from the code, not proven:** the jump fires `onPageFinished` again for the same document, which finds the saved scroll position and restores it (`ArticleReader.kt`, `val saved = article?.takeIf { it.fragment == null }`). A second jump to the same anchor does not fire it. The same restore is in `16c39445` and `cef4a034`, so the fault is probably older than the change checked here; neither was run for this. Contents-list links are the same kind of link and were not tapped.
+
+### Memory
+
+Method of the check above (two dumps on each article screen), one process (pid 21201), 40 loops, every second dump a full tree (2,155 to 25,441 nodes).
+
+Java heap after GC, MB, by loop: 0: 14.0, 2: 20.4, 4: 25.4, 6: 31.8, 8: 25.5, 10: 25.2, 12: 34.3, 14: 12.7, 16: 15.1, 18: 15.0, 20: 21.8, 22: 27.9, 24: 22.0, 26: 23.8, 28: 34.2, 30: 12.3, 32: 14.8, 34: 14.6, 36: 21.5, 38: 27.5, 40: 21.6.
+
+| Criterion | Result |
+|---|---|
+| One process | Pass |
+| No reading above 60 MB | Pass, highest 34.3 MB |
+| Mean of loops 32-40 at most 10 MB above mean of loops 4-12 | Pass, 20.0 against 28.4 MB |
+| 1 or 2 WebViews at every reading | Pass, 1 |
+
+Native heap means went from 50.1 to 32.9 MB and PSS from 281.0 to 253.6 MB over the same windows.
+
+### Not covered
+
+TalkBack or any accessibility service (including touches and focus while a page is covered), light theme, theme change or a volume installed, online articles, chat citations, "Ask about this", image zoom, contents-list links, a second run, the real app.
