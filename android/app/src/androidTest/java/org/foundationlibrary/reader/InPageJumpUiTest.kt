@@ -35,10 +35,11 @@ import uniffi.wiki_ffi.SearchIndexState
 private const val ORIGIN = "https://foundation.invalid/wiki/"
 
 /**
- * A long article with two links within it, each fixed to half of the foot of
- * the view so that it can be tapped wherever the page is.
+ * Long articles with two links each, fixed to half of the foot of the view so
+ * that they can be tapped wherever the page is: within the page, or with
+ * [toArticle2] to a section article 2 has and one it has not.
  */
-private class AnchoredArticles : OfflineLibrary(NoHandle) {
+private class AnchoredArticles(private val toArticle2: Boolean = false) : OfflineLibrary(NoHandle) {
     // No place stored by an earlier run is this revision's.
     private val revision = System.currentTimeMillis().toULong()
 
@@ -57,9 +58,13 @@ private class AnchoredArticles : OfflineLibrary(NoHandle) {
     override fun officialCatalog(): OfficialCatalogInfo? = null
     override fun officialVolumePackId(lineage: String): String? = null
 
+    override fun openReaderTitle(project: String, title: String, dark: Boolean): ReaderPage =
+        openReaderPage(project, title.removePrefix("Anchors").toULong(), dark)
+
     override fun openReaderPage(project: String, pageId: ULong, dark: Boolean): ReaderPage {
+        val target = if (toArticle2) "${ORIGIN}Anchors2" else ""
         fun link(anchor: String, side: String) =
-            "<a href=\"#$anchor\" style=\"position:fixed;$side:0;bottom:0;width:50%;height:30%;" +
+            "<a href=\"$target#$anchor\" style=\"position:fixed;$side:0;bottom:0;width:50%;height:30%;" +
                 "background:#888\">$anchor</a>"
         val text = StringBuilder()
         for (n in 1..300) {
@@ -71,7 +76,7 @@ private class AnchoredArticles : OfflineLibrary(NoHandle) {
             text.append("<p$id>Paragraph $n of the article.</p>")
         }
         val document = "<html><head><title>Anchors$pageId</title></head><body><main>$text</main>" +
-            link("first", "left") + link("second", "right") + "</body></html>"
+            link(if (toArticle2) "nothing" else "first", "left") + link("second", "right") + "</body></html>"
         return ReaderPage(
             "enwiki", pageId, revision, "Anchors$pageId", "Anchors$pageId", document,
             "${ORIGIN}Anchors$pageId", emptyList(), emptyList(),
@@ -82,7 +87,8 @@ private class AnchoredArticles : OfflineLibrary(NoHandle) {
 /**
  * REM-022, found on the A54: a link within the page made WebView report the
  * page finished again, and the reader put the place from before the link back.
- * Only a real WebView does that, so it is checked here with real taps.
+ * A link to a section of another article jumps the same way. Only a real
+ * WebView does either, so they are checked here with real taps.
  */
 @RunWith(AndroidJUnit4::class)
 class InPageJumpUiTest {
@@ -90,6 +96,7 @@ class InPageJumpUiTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var open by mutableStateOf<ReaderEntry?>(null)
+    private val controls = ReaderControls()
 
     @After
     fun restoreLibrary() = OfflineLibraryHolder.useForTest(null)
@@ -180,11 +187,10 @@ class InPageJumpUiTest {
         return landed
     }
 
-    @Test
-    fun aLinkWithinAScrolledArticleStaysWhereItJumps() {
+    private fun showArticle1(articles: AnchoredArticles) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         OfflineLibraryHolder.useForTest(
-            RustOfflineLibrary(AnchoredArticles(), Dispatchers.IO, File(context.cacheDir, "anchors")),
+            RustOfflineLibrary(articles, Dispatchers.IO, File(context.cacheDir, "anchors")),
         )
         compose.setContent {
             ArticleReader(
@@ -195,10 +201,29 @@ class InPageJumpUiTest {
                 onMessage = { _, _ -> },
                 openEntry = open,
                 onOpenConsumed = { open = null },
+                controls = controls,
             )
         }
         compose.runOnUiThread { open = ReaderEntry("enwiki", 1, "Anchors1") }
         waitForArticle(1)
+    }
+
+    /** How far down the page the view's top is, from 0 to 1. */
+    private fun place(): Float {
+        val web = webView()!!
+        var place = 0f
+        compose.runOnUiThread {
+            place = web.scrollY / (web.contentHeight * web.resources.displayMetrics.density)
+        }
+        return place
+    }
+
+    private fun back() =
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    @Test
+    fun aLinkWithinAScrolledArticleStaysWhereItJumps() {
+        showArticle1(AnchoredArticles())
         // A place to be remembered, as after a swipe.
         val web = webView()!!
         compose.runOnUiThread { web.scrollTo(0, 600) }
@@ -215,5 +240,33 @@ class InPageJumpUiTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         waitForArticle(1)
         waitFor("Back did not return to $again") { abs(scrollY() - again) <= 5 }
+    }
+
+    @Test
+    fun aLinkToASectionOfAnotherArticleOpensThereAndTheReadersPlaceThenWins() {
+        showArticle1(AnchoredArticles(toArticle2 = true))
+        compose.runOnUiThread { webView()!!.scrollTo(0, 600) }
+        rest()
+
+        tap(0.75f)
+        waitForArticle(2)
+        // Paragraph 220 of 300.
+        assertTrue("not at #second: ${place()}", place() in 0.65f..0.8f)
+        compose.runOnUiThread { webView()!!.scrollTo(0, 900) }
+        rest()
+        back()
+        waitForArticle(1)
+        waitFor("Back did not return to 600") { abs(scrollY() - 600) <= 5 }
+        compose.runOnUiThread { controls.goForward() }
+        waitForArticle(2)
+        waitFor("Forward did not return to 900") { abs(scrollY() - 900) <= 5 }
+
+        // A section the article does not have: its top, though it was left
+        // further down.
+        back()
+        waitForArticle(1)
+        tap(0.25f)
+        waitForArticle(2)
+        assertEquals(0, scrollY())
     }
 }
