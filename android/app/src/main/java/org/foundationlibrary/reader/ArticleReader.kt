@@ -301,6 +301,9 @@ fun ArticleReader(
     val imageLibrary = remember { AtomicReference<RustOfflineLibrary?>(null) }
     // The chat citation to highlight while its article is the current entry.
     var highlight by remember { mutableStateOf<CitationRequest?>(null) }
+    // The jump to its passage, by the citation's nonce: made once, not again
+    // when the article is loaded again for Forward or a theme change.
+    val citedArrival = remember { AtomicReference<Pair<Long, Arrival>?>(null) }
     // The pack image opened full screen (its SHA-256); survives rotation.
     var zoomed by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -437,7 +440,9 @@ fun ArticleReader(
                 if (!cited.located) {
                     onMessage("The cited passage is shown at the top: its exact place was not found.", null)
                 }
-                content = ReaderContent.Article(cited.page, Arrival(cited.fragment), cite.nonce)
+                val jump = citedArrival.get()?.takeIf { it.first == cite.nonce }?.second
+                    ?: Arrival(cited.fragment).also { citedArrival.set(cite.nonce to it) }
+                content = ReaderContent.Article(cited.page, jump, cite.nonce)
             }
             return@LaunchedEffect
         }

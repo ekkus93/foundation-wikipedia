@@ -202,11 +202,8 @@ class ReaderCitationJumpTest {
 
         val before = html(web)
         cite(2)
-        compose.waitUntil(10_000) {
-            var loading = false
-            compose.runOnUiThread { loading = (web.tag as? LoadedPage)?.nonce == 2L }
-            loading
-        }
+        compose.waitForIdle()
+        compose.runOnUiThread { assertEquals(2L, (web.tag as LoadedPage).nonce) }
         assertEquals(before, html(web))
         finish(web, document)
         assertEquals("$document#foundation-cited", loadedUrl(web))
