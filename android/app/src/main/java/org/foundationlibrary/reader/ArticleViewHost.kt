@@ -51,6 +51,9 @@ internal class ArticleViewHost(context: Context) : FrameLayout(context) {
         view?.let(::reveal)
     }
 
+    /** Told the article of [view] when it is first seen in place of what was there. */
+    var onRevealed: (String) -> Unit = {}
+
     /** The colour of the blank. */
     var pageColor = 0
         set(value) {
@@ -109,6 +112,7 @@ internal class ArticleViewHost(context: Context) : FrameLayout(context) {
         if (drawn !== view || cover == null) return
         uncover()
         drawn.takeWantedFocus()
+        article?.let(onRevealed)
     }
 
     private fun uncover() {

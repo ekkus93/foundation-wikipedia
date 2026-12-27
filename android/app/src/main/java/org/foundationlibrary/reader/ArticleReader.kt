@@ -76,6 +76,16 @@ private sealed interface ReaderContent {
     data class Online(val page: OnlinePage) : ReaderContent
 }
 
+/** Names the article a view is for: the same one laid out again keeps its view. */
+private fun articleKey(online: Boolean, project: String, pageId: Long) =
+    "${if (online) "online" else "pack"}:$project:$pageId"
+
+private fun ReaderContent.articleKey() = when (this) {
+    is ReaderContent.Article -> articleKey(false, page.project, page.pageId.toLong())
+    is ReaderContent.Online -> articleKey(true, page.project, page.pageId.toLong())
+    ReaderContent.Welcome -> "welcome"
+}
+
 /** The Wikipedia read online. */
 internal const val ONLINE_PROJECT = "enwiki"
 
@@ -639,8 +649,19 @@ fun ArticleReader(
         controls.goBack = { go { it.back() } }
         controls.goForward = { go { it.forward() } }
     }
-    // A new page starts with the search bar showing.
-    LaunchedEffect(navigation.position, navigation.stops.size) { barShown = true }
+    // The article last seen, which a later one being loaded has not replaced.
+    val seenArticle = remember { AtomicReference(ReaderContent.Welcome.articleKey()) }
+    // A new page starts with the search bar showing. When another article is
+    // on its way, the bar comes back with it (onRevealed below): sooner, it
+    // would push down the old one, still on the screen.
+    LaunchedEffect(navigation.position, navigation.stops.size) {
+        val next = navigation.current
+        if (navigation.results != null || next == null ||
+            articleKey(next.online, next.project, next.pageId) == seenArticle.get()
+        ) {
+            barShown = true
+        }
+    }
 
     // What the article page is painted in; the reader's own surfaces match it.
     val pageColor = Color(ReaderBackground.argb(dark))
@@ -765,14 +786,11 @@ fun ArticleReader(
                 update = { host ->
                     val shown = content
                     host.pageColor = ReaderBackground.argb(dark)
-                    val view = host.viewFor(
-                        when (shown) {
-                            is ReaderContent.Article -> "pack:${shown.page.project}:${shown.page.pageId}"
-                            is ReaderContent.Online -> "online:${shown.page.project}:${shown.page.pageId}"
-                            ReaderContent.Welcome -> "welcome"
-                        },
-                        ::newArticleView,
-                    )
+                    host.onRevealed = {
+                        seenArticle.set(it)
+                        barShown = true
+                    }
+                    val view = host.viewFor(shown.articleKey(), ::newArticleView)
                     // Nothing of it is seen, and a hidden WebView reports no
                     // draw: nothing to wait for.
                     if (hidden) host.reveal(view)
