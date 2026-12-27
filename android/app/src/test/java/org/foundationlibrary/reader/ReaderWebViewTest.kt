@@ -592,7 +592,11 @@ class ReaderWebViewTest {
     fun aLinkToASectionOfAnotherArticleOpensThatArticle() {
         val first = open(1)
         tap(first, "https://foundation.invalid/wiki/Article2#History")
-        assertGone(first, waitForPage(2))
+        val second = waitForPage(2)
+        // Seen once it has jumped to the section (ReaderSectionLinkTest).
+        finishAt(second, "https://foundation.invalid/wiki/Article2#History")
+        draw(second)
+        assertGone(first, second)
     }
 
     @Test

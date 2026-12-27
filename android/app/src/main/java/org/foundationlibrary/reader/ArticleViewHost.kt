@@ -46,6 +46,9 @@ internal class ArticleViewHost(context: Context) : FrameLayout(context) {
     /** What is seen over [view] until it has drawn: the view before, or a blank. */
     private var cover: View? = null
 
+    /** [view] is not yet seen. */
+    val covered get() = cover != null
+
     private val giveUp = Runnable {
         Log.i("FoundationLibrary", "Showed the article without a report that it was drawn")
         view?.let(::reveal)

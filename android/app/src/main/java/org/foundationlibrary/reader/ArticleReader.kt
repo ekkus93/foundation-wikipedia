@@ -3,6 +3,7 @@ package org.foundationlibrary.reader
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import android.content.Context
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.util.Log
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -70,11 +71,31 @@ import uniffi.wiki_ffi.ReaderPage
 /** What the reader shows in the article WebView. */
 private sealed interface ReaderContent {
     data object Welcome : ReaderContent
-    /** [fragment] scrolls to a highlighted citation; [nonce] repeats the scroll. */
-    data class Article(val page: ReaderPage, val fragment: String? = null, val nonce: Long = 0) : ReaderContent
+    /** [arrival] is where to go first; [nonce] repeats a citation's. */
+    data class Article(val page: ReaderPage, val arrival: Arrival? = null, val nonce: Long = 0) : ReaderContent
     /** A live Wikipedia revision (MOB-002); its images load from Wikimedia. */
-    data class Online(val page: OnlinePage) : ReaderContent
+    data class Online(val page: OnlinePage, val arrival: Arrival? = null) : ReaderContent
 }
+
+/**
+ * A place in a page to go to as it is first shown: the section a link named,
+ * or a cited passage. Once there ([done]) the reader's own place counts.
+ * Used on the main thread only.
+ */
+private class Arrival(val fragment: String) {
+    var done = false
+
+    /** [url] at this place. Chromium matches the decoded name to an id. */
+    fun address(url: String) = "$url#${Uri.encode(fragment)}"
+}
+
+/** The place still to be gone to. */
+private val ReaderContent.arrival: Arrival?
+    get() = when (this) {
+        is ReaderContent.Article -> arrival
+        is ReaderContent.Online -> arrival
+        ReaderContent.Welcome -> null
+    }?.takeUnless { it.done }
 
 /** Names the article a view is for: the same one laid out again keeps its view. */
 private fun articleKey(online: Boolean, project: String, pageId: Long) =
@@ -272,8 +293,10 @@ fun ArticleReader(
     // The search bar hides while an article is scrolled down.
     var barShown by remember { mutableStateOf(true) }
     val served = remember { AtomicReference<Pair<String, String>?>(null) }
-    // A citation fragment to scroll to once its page has fully loaded.
-    val pendingFragment = remember { AtomicReference<String?>(null) }
+    // A place to jump to once its page has fully loaded.
+    val pendingArrival = remember { AtomicReference<Arrival?>(null) }
+    // The section named by the link that opened an article, for that article.
+    val section = remember { AtomicReference<Pair<ReaderEntry, Arrival>?>(null) }
     // The library for image requests, read on WebView background threads.
     val imageLibrary = remember { AtomicReference<RustOfflineLibrary?>(null) }
     // The chat citation to highlight while its article is the current entry.
@@ -285,6 +308,7 @@ fun ArticleReader(
     LaunchedEffect(openEntry) {
         val entry = openEntry ?: return@LaunchedEffect
         onOpenConsumed()
+        section.set(null)
         navigation = navigation.open(entry)
     }
 
@@ -292,6 +316,7 @@ fun ArticleReader(
         val request = citation ?: return@LaunchedEffect
         onCitationConsumed()
         highlight = request
+        section.set(null)
         navigation = navigation.open(
             ReaderEntry(request.target.project, request.target.pageId, request.target.title),
         )
@@ -363,6 +388,7 @@ fun ArticleReader(
             content = ReaderContent.Welcome
             return@LaunchedEffect
         }
+        val arrival = section.get()?.takeIf { it.first == entry }?.second
         if (entry.online) {
             if (offlineNow) {
                 onMessage(ONLINE_NEEDS_NETWORK, null)
@@ -371,7 +397,7 @@ fun ArticleReader(
             }
             content = try {
                 RustWikipediaOnline.get(context).openPage(entry.project, entry.pageId, dark)
-                    ?.let { ReaderContent.Online(it) }
+                    ?.let { ReaderContent.Online(it, arrival) }
                     ?: run {
                         onMessage("“${entry.title}” is no longer on Wikipedia.", null)
                         ReaderContent.Welcome
@@ -411,7 +437,7 @@ fun ArticleReader(
                 if (!cited.located) {
                     onMessage("The cited passage is shown at the top: its exact place was not found.", null)
                 }
-                content = ReaderContent.Article(cited.page, cited.fragment, cite.nonce)
+                content = ReaderContent.Article(cited.page, Arrival(cited.fragment), cite.nonce)
             }
             return@LaunchedEffect
         }
@@ -426,7 +452,7 @@ fun ArticleReader(
                     )
                 }
                 ?.also { page -> restoreStoredPosition(page.project, page.pageId.toLong(), page.revisionId.toLong()) }
-                ?.let { ReaderContent.Article(it) }
+                ?.let { ReaderContent.Article(it, arrival) }
                 ?: run {
                     onMessage("“${entry.title}” is not in your offline packs or saved articles.", null)
                     ReaderContent.Welcome
@@ -511,12 +537,24 @@ fun ArticleReader(
         navigation = next
     }
 
-    fun openPage(project: String, pageId: Long, title: String, online: Boolean = false) {
+    fun openPage(project: String, pageId: Long, title: String, online: Boolean = false, fragment: String? = null) {
         highlight = null
-        go { it.open(ReaderEntry(project, pageId, title, online)) }
+        val entry = ReaderEntry(project, pageId, title, online)
+        section.set(fragment?.let { entry to Arrival(it) })
+        go { it.open(entry) }
     }
 
-    fun followLink(title: String) {
+    /**
+     * A link with a section led to the article already shown, by a redirect
+     * to it: go there within the page.
+     */
+    fun jumpWithin(view: WebView, fragment: String) {
+        if ((view as? SelectionWebView)?.retired != false) return
+        val document = served.get()?.first ?: return
+        view.loadUrl(Arrival(fragment).address(document))
+    }
+
+    fun followLink(view: WebView, title: String, fragment: String?) {
         // A link on a live page opens the live article it names.
         (content as? ReaderContent.Online)?.page?.let { current ->
             if (offlineNow) {
@@ -528,8 +566,10 @@ fun ArticleReader(
                     val page = RustWikipediaOnline.get(context).openTitle(current.project, title, dark)
                     if (page == null) {
                         onMessage("“$title” is not on Wikipedia.", null)
+                    } else if (fragment != null && page.pageId == current.pageId) {
+                        jumpWithin(view, fragment)
                     } else {
-                        openPage(page.project, page.pageId.toLong(), page.title, online = true)
+                        openPage(page.project, page.pageId.toLong(), page.title, online = true, fragment = fragment)
                     }
                 } catch (error: Exception) {
                     error.rethrowIfCancelled()
@@ -541,14 +581,17 @@ fun ArticleReader(
             return
         }
         val lib = library ?: return
-        val project = (content as? ReaderContent.Article)?.page?.project ?: return
+        val current = (content as? ReaderContent.Article)?.page ?: return
+        val project = current.project
         scope.launch {
             try {
                 val page = lib.openReaderTitle(project, title, dark)
                 if (page == null) {
                     onMessage("“$title” is not in your offline packs or saved articles.", null)
+                } else if (fragment != null && page.pageId == current.pageId) {
+                    jumpWithin(view, fragment)
                 } else {
-                    openPage(page.project, page.pageId.toLong(), page.title)
+                    openPage(page.project, page.pageId.toLong(), page.title, fragment = fragment)
                 }
             } catch (error: Exception) {
                 error.rethrowIfCancelled()
@@ -719,7 +762,9 @@ fun ArticleReader(
                 // Not at the very end: hiding the bar makes the page
                 // taller, which moves the end up and would read as
                 // scrolling up.
-                if (!loading.get() && !place.restoring && view.canScrollVertically(1)) {
+                // Nor by a view not yet seen: the bar would move the old page.
+                val unseen = (view.parent as? ArticleViewHost)?.covered == true
+                if (!unseen && !loading.get() && !place.restoring && view.canScrollVertically(1)) {
                     // Hide the search bar on scrolling down, show it on
                     // scrolling up or near the top.
                     val step = (8 * view.resources.displayMetrics.density).toInt()
@@ -860,20 +905,43 @@ fun ArticleReader(
                                     "Showed the page in ${android.os.SystemClock.elapsedRealtime() - started} ms",
                                 )
                             }
-                            // The new document is loaded: now go to its cited
-                            // passage, an in-page jump.
-                            pendingFragment.getAndSet(null)?.let { fragment ->
+                            // The new document is loaded: now go to the place it
+                            // was opened at, an in-page jump. Not if the reader
+                            // moved it first, seen before it finished loading.
+                            pendingArrival.getAndSet(null)?.let { jump ->
                                 val document = served.get()?.first ?: return
                                 loading.set(false)
-                                web.loadUrl("$document#$fragment")
+                                if (!place.moved(web.scrollY)) {
+                                    web.loadUrl(jump.address(document))
+                                    return
+                                }
+                                jump.done = true
+                            }
+                            val arrival = shownContent.get().arrival
+                            if (arrival != null) {
+                                // Reported finished again before the jump.
+                                if (!withFragment) return
+                                place.finished = true
+                                arrival.done = true
+                                loading.set(false)
+                                val document = served.get()?.first
+                                web.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        if (served.get()?.first != document) return
+                                        // Where the jump ended, the top for a
+                                        // section the page does not have.
+                                        remember()
+                                        (web as? SelectionWebView)?.let(host::reveal)
+                                    }
+                                })
                                 return
                             }
                             place.finished = true
                             val article = shownContent.get() as? ReaderContent.Article
                             // A link within the page was followed before the
                             // load was reported finished.
-                            if (withFragment && article?.fragment == null) place.jumped()
-                            val saved = article?.takeIf { it.fragment == null }
+                            if (withFragment) place.jumped()
+                            val saved = article
                                 ?.let { scroll.at(it.page.project, it.page.pageId.toLong()) }
                             if (saved == null) {
                                 loading.set(false)
@@ -944,7 +1012,7 @@ fun ArticleReader(
                             return when (val link = ReaderLinks.classify(url, current)) {
                                 is ReaderLink.InPage -> false
                                 is ReaderLink.Article -> {
-                                    followLink(link.title)
+                                    view?.let { followLink(it, link.title, link.fragment) }
                                     true
                                 }
                                 is ReaderLink.External -> {
@@ -1006,7 +1074,7 @@ fun ArticleReader(
                         ReaderContent.Welcome -> ReaderLinks.ORIGIN + "/" to welcomeHtml(dark, welcome)
                     }
                     val html = withAppStyle(plain, pagePadding)
-                    val fragment = (shown as? ReaderContent.Article)?.fragment
+                    val arrival = shown.arrival
                     val nonce = (shown as? ReaderContent.Article)?.nonce ?: 0
                     // Reload only when the document (or a citation tap) changes, so
                     // scrolling and in-page anchors survive unrelated recompositions.
@@ -1018,7 +1086,7 @@ fun ArticleReader(
                         // URL only (loadDataWithBaseURL with an https base is
                         // blocked as a network load by blockNetworkLoads). A
                         // fragment is not part of the request; it scrolls the
-                        // loaded page to the highlighted citation.
+                        // loaded page to the section or cited passage.
                         served.set(url to html)
                         shownContent.set(shown)
                         loading.set(true)
@@ -1031,8 +1099,8 @@ fun ArticleReader(
                         // A view that has loaded nothing does the same, so
                         // that it has a page laid out to jump in.
                         val sameUrl = view.url?.substringBefore('#').let { it == null || it == url }
-                        pendingFragment.set(fragment?.takeIf { sameUrl && keptScroll.get() == null })
-                        view.loadUrl(if (fragment != null && !sameUrl) "$url#$fragment" else url)
+                        pendingArrival.set(arrival?.takeIf { sameUrl && keptScroll.get() == null })
+                        view.loadUrl(if (arrival != null && !sameUrl) arrival.address(url) else url)
                     }
                     view.setBackgroundColor(ReaderBackground.argb(dark))
                     view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE

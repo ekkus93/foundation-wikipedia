@@ -2,6 +2,7 @@ package org.foundationlibrary.reader
 
 import java.net.URI
 import java.net.URISyntaxException
+import java.net.URLDecoder
 
 /** Where a tapped link in an article document may go (MOB-002). */
 sealed interface ReaderLink {
@@ -179,8 +180,11 @@ img{display:block;width:100%;height:auto;max-height:100%;object-fit:contain;back
         if (url.length > MAX_URL_LENGTH || url.any { it.isISOControl() || it in BIDI_CONTROLS }) {
             return ReaderLink.Blocked
         }
+        // A section name of our own links may hold characters no URI can
+        // (`{`, `|`, a lone `%`), which WebView passes on as they are.
+        val own = url.startsWith(ORIGIN + ARTICLE_PATH)
         val uri = try {
-            URI(url)
+            URI(if (own) url.substringBefore('#') else url)
         } catch (_: URISyntaxException) {
             return ReaderLink.Blocked
         }
@@ -197,7 +201,11 @@ img{display:block;width:100%;height:auto;max-height:100%;object-fit:contain;back
         if (scheme != "https" || uri.port != -1 || uri.rawQuery != null) return ReaderLink.Blocked
         val path = uri.path ?: return ReaderLink.Blocked
         if (!path.startsWith(ARTICLE_PATH)) return ReaderLink.Blocked
-        val fragment = uri.fragment?.takeIf { it.isNotEmpty() }
+        val fragment = if (own) {
+            decodeEscapes(url.substringAfter('#', "")).takeIf { it.isNotEmpty() }
+        } else {
+            uri.fragment?.takeIf { it.isNotEmpty() }
+        }
         val current = currentDocumentUrl?.let {
             try {
                 URI(it).path
@@ -214,6 +222,12 @@ img{display:block;width:100%;height:auto;max-height:100%;object-fit:contain;back
         }
         return ReaderLink.Article(title, fragment)
     }
+
+    private val ESCAPES = Regex("(%[0-9A-Fa-f]{2})+")
+
+    /** Percent-escapes read as UTF-8; a `%` that begins none stays. */
+    private fun decodeEscapes(text: String): String =
+        ESCAPES.replace(text) { URLDecoder.decode(it.value, "UTF-8") }
 }
 
 /** One search result: the article, and where it comes from if offline. */
