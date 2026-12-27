@@ -151,6 +151,7 @@ export function AboutSettings() {
     <p>Foundation Library reader {version ? `version ${version}` : ""} — development preview.</p>
     <p>An independent app for reading Wikipedia articles; it is not made by or affiliated with the Wikimedia Foundation.
       Wikipedia is a trademark of the Wikimedia Foundation.</p>
+    <p>The app's own code is open source under the Apache License 2.0. The full text is in Open-source licences below.</p>
     <p>Article text is available under the Creative Commons Attribution-ShareAlike licence (CC BY-SA 4.0)
       from its authors; each article shows the exact revision it came from. Images have their own licences, shown on their Wikimedia pages.</p>
     <p>Chat finds passages on this computer with the all-MiniLM-L6-v2 model (sentence-transformers, Apache License 2.0)

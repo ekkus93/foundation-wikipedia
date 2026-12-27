@@ -95,3 +95,16 @@ Titles are identified by the dump's exact spelling, so titles MediaWiki keeps ap
 | 18f | REM-008.5 activation | Remove `activation.rs` and its tests, and with it the one media function that depends on it (`release_inactive_snapshot_pack_and_reclaim_media`, no app or CLI caller, cited in the STORE-002 notes of 2026-10-27)? | Remove it (2026-12-23). The rest of the media group and its CLI stay until STORE-002 closes; the STORE-002 notes get a line saying the function is gone. |
 | 18g | REM-008.5 Wikidata lookup | Drop the exact-revision Wikidata lookup (`revision_lookup.rs` on `offline_reader.rs`; no caller, no `Library` replacement) or port it first? | Drop it (2026-12-23). If it is wanted later it is rebuilt on `Library`. |
 | 18h | REM-019.1 real-machine installs | Who installs and starts the NSIS and .dmg packages on real Windows and macOS machines? | The owner, later, from a checklist in the REM-019.1 doc; the item stays open until they report back (2026-12-23). |
+
+## v0.1 release (2026-12-27)
+
+The owner said the app is due now, so v0.1 ships ahead of New Year's Eve.
+
+| Item | Question | Decision |
+| --- | --- | --- |
+| REM-019.4 | Licence of the project's own code | **Apache-2.0 only.** `Cargo.toml` said `MIT OR Apache-2.0` with no MIT text. |
+| REM-019.5 | What v0.1 publishes | **The apps only.** No packs, image volumes or catalog yet. |
+| REM-019.4, REM-019.1 | Platforms | **Android, Linux `.deb`, Windows and macOS.** Windows and macOS are marked unsigned and not installed on a real machine; REM-019.1 stays open. No AppImage. |
+| REM-009.5 | Real power-loss test | **Ship first, test later.** The item stays open and the release page says so. This changes the 2026-12-20 "not deferred" note above. |
+
+Publishing itself still needs the owner's explicit approval of the final files.

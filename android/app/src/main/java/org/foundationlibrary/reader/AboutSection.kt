@@ -16,6 +16,11 @@ const val NON_AFFILIATION =
     "An independent app for reading Wikipedia articles; it is not made by or affiliated " +
         "with the Wikimedia Foundation. Wikipedia is a trademark of the Wikimedia Foundation."
 
+/** The licence of the app's own code (owner decision, 2026-12-27). */
+const val APP_LICENCE =
+    "The app's own code is open source under the Apache License 2.0. The full text is in " +
+        "Open-source licences below."
+
 /**
  * Settings › About (SEC-002): what the app is, that it is independent of the
  * Wikimedia Foundation, and how article text and images are licensed. Static
@@ -36,6 +41,8 @@ fun AboutSection() {
             Text("Foundation Library ${version?.let { "version $it " } ?: ""}— development preview.", row)
             HairlineDivider()
             Text(NON_AFFILIATION, row)
+            HairlineDivider()
+            Text(APP_LICENCE, row)
             HairlineDivider()
             Text(
                 "Article text is available under the Creative Commons Attribution-ShareAlike licence " +

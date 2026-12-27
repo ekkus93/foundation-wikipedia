@@ -1,6 +1,6 @@
 # Foundation Library
 
-The app was called Foundation Wikipedia until 2026-11-26. It is not made by or affiliated with the Wikimedia Foundation; Wikipedia is a trademark of the Wikimedia Foundation. Some internal identifiers (the desktop data folder, the repository name) still use the old name and will change once, before the first public release.
+The app was called Foundation Wikipedia until 2026-11-26. It is not made by or affiliated with the Wikimedia Foundation; Wikipedia is a trademark of the Wikimedia Foundation. The repository keeps the old name for now, because the apps look for official packs at its address.
 
 An offline-first reader for Wikipedia content, with optional grounded AI, offline topic packs and a shared Rust core.
 
@@ -46,3 +46,7 @@ gradle :app:assembleDebug :app:testDebugUnitTest
 Tauri's native Rust adapter separately targets Rust **1.90.0**. See `docs/DEVELOPMENT.md` for Linux native dependencies.
 
 Development integrates directly on `master` under Ralph Bridge. Only TODO items with committed qualification evidence are complete.
+
+## Licence
+
+The project's own code is under the [Apache License 2.0](LICENSE). Wikipedia text is under CC BY-SA 4.0 and each picture has its own licence; packs carry the credits. Both apps list the open-source software they use in Settings › About.

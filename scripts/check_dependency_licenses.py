@@ -8,8 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # The workspace and the desktop app, which has its own lockfile.
 MANIFESTS = ("Cargo.toml", "desktop/src-tauri/Cargo.toml")
-# Our own desktop crate states no licence yet (an owner decision, REM-019.4).
-OWN_UNLICENSED = {"foundation-library-desktop"}
 
 ALLOWED = {
     "MIT",
@@ -69,7 +67,7 @@ def check(packages):
     return [
         f"{pkg['name']} {pkg['version']}: unapproved license {pkg.get('license')!r}"
         for pkg in packages
-        if pkg.get("license") not in ALLOWED and pkg["name"] not in OWN_UNLICENSED
+        if pkg.get("license") not in ALLOWED
     ]
 
 

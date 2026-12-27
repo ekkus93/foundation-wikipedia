@@ -59,6 +59,12 @@ class NoticesCoverageTests(unittest.TestCase):
 
 
 class GeneratorTests(unittest.TestCase):
+    def test_the_apps_own_licence_is_shown_first(self):
+        text = notices.NOTICES.read_text(encoding="utf-8")
+        own = text.index("This app's own code is available under the Apache License, Version 2.0 [1]")
+        self.assertLess(own, text.index("Native code\n"))
+        self.assertIn(notices.read(notices.ROOT / "LICENSE").strip()[:60], text)
+
     def test_a_dual_licensed_crate_without_a_file_elects_apache(self):
         self.assertEqual(notices.elect("MIT OR Apache-2.0"), ["Apache-2.0"])
         self.assertEqual(notices.elect("MIT/Apache-2.0"), ["Apache-2.0"])
