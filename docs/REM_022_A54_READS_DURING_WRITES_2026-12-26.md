@@ -125,6 +125,8 @@ First open on the new build: 8.1 s, with no upgrade step and the database size u
 
 The first crash came after about 40 opens in one process, during finishing. Repeated on purpose with nothing writing, from a new process: the Java heap read 21 MB after one open, 106 MB after 10, 195 MB after 20, 236 MB after 24 (it fell once, to 180 MB at 26), and the 27th open crashed with the same stack. The allocation that fails is the copy of the page made for the image notice; **what keeps the earlier pages was not established**.
 
+Measured later the same day: [memory on many article opens](REM_022_A54_MEMORY_AND_RESULT_CARDS_2026-12-26.md).
+
 **2. A dead job waits while the phone is hot** (table above).
 
 **3. Harness faults, not app faults.** The UI dump failed or hung twice (one reading lost its rows, and the reading loop was restarted once). One reading after a restart submitted the previous query and is left out of the table. One idle open logged nothing and is not counted; why is not known.
