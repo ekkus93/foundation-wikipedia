@@ -694,6 +694,14 @@ impl Library {
     /// rebuilds do not leave the library larger for good. Run at the end of
     /// [`Library::merge_search_index`], which the apps call after an install
     /// or a removal and when they open.
+    ///
+    /// A step only commits to the log; the file gets shorter when a
+    /// checkpoint has copied the whole log into it. The last steps write far
+    /// less than starts one, and an app may be killed without ever closing
+    /// the library, so what released anything ends with a checkpoint. It is
+    /// a passive one, which holds back no read: if a read that began before
+    /// the last step is still running, or the checkpoint fails, the file
+    /// gets shorter at a later one.
     pub(super) fn reclaim_free_pages(
         &self,
         cancelled: &dyn Fn() -> bool,
@@ -708,6 +716,7 @@ impl Library {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), LibraryError> {
         let index = self.split.then_some("idx");
+        let mut released = false;
         for schema in std::iter::once("main").chain(index) {
             while !cancelled() {
                 let _writer = lock(&self.writer);
@@ -741,10 +750,15 @@ impl Library {
                 drop(stmt);
                 drop(conn);
                 drop(guard);
+                released = true;
                 self.bound_log();
                 drop(_writer);
                 std::thread::sleep(RECLAIM_PAUSE);
             }
+        }
+        if released {
+            let _writer = lock(&self.writer);
+            let _ = lock(&self.conn).query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()));
         }
         Ok(())
     }
