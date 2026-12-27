@@ -790,3 +790,40 @@ fn free_pages_are_given_back_in_steps() {
     assert!(pages("page_count") < before - 3_500);
     assert_eq!(every_answer(&library), expected);
 }
+
+/// REM-022: released pages leave the file when the reclaim returns, not at
+/// whatever later checkpoint: the apps may never close the library.
+#[test]
+fn given_back_pages_leave_the_file_at_once() {
+    let root = temp_root("reclaim-file");
+    used_library(&root);
+    let library = open(&root);
+    // Larger than what is worth keeping free, and all in the database file.
+    library
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE filler (bytes BLOB);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000)
+             INSERT INTO filler SELECT randomblob(4000) FROM n;
+             DROP TABLE filler;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        )
+        .unwrap();
+    // A read just before, as an app has made: its connection is idle.
+    every_answer(&library);
+    let file = || {
+        std::fs::metadata(root.join("library.sqlite"))
+            .unwrap()
+            .len()
+    };
+    let before = file();
+
+    library.reclaim_beyond(0, &|| false).unwrap();
+
+    let conn = library.conn.lock().unwrap();
+    let pages = count(&conn, "PRAGMA page_count") * count(&conn, "PRAGMA page_size");
+    assert!(file() < before - 3_500 * 4_096, "{before} -> {}", file());
+    assert_eq!(file(), pages as u64);
+}
