@@ -268,8 +268,6 @@ fun ArticleReader(
     val imageLibrary = remember { AtomicReference<RustOfflineLibrary?>(null) }
     // The chat citation to highlight while its article is the current entry.
     var highlight by remember { mutableStateOf<CitationRequest?>(null) }
-    // The article's view, while there is one.
-    val shownView = remember { AtomicReference<SelectionWebView?>() }
     // The pack image opened full screen (its SHA-256); survives rotation.
     var zoomed by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -667,6 +665,56 @@ fun ArticleReader(
         notice.shown(page.project, page.pageId, page.unavailableImages)
     }
     val welcome = welcomeText(context.resources, online, workingOffline, installed)
+    fun newArticleView(viewContext: Context): SelectionWebView =
+        SelectionWebView(viewContext).apply {
+            controls.selecting = false
+            ReaderWebViewPolicy.lockDown(settings)
+            // No white flash before the first page draws.
+            setBackgroundColor(ReaderBackground.argb(dark))
+            // The reader's own "Ask about this" button follows the selection.
+            onSelectionChanged = { controls.selecting = it }
+            controls.askAboutSelection = { askAboutSelection() }
+            // A tap on a pack image opens it full screen. The
+            // reader runs no scripts, so the WebView's own hit
+            // test says what was tapped.
+            val taps = GestureDetector(
+                viewContext,
+                object : GestureDetector.SimpleOnGestureListener() {
+                    // "Confirmed", a moment after the finger lifts:
+                    // the hit test of a very quick tap is not
+                    // ready when it lifts.
+                    override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+                        if (!released) tappedImage(this@apply)?.let { zoomed = it }
+                        return false
+                    }
+                },
+            )
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) place.cancel()
+                taps.onTouchEvent(event)
+                false
+            }
+            setOnScrollChangeListener { view, _, y, _, oldY ->
+                // Not at the very end: hiding the bar makes the page
+                // taller, which moves the end up and would read as
+                // scrolling up.
+                if (!loading.get() && !place.restoring && view.canScrollVertically(1)) {
+                    // Hide the search bar on scrolling down, show it on
+                    // scrolling up or near the top.
+                    val step = (8 * view.resources.displayMetrics.density).toInt()
+                    if (y < step * 6 || oldY - y > step) barShown = true
+                    else if (y - oldY > step) barShown = false
+                }
+                if (loading.get()) return@setOnScrollChangeListener
+                val fraction = place.scrolled(y) ?: return@setOnScrollChangeListener
+                val page = (shownContent.get() as? ReaderContent.Article)?.page ?: return@setOnScrollChangeListener
+                scroll = scroll.with(
+                    page.project, page.pageId.toLong(),
+                    fraction,
+                    shownEntries.get(),
+                )
+            }
+        }
     Column(modifier = modifier.fillMaxSize()) {
         if (!hidden && libraryProblem != null) {
             ReaderErrorLine(libraryProblem!!)
@@ -708,63 +756,22 @@ fun ArticleReader(
         Box(modifier = Modifier.fillMaxSize()) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
-                factory = { viewContext ->
-                    SelectionWebView(viewContext).apply {
-                        shownView.set(this)
-                        ReaderWebViewPolicy.lockDown(settings)
-                        // No white flash before the first page draws.
-                        setBackgroundColor(ReaderBackground.argb(dark))
-                        // The reader's own "Ask about this" button follows the selection.
-                        onSelectionChanged = { controls.selecting = it }
-                        controls.askAboutSelection = { askAboutSelection() }
-                        // A tap on a pack image opens it full screen. The
-                        // reader runs no scripts, so the WebView's own hit
-                        // test says what was tapped.
-                        val taps = GestureDetector(
-                            viewContext,
-                            object : GestureDetector.SimpleOnGestureListener() {
-                                // "Confirmed", a moment after the finger lifts:
-                                // the hit test of a very quick tap is not
-                                // ready when it lifts.
-                                override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-                                    if (!released) tappedImage(this@apply)?.let { zoomed = it }
-                                    return false
-                                }
-                            },
-                        )
-                        setOnTouchListener { _, event ->
-                            if (event.actionMasked == MotionEvent.ACTION_DOWN) place.cancel()
-                            taps.onTouchEvent(event)
-                            false
-                        }
-                        setOnScrollChangeListener { view, _, y, _, oldY ->
-                            // Not at the very end: hiding the bar makes the page
-                            // taller, which moves the end up and would read as
-                            // scrolling up.
-                            if (!loading.get() && !place.restoring && view.canScrollVertically(1)) {
-                                // Hide the search bar on scrolling down, show it on
-                                // scrolling up or near the top.
-                                val step = (8 * view.resources.displayMetrics.density).toInt()
-                                if (y < step * 6 || oldY - y > step) barShown = true
-                                else if (y - oldY > step) barShown = false
-                            }
-                            if (loading.get()) return@setOnScrollChangeListener
-                            val fraction = place.scrolled(y) ?: return@setOnScrollChangeListener
-                            val page = (shownContent.get() as? ReaderContent.Article)?.page ?: return@setOnScrollChangeListener
-                            scroll = scroll.with(
-                                page.project, page.pageId.toLong(),
-                                fraction,
-                                shownEntries.get(),
-                            )
-                        }
-                    }
-                },
-                onRelease = { view ->
-                    if (shownView.compareAndSet(view, null)) controls.askAboutSelection = { false }
+                factory = { viewContext -> ArticleViewHost(viewContext) },
+                onRelease = { host ->
+                    controls.askAboutSelection = { false }
                     controls.selecting = false
-                    view.release()
+                    host.release()
                 },
-                update = { view ->
+                update = { host ->
+                    val shown = content
+                    val view = host.viewFor(
+                        when (shown) {
+                            is ReaderContent.Article -> "pack:${shown.page.project}:${shown.page.pageId}"
+                            is ReaderContent.Online -> "online:${shown.page.project}:${shown.page.pageId}"
+                            ReaderContent.Welcome -> "welcome"
+                        },
+                        ::newArticleView,
+                    )
                     view.webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             val web = view ?: return
@@ -777,6 +784,7 @@ fun ArticleReader(
                             // Only the document being loaded now: an earlier
                             // page finishing late must not end the guard.
                             if (url?.substringBefore('#') != served.get()?.first) return
+                            (web as? SelectionWebView)?.takeWantedFocus()
                             // The same page again, with the notice opened or
                             // closed: exactly where it was.
                             keptScroll.getAndSet(null)?.let { y ->
@@ -911,7 +919,6 @@ fun ArticleReader(
                             return imageResponse(imageLibrary.get(), digest)
                         }
                     }
-                    val shown = content
                     shownEntries.set(navigation.entries)
                     // Only a live page may reach the network, and only while
                     // Work offline is off; the request filter above narrows
@@ -952,7 +959,9 @@ fun ArticleReader(
                         // is only an in-page jump: the WebView would keep the
                         // old document, without the highlight. Load the page
                         // itself first, then jump (onPageFinished above).
-                        val sameUrl = view.url?.substringBefore('#') == url
+                        // A view that has loaded nothing does the same, so
+                        // that it has a page laid out to jump in.
+                        val sameUrl = view.url?.substringBefore('#').let { it == null || it == url }
                         pendingFragment.set(fragment?.takeIf { sameUrl && keptScroll.get() == null })
                         view.loadUrl(if (fragment != null && !sameUrl) "$url#$fragment" else url)
                     }

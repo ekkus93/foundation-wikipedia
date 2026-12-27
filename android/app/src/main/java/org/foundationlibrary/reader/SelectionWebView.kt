@@ -7,6 +7,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -31,6 +32,21 @@ class SelectionWebView(context: Context) : WebView(context) {
     /** Destroyed; a tap still on its way must not ask it anything. */
     var released = false
         private set
+
+    /** A screen reader was in the view this one replaces. */
+    var focusWanted = false
+
+    /**
+     * Put the screen reader back on the page, now that there is one: the view
+     * it was in is gone. Its next swipe goes to the title, first on the page.
+     */
+    fun takeWantedFocus() {
+        if (!focusWanted) return
+        focusWanted = false
+        post {
+            if (!released) performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        }
+    }
 
     /**
      * Take the view out of use for good. Until [destroy], WebView keeps what

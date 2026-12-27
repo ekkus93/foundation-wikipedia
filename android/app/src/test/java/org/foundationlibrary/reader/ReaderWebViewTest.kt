@@ -164,20 +164,14 @@ class ReaderWebViewTest {
         }
     }
 
-    @Test
-    fun accessibilityFocusOnTheArticleMovesToTheNextOne() {
-        compose.runOnUiThread {
-            val manager = compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-            shadowOf(manager).setEnabled(true)
-            shadowOf(manager).setTouchExplorationEnabled(true)
-        }
-        val first = open(1)
-        compose.runOnUiThread {
-            // What TalkBack does when it lands in the page. Hidden from apps,
-            // and the JVM's WebView ignores the public action.
-            View::class.java.getMethod("requestAccessibilityFocus").invoke(first)
-            assertTrue(first.isAccessibilityFocused)
-        }
+    private fun turnOnTouchExploration() = compose.runOnUiThread {
+        val manager = compose.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+        shadowOf(manager).setEnabled(true)
+        shadowOf(manager).setTouchExplorationEnabled(true)
+    }
+
+    /** Follow a link to article 2 and return what is asked of the new view. */
+    private fun askedOfTheNextView(first: WebView): List<Int> {
         tap(first, "https://foundation.invalid/wiki/Article2")
         compose.waitUntil(10_000) { "marker2 " in page() }
         val second = webView()
@@ -192,6 +186,25 @@ class ReaderWebViewTest {
         }
         waitForPage(2)
         compose.runOnUiThread { shadowOf(Looper.getMainLooper()).idle() }
-        assertEquals(listOf(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS), asked)
+        return asked
+    }
+
+    @Test
+    fun aScreenReaderElsewhereIsNotMovedToTheNextArticle() {
+        turnOnTouchExploration()
+        assertEquals(emptyList<Int>(), askedOfTheNextView(open(1)))
+    }
+
+    @Test
+    fun accessibilityFocusOnTheArticleMovesToTheNextOne() {
+        turnOnTouchExploration()
+        val first = open(1)
+        compose.runOnUiThread {
+            // What TalkBack does when it lands in the page. Hidden from apps,
+            // and the JVM's WebView ignores the public action.
+            View::class.java.getMethod("requestAccessibilityFocus").invoke(first)
+            assertTrue(first.isAccessibilityFocused)
+        }
+        assertEquals(listOf(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS), askedOfTheNextView(first))
     }
 }

@@ -122,8 +122,9 @@ class ReaderMemoryTest {
     }
 
     private fun waitForPage(n: Int) {
+        // Looked up each time: another article is shown in another view.
+        compose.waitUntil(10_000) { (webView().tag as? String)?.contains("marker$n ") == true }
         val web = webView()
-        compose.waitUntil(10_000) { (web.tag as? String)?.contains("marker$n ") == true }
         compose.runOnUiThread {
             shadowOf(web).webViewClient.onPageFinished(web, "https://foundation.invalid/wiki/Article$n")
         }
