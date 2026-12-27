@@ -120,10 +120,10 @@ class ReaderWebViewTest {
 
     private fun page(): String = webViews().firstOrNull()?.let(::html).orEmpty()
 
-    /** The view given article [n], whether or not it is the one seen yet. */
+    /** The newest view, once given article [n], whether or not it is seen yet. */
     private fun viewOf(n: Int): WebView {
-        compose.waitUntil(10_000) { webViews().any { "marker$n " in html(it) } }
-        return webViews().first { "marker$n " in html(it) }
+        compose.waitUntil(10_000) { "marker$n " in page() }
+        return webViews().first()
     }
 
     private fun shadow(web: WebView): DrawingShadowWebView = Shadow.extract(web)
