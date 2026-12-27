@@ -7,6 +7,7 @@
 - **Ordinary use did not leak in this run.** 60 distinct large articles in one process, driven by `input` only: Java heap after GC stayed between 10.2 and 17.0 MB.
 - **The crash run's pattern does grow the heap: a `uiautomator dump` in each search-and-open.** 14.9 MB to 161.8 MB in 18 opens (about 9 MB per open), the same rate as the crash run. It was stopped there for a heap dump; it was not run to the crash.
 - **Repeating the dump on one unchanged page does not grow it:** one step from 22 to 40 MB, then flat over 13 more dumps. A short page: flat.
+- **With TalkBack on it grows too:** 8.4 MB to 133.3 MB over 17 articles (about 6 MB each), in the same node cache; nothing tried released it. A crash at about 38 articles is extrapolated, not observed.
 - The persisted removal result and import summary passed every check made.
 - **What holds it: WebView's accessibility node cache.** At loop 18, 147.4 MB of the 169.9 MB reachable was held only through one cache of 172,112 nodes in Chromium's `WebContentsAccessibilityImpl`. The app held one WebView and one page.
 
@@ -91,36 +92,57 @@ JNI global: org.chromium…DevicePosturePlatformProviderAndroid
 
 `am dumpheap` did not restart or visibly disturb the process. The forced GCs did not either.
 
-## TalkBack check: not measured
+## TalkBack check
 
-26 December 20:09 to 27 December 00:38. The question was whether a TalkBack user would see the node cache grow. **No heap series was taken with TalkBack on, so it is not answered.** The only reading is one baseline of 20.7 MB before any article was counted.
+27 December, 04:03 to 04:29 (26.5 minutes with TalkBack on), one run, one process (pid 5970). Same build. TalkBack 17.2 (`com.google.android.marvin.talkback`), turned on through the secure settings with the owner's approval, test app only. No `uiautomator dump` was run.
 
-TalkBack 17.2 (`com.google.android.marvin.talkback`), test app only, turned on with the owner's approval through the secure settings.
+**How it was driven.** `input tap` and `input swipe` bypass TalkBack, so a temporary virtual touchscreen (`uinput`) made the gestures: explore by touch, next-item swipes and double-taps. Text was typed with `input text`. Per article: search, open the first result, touch inside the article, then 15 next-item swipes. The heap was read after a forced GC, as in series 1.
 
-| Attempt | TalkBack on | How it ended |
-|---|---|---|
-| 1, 20:09 | about 6 min, mostly working out the input | An incoming call. TalkBack turned off, run stopped |
-| 2, 00:26 | about 2 s | TalkBack asked for notification permission; the run stopped on the other window. Not answered; closed with Back |
-| 3, 00:29 | 5.0 min | The method worked. The harness then stopped itself: no window had focus for over 3 s while it restarted the test app |
-| 4, 00:34 | not started | The session's permission control blocked turning TalkBack on again |
+| Distinct articles opened | Java heap after GC, MB | TOTAL PSS, MB | Battery, °C |
+|---|---|---|---|
+| 0 | 8.4 | 208.1 | |
+| 1 | 38.2 | 286.8 | 30.8 |
+| 3 | 57.6 | 301.9 | 31.3 |
+| 4 | 69.3 | 308.4 | 31.7 |
+| 6 | 71.5 | 301.0 | 32.2 |
+| 8 | 87.4 | 312.6 | 33.1 |
+| 10 | 95.2 | 320.5 | 33.4 |
+| 12 | 113.6 | 349.1 | 33.8 |
+| 14 | 127.4 | 367.8 | 34.4 |
+| 16 | 129.9 | 346.9 | 34.8 |
+| 17 | 133.3 | 322.9 | 34.9 |
 
-In attempt 1 the call rang at 20:15:08 and was answered at 20:15:25. A tap from the script had been sent near the top of the screen at about that time, and an earlier note said it could not be ruled out that it hit the call banner; the coordinating session reported a touch on the in-call window one second before the answer (not re-read here). Later attempts polled call state and focus continuously, checked both before every input and kept taps off the top third.
+- **The heap climbs with TalkBack on: about 5.9 MB per article** from 1 to 17 articles (measured).
+- **Extrapolation, not measured:** at that rate the 256 MB limit would be reached at about article 38 (roughly 35 to 40). The run was not taken to a crash.
+- 17 articles, not the 40 planned: the 30-minute limit ran out. The 150 MB mark was not reached. The one-article series (T2) was not run.
+- **The reading was shallow.** In the screenshots sampled, TalkBack's focus was mostly near the top of the article, and on some it stayed on the whole page. A person reading further may grow the cache faster or no faster; this run does not say.
+- Some searches failed in the script (focus did not reach the search field or the first result) and opened nothing; they are not counted. The script was corrected twice during the run.
+- No crash: the pid stayed 5970, and logcat from 04:00, as far as its buffer still held it, had no `OutOfMemoryError` or `FATAL EXCEPTION` line.
 
-**Method that works, for a later run.**
+**What held it.** A heap dump at 133 MB (deleted from the phone and, after analysis, from the computer): 144.7 MB reachable, of which **121.8 MB is held only through `WebContentsAccessibilityImpl`'s node cache**, the same field as in series 4, with 139,576 entries. One `SelectionWebView`, one `AwContents`, one `ReaderPage`.
 
-- `input tap` and `input swipe` **bypass TalkBack**: a tap activates at once. A temporary virtual touchscreen (`uinput`) is read by TalkBack as a finger is.
-- Touch the `Ask` button, swipe forward (about three times) to the search field, double-tap in the middle of the screen; type and `input keyevent 66`; swipe forward three times to the first result; double-tap.
-- After an article opens, linear swipes stop on the web view as a whole. Touch inside the article first; next-item swipes then step through text and links and scroll. Seen once, on "Photosynthesis", for 15 swipes.
-- Start the fresh app process before turning TalkBack on.
-- Scripts: `tmp/rem022-tb2/` (`safe.py`, `server.py`, `t1.py`, `touch.py` in the same folder; not committed).
+**Nothing tried released it** (a few MB at most), all in the same process:
 
-**Side effects.** TalkBack's welcome dialog was closed in attempt 1. A bookmark was added to "Periodic table" in the test app by a stray tap and removed. At the end: no accessibility service, touch exploration off, media volume 7 and accessibility volume 8 (as read before attempt 2), notification permission of the test app and of TalkBack not granted, launcher in front, a plain tap working, 49 packs, real app unchanged.
+| After | Java heap after GC, MB |
+|---|---|
+| Opening and closing the `Offline copy` sheet, 60 s idle (TalkBack on) | 137.3 |
+| TalkBack turned off | 132.2 |
+| Settings screen | 132.4 |
+| Back to the article, 60 s idle | 132.4 |
+
+The `Offline copy` sheet was opened by a tap meant for `Settings`; nothing in it was pressed.
+
+**Earlier attempts** (26 December 20:09 to 27 December 00:38) gave no series: an incoming call ended the first, TalkBack's notification permission prompt the second, the harness's own focus check the third, and the session's permission control blocked a fourth until the owner approved again. In the first, a scripted tap near the top of the screen may have hit the call banner as the call was answered; later attempts watched call state and focus continuously and kept taps lower.
+
+**Start of this run.** The test app came up with a system file picker it had opened earlier still on top. The app was relaunched with a cleared task; nothing was tapped in the picker. The script's one Back on TalkBack's permission dialog closed it, with nothing allowed or denied.
+
+Scripts and logs: `tmp/rem022-tb2/` (not committed).
 
 ## What this says about the crash
 
 Inferred from series 1, 2, 4 and the heap dump: the two crashes came from the measurement script's `uiautomator dump` before each tap, not from the app keeping pages. Each dump makes WebView build and cache a node for every element of the article; the cache is not emptied when the reader loads the next article.
 
-This is not only a test matter. An accessibility service that asks WebView for nodes uses the same interface, so **a person using one might see the same growth**. That was not measured (see the TalkBack check): a service may ask for far fewer nodes than a full dump. Whether the app can have the cache dropped (a new WebView per article, for one) was not investigated.
+This is not only a test matter. **With TalkBack on, the same cache grew by about 6 MB per article** (see the TalkBack check), so a TalkBack user reading long articles in one session would be expected to run out of Java heap after roughly 35 to 40 of them. That figure is an extrapolation from 17. Whether the app can have the cache dropped (a new WebView per article, for one) was not investigated.
 
 ## Persisted results (`67928502`)
 
@@ -155,8 +177,8 @@ Screenshots with an `INDEX.md`: `tmp/restyle-shots/device-r6/` (not committed).
 
 ## Not covered
 
-- **TalkBack or any other accessibility service** as a heap measurement (tried, see above). Whether a real assistive service grows the heap in the same way is not known.
+- A TalkBack run to the crash, a second TalkBack run, deeper reading of each article, or any other accessibility service.
 - A run of series 4 to the crash; a second run of any series; a control on the older build.
-- A heap dump after series 4 was left idle, to see whether the memory is ever released.
+- Whether the cache is ever released over a long idle, or when a memory warning arrives.
 - The import summary after a killed job, after Stop, with a failed pack, and Update all's summary.
 - A removal that fails; light theme; the real app.
