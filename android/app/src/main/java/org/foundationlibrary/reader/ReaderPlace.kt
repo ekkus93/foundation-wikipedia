@@ -27,6 +27,9 @@ internal class ReaderPlace(private val view: PlaceView) {
     /** Counts restorings; a later one, or a touch, ends an earlier one. */
     private var turn = 0
 
+    /** Run once, when [restore] first puts the page in its place or gives up. */
+    var whenPlaced: (() -> Unit)? = null
+
     /** The page is being put back: its scrolling is not the reader's. */
     var restoring = false
         private set
@@ -60,6 +63,7 @@ internal class ReaderPlace(private val view: PlaceView) {
     fun newPage() {
         cancel()
         fraction = null
+        whenPlaced = null
     }
 
     /**
@@ -85,6 +89,7 @@ internal class ReaderPlace(private val view: PlaceView) {
             if (tall && steady >= DONE_POLLS || attempt >= MAX_POLLS) {
                 if (tall) place(target, contentPx)
                 restoring = false
+                placedOnce()
                 done()
                 return
             }
@@ -97,6 +102,13 @@ internal class ReaderPlace(private val view: PlaceView) {
         val y = ReaderScroll.offset(target, contentPx, view.viewportPx)
         placed = y
         view.scrollTo(y)
+        placedOnce()
+    }
+
+    private fun placedOnce() {
+        val told = whenPlaced ?: return
+        whenPlaced = null
+        told()
     }
 
     private companion object {

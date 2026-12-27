@@ -2,12 +2,15 @@ package org.foundationlibrary.reader
 
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -29,8 +32,10 @@ class SelectionWebView(context: Context) : WebView(context) {
 
     private var active: AskAboutThisCallback? = null
 
-    /** Destroyed; a tap still on its way must not ask it anything. */
-    var released = false
+    /**
+     * Replaced or destroyed; a tap still on its way must not ask it anything.
+     */
+    var retired = false
         private set
 
     /** A screen reader was in the view this one replaces. */
@@ -44,8 +49,40 @@ class SelectionWebView(context: Context) : WebView(context) {
         if (!focusWanted) return
         focusWanted = false
         post {
-            if (!released) performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            if (!retired) performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
         }
+    }
+
+    /**
+     * Take the view out of use while it may still be seen: it stays as it is,
+     * and nothing moves it, leads from it, loads for it, keeps its place or
+     * reads it.
+     */
+    fun retire() {
+        if (retired) return
+        retired = true
+        // Its menu is a window of its own, which the host cannot cover.
+        active?.finish()
+        place.newPage()
+        onSelectionChanged = {}
+        setOnTouchListener(null)
+        setOnScrollChangeListener(null)
+        // A touch ends a fling still under way.
+        val now = SystemClock.uptimeMillis()
+        for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL)) {
+            val event = MotionEvent.obtain(now, now, action, 0f, 0f, 0)
+            dispatchTouchEvent(event)
+            event.recycle()
+        }
+        stopLoading()
+        // Nothing more is fetched for it, whatever its page was.
+        settings.blockNetworkLoads = true
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?) = refuseResource()
+        }
+        clearFocus()
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
     /**
@@ -53,15 +90,7 @@ class SelectionWebView(context: Context) : WebView(context) {
      * it holds for the view, among it the accessibility nodes of its pages.
      */
     fun release() {
-        released = true
-        place.cancel()
-        onSelectionChanged = {}
-        setOnTouchListener(null)
-        setOnScrollChangeListener(null)
-        stopLoading()
-        // Nothing more is fetched for it, whatever its page was.
-        settings.blockNetworkLoads = true
-        webViewClient = WebViewClient()
+        retire()
         tag = null
         (parent as? ViewGroup)?.removeView(this)
         destroy()
@@ -124,6 +153,11 @@ private class AskAboutThisCallback(
                 selectionChanged(this, true)
             }
         }
+
+    /** Close the selection menu, if it is open. */
+    fun finish() {
+        mode?.finish()
+    }
 
     /** Ask about the selection as the menu item would; false if there is none. */
     fun ask(): Boolean {

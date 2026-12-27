@@ -684,7 +684,7 @@ fun ArticleReader(
                     // the hit test of a very quick tap is not
                     // ready when it lifts.
                     override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-                        if (!released) tappedImage(this@apply)?.let { zoomed = it }
+                        if (!retired) tappedImage(this@apply)?.let { zoomed = it }
                         return false
                     }
                 },
@@ -764,6 +764,7 @@ fun ArticleReader(
                 },
                 update = { host ->
                     val shown = content
+                    host.pageColor = ReaderBackground.argb(dark)
                     val view = host.viewFor(
                         when (shown) {
                             is ReaderContent.Article -> "pack:${shown.page.project}:${shown.page.pageId}"
@@ -772,6 +773,9 @@ fun ArticleReader(
                         },
                         ::newArticleView,
                     )
+                    // Nothing of it is seen, and a hidden WebView reports no
+                    // draw: nothing to wait for.
+                    if (hidden) host.reveal(view)
                     view.webViewClient = object : WebViewClient() {
                         override fun onPageFinished(view: WebView?, url: String?) {
                             val web = view ?: return
@@ -784,7 +788,18 @@ fun ArticleReader(
                             // Only the document being loaded now: an earlier
                             // page finishing late must not end the guard.
                             if (url?.substringBefore('#') != served.get()?.first) return
-                            (web as? SelectionWebView)?.takeWantedFocus()
+                            // Once this document is drawn, it can be seen in
+                            // place of what was there before.
+                            val loadedDocument = served.get()?.first
+                            fun revealWhenDrawn() = web.postVisualStateCallback(
+                                0,
+                                object : WebView.VisualStateCallback() {
+                                    override fun onComplete(requestId: Long) {
+                                        if (served.get()?.first != loadedDocument) return
+                                        (web as? SelectionWebView)?.let(host::reveal)
+                                    }
+                                },
+                            )
                             // The same page again, with the notice opened or
                             // closed: exactly where it was.
                             keptScroll.getAndSet(null)?.let { y ->
@@ -817,6 +832,7 @@ fun ArticleReader(
                                 ?.let { scroll.at(it.page.project, it.page.pageId.toLong()) }
                             if (saved == null) {
                                 loading.set(false)
+                                revealWhenDrawn()
                                 // The page can be scrolled before it has finished loading, and
                                 // that scrolling was not recorded: record where the view is.
                                 val page = article?.page ?: return
@@ -830,7 +846,10 @@ fun ArticleReader(
                                 override fun onComplete(requestId: Long) {
                                     if (served.get()?.first != document) return // another page now
                                     loading.set(false)
-                                    (web as? SelectionWebView)?.place?.restore(saved)
+                                    val place = (web as? SelectionWebView)?.place ?: return
+                                    // Seen only once it is where it was left.
+                                    place.whenPlaced = { revealWhenDrawn() }
+                                    place.restore(saved)
                                 }
                             })
                         }
