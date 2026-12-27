@@ -6,7 +6,9 @@ import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 
 /**
@@ -25,6 +27,29 @@ class SelectionWebView(context: Context) : WebView(context) {
     var onSelectionChanged: (Boolean) -> Unit = {}
 
     private var active: AskAboutThisCallback? = null
+
+    /** Destroyed; a tap still on its way must not ask it anything. */
+    var released = false
+        private set
+
+    /**
+     * Take the view out of use for good. Until [destroy], WebView keeps what
+     * it holds for the view, among it the accessibility nodes of its pages.
+     */
+    fun release() {
+        released = true
+        place.cancel()
+        onSelectionChanged = {}
+        setOnTouchListener(null)
+        setOnScrollChangeListener(null)
+        stopLoading()
+        // Nothing more is fetched for it, whatever its page was.
+        settings.blockNetworkLoads = true
+        webViewClient = WebViewClient()
+        tag = null
+        (parent as? ViewGroup)?.removeView(this)
+        destroy()
+    }
 
     /** The reader's place in the page shown, kept when the page is laid out again. */
     internal val place = ReaderPlace(

@@ -268,6 +268,8 @@ fun ArticleReader(
     val imageLibrary = remember { AtomicReference<RustOfflineLibrary?>(null) }
     // The chat citation to highlight while its article is the current entry.
     var highlight by remember { mutableStateOf<CitationRequest?>(null) }
+    // The article's view, while there is one.
+    val shownView = remember { AtomicReference<SelectionWebView?>() }
     // The pack image opened full screen (its SHA-256); survives rotation.
     var zoomed by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -708,6 +710,7 @@ fun ArticleReader(
                 modifier = Modifier.fillMaxSize(),
                 factory = { viewContext ->
                     SelectionWebView(viewContext).apply {
+                        shownView.set(this)
                         ReaderWebViewPolicy.lockDown(settings)
                         // No white flash before the first page draws.
                         setBackgroundColor(ReaderBackground.argb(dark))
@@ -724,7 +727,7 @@ fun ArticleReader(
                                 // the hit test of a very quick tap is not
                                 // ready when it lifts.
                                 override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
-                                    tappedImage(this@apply)?.let { zoomed = it }
+                                    if (!released) tappedImage(this@apply)?.let { zoomed = it }
                                     return false
                                 }
                             },
@@ -755,6 +758,11 @@ fun ArticleReader(
                             )
                         }
                     }
+                },
+                onRelease = { view ->
+                    if (shownView.compareAndSet(view, null)) controls.askAboutSelection = { false }
+                    controls.selecting = false
+                    view.release()
                 },
                 update = { view ->
                     view.webViewClient = object : WebViewClient() {
