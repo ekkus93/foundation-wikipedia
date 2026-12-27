@@ -8,7 +8,6 @@
 - **The crash run's pattern does grow the heap: a `uiautomator dump` in each search-and-open.** 14.9 MB to 161.8 MB in 18 opens (about 9 MB per open), the same rate as the crash run. It was stopped there for a heap dump; it was not run to the crash.
 - **Repeating the dump on one unchanged page does not grow it:** one step from 22 to 40 MB, then flat over 13 more dumps. A short page: flat.
 - The persisted removal result and import summary passed every check made.
-
 - **What holds it: WebView's accessibility node cache.** At loop 18, 147.4 MB of the 169.9 MB reachable was held only through one cache of 172,112 nodes in Chromium's `WebContentsAccessibilityImpl`. The app held one WebView and one page.
 
 ## Build, phone and method
@@ -55,9 +54,7 @@ A new process. The queries and order of the crash run's script (`tmp/rem022-a54/
 | Java heap, MB | 14.9 | 16.9 | 34.6 | 51.3 | 65.3 | 87.7 | 116.3 | 138.5 | 148.0 | 161.8 |
 | Total PSS, MB | 240 | 273 | 340 | 362 | 371 | 391 | 425 | 378 | 393 | 407 |
 
-**Climbing, 9 MB per loop.**
-
- Loop 1 opened nothing (its dump had only 37 nodes and no result row), so 18 loops are 17 opens. The dumps held 766 to 25,472 nodes and took 3 to 60 s. The dumps of a results screen include the article behind it. The crash run read 150 MB at 14 opens and 237 MB at 24, with no forced GC.
+**Climbing, 9 MB per loop.** Loop 1 opened nothing (its dump had only 37 nodes and no result row), so 18 loops are 17 opens. The dumps held 766 to 25,472 nodes and took 3 to 60 s. The dumps of a results screen include the article behind it. The crash run read 150 MB at 14 opens and 237 MB at 24, with no forced GC.
 
 ## Heap dump at loop 18
 
@@ -90,7 +87,7 @@ JNI global: org.chromium…DevicePosturePlatformProviderAndroid
 
 - **Retained:** with field `B` cut, 147.4 MB (4,027,885 objects) becomes unreachable.
 - **One page, one view:** one `AwContents`, one `SelectionWebView`, one `uniffi.wiki_ffi.ReaderPage`, one `ReaderContent$Article`. No earlier page's document is held by the app.
-- **The count matches the dumps:** the 17 dumps that found an article page returned 174,132 nodes between them (app controls included), against 172,112 cached. So the cache kept the nodes of earlier pages after they were replaced (inferred from the count; which page each node came from was not read).
+- **The count matches the dumps:** the 17 dumps after the first returned 174,132 nodes between them (app controls included), against 172,112 cached. So the cache kept the nodes of earlier pages after they were replaced (inferred from the count; which page each node came from was not read).
 
 `am dumpheap` did not restart or visibly disturb the process. The forced GCs did not either.
 
