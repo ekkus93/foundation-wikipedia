@@ -2,6 +2,7 @@ package org.foundationlibrary.reader
 
 import android.app.Application
 import android.content.Context
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
@@ -10,6 +11,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebResourceRequest
+import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -20,9 +22,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import java.io.File
+import java.time.Duration
 import kotlinx.coroutines.Dispatchers
 import org.foundationlibrary.reader.rust.RustOfflineLibrary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -35,6 +39,34 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWebView
+
+/**
+ * A WebView that reports a draw only when the test says so, and has the page
+ * height the test gives it.
+ */
+@Implements(WebView::class)
+class DrawingShadowWebView : ShadowWebView() {
+    private val waiting = mutableListOf<WebView.VisualStateCallback>()
+    var pageHeight = 0
+
+    @Implementation
+    fun postVisualStateCallback(requestId: Long, callback: WebView.VisualStateCallback) {
+        waiting += callback
+    }
+
+    @Implementation
+    fun getContentHeight(): Int = pageHeight
+
+    fun draw() {
+        val drawn = waiting.toList()
+        waiting.clear()
+        drawn.forEach { it.onComplete(0) }
+    }
+}
 
 /**
  * REM-022: WebView keeps an accessibility node for everything a page had, and
@@ -43,12 +75,16 @@ import org.robolectric.annotation.GraphicsMode
  * before is destroyed.
  *
  * The JVM has no Chromium, so these show only what the fix relies on: which
- * view shows what, and that the others are destroyed. The memory itself is
- * measured on a device.
+ * view shows what, when the one before goes, and that the others are
+ * destroyed. The memory itself, and what is on the screen between two
+ * articles, are seen on a device.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi")
+@Config(
+    sdk = [35], application = Application::class, qualifiers = "w360dp-h800dp-xhdpi",
+    shadows = [DrawingShadowWebView::class],
+)
 class ReaderWebViewTest {
     @get:Rule(order = 0)
     val library = object : ExternalResource() {
@@ -76,21 +112,49 @@ class ReaderWebViewTest {
 
     private fun webView(): WebView = webViews().single()
 
-    private fun page(): String {
-        val web = webViews().singleOrNull() ?: return ""
+    private fun html(web: WebView): String {
         var page = ""
         compose.runOnUiThread { page = (web.tag as? LoadedPage)?.html.orEmpty() }
         return page
     }
 
-    private fun waitForPage(n: Int): WebView {
-        compose.waitUntil(10_000) { "marker$n " in page() }
-        val web = webView()
+    private fun page(): String = webViews().firstOrNull()?.let(::html).orEmpty()
+
+    /** The view given article [n], whether or not it is the one seen yet. */
+    private fun viewOf(n: Int): WebView {
+        compose.waitUntil(10_000) { webViews().any { "marker$n " in html(it) } }
+        return webViews().first { "marker$n " in html(it) }
+    }
+
+    private fun shadow(web: WebView): DrawingShadowWebView = Shadow.extract(web)
+
+    private fun finish(web: WebView, n: Int) {
         compose.runOnUiThread {
             shadowOf(web).webViewClient.onPageFinished(web, "https://foundation.invalid/wiki/Article$n")
         }
         compose.waitForIdle()
+    }
+
+    private fun draw(web: WebView) {
+        compose.runOnUiThread { shadow(web).draw() }
+        compose.waitForIdle()
+    }
+
+    private fun idle(ms: Long) {
+        compose.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms)) }
+        compose.waitForIdle()
+    }
+
+    private fun waitForPage(n: Int): WebView {
+        val web = viewOf(n)
+        finish(web, n)
+        draw(web)
         return web
+    }
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
     }
 
     private fun open(n: Int): WebView {
@@ -138,10 +202,10 @@ class ReaderWebViewTest {
         assertGone(first, second)
         val linked = follow(second, 3)
         assertGone(second, linked)
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        val back = waitForPage(2)
-        assertGone(linked, back)
-        compose.runOnUiThread { assertTrue(!shadowOf(back).wasDestroyCalled()) }
+        back()
+        val returned = waitForPage(2)
+        assertGone(linked, returned)
+        compose.runOnUiThread { assertTrue(!shadowOf(returned).wasDestroyCalled()) }
     }
 
     @Test
@@ -173,8 +237,7 @@ class ReaderWebViewTest {
     /** Follow a link to article 2 and return what is asked of the new view. */
     private fun askedOfTheNextView(first: WebView): List<Int> {
         tap(first, "https://foundation.invalid/wiki/Article2")
-        compose.waitUntil(10_000) { "marker2 " in page() }
-        val second = webView()
+        val second = viewOf(2)
         val asked = mutableListOf<Int>()
         compose.runOnUiThread {
             second.accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -206,5 +269,172 @@ class ReaderWebViewTest {
             assertTrue(first.isAccessibilityFocused)
         }
         assertEquals(listOf(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS), askedOfTheNextView(first))
+    }
+
+    private fun destroyed(web: WebView): Boolean {
+        var destroyed = false
+        compose.runOnUiThread { destroyed = shadowOf(web).wasDestroyCalled() }
+        return destroyed
+    }
+
+    /** [old] is still seen, over [new]. */
+    private fun assertStillSeen(old: WebView, new: WebView) {
+        assertFalse("the old view was destroyed too soon", destroyed(old))
+        compose.runOnUiThread {
+            val host = old.parent as ViewGroup
+            assertSame("the views are not in one place", host, new.parent)
+            assertTrue("the old view is not over the new one", host.indexOfChild(old) > host.indexOfChild(new))
+            assertEquals(View.VISIBLE, old.visibility)
+            assertEquals(View.VISIBLE, new.visibility)
+        }
+    }
+
+    private fun followUndrawn(web: WebView, n: Int): WebView {
+        tap(web, "https://foundation.invalid/wiki/Article$n")
+        return viewOf(n)
+    }
+
+    @Test
+    fun theOldArticleStaysUntilTheNewOneIsDrawn() {
+        val first = open(1)
+        val second = followUndrawn(first, 2)
+        assertStillSeen(first, second)
+        finish(second, 2)
+        assertStillSeen(first, second)
+        draw(second)
+        assertGone(first, second)
+        assertEquals(listOf(second), webViews())
+    }
+
+    @Test
+    fun onBackTheOldArticleStaysUntilTheSavedPlaceIsDrawn() {
+        val first = open(1)
+        compose.runOnUiThread {
+            shadow(first).pageHeight = 3_000
+            first.scrollTo(0, 1_200)
+        }
+        val second = follow(first, 2)
+        back()
+        val again = viewOf(1)
+        compose.runOnUiThread { shadow(again).pageHeight = 3_000 }
+        finish(again, 1)
+        draw(again)
+        // Drawn at its top, and not yet at the saved place.
+        assertStillSeen(second, again)
+        idle(200)
+        compose.runOnUiThread { assertEquals(1_200, again.scrollY) }
+        assertStillSeen(second, again)
+        draw(again)
+        assertGone(second, again)
+    }
+
+    @Test
+    fun aPageThatNeverReportsADrawDoesNotKeepTheOldOne() {
+        val first = open(1)
+        val second = followUndrawn(first, 2)
+        finish(second, 2)
+        assertStillSeen(first, second)
+        idle(2_500)
+        assertGone(first, second)
+        assertEquals(listOf(second), webViews())
+    }
+
+    @Test
+    fun theFirstViewIsCoveredInThePageColourUntilDrawn() {
+        compose.onNode(hasSetTextAction()).performTextInput("q1")
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Article1").fetchSemanticsNodes().isNotEmpty() }
+        // The welcome page's view was drawn over by nothing before it.
+        val welcome = webView()
+        compose.runOnUiThread {
+            val host = welcome.parent as ViewGroup
+            assertEquals(2, host.childCount)
+            assertSame(welcome, host.getChildAt(0))
+            val cover = host.getChildAt(1)
+            assertEquals(ReaderBackground.argb(false), (cover.background as ColorDrawable).color)
+            shadowOf(welcome).webViewClient.onPageFinished(welcome, ReaderLinks.ORIGIN + "/")
+            shadow(welcome).draw()
+            assertEquals(1, host.childCount)
+        }
+    }
+
+    @Test
+    fun fastNavigationEndsOnTheLastArticleAskedFor() {
+        val first = open(1)
+        val second = followUndrawn(first, 2)
+        // Asked of the view not seen yet, as a second quick link would be.
+        val third = followUndrawn(second, 3)
+        assertTrue("the view never seen was kept", destroyed(second))
+        assertEquals(2, webViews().size)
+        assertStillSeen(first, third)
+        back()
+        val secondAgain = viewOf(2)
+        assertTrue(destroyed(third))
+        back()
+        val firstAgain = viewOf(1)
+        assertTrue(destroyed(secondAgain))
+        assertEquals(2, webViews().size)
+        assertStillSeen(first, firstAgain)
+        // What the dropped views still report changes nothing.
+        draw(second)
+        draw(third)
+        assertStillSeen(first, firstAgain)
+        finish(firstAgain, 1)
+        draw(firstAgain)
+        assertEquals(listOf(firstAgain), webViews())
+        assertTrue(destroyed(first))
+    }
+
+    @Test
+    fun theViewBeingReplacedTakesNoInputLoadsNothingAndIsNotRead() {
+        turnOnTouchExploration()
+        val first = open(1)
+        compose.runOnUiThread {
+            shadow(first).pageHeight = 3_000
+            first.scrollTo(0, 1_200)
+        }
+        val second = followUndrawn(first, 2)
+        var touches = 0
+        compose.runOnUiThread {
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, first.importantForAccessibility)
+            assertTrue(first.settings.blockNetworkLoads)
+            val client = shadowOf(first).webViewClient
+            val document = object : WebResourceRequest {
+                override fun getUrl() = Uri.parse("https://foundation.invalid/wiki/Article2")
+                override fun isForMainFrame() = true
+                override fun isRedirect() = false
+                override fun hasGesture() = false
+                override fun getMethod() = "GET"
+                override fun getRequestHeaders() = emptyMap<String, String>()
+            }
+            assertEquals(403, client.shouldInterceptRequest(first, document)?.statusCode)
+            assertTrue(client.shouldOverrideUrlLoading(first, document))
+
+            first.setOnTouchListener { _, _ -> touches++; false }
+            second.setOnTouchListener { _, _ -> touches++; false }
+            val host = first.parent as ViewGroup
+            host.measure(
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1_200, View.MeasureSpec.EXACTLY),
+            )
+            host.layout(0, 0, 720, 1_200)
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(0, 0, action, 100f, 100f, 0)
+                host.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            // Its scrolling is not saved over the new article's place.
+            first.scrollTo(0, 3_000)
+        }
+        assertEquals(0, touches)
+        finish(second, 2)
+        draw(second)
+        back()
+        val again = viewOf(1)
+        compose.runOnUiThread { shadow(again).pageHeight = 3_000 }
+        finish(again, 1)
+        draw(again)
+        idle(200)
+        compose.runOnUiThread { assertEquals(1_200, again.scrollY) }
     }
 }

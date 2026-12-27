@@ -113,7 +113,9 @@ class ReaderMemoryTest {
         var found: WebView? = null
         compose.runOnUiThread {
             fun search(view: View) {
-                if (view is WebView) found = view
+                // The newest view is the first child: the one before it
+                // is over it until it has drawn.
+                if (view is WebView && found == null) found = view
                 if (view is ViewGroup) for (i in 0 until view.childCount) search(view.getChildAt(i))
             }
             search(compose.activity.window.decorView)
