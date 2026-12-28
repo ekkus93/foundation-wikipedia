@@ -63,6 +63,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.5.0"
+      # Robolectric fetches its Android runtime (190 MB) from Maven Central in
+      # the middle of the tests; when that failed, every screen test did.
+      - name: Keep Robolectric's Android runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('android/app/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
       - name: Build debug APK and unit tests
         working-directory: android
         run: gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon
