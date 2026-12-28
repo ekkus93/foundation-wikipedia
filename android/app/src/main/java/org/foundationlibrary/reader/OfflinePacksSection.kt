@@ -761,6 +761,7 @@ fun OfflinePacksSection(
                             },
                             onRetry = { FolderImportRun.retry(context) },
                             onForget = { FolderImportRun.forget(context) },
+                            onChooseAgain = { folderPicker.launch(null) },
                             primary = hero,
                         )
                     }
@@ -847,13 +848,19 @@ fun OfflinePacksSection(
                     importTrust?.let { PackTrustBadge(it) }
                     message?.let { ResultCard(it, error = it == failure) }
                 }
-                if (message == null && !folderRunning && !importOwed) {
+                // A stopped import's offer is not hidden by a later message.
+                if ((message == null || folderRun.resumable) && !folderRunning && !importOwed) {
                     folderRun.message?.let {
                         ResultCard(
                             it,
                             error = folderRun.troubled,
                             onDismiss = { FolderImportRun.dismissResult(context) }
                                 .takeIf { folderRun.result },
+                            onContinue = {
+                                message = null
+                                FolderImportRun.retry(context)
+                            }.takeIf { folderRun.resumable },
+                            continueEnabled = library != null && !busy,
                         )
                     }
                 }
@@ -1214,7 +1221,8 @@ internal fun searchProblem(state: SearchIndexState): String? = when (state) {
 
 /**
  * The buttons for a folder import that did not finish: retry the packs that
- * failed, try an unfinished import again (REM-009.3), or forget it.
+ * failed, try an unfinished import again (REM-009.3) or continue a stopped
+ * one (REM-021), choose its folder again, or forget it.
  */
 @Composable
 internal fun FolderImportControls(
@@ -1224,6 +1232,7 @@ internal fun FolderImportControls(
     onRetryFailed: () -> Unit,
     onRetry: () -> Unit,
     onForget: () -> Unit,
+    onChooseAgain: () -> Unit = {},
     /** On the hero card, trying again is the screen's key action. */
     primary: Boolean = false,
 ) {
@@ -1236,8 +1245,22 @@ internal fun FolderImportControls(
     } else if (run.unfinished) {
         // An import left unfinished, also by an earlier process.
         AttentionAction(primary, onClick = onRetry, enabled = libraryReady && !busy) {
-            Text("Try the import again")
+            Text(
+                if (run.resumable) {
+                    stringResource(R.string.import_continue)
+                } else {
+                    "Try the import again"
+                },
+            )
         }
+    }
+    if (run.chooseAgain) {
+        SecondaryAction(
+            primary,
+            onClick = onChooseAgain,
+            enabled = libraryReady && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.import_choose_again)) }
     }
     if (run.unfinished) {
         SecondaryAction(

@@ -43,6 +43,9 @@ import org.foundationlibrary.reader.rust.RustOfflineLibrary
  *
  * A run that leaves nothing owed puts its [ImportResult] in the record's
  * place (REM-021.6), so it is told even if the process goes first.
+ *
+ * A run the person stopped owes the files it did not try (REM-021): they are
+ * kept, with the folder's permission, and offered as "Continue".
  */
 data class PendingImport(
     val tree: Uri,
@@ -54,15 +57,26 @@ data class PendingImport(
      * the summary of the installs, told when the merge has ended.
      */
     val search: SearchOwed? = null,
+    /** The person stopped the run: [names] can be continued. */
+    val stopped: Stopped? = null,
+    /** The folder could not be read, or no longer holds a file. */
+    val chooseAgain: Boolean = false,
 ) {
+    /** A stopped run with no failures: only an offer, which blocks nothing. */
+    val offer: Boolean get() = stopped == Stopped.CLEAN
+
     /**
-     * One line for the folder, one per file name, one for an owed merge,
-     * then one per problem line.
+     * One line for the folder, one per file name, one each for an owed
+     * merge, a stop and choosing again, then one per problem line.
      */
     fun encode(): String {
         val merge = listOfNotNull(search?.let { SEARCH + it.name })
         val told = problem?.split("\n")?.map { PROBLEM + it }.orEmpty()
-        return (listOf(tree.toString()) + names + merge + told).joinToString("\n")
+        val flags = listOfNotNull(
+            stopped?.let { STOPPED + it.name },
+            CHOOSE_AGAIN.toString().takeIf { chooseAgain },
+        )
+        return (listOf(tree.toString()) + names + merge + flags + told).joinToString("\n")
     }
 
     companion object {
@@ -77,13 +91,21 @@ data class PendingImport(
         /** Starts the first line of a finished run's result. */
         private const val RESULT = '\u0002'
 
+        /** Starts the line of a run the person stopped. */
+        private const val STOPPED = '\u0003'
+
+        /** The line saying the folder should be chosen again. */
+        private const val CHOOSE_AGAIN = '\u0004'
+
         /** Null for anything that is not a folder line and file names. */
         fun decode(text: String): PendingImport? {
             val lines = text.split("\n").filter { it.isNotEmpty() }
             val tree = lines.firstOrNull() ?: return null
             if (!tree.contains("://")) return null
             val (told, others) = lines.drop(1).partition { it.first() == PROBLEM }
-            val (merge, names) = others.partition { it.first() == SEARCH }
+            val (merge, more) = others.partition { it.first() == SEARCH }
+            val (stop, rest) = more.partition { it.first() == STOPPED }
+            val (again, names) = rest.partition { it.first() == CHOOSE_AGAIN }
             return PendingImport(
                 Uri.parse(tree),
                 names,
@@ -91,6 +113,10 @@ data class PendingImport(
                 merge.firstOrNull()?.let { line ->
                     SearchOwed.entries.firstOrNull { it.name == line.drop(1) }
                 },
+                stop.firstOrNull()?.let { line ->
+                    Stopped.entries.firstOrNull { it.name == line.drop(1) }
+                },
+                again.isNotEmpty(),
             )
         }
 
@@ -142,6 +168,15 @@ data class PendingImport(
  */
 data class ImportResult(val summary: String, val review: Int = 0)
 
+/** REM-021: what a run the person stopped left behind. */
+enum class Stopped {
+    /** Only packs not tried yet: "Continue" or "Dismiss". */
+    CLEAN,
+
+    /** Some failed too: the import is unfinished, and "Continue" tries all. */
+    WITH_FAILURES,
+}
+
 /** REM-021.6: why the search merge after a batch is still owed. */
 enum class SearchOwed {
     /** The job is at it; after the process dies it goes on by itself. */
@@ -184,6 +219,10 @@ object FolderImportRun {
         val searchDeferred: Boolean = false,
         /** [message] is a finished run's result, kept until dismissed. */
         val result: Boolean = false,
+        /** REM-021: the person stopped the import, and it can be continued. */
+        val resumable: Boolean = false,
+        /** REM-021: the folder should be chosen again. */
+        val chooseAgain: Boolean = false,
     ) {
         /** A finished run left something the person should look at. */
         val troubled: Boolean
@@ -286,14 +325,16 @@ object FolderImportRun {
     /**
      * Starts updating [items], which the person approved together; false if a
      * run is going or a folder import is still owed (which this would drop).
+     * The offer to continue a stopped import is given up.
      */
     @Synchronized
     fun startUpdates(context: Context, items: List<PackUpdateItem>): Boolean {
         if (state.value.running || items.isEmpty()) return false
         val app = context.applicationContext
         val owed = PendingImport.read(app)
-        if (owed != null && owed.tree != UPDATES_TREE && (owed.search == null || owed.names.isNotEmpty())) {
-            return false
+        if (owed != null && owed.tree != UPDATES_TREE) {
+            if (!owed.offer && (owed.search == null || owed.names.isNotEmpty())) return false
+            release(app, owed.tree)
         }
         PendingImport.write(app, PendingImport(UPDATES_TREE, items.map { it.encode() }))
         stopRequested = false
@@ -341,6 +382,16 @@ object FolderImportRun {
                 State(running = true, finished = it.finished, message = message, update = update)
             }
             enqueue(app)
+        } else if (pending.offer) {
+            if (state.value.message != null) return
+            mutableState.update {
+                State(
+                    finished = it.finished,
+                    message = pending.problem,
+                    result = true,
+                    resumable = true,
+                )
+            }
         } else if (!state.value.unfinished) {
             mutableState.update {
                 State(
@@ -348,6 +399,8 @@ object FolderImportRun {
                     message = pending.problem,
                     unfinished = true,
                     update = update,
+                    resumable = pending.stopped != null,
+                    chooseAgain = pending.chooseAgain,
                 )
             }
         }
@@ -367,11 +420,26 @@ object FolderImportRun {
         }
     }
 
-    /** REM-021.6: the person has seen the result; it is not shown again. */
+    /**
+     * REM-021.6: the person has seen the result; it is not shown again.
+     * Dismissing a stopped import's summary gives up continuing it.
+     */
     @Synchronized
     fun dismissResult(context: Context) {
         if (state.value.running || !state.value.result) return
         val app = context.applicationContext
+        val pending = PendingImport.read(app)
+        if (pending?.offer == true) {
+            if (pending.search == null) return forget(app)
+            // The search merge is still owed; only the offer goes.
+            release(app, pending.tree)
+            PendingImport.write(
+                app,
+                pending.copy(names = emptyList(), problem = null, stopped = null),
+            )
+            mutableState.update { State(finished = it.finished, searchDeferred = true) }
+            return
+        }
         if (PendingImport.readResult(app) != null) PendingImport.clear(app)
         mutableState.update { State(finished = it.finished) }
     }
@@ -422,13 +490,16 @@ object FolderImportRun {
         finishLater(app, pending, updateState(pending), ExistingWorkPolicy.APPEND_OR_REPLACE)
     }
 
-    /** Tries the files an unfinished import still owes. */
+    /** Tries the files an unfinished or stopped import still owes. */
     @Synchronized
     fun retry(context: Context) {
         if (state.value.running) return
         val app = context.applicationContext
         val pending = PendingImport.read(app) ?: return
-        PendingImport.write(app, pending.copy(problem = null, search = null))
+        PendingImport.write(
+            app,
+            pending.copy(problem = null, search = null, stopped = null, chooseAgain = false),
+        )
         stopRequested = false
         val update = updateState(pending)
         mutableState.update {
@@ -512,9 +583,12 @@ object FolderImportRun {
             State(
                 message = summary,
                 finished = it.finished + 1,
-                unfinished = pending.names.isNotEmpty(),
+                unfinished = pending.names.isNotEmpty() && !pending.offer,
                 update = update?.copy(review = it.update?.review ?: 0),
                 searchDeferred = true,
+                result = pending.offer,
+                resumable = pending.stopped != null,
+                chooseAgain = pending.chooseAgain,
             )
         }
     }
@@ -594,13 +668,16 @@ object FolderImportRun {
         }
         mutableState.update {
             State(
-                message = summary,
+                // Empty when the offer was dismissed before the merge.
+                message = summary.ifEmpty { null },
                 finished = it.finished + 1,
                 failed = failed,
                 failedTree = pending.tree.takeIf { failed.isNotEmpty() },
-                unfinished = pending.names.isNotEmpty(),
+                unfinished = pending.names.isNotEmpty() && !pending.offer,
                 update = update,
-                result = kept,
+                result = kept || pending.offer,
+                resumable = pending.stopped != null,
+                chooseAgain = pending.chooseAgain,
             )
         }
         return true
@@ -778,6 +855,8 @@ object FolderImportRun {
         }
         var failed: List<FolderPackFile> = emptyList()
         var unfinished = pending.names
+        var stopped: Stopped? = null
+        var chooseAgain = false
         var done = true
         val summary = try {
             val files = started?.takeIf { it.first == pending.tree }?.second
@@ -801,14 +880,24 @@ object FolderImportRun {
             val failedNames = (results + gone)
                 .filter { it.second is FolderImportOutcome.Failed }
                 .map { it.first }
+            // Only a Stop leaves files of a finished run untried.
+            val tried = results.map { it.first }.toSet()
+            val untried = if (done) files.map { it.name }.filter { it !in tried } else emptyList()
             failed = files.filter { it.name in failedNames }
-            unfinished = failedNames
+            unfinished = failedNames + untried
+            if (untried.isNotEmpty()) {
+                stopped = if (failedNames.isEmpty()) Stopped.CLEAN else Stopped.WITH_FAILURES
+                // "Continue" tries the failed ones too: one button for both.
+                failed = emptyList()
+            }
+            chooseAgain = gone.isNotEmpty()
             val counted =
                 folderImportSummary(app.resources, results + gone, files.size + gone.size)
             // A card pulled or access revoked during the run shows here.
             if (failedNames.isEmpty() || folderReadable(app, pending.tree)) {
                 counted
             } else {
+                chooseAgain = true
                 counted + "\n" + packErrorMessage(FolderUnavailableException())
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
@@ -821,6 +910,7 @@ object FolderImportRun {
             error.rethrowIfCancelled()
             // An interrupted run's partial copy is not left to take space.
             holdingDir(library).deleteRecursively()
+            chooseAgain = error is FolderUnavailableException
             "The pack import is not finished. " + packErrorMessage(error)
         }
         if (!done) {
@@ -832,7 +922,9 @@ object FolderImportRun {
         }
         started = null
         if (unfinished.isEmpty()) release(app, pending.tree)
-        val next = PendingImport(pending.tree, unfinished, summary, SearchOwed.FINISHING)
+        val next = PendingImport(
+            pending.tree, unfinished, summary, SearchOwed.FINISHING, stopped, chooseAgain,
+        )
         PendingImport.write(app, next)
         return finishSearch(
             app, library::finishSearch, next, systemStopped, onProgress, failed = failed,

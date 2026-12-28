@@ -93,6 +93,8 @@
     <string name="pack_removing_explain">This can take a minute.</string>
     <string name="pack_removing_button">Removing…</string>
     <string name="pack_notice_dismiss">Dismiss</string>
+    <string name="import_continue">Continue</string>
+    <string name="import_choose_again">Choose the folder again</string>
     <string name="import_notice_title">Installing offline packs</string>
     <string name="finishing_notice_start">Searches may be slow until this ends.</string>
     <string name="finishing_notice_step">Step %1$d. Searches may be slow until this ends.</string>

@@ -50,14 +50,29 @@ internal fun ResultLines(text: String, error: Boolean, modifier: Modifier = Modi
 }
 
 /** [ResultLines] on its own quiet card, announced when it changes. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ResultCard(text: String, error: Boolean, onDismiss: (() -> Unit)? = null) {
+internal fun ResultCard(
+    text: String,
+    error: Boolean,
+    onDismiss: (() -> Unit)? = null,
+    /** REM-021: continue the import the person stopped. */
+    onContinue: (() -> Unit)? = null,
+    continueEnabled: Boolean = true,
+) {
     AppCard(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ResultLines(text, error)
-            if (onDismiss != null) {
-                PaperButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.pack_notice_dismiss))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onContinue != null) {
+                    PaperButton(onClick = onContinue, enabled = continueEnabled) {
+                        Text(stringResource(R.string.import_continue))
+                    }
+                }
+                if (onDismiss != null) {
+                    PaperButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.pack_notice_dismiss))
+                    }
                 }
             }
         }
