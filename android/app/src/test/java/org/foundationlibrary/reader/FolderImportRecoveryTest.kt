@@ -332,10 +332,11 @@ class FolderImportRecoveryTest {
 
         assertEquals(1, queued().size)
         assertTrue(FolderImportRun.state.value.running)
-        // Stop works although nothing has run yet in this process.
+        // Stop works although nothing has run yet in this process, and
+        // keeps what is owed to be continued (REM-021).
         FolderImportRun.requestStop(context)
-        assertNull(PendingImport.read(context))
-        assertFalse(FolderImportRun.state.value.running)
+        assertEquals(Stopped.CLEAN, PendingImport.read(context)?.stopped)
+        assertEquals(names, PendingImport.read(context)?.names)
     }
 
     @Test

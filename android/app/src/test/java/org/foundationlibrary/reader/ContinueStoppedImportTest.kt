@@ -326,4 +326,124 @@ class ContinueStoppedImportTest {
         assertNull(PendingImport.read(context))
         assertFalse(permissionHeld())
     }
+
+    // Stop when no job has started: after Continue, after a restart, or
+    // before the first run. What is owed is kept, not dropped.
+
+    private val stoppedLine get() = context.getString(R.string.import_stopped)
+
+    /** The finishing job a press leaves, after which only the offer is left. */
+    private fun assertFinishingThenOffered(owed: List<String>) {
+        assertTrue("finishing runs", state().running)
+        assertTrue(state().finishing != null)
+        assertEquals(1, queued().count { !it.state.isFinished })
+        assertTrue(runOwed())
+        assertFalse(state().running)
+        assertTrue(state().resumable)
+        assertTrue(state().result)
+        assertEquals(stoppedLine, message())
+        assertEquals(owed, PendingImport.read(context)?.names)
+        assertNull(PendingImport.read(context)?.search)
+        assertTrue(permissionHeld())
+    }
+
+    @Test
+    fun stopBeforeTheJobStartsKeepsWhatIsOwed() {
+        PendingImport.write(context, PendingImport(tree, names))
+        FolderImportRun.restore(context)
+
+        FolderImportRun.requestStop(context)
+
+        assertFinishingThenOffered(names)
+        assertEquals(emptyList<String>(), installer.installed)
+        continueImport()
+        assertEquals(listOf("a", "b", "c", "d"), installer.installed)
+    }
+
+    @Test
+    fun stopRightAfterContinueKeepsTheRest() {
+        stopAfter("b")
+        FolderImportRun.retry(context)
+
+        FolderImportRun.requestStop(context)
+
+        assertFinishingThenOffered(listOf("c.wpack", "d.wpack"))
+        assertEquals(listOf("a", "b"), installer.installed)
+    }
+
+    @Test
+    fun aSearchLeftForLaterIsStillFinishedAfterContinueAndStop() {
+        installer.merges = SearchMergeSchedule(scope, 600_000L) { throw IllegalStateException("full") }
+        stopAfter("b")
+        var merges = 0
+        installer.merges = SearchMergeSchedule(scope, 600_000L) { merges++ }
+        installer.merges!!.changed()
+        FolderImportRun.retry(context)
+
+        FolderImportRun.requestStop(context)
+
+        assertFinishingThenOffered(listOf("c.wpack", "d.wpack"))
+        assertEquals(1, merges)
+    }
+
+    @Test
+    fun aJobThatStartsAsStopIsPressedInstallsNothing() {
+        PendingImport.write(context, PendingImport(tree, names))
+        // What the worker read before the press.
+        val stale = PendingImport.read(context)!!
+        FolderImportRun.requestStop(context)
+
+        runBlocking { FolderImportRun.run(context, installer, stale, { false }) {} }
+
+        assertEquals(emptyList<String>(), installer.installed)
+        assertTrue(state().resumable)
+        assertEquals(names, PendingImport.read(context)?.names)
+    }
+
+    @Test
+    fun aPressIsKeptIfTheProcessDiesBeforeThePackEnds() {
+        PendingImport.write(context, PendingImport(tree, names))
+        var saved = ""
+        val record = File(context.filesDir, "pending-folder-import.txt")
+        installer.onInstall = {
+            if (it == "b") {
+                FolderImportRun.requestStop(context)
+                saved = record.readText()
+            }
+        }
+        assertTrue(runOwed())
+        installer.onInstall = {}
+
+        // Killed during pack b: only what the press wrote is left.
+        record.writeText(saved)
+        newProcess()
+        FolderImportRun.restore(context)
+
+        assertFinishingThenOffered(names)
+        assertEquals("nothing went on by itself", listOf("a", "b"), installer.installed)
+        continueImport()
+        assertEquals(listOf("a", "b", "c", "d"), installer.installed)
+    }
+
+    @Test
+    fun aPressDoesNotChangeWhatTheRunThenReports() {
+        stopAfter("b")
+
+        assertEquals(
+            "Installed 2 packs.\nStopped; 2 packs were not tried.\n$NOW_SEARCHABLE_LINE",
+            message(),
+        )
+        assertEquals(listOf("c.wpack", "d.wpack"), PendingImport.read(context)?.names)
+    }
+
+    @Test
+    fun stopStillDropsAnUpdateAllThatHasNotStarted() {
+        val item = PackUpdateItem("a", "enwiki/a", "enwiki", 3u, 2u, 1L, "A")
+        assertTrue(FolderImportRun.startUpdates(context, listOf(item)))
+
+        FolderImportRun.requestStop(context)
+
+        assertFalse(state().running)
+        assertNull(PendingImport.read(context))
+    }
 }
