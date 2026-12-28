@@ -45,7 +45,10 @@ import org.foundationlibrary.reader.rust.RustOfflineLibrary
  * place (REM-021.6), so it is told even if the process goes first.
  *
  * A run the person stopped owes the files it did not try (REM-021): they are
- * kept, with the folder's permission, and offered as "Continue".
+ * kept, with the folder's permission, and offered as "Continue". The press
+ * is recorded at once, so a process that dies before the pack in hand is
+ * done does not go on by itself. Every write is made holding
+ * [FolderImportRun]'s monitor, as is the press.
  */
 data class PendingImport(
     val tree: Uri,
@@ -551,14 +554,31 @@ object FolderImportRun {
     }
 
     /**
-     * Stops after the pack being installed; a stopped import is not resumed.
+     * Stops after the pack being installed. A folder import keeps what it
+     * has not installed, to be continued by the person (REM-021): that is
+     * recorded at once, and the job's own record of the run replaces it.
      * While finishing, stops after the merge's step; that is resumed later.
      */
+    @Synchronized
     fun requestStop(context: Context) {
         stopRequested = true
+        val app = context.applicationContext
+        val pending = PendingImport.read(app)
+        val stopped = pending
+            ?.takeIf { it.tree != UPDATES_TREE && it.search == null && it.problem == null }
+            ?.copy(
+                problem = app.getString(R.string.import_stopped),
+                search = SearchOwed.FINISHING,
+                stopped = Stopped.CLEAN,
+            )
+        stopped?.let { PendingImport.write(app, it) }
         if (active) {
             mutableState.update { it.copy(stopping = true) }
-        } else if (PendingImport.read(context.applicationContext)?.search != null) {
+        } else if (stopped != null) {
+            // No job has started. An earlier one may have left a search
+            // merge owed: a job for that replaces the one that would install.
+            finishLater(app, stopped, null, ExistingWorkPolicy.REPLACE)
+        } else if (pending?.search != null) {
             WorkManager.getInstance(context).cancelUniqueWork(WORK)
             deferSearch(context)
         } else {
@@ -573,6 +593,7 @@ object FolderImportRun {
      * The owed merge is left for later: the summary says the packs are
      * installed and search is still being prepared.
      */
+    @Synchronized
     internal fun deferSearch(context: Context) {
         val app = context.applicationContext
         val pending = PendingImport.read(app)?.takeIf { it.search != null } ?: return
@@ -659,12 +680,14 @@ object FolderImportRun {
         }
         val summary = pending.problem.orEmpty()
         val kept = pending.names.isEmpty() && summary.isNotEmpty()
-        if (kept) {
-            PendingImport.writeResult(app, ImportResult(summary, update?.review ?: 0))
-        } else if (pending.names.isEmpty()) {
-            PendingImport.clear(app)
-        } else {
-            PendingImport.write(app, pending.copy(search = null))
+        synchronized(this) {
+            if (kept) {
+                PendingImport.writeResult(app, ImportResult(summary, update?.review ?: 0))
+            } else if (pending.names.isEmpty()) {
+                PendingImport.clear(app)
+            } else {
+                PendingImport.write(app, pending.copy(search = null))
+            }
         }
         mutableState.update {
             State(
@@ -697,7 +720,14 @@ object FolderImportRun {
     }
 
     /** Leaves [pending] owed, telling the person why it did not finish. */
+    @Synchronized
     internal fun block(context: Context, pending: PendingImport, problem: String) {
+        // Stop was pressed as the job started: that stands.
+        if (pending.search == null &&
+            PendingImport.read(context.applicationContext)?.search != null
+        ) {
+            return deferSearch(context)
+        }
         PendingImport.write(context.applicationContext, pending.copy(problem = problem))
         val update = updateState(pending)
         mutableState.update {
@@ -732,12 +762,18 @@ object FolderImportRun {
         onProgress: (String) -> Unit,
     ): Boolean {
         val app = context.applicationContext
-        active = true
+        // Read again, together with becoming active: a Stop pressed since the
+        // worker read [pending] wins.
+        val owed = synchronized(this) {
+            PendingImport.read(app)
+                ?.takeIf { it.search == SearchOwed.FINISHING || it.problem == null }
+                ?.also { active = true }
+        } ?: return true
         try {
-            return if (pending.search == null) {
-                runOwed(app, library, pending, systemStopped, onProgress)
+            return if (owed.search == null) {
+                runOwed(app, library, owed, systemStopped, onProgress)
             } else {
-                finishSearch(app, library::finishSearch, pending, systemStopped, onProgress)
+                finishSearch(app, library::finishSearch, owed, systemStopped, onProgress)
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
             // Stopped by the system: still owed, and run again.
@@ -914,6 +950,10 @@ object FolderImportRun {
             "The pack import is not finished. " + packErrorMessage(error)
         }
         if (!done) {
+            // Stopped, though the run could not go on: the press's record stands.
+            PendingImport.read(app)?.takeIf { stopRequested && it.search != null }?.let {
+                return finishSearch(app, library::finishSearch, it, systemStopped, onProgress)
+            }
             waiting = true
             mutableState.update {
                 it.copy(running = false, message = "The pack import will continue shortly.")
@@ -921,11 +961,13 @@ object FolderImportRun {
             return false
         }
         started = null
-        if (unfinished.isEmpty()) release(app, pending.tree)
         val next = PendingImport(
             pending.tree, unfinished, summary, SearchOwed.FINISHING, stopped, chooseAgain,
         )
-        PendingImport.write(app, next)
+        synchronized(this) {
+            if (unfinished.isEmpty()) release(app, pending.tree)
+            PendingImport.write(app, next)
+        }
         return finishSearch(
             app, library::finishSearch, next, systemStopped, onProgress, failed = failed,
         )
