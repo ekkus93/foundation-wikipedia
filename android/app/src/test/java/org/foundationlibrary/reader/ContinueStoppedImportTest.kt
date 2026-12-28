@@ -336,7 +336,7 @@ class ContinueStoppedImportTest {
     private fun assertFinishingThenOffered(owed: List<String>) {
         assertTrue("finishing runs", state().running)
         assertTrue(state().finishing != null)
-        assertEquals(1, queued().count { !it.state.isFinished })
+        assertEquals(1, queued().size)
         assertTrue(runOwed())
         assertFalse(state().running)
         assertTrue(state().resumable)
